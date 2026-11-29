@@ -386,6 +386,9 @@ def _rmtree(path: Path) -> None:
     def clear_read_only(
         function: Callable[..., object], failed: str, _error: BaseException
     ) -> None:
+        # chmod follows links, and a link's target may lie outside the tree.
+        if os.path.islink(failed) or os.path.isjunction(failed):
+            raise _error
         os.chmod(failed, stat.S_IWRITE)
         function(failed)
 
@@ -3330,7 +3333,7 @@ class CapabilityManager:
             for stale in stale_entries:
                 if stale.name.startswith(".active.stale-"):
                     try:
-                        if stat.S_ISDIR(stale.lstat().st_mode):
+                        if stat.S_ISDIR(stale.lstat().st_mode) and not os.path.isjunction(stale):
                             _rmtree(stale)
                     except OSError:
                         pass

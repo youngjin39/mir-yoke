@@ -155,6 +155,47 @@ def test_stale_sweep_skips_non_directories(manager, tmp_path, symlink):
     assert entry.is_symlink() if symlink else entry.read_bytes() == b"untouched file"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX directory permissions")
+def test_stale_sweep_never_changes_a_nested_link_target(manager, tmp_path):
+    manager.sync("code_app", apply=True)
+    target = tmp_path / "outside-file"
+    target.write_bytes(b"outside target")
+    target.chmod(0o400)
+    stale = manager.capability_home / ".active.stale-readonly"
+    stale.mkdir()
+    (stale / "outside-link").symlink_to(target)
+    # Without write permission on the directory, unlinking the link fails and the retry runs.
+    stale.chmod(0o500)
+    try:
+        assert_applied(manager.sync("code_app", apply=True))
+        assert stat.S_IMODE(target.stat().st_mode) == 0o400
+    finally:
+        target.chmod(0o600)
+        stale.chmod(0o700)
+    assert target.read_bytes() == b"outside target"
+    assert (stale / "outside-link").is_symlink()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows directory junctions")
+def test_windows_stale_junction_is_left_alone(manager, tmp_path):
+    import _winapi
+
+    manager.sync("code_app", apply=True)
+    target = tmp_path / "outside"
+    target.mkdir()
+    marker = target / "marker"
+    marker.write_bytes(b"untouched")
+    entry = manager.capability_home / ".active.stale-junction"
+    _winapi.CreateJunction(str(target), str(entry))
+    try:
+        assert os.path.isjunction(entry)
+        assert_applied(manager.sync("code_app", apply=True))
+        assert os.path.isjunction(entry)
+        assert marker.read_bytes() == b"untouched"
+    finally:
+        os.rmdir(entry)
+
+
 def test_backup_cleanup_and_rename_failure_reports_blocked(manager, monkeypatch):
     manager.sync("code_app", apply=True)
     original = os.replace
