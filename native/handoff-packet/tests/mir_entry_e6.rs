@@ -81,6 +81,13 @@ fn provider_binding(only: Option<&str>) {
         if r["mode"] == "tls" {
             config = config.replace("http://", "https://");
         }
+        if cfg!(windows) && r["mode"] == "required-refused" {
+            // Windows refuses a closed loopback port only after about 2 s (measured
+            // 2013 to 2028 ms), which races the recorded 2 s limit. With 1 s the
+            // recorded "timed out" no longer depends on which of the two comes first.
+            assert!(config.contains("timeout_sec=2\n"));
+            config = config.replace("timeout_sec=2\n", "timeout_sec=1\n");
+        }
         let listener = (!matches!(
             r["mode"].as_str().unwrap(),
             "required-refused" | "tls" | "proxy"

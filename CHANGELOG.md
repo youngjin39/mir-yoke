@@ -33,7 +33,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   either and `.active.previous` stays for inspection. The key is absent when
   the cleanup completed.
 - Native artifacts are rebuilt and pinned for all five targets because the
-  version string changes; no other native source changed.
+  version string changes; no other source of a native binary changed. One
+  Windows test of the native CLI got a wider timing margin: Windows refuses a
+  closed loopback port after about 2 s, which raced the test's 2 s limit.
 
 ### Not covered
 

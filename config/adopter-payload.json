@@ -491,7 +491,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "1f41f3d9add766ebcc17ffeb1e1fa03350df0d773b15965c97a418ce2e0f2f43"
+      "sha256": "467a68e240f77c21d066b88317054db2d21665c861daf2f4ae670af45fc57e72"
     },
     {
       "classification": "reference",
@@ -6359,7 +6359,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_entry_e6.rs",
-      "sha256": "900e60b71738e629b8c3913a10dcdd00090c34c3fef6c427b86cacc1c1d5f11f"
+      "sha256": "37a1f106ec46bcb63153277990f3a248d6a174c5f1793ff01b6334459cd5ca09"
     },
     {
       "classification": "template-maintainer-tool",
