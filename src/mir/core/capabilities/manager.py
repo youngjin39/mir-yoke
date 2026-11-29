@@ -2983,6 +2983,8 @@ class CapabilityManager:
             result["applied"] = True
             result["materialized_root"] = str(self.active_path)
             result["registration_status"] = registration["status"]
+            if "previous_capability_cleanup" in registration:
+                result["previous_capability_cleanup"] = registration["previous_capability_cleanup"]
             if registration["status"] != "restart-required":
                 raise CapabilityError(
                     "runtime plugin registration failed; inspect capability status evidence"
@@ -3321,6 +3323,17 @@ class CapabilityManager:
             }
             previous_active_receipt = _read_json(self.active_receipt_path)
             self._assert_capability_home_safe(allow_missing=False)
+            try:
+                stale_entries = list(self.capability_home.iterdir())
+            except OSError:
+                stale_entries = []
+            for stale in stale_entries:
+                if stale.name.startswith(".active.stale-"):
+                    try:
+                        if stat.S_ISDIR(stale.lstat().st_mode):
+                            _rmtree(stale)
+                    except OSError:
+                        pass
             stage_parent = self.capability_home / "tmp"
             stage_parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix="apply-", dir=stage_parent) as raw_stage:
@@ -3651,7 +3664,16 @@ class CapabilityManager:
                 else:
                     self._assert_capability_home_safe(allow_missing=False)
                     if backup.exists():
-                        _rmtree(backup)
+                        try:
+                            _rmtree(backup)
+                        except OSError:
+                            stale = self.capability_home / f".active.stale-{secrets.token_hex(8)}"
+                            try:
+                                os.replace(backup, stale)
+                            except OSError:
+                                registration["previous_capability_cleanup"] = "blocked"
+                            else:
+                                registration["previous_capability_cleanup"] = "deferred"
                     return registration
 
     def _regenerate_agent_derivatives(self, *, raise_on_error: bool = True) -> bool:

@@ -2285,7 +2285,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/global-plugin-migration.md",
-      "sha256": "4afc06a9f5cb09a824e399d954c50a6d631adac09ddf7ca47b3d542878c7a63d"
+      "sha256": "d2a1dd8aba71bc6609592619ddaaa9c3d0311a043d654ac134baa1ee70edb5fe"
     },
     {
       "classification": "reference",
@@ -8135,7 +8135,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "d65cec67d212925ae3fefaf393467e70219e639aec2bfb0b95b52d68fa4e7177"
+      "sha256": "a33dc1b68bfb050f74f61a15d49559a6fe2853cfd8f824f95dfae70452bc4fc9"
     },
     {
       "classification": "optional-consumer-tool",
@@ -9180,6 +9180,12 @@
       "disposition": "remove",
       "path": "tests/test_bootstrap_state.py",
       "sha256": "b7e619a575dd89099cb277ac4d42ee2be79809620b98cb59d895ebf94e84bc0a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_capability_backup_cleanup.py",
+      "sha256": "f68faf9961f5128a728aaca1a010dd7400e348b23b2819a41566ba5c57b2e35a"
     },
     {
       "classification": "template-maintainer-tool",

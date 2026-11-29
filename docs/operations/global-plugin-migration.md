@@ -161,6 +161,10 @@ Manually set the local file's entry above to that full 64-character digest, then
 `mir capability sync --mcp --apply` from the consumer root. Approval must precede the update;
 a provider update that changes both bytes and its own approval fails until this local edit.
 No sync, update or rollback writes or renews the local file.
+After a committed apply, busy previous files are retained in `.active.stale-*` and JSON reports
+`previous_capability_cleanup: "deferred"`; later applies retry directory cleanup without following
+symlinks. If moving the remainder also fails, JSON reports `"blocked"` and `.active.previous`
+remains for operator inspection before the next apply.
 The active receipt's `consumer_digest_acknowledgements` preserves the prior state's approval for
 rollback. Rollback checks it against the restored inventory and bytes before re-registration;
 it does not renew approval for a different digest. A receipt written before 0.13.35 holds only
