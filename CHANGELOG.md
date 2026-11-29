@@ -8,6 +8,44 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.14.5] - 2026-11-30 - A committed capability apply survives a busy previous binary
+
+### Fixed
+
+- `mir capability sync --apply` and `update --apply`: when the previous active
+  tree cannot be deleted after the apply has committed its state, the apply no
+  longer fails. On Windows a running image of the previous version (a
+  `mir-mcp.exe` of an open client session) can be renamed but not deleted. In
+  0.14.4 the command then exited 1 without its JSON although everything was
+  applied, and the `.active.previous` directory left behind made the next
+  apply refuse. Now the remainder is moved to `.active.stale-<token>` in the
+  capability home, and later applies remove such leftovers once nothing uses
+  them.
+- Removing a capability tree retries only a failed delete of a read-only
+  entry and never through a symbolic link or a junction. Before, the retry
+  could change the mode of a file outside the tree that a link inside it
+  pointed to.
+
+### Changed
+
+- The result of an apply may carry `previous_capability_cleanup`: `"deferred"`
+  when the remainder was moved aside, `"blocked"` when it could not be moved
+  either and `.active.previous` stays for inspection. The key is absent when
+  the cleanup completed.
+- Native artifacts are rebuilt and pinned for all five targets because the
+  version string changes; no other native source changed.
+
+### Not covered
+
+- A `.active.previous` directory left by 0.14.4 or earlier is not removed
+  automatically. It still means an interrupted apply: remove it by hand once
+  no process uses its files, then apply.
+- No Windows client has applied 0.14.5 at release time. The fix is covered on
+  Windows by tests that hold a real running image inside the previous tree,
+  run by the hosted Windows lane.
+- Linux artifacts are verified by the hosted workflows only; no Linux client
+  has attested them.
+
 ## [v0.14.4] - 2026-11-29 - Windows repairs and native artifacts for all five targets
 
 ### Changed

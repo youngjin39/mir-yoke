@@ -22,6 +22,19 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.14.5 leftover of the previous capability tree on Windows
+
+An apply of 0.14.4 or earlier that ran while a client session still used the
+previous `mir-mcp.exe` ended with an error after applying everything and left
+`.active.previous` in the capability home (`%LOCALAPPDATA%\Mir\capabilities`).
+Every later apply refuses while that directory exists. Close or restart the
+client sessions that started before the update, check that no process uses a
+file under the directory, remove it, then apply 0.14.5.
+
+From 0.14.5 on an apply in that situation succeeds, reports
+`previous_capability_cleanup` in its JSON and leaves a `.active.stale-*`
+directory, which a later apply removes.
+
 ## 0.14.4 native artifacts on Linux and Windows
 
 The capability lock pins one native build for all five targets. On Linux and

@@ -52,7 +52,7 @@ immutable release:
 
 ```bash
 uv tool install --force --link-mode copy \
-  "git+https://github.com/youngjin39/mir-yoke.git@v0.14.4"
+  "git+https://github.com/youngjin39/mir-yoke.git@v0.14.5"
 mir --help
 ```
 
