@@ -22,6 +22,24 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.14.4 native artifacts on Linux and Windows
+
+The capability lock pins one native build for all five targets. On Linux and
+Windows this replaces the build of 2026-11-05 for `handoff-packet`,
+`runtime-continuity`, `bootstrap-gate`, `runtime-verify`, `executor-query`,
+`delegation-gate` and `mir-mcp`, and it adds `project-hooks`, which those
+platforms did not have. Refresh the managed hooks and the artifacts through
+the existing authorized capability adoption flow.
+
+After adoption the project hook launchers on Linux and Windows call the native
+binary as they do on Darwin since 0.14.3. A missing, disabled or older binary
+still prints the bootstrap gate state and the repair command; nothing falls
+back to Python.
+
+The native `mir` console artifact stays Darwin only. Linux artifacts are
+verified by the hosted workflows only. Windows client attestation follows the
+release.
+
 ## 0.14.3 native project hooks
 
 The project hook launchers `post-edit-self-ingest.sh`, `session-start.sh` and

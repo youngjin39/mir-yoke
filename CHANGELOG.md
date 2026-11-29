@@ -8,6 +8,41 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.14.4] - 2026-11-29 - Windows repairs and native artifacts for all five targets
+
+### Changed
+
+- Native artifacts are built from one source commit and pinned for all five
+  targets: two Darwin, two Linux and one Windows. Linux and Windows move from
+  the build of 2026-11-05 to the current one.
+- `project-hooks` is pinned for Linux and Windows for the first time. Until a
+  consumer adopts the new artifacts, its project hooks keep the unavailable
+  path described for 0.14.3.
+- The Windows job of the validate workflow keeps a locked Python 3.12
+  environment beside the 3.14 one and runs the argparse and Unicode oracles
+  under 3.12; every step names its interpreter.
+
+### Fixed
+
+- `runtime-verify` on Windows: a link with an absolute target keeps the
+  verbatim prefix that the Python 3.12 reference records, and with an empty
+  `USERPROFILE` the path `~/name` expands to `name` and `~` to `.`, as
+  `pathlib` does. Not exercised: junctions, real UNC shares and long paths.
+- `executor-query` and `runtime-verify`: two error diagnostics end with the
+  platform line ending, as the normal emitters already do.
+- Test expectations on Windows follow the platform for line endings, the
+  account directory, path separators and link targets. The Windows job of the
+  validate workflow passes; it stays advisory.
+
+### Added
+
+- The Windows capture of the capability acquisition record (`mir_entry_e17`).
+
+### Not covered
+
+- Linux artifacts are verified by the hosted workflows only; no Linux client
+  has attested them. Windows client attestation follows the release.
+
 ## [v0.14.3] - 2026-11-28 - Native project hooks and retired Python helpers
 
 ### Changed
