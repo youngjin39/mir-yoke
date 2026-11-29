@@ -419,7 +419,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "7e63a9b7cdd4e094fb941abb8807c3ac3b6bbf42303614c887b8ed0c9f50e498"
+      "sha256": "915380cc805338c99bb0dbbe9817ddbd02d0b2349c8a3111f34df38b9fb5c318"
     },
     {
       "classification": "reference",
