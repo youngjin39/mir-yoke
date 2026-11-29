@@ -168,6 +168,9 @@ def test_stale_sweep_never_changes_a_nested_link_target(manager, tmp_path):
     stale.chmod(0o500)
     try:
         assert_applied(manager.sync("code_app", apply=True))
+        # The leftover stays as it was, so the next apply meets it again and still succeeds.
+        assert stat.S_IMODE(stale.stat().st_mode) == 0o500
+        assert_applied(manager.sync("code_app", apply=True))
         assert stat.S_IMODE(target.stat().st_mode) == 0o400
     finally:
         target.chmod(0o600)

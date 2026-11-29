@@ -386,8 +386,13 @@ def _rmtree(path: Path) -> None:
     def clear_read_only(
         function: Callable[..., object], failed: str, _error: BaseException
     ) -> None:
-        # chmod follows links, and a link's target may lie outside the tree.
-        if os.path.islink(failed) or os.path.isjunction(failed):
+        # Retry a failed delete only, and never through a link: chmod follows links,
+        # and a link's target may lie outside the tree.
+        if (
+            function not in (os.unlink, os.rmdir)
+            or os.path.islink(failed)
+            or os.path.isjunction(failed)
+        ):
             raise _error
         os.chmod(failed, stat.S_IWRITE)
         function(failed)
