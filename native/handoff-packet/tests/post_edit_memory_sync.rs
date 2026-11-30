@@ -170,12 +170,21 @@ fn shell_native_availability_and_exit_policy() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child
+        let written = child
             .stdin
             .take()
             .unwrap()
-            .write_all(b"{\"tool_input\":{\"path\":\"docs/x.md\"}}")
-            .unwrap();
+            .write_all(b"{\"tool_input\":{\"path\":\"docs/x.md\"}}");
+        // Only a launched native hook reads stdin. In the other states the script may exit
+        // before this write, which then fails with a broken pipe (seen on the hosted Linux lane).
+        if let Err(error) = written {
+            assert_eq!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe,
+                "{state}/{status}"
+            );
+            assert_ne!(state, "ready", "{state}/{status}");
+        }
         let out = child.wait_with_output().unwrap();
         assert_eq!(out.status.code(), Some(expected), "{state}/{status}");
         assert!(out.stdout.is_empty());

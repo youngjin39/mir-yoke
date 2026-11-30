@@ -9257,7 +9257,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/post_edit_memory_sync.rs",
-      "sha256": "11f155ea299352fc3b9add352aca2972618c1d49d4159ea7a2714406581732c4"
+      "sha256": "d76bae679da922acf39e8901e9ec3f056462078860936c3ad968c5c36fb28b39"
     },
     {
       "classification": "template-maintainer-tool",
