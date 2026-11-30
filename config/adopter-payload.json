@@ -3803,7 +3803,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/project_hooks.rs",
-      "sha256": "d2697723017bd7b4a558a1126b2280474f63bcfc29c0a1cd996420e7167acc51"
+      "sha256": "8f2e101ba439e2ac9e4a6e60661add2e1cfa2d0f26dc864eddeaacf3f2b76c3b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6467,7 +6467,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks.rs",
-      "sha256": "bb69f3e31fd6de5f09fad6e11492cd9f7fbeab4f2cfad07cdf63cee9679bf8c1"
+      "sha256": "9b0636bf485a61ebbf2ff83ff334d7733aca5e3351e67c738fa81a33b32ad218"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6485,7 +6485,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_plugin.rs",
-      "sha256": "622e3bb77a24834f92c578069979c18db8b43ee165516107e42df50f1009854d"
+      "sha256": "b2e4741502e7c5deabe8f7424c8447ae5713d051ca3e8ebda4aa43f4c37fcb22"
     },
     {
       "classification": "template-maintainer-tool",

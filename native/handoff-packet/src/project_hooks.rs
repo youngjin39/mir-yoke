@@ -21,7 +21,7 @@ use std::{
 };
 
 // The release smoke reads this literal to check the full capabilities output.
-const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\n";
+const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n";
 
 fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     if args.iter().any(|arg| arg == "--mir-warmup") {
@@ -107,6 +107,40 @@ fn plugin_opted_in(project: &Path, event: &str) -> bool {
         && declaration.events.iter().any(|name| name == event)
 }
 
+fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
+    // This check runs before use. Paths can still be replaced while a handler runs.
+    for paths in [
+        [
+            ("tasks", true),
+            ("tasks/handoffs", true),
+            ("tasks/handoffs/session-handoff-LATEST.md", false),
+        ],
+        [
+            (".mir", true),
+            (".mir/runtime", true),
+            (".mir/runtime/hook-invocations.jsonl", false),
+        ],
+    ] {
+        for (path, directory) in paths {
+            let kind = if directory { "directory" } else { "file" };
+            let meta = match fs::symlink_metadata(project.join(path)) {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+                Err(_) => return Some((path, kind)),
+            };
+            let expected_type = if directory {
+                meta.is_dir()
+            } else {
+                meta.is_file()
+            };
+            if meta.is_symlink() || !expected_type {
+                return Some((path, kind));
+            }
+        }
+    }
+    None
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let (args, plugin_project) = if let [mode, event] = args.as_slice()
@@ -116,6 +150,13 @@ fn main() -> ExitCode {
         let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, name)) else {
             return ExitCode::SUCCESS;
         };
+        if let Some((path, kind)) = plugin_write_path_error(&project) {
+            let _ = writeln!(
+                io::stderr(),
+                "project-hooks: plugin delivery refused: {path} is not a plain {kind}"
+            );
+            return ExitCode::SUCCESS;
+        }
         (&args[1..], Some(project))
     } else {
         (args.as_slice(), None)
@@ -323,7 +364,7 @@ mod tests {
             response(&["capabilities".into()]),
             (
                 0,
-                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\n",
+                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n",
                 ""
             )
         );

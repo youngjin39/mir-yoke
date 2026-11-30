@@ -18,8 +18,12 @@ const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
 const COMPACT_INPUT: &[u8] = br#"{"source":"compact"}"#;
 
-fn prepare_project(root: &Path) {
+fn prepare_empty_project(root: &Path) {
     fs::create_dir_all(root.join(".git")).unwrap();
+}
+
+fn prepare_project(root: &Path) {
+    prepare_empty_project(root);
     fs::create_dir_all(root.join("tasks/handoffs")).unwrap();
     fs::write(
         root.join("tasks/plan.md"),
@@ -53,11 +57,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_project(prepare_project)
+    }
+
+    fn with_project(prepare: fn(&Path)) -> Self {
         let scratch = tempfile::tempdir().unwrap();
         let sandbox = scratch.path().canonicalize().unwrap().join("run");
         let root = sandbox.join("project");
         let elsewhere = sandbox.join("elsewhere");
-        prepare_project(&root);
+        prepare(&root);
         fs::create_dir(&elsewhere).unwrap();
         Self {
             _scratch: scratch,
@@ -93,6 +101,31 @@ impl Fixture {
         assert_silent_success(&output, case);
         assert!(!self.root.join(".mir").exists(), "{case}: {event}");
         assert_eq!(after, before, "{case}: {event}");
+    }
+
+    fn assert_plugin_refused(&self, event: &str, path: &str, kind: &str) {
+        let before = snapshot(&self.sandbox);
+        let output = invoke(
+            self.command(&self.root, None).args(["plugin", event]),
+            COMPACT_INPUT,
+        );
+        assert_refusal(&output, event, path, kind);
+        assert_eq!(snapshot(&self.sandbox), before, "{event}: {path}");
+    }
+
+    #[cfg(unix)]
+    fn link_outside(&self, path: &str) -> PathBuf {
+        let source = self.root.join(path);
+        let target = self.elsewhere.join(source.file_name().unwrap());
+        fs::rename(&source, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &source).unwrap();
+        target
+    }
+
+    #[cfg(unix)]
+    fn link_empty_handoff_directory(&self) -> PathBuf {
+        fs::remove_file(self.root.join(HANDOFF)).unwrap();
+        self.link_outside("tasks/handoffs")
     }
 
     fn assert_all_noop(&self, case: &str) {
@@ -168,8 +201,26 @@ fn assert_silent_success(output: &Output, case: &str) {
     assert!(output.stderr.is_empty(), "{case}: {output:?}");
 }
 
-fn assert_parity(event: &str, input: &[u8], nested: bool, explicit_root: bool) -> Output {
-    let fixture = Fixture::new();
+fn assert_refusal(output: &Output, event: &str, path: &str, kind: &str) {
+    let case = format!("{event}: {path}");
+    assert_eq!(output.status.code(), Some(0), "{case}: {output:?}");
+    assert_eq!(
+        output.stderr,
+        format!("project-hooks: plugin delivery refused: {path} is not a plain {kind}\n")
+            .as_bytes(),
+        "{case}"
+    );
+    assert!(output.stdout.is_empty(), "{case}: {output:?}");
+}
+
+fn assert_parity(
+    event: &str,
+    input: &[u8],
+    nested: bool,
+    explicit_root: bool,
+    prepare: fn(&Path),
+) -> Output {
+    let fixture = Fixture::with_project(prepare);
     let root = &fixture.root;
     let nested_cwd = root.join("nested/deeper");
     let setup = || {
@@ -204,7 +255,7 @@ fn assert_parity(event: &str, input: &[u8], nested: bool, explicit_root: bool) -
     // Re-create the prepared project at the same path so absolute stdout bytes
     // can be compared unchanged. Keep the first project in a sibling temp tree.
     fs::rename(root, fixture.sandbox.with_file_name("plugin")).unwrap();
-    prepare_project(root);
+    prepare(root);
     setup();
     assert_eq!(snapshot(&fixture.sandbox), before, "{event}: setup");
     let direct = invoke(fixture.command(root, Some(root)).arg(event), input);
@@ -347,10 +398,154 @@ fn symlinked_harness_is_a_silent_noop() {
 }
 
 #[test]
-fn opted_in_events_match_direct_handlers() {
-    for event in EVENTS {
-        let _ = assert_parity(event, COMPACT_INPUT, false, false);
+#[cfg(unix)]
+fn plugin_refuses_each_linked_write_path_for_every_event() {
+    for (path, kind) in [
+        ("tasks", "directory"),
+        ("tasks/handoffs", "directory"),
+        (HANDOFF, "file"),
+        (".mir", "directory"),
+        (".mir/runtime", "directory"),
+        (TELEMETRY, "file"),
+    ] {
+        for event in EVENTS {
+            let fixture = Fixture::new();
+            declare(&fixture.root, ALL_EVENTS);
+            fs::create_dir_all(fixture.root.join(".mir/runtime")).unwrap();
+            fs::write(fixture.root.join(TELEMETRY), b"preserve telemetry\n").unwrap();
+            fixture.link_outside(path);
+            fixture.assert_plugin_refused(event, path, kind);
+        }
     }
+}
+
+#[test]
+#[cfg(unix)]
+fn plugin_pre_compact_leaves_linked_empty_handoff_directory_empty() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_EVENTS);
+    let outside = fixture.link_empty_handoff_directory();
+    let output = invoke(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "pre-compact"]),
+        COMPACT_INPUT,
+    );
+    assert!(
+        outside.read_dir().unwrap().next().is_none(),
+        "outside directory contains: {:?}",
+        snapshot(&outside).keys().collect::<Vec<_>>()
+    );
+    assert_refusal(&output, "pre-compact", "tasks/handoffs", "directory");
+}
+
+#[test]
+fn plugin_refuses_wrong_write_path_types() {
+    for (path, kind) in [
+        ("tasks", "directory"),
+        (TELEMETRY, "file"),
+        (HANDOFF, "file"),
+    ] {
+        let fixture = Fixture::with_project(prepare_empty_project);
+        declare(&fixture.root, ALL_EVENTS);
+        if kind == "directory" {
+            fs::write(fixture.root.join(path), b"preserve file\n").unwrap();
+        } else {
+            fs::create_dir_all(fixture.root.join(path)).unwrap();
+        }
+        fixture.assert_plugin_refused("pre-compact", path, kind);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn plugin_reports_first_invalid_write_path() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_EVENTS);
+    fs::create_dir(fixture.root.join(".mir")).unwrap();
+    fixture.link_outside("tasks");
+    fixture.link_outside(".mir");
+    fixture.assert_plugin_refused("pre-compact", "tasks", "directory");
+}
+
+#[test]
+fn opted_in_events_match_direct_handlers() {
+    let setups: [fn(&Path); 3] = [
+        prepare_empty_project,
+        |root| {
+            prepare_project(root);
+            fs::create_dir_all(root.join(".mir/runtime")).unwrap();
+            fs::write(root.join(TELEMETRY), b"").unwrap();
+        },
+        |root| {
+            prepare_empty_project(root);
+            fs::create_dir(root.join(".mir")).unwrap();
+        },
+    ];
+    for prepare in setups {
+        for event in EVENTS {
+            let _ = assert_parity(event, COMPACT_INPUT, false, false, prepare);
+        }
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn plugin_accepts_links_outside_the_write_paths() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_EVENTS);
+    let plan = fixture.link_outside("tasks/plan.md");
+    for path in ["tasks/handoffs/other.md", "harness/extra"] {
+        std::os::unix::fs::symlink(&plan, fixture.root.join(path)).unwrap();
+    }
+    for event in EVENTS {
+        let output = invoke(
+            fixture.command(&fixture.root, None).args(["plugin", event]),
+            COMPACT_INPUT,
+        );
+        assert_eq!(output.status.code(), Some(0), "{event}: {output:?}");
+        assert_eq!(output.stderr, b"", "{event}: {output:?}");
+    }
+    let names = fs::read_to_string(fixture.root.join(TELEMETRY)).unwrap();
+    let names: Vec<Value> = names
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["name"].clone())
+        .collect();
+    assert_eq!(names, EVENTS.map(|event| json!(event)));
+}
+
+#[test]
+#[cfg(unix)]
+fn missing_declaration_stays_silent_with_linked_handoff_directory() {
+    let fixture = Fixture::new();
+    fixture.link_empty_handoff_directory();
+    fixture.assert_all_noop("missing declaration with linked handoff directory");
+}
+
+#[test]
+#[cfg(unix)]
+fn direct_pre_compact_follows_linked_handoff_directory() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_EVENTS);
+    let outside = fixture.link_empty_handoff_directory();
+    let output = invoke(
+        fixture
+            .command(&fixture.root, Some(&fixture.root))
+            .arg("pre-compact"),
+        COMPACT_INPUT,
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stderr, b"");
+    assert_eq!(
+        output.stdout,
+        format!(
+            "[PreCompact] Canonical handoff updated: {}\n",
+            fixture.root.join(HANDOFF).display()
+        )
+        .as_bytes()
+    );
+    let handoff = fs::read_to_string(outside.join("session-handoff-LATEST.md")).unwrap();
+    assert!(handoff.contains("- Prove checkpoint refresh"), "{handoff}");
 }
 
 #[test]
@@ -412,7 +607,7 @@ fn unknown_event_name_does_not_disable_known_events() {
 #[test]
 fn nested_working_directory_uses_nearest_git_root() {
     for event in EVENTS {
-        let _ = assert_parity(event, COMPACT_INPUT, true, false);
+        let _ = assert_parity(event, COMPACT_INPUT, true, false, prepare_project);
     }
 }
 
@@ -440,7 +635,7 @@ fn no_git_ancestor_is_a_silent_noop() {
 #[test]
 fn explicit_root_wins_over_working_directory() {
     for event in EVENTS {
-        let _ = assert_parity(event, COMPACT_INPUT, false, true);
+        let _ = assert_parity(event, COMPACT_INPUT, false, true, prepare_project);
     }
     let fixture = Fixture::new();
     declare(&fixture.root, ALL_EVENTS);
@@ -456,23 +651,30 @@ fn explicit_root_wins_over_working_directory() {
 
 #[test]
 fn compact_resume_uses_stdin() {
-    let compact = assert_parity("compact-resume", COMPACT_INPUT, false, false);
+    let compact = assert_parity(
+        "compact-resume",
+        COMPACT_INPUT,
+        false,
+        false,
+        prepare_project,
+    );
     assert!(
         String::from_utf8(compact.stdout)
             .unwrap()
             .contains("Prior snapshot.")
     );
-    let startup = assert_parity("compact-resume", br#"{"source":"startup"}"#, false, false);
+    let startup = assert_parity(
+        "compact-resume",
+        br#"{"source":"startup"}"#,
+        false,
+        false,
+        prepare_project,
+    );
     assert_silent_success(&startup, "startup input");
 }
 
-#[test]
-fn unselected_resume_does_not_wait_for_open_stdin() {
-    let fixture = Fixture::new();
-    let before = snapshot(&fixture.sandbox);
-    let mut child = fixture
-        .command(&fixture.root, None)
-        .args(["plugin", "compact-resume"])
+fn invoke_with_open_stdin(command: &mut Command, case: &str) -> Output {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -484,13 +686,42 @@ fn unselected_resume_does_not_wait_for_open_stdin() {
         if Instant::now() >= deadline {
             child.kill().unwrap();
             child.wait().unwrap();
-            panic!("unselected compact-resume waited for stdin");
+            panic!("{case} compact-resume waited for stdin");
         }
         thread::sleep(Duration::from_millis(10));
     }
     let output = child.wait_with_output().unwrap();
     drop(input);
+    output
+}
+
+#[test]
+fn unselected_resume_does_not_wait_for_open_stdin() {
+    let fixture = Fixture::new();
+    let before = snapshot(&fixture.sandbox);
+    let output = invoke_with_open_stdin(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "compact-resume"]),
+        "unselected",
+    );
     assert_silent_success(&output, "open stdin");
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[test]
+fn refused_resume_does_not_wait_for_open_stdin() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    declare(&fixture.root, ALL_EVENTS);
+    fs::write(fixture.root.join("tasks"), b"preserve file\n").unwrap();
+    let before = snapshot(&fixture.sandbox);
+    let output = invoke_with_open_stdin(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "compact-resume"]),
+        "refused",
+    );
+    assert_refusal(&output, "compact-resume", "tasks", "directory");
     assert_eq!(snapshot(&fixture.sandbox), before);
 }
 
@@ -524,6 +755,6 @@ fn invalid_plugin_arguments_and_capability_bytes() {
     );
     assert_eq!(capabilities.status.code(), Some(0));
     assert_eq!(capabilities.stderr, b"");
-    assert_eq!(capabilities.stdout, b"mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\n");
+    assert_eq!(capabilities.stdout, b"mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n");
     assert_eq!(snapshot(&fixture.sandbox), before);
 }
