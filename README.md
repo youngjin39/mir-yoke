@@ -70,8 +70,9 @@ read-only `SessionStart` continuity reminder, handoff hooks, and supporting skil
 Codex. Schema 4+ requires acknowledgement of its admitted active-package digest.
 Projects keep their own adapters for project-coupled hooks under
 [ADR-90](docs/decisions/adr-90-role-plugins-and-common-hooks.md). A project can opt in to
-account-plugin delivery of the three compact events through `harness/project-hooks.json`
-as described in the [central Kit form](recipes/project-agent-kit/README.md#central-delivery-second-form).
+account-plugin delivery of the three compact events through a `project-hooks.json` declaration
+in its `harness` directory, as described in the
+[central Kit form](recipes/project-agent-kit/README.md#central-delivery-second-form).
 The published `project-hooks` pins predate plugin delivery and must be rebound in a release
 before these registrations can deliver events. Live delivery and hook-trust behavior in either
 CLI remain unobserved for this change. The separate `mir-mcp` package supplies five read-only
