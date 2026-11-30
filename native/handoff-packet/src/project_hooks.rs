@@ -98,10 +98,12 @@ fn plugin_opted_in(project: &Path, event: &str) -> bool {
     };
     declaration.schema_version == 3
         && declaration.delivery == "plugin"
-        && declaration.events.iter().enumerate().all(|(index, event)| {
-            PLUGIN_EVENTS.iter().any(|(_, name)| event == name)
-                && !declaration.events[..index].contains(event)
-        })
+        // An unknown name is ignored, so a declaration written for a newer plugin still works.
+        && declaration
+            .events
+            .iter()
+            .enumerate()
+            .all(|(index, event)| !declaration.events[..index].contains(event))
         && declaration.events.iter().any(|name| name == event)
 }
 

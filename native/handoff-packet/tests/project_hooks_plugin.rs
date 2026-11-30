@@ -291,10 +291,6 @@ fn malformed_declarations_are_silent_noops() {
             r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact",1]}"#,
         ),
         (
-            "unknown event",
-            r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact","SessionStart"]}"#,
-        ),
-        (
             "duplicate event",
             r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact","PreCompact"]}"#,
         ),
@@ -381,6 +377,34 @@ fn declaration_only_enables_listed_events() {
         fs::read_to_string(fixture.root.join(HANDOFF))
             .unwrap()
             .contains("- Prove checkpoint refresh")
+    );
+    assert!(fixture.root.join(TELEMETRY).is_file());
+}
+
+// A tracked declaration is shared by hosts whose plugin versions differ: an event name this
+// binary does not know must not switch off the events it does know.
+#[test]
+fn unknown_event_name_does_not_disable_known_events() {
+    let fixture = Fixture::new();
+    declare(
+        &fixture.root,
+        r#"{"schema_version":3,"delivery":"plugin","events":["FutureEvent","PreCompact"]}"#,
+    );
+    for event in ["post-compact", "compact-resume"] {
+        fixture.assert_noop(event, &fixture.root, None, "unlisted event");
+    }
+    let output = invoke(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "pre-compact"]),
+        COMPACT_INPUT,
+    );
+    assert!(output.status.success());
+    assert_eq!(output.stderr, b"");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Canonical handoff updated")
     );
     assert!(fixture.root.join(TELEMETRY).is_file());
 }
