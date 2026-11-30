@@ -3251,7 +3251,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
-      "sha256": "f35bb59e1126f32206a2a8a58aaa826c200f9d9ce09ea38460af2b746675b17b"
+      "sha256": "b43564b66217b9c200cd2eae301dc327b46cd86b6cac9da3b68701fd88f609e9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/init_plan/kit_record.rs",
+      "sha256": "01180e0aa5fd0683a37470d444cbe898b78744069cbe79f9ad47b5d61344fe75"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5046,6 +5052,18 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/handoff-json.json",
       "sha256": "b21b6a76854672148389e4039496178ee68fdca297f0927b1fa5645890faae2b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/kit-record/form3.json",
+      "sha256": "a649dbbba904b6c2070f333fbd4eef8053a84e58c26c73fec15d3a1de3c6cfdd"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/kit-record/form4.json",
+      "sha256": "56b426e92811e458c6269e278d12257b4a4b36869fb9d5b7388d9ba04f8c14d6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9606,6 +9624,12 @@
       "disposition": "remove",
       "path": "tests/test_intent_store.py",
       "sha256": "e9e37fb5fd5fd5bb3973a587351e0c14c5dcb50fab6becb3c1b8d28d4526ce0f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_kit_record_fixtures.py",
+      "sha256": "bda0d5ef9bddecf3682492b1b9ed9060fc994707b238f05f8b464060df0e4291"
     },
     {
       "classification": "template-maintainer-tool",
