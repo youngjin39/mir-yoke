@@ -1,3 +1,6 @@
+#[path = "../src/digest.rs"]
+mod digest;
+
 use handoff_packet::init_plan::plan;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -10,6 +13,7 @@ const SECOND: &str = "2222222222222222222222222222222222222222";
 const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
+const INDEX: &str = include_str!("../data/kit-digests.tsv");
 const KIT: &str = "harness/project-agent-kit.json";
 
 fn fixture() -> (TempDir, PathBuf) {
@@ -108,12 +112,12 @@ fn empty_directory() {
     let expected = if host_git(&tree) == "inside" {
         json!({
             "schema": "mir.init-plan@1", "case": "blocked", "reason": "empty-inside-work-tree",
-            "git": "inside", "route": null, "channels": []
+            "git": "inside", "route": null, "channels": [], "managed": []
         })
     } else {
         json!({
             "schema": "mir.init-plan@1", "case": "empty", "reason": null,
-            "git": "none", "route": "new-project", "channels": []
+            "git": "none", "route": "new-project", "channels": [], "managed": []
         })
     };
     check(&tree, &target, None, expected);
@@ -129,7 +133,7 @@ fn empty_git_root() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "empty", "reason": null,
-            "git": "root", "route": "new-project", "channels": []
+            "git": "root", "route": "new-project", "channels": [], "managed": []
         }),
     );
 }
@@ -144,7 +148,7 @@ fn empty_inside_git_root() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "blocked", "reason": "empty-inside-work-tree",
-            "git": "inside", "route": null, "channels": []
+            "git": "inside", "route": null, "channels": [], "managed": []
         }),
     );
 }
@@ -159,7 +163,7 @@ fn existing_files() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
-            "git": host_git(&tree), "route": "restructure", "channels": []
+            "git": host_git(&tree), "route": "restructure", "channels": [], "managed": []
         }),
     );
 }
@@ -176,7 +180,7 @@ fn existing_git_root_with_only_a_profile() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
-            "git": "root", "route": "restructure", "channels": []
+            "git": "root", "route": "restructure", "channels": [], "managed": []
         }),
     );
 }
@@ -198,7 +202,7 @@ fn adoption_manifest_matches_provider_without_receipt() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -223,7 +227,7 @@ fn adoption_manifest_precedes_receipt() {
                  "revision": SECOND, "relation": "different"},
                 {"channel": "adoption-receipt", "marker": RECEIPT,
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -231,6 +235,8 @@ fn adoption_manifest_precedes_receipt() {
 #[test]
 fn adoption_manifest_with_non_string_revision() {
     let (tree, target) = fixture();
+    let path = "harness_a.toml";
+    write(&target, path, fs::read(template_root().join(path)).unwrap());
     write(
         &target,
         MANIFEST,
@@ -245,7 +251,7 @@ fn adoption_manifest_with_non_string_revision() {
             "git": host_git(&tree), "route": null, "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -263,7 +269,7 @@ fn adoption_manifest_without_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -281,7 +287,7 @@ fn adoption_receipt_matches_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -303,7 +309,7 @@ fn greenfield_receipt_differs_from_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "greenfield-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "different"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -325,7 +331,7 @@ fn capability_lock_schema_two() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "capability-lock", "marker": ".mir/capability-lock.json",
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -347,7 +353,7 @@ fn capability_lock_schema_one() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "capability-lock", "marker": ".mir/capability-lock.json",
                  "revision": SECOND, "relation": "different"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -365,7 +371,7 @@ fn kit_without_provider_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "project-agent-kit", "marker": "harness/project-agent-kit.json",
                  "revision": SECOND, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -383,7 +389,7 @@ fn starter_has_no_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "starter", "marker": "HARNESS.md",
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -404,7 +410,7 @@ fn adoption_receipt_precedes_kit() {
                  "revision": FIRST, "relation": "different"},
                 {"channel": "project-agent-kit", "marker": "harness/project-agent-kit.json",
                  "revision": SECOND, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -422,7 +428,7 @@ fn malformed_receipt(contents: &str) {
             "git": host_git(&tree), "route": null, "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -451,7 +457,7 @@ fn missing_target() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "blocked", "reason": "missing",
-            "git": "none", "route": null, "channels": []
+            "git": "none", "route": null, "channels": [], "managed": []
         }),
     );
 }
@@ -466,7 +472,7 @@ fn target_is_a_file() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "blocked", "reason": "not-a-directory",
-            "git": "none", "route": null, "channels": []
+            "git": "none", "route": null, "channels": [], "managed": []
         }),
     );
 }
@@ -495,7 +501,7 @@ fn unreadable_target() {
         serde_json::to_value(actual).unwrap(),
         json!({
             "schema": "mir.init-plan@1", "case": "blocked", "reason": "unreadable",
-            "git": host_git(&tree), "route": null, "channels": []
+            "git": host_git(&tree), "route": null, "channels": [], "managed": []
         })
     );
 }
@@ -515,7 +521,7 @@ fn target_path_contains_unicode_and_spaces() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -537,7 +543,7 @@ fn adoption_receipt_in_symlinked_directory() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -559,7 +565,7 @@ fn starter_symlink_to_regular_file() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "starter", "marker": "HARNESS.md",
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
     );
 }
@@ -581,7 +587,193 @@ fn dangling_adoption_receipt_symlink() {
             "git": host_git(&tree), "route": null, "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": null, "relation": "unknown"}
-            ]
+            ], "managed": []
         }),
+    );
+}
+
+fn template_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/common-harness")
+}
+
+fn index_entries() -> impl Iterator<Item = (&'static str, &'static str)> {
+    INDEX.lines().map(|line| line.split_once('\t').unwrap())
+}
+
+fn indexed_paths() -> impl Iterator<Item = &'static str> {
+    let mut previous = None;
+    index_entries()
+        .map(|(path, _)| path)
+        .filter(move |&path| previous.replace(path) != Some(path))
+}
+
+fn template_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn collect(dir: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = format!("{prefix}{}", entry.file_name().to_str().unwrap());
+            if entry.file_type().unwrap().is_dir() {
+                collect(&entry.path(), &format!("{path}/"), files);
+            } else {
+                assert!(entry.file_type().unwrap().is_file(), "{path}");
+                files.insert(path, fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+
+    let mut files = BTreeMap::new();
+    collect(root, "", &mut files);
+    files
+}
+
+fn template_target() -> (TempDir, PathBuf) {
+    let (tree, target) = fixture();
+    for (path, bytes) in template_files(&template_root()) {
+        write(&target, &path, bytes);
+    }
+    kit(&target);
+    (tree, target)
+}
+
+fn check_kit_target(tree: &TempDir, target: &Path, managed: Vec<Value>) {
+    check(
+        tree,
+        target,
+        Some(SECOND),
+        json!({
+            "schema": "mir.init-plan@1", "case": "adopted", "reason": null,
+            "git": host_git(tree), "route": "update", "channels": [
+                {"channel": "project-agent-kit", "marker": KIT,
+                 "revision": SECOND, "relation": "same"}
+            ], "managed": managed
+        }),
+    );
+}
+
+#[test]
+fn kit_digest_index_is_well_formed() {
+    let mut previous = "";
+    assert!(!INDEX.is_empty());
+    for line in INDEX.lines() {
+        let (path, hash) = line.split_once('\t').unwrap();
+        assert!(line > previous, "{line}");
+        assert!(Path::new(path).is_relative(), "{path}");
+        assert!(!path.contains(['\\', ':']), "{path}");
+        assert!(
+            path.split('/').all(|part| !matches!(part, "" | "." | "..")),
+            "{path}"
+        );
+        assert_eq!(hash.len(), 64, "{line}");
+        assert!(
+            hash.bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+            "{line}"
+        );
+        previous = line;
+    }
+}
+
+#[test]
+fn kit_digest_index_covers_current_templates() {
+    let files = template_files(&template_root());
+    assert!(indexed_paths().eq(files.keys().map(String::as_str)));
+    for (path, bytes) in files {
+        let hash = digest::sha256(&bytes);
+        assert!(
+            index_entries().any(|entry| entry == (path.as_str(), hash.as_str())),
+            "{path}: {hash}"
+        );
+    }
+}
+
+#[test]
+fn adopted_target_recognizes_every_current_kit_copy() {
+    let (tree, target) = template_target();
+    let managed = indexed_paths()
+        .map(|path| json!({"path": path, "state": "shipped"}))
+        .collect();
+    check_kit_target(&tree, &target, managed);
+}
+
+#[test]
+fn adopted_target_reports_changed_and_omits_missing_kit_paths() {
+    let (tree, target) = template_target();
+    let changed = "harness_a.toml";
+    let directory = "scripts/mir.sh";
+    let missing = "harness/project-hooks.json";
+    let mut bytes = fs::read(target.join(changed)).unwrap();
+    bytes[0] ^= 1;
+    write(&target, changed, bytes);
+    fs::remove_file(target.join(directory)).unwrap();
+    fs::create_dir(target.join(directory)).unwrap();
+    fs::remove_file(target.join(missing)).unwrap();
+
+    let managed = indexed_paths()
+        .filter(|path| *path != missing)
+        .map(|path| {
+            let state = if path == changed || path == directory {
+                "changed"
+            } else {
+                "shipped"
+            };
+            json!({"path": path, "state": state})
+        })
+        .collect();
+    check_kit_target(&tree, &target, managed);
+}
+
+#[test]
+fn existing_target_recognizes_an_older_kit_copy() {
+    let (_tree, target) = fixture();
+    let path = "harness_a.toml";
+    let current = fs::read_to_string(template_root().join(path)).unwrap();
+    // Undo the archive exclusion added in ee83f86c to recover the older bytes.
+    let older = current
+        .strip_suffix(
+            "glob_exclude = [\"docs/_archive/**\"]   # retired records stay out of the index\n",
+        )
+        .unwrap();
+    let hash = digest::sha256(older.as_bytes());
+    assert_ne!(hash, digest::sha256(current.as_bytes()));
+    assert!(index_entries().any(|entry| entry == (path, hash.as_str())));
+    write(&target, path, older);
+
+    let actual = serde_json::to_value(plan(&target, None)).unwrap();
+    assert_eq!(
+        actual["managed"],
+        json!([{"path": path, "state": "shipped"}])
+    );
+}
+
+#[test]
+fn existing_target_with_a_kit_copy_keeps_its_case() {
+    let (tree, target) = fixture();
+    let path = "harness_a.toml";
+    write(&target, path, fs::read(template_root().join(path)).unwrap());
+    check(
+        &tree,
+        &target,
+        None,
+        json!({
+            "schema": "mir.init-plan@1", "case": "existing", "reason": null,
+            "git": host_git(&tree), "route": "restructure", "channels": [],
+            "managed": [{"path": path, "state": "shipped"}]
+        }),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn managed_symlink_to_a_shipped_file_is_shipped() {
+    let (tree, target) = fixture();
+    let path = "harness_a.toml";
+    let source = tree.path().join("copy");
+    fs::copy(template_root().join(path), &source).unwrap();
+    std::os::unix::fs::symlink(source, target.join(path)).unwrap();
+
+    let actual = serde_json::to_value(plan(&target, None)).unwrap();
+    assert_eq!(
+        actual["managed"],
+        json!([{"path": path, "state": "shipped"}])
     );
 }

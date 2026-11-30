@@ -1,9 +1,11 @@
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
@@ -18,6 +20,13 @@ pub struct InitPlan {
     git: &'static str,
     route: Option<&'static str>,
     channels: Vec<Channel>,
+    managed: Vec<ManagedCopy>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct ManagedCopy {
+    path: &'static str,
+    state: &'static str,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -62,6 +71,9 @@ impl InitPlan {
                 channel.relation
             );
         }
+        for copy in &self.managed {
+            let _ = writeln!(text, "managed: {} {}", copy.path, copy.state);
+        }
         text
     }
 
@@ -79,11 +91,12 @@ impl InitPlan {
             git,
             route,
             channels,
+            managed: Vec::new(),
         }
     }
 }
 
-/// Classifies a target using its directory entries and local adoption markers.
+/// Classifies a target and identifies copies of shipped Kit files.
 pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     let unreadable = || {
         let git = git_state(target, target.join(".git").symlink_metadata().is_ok());
@@ -179,7 +192,48 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     } else {
         Outcome::Empty
     };
-    InitPlan::new(outcome, git, channels)
+    let managed = if matches!(outcome, Outcome::Existing | Outcome::Adopted) {
+        managed_copies(target)
+    } else {
+        Vec::new()
+    };
+    let mut plan = InitPlan::new(outcome, git, channels);
+    plan.managed = managed;
+    plan
+}
+
+fn managed_copies(target: &Path) -> Vec<ManagedCopy> {
+    let mut index = BTreeMap::<_, Vec<_>>::new();
+    for (path, digest) in KIT_DIGESTS.lines().filter_map(|line| line.split_once('\t')) {
+        index.entry(path).or_default().push(digest);
+    }
+    index
+        .into_iter()
+        .filter_map(|(path, digests)| {
+            let resolved = path
+                .split('/')
+                .fold(target.to_path_buf(), |mut path, part| {
+                    path.push(part);
+                    path
+                });
+            managed_state(&resolved, &digests).map(|state| ManagedCopy { path, state })
+        })
+        .collect()
+}
+
+fn managed_state(path: &Path, digests: &[&str]) -> Option<&'static str> {
+    match path.metadata() {
+        Ok(metadata) if metadata.is_file() => {
+            let shipped = fs::read(path)
+                .map(|bytes| crate::digest::sha256(&bytes))
+                .is_ok_and(|digest| digests.contains(&digest.as_str()));
+            Some(if shipped { "shipped" } else { "changed" })
+        }
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            None
+        }
+        _ => Some("changed"),
+    }
 }
 
 fn directory_entries(target: &Path) -> io::Result<(bool, bool)> {

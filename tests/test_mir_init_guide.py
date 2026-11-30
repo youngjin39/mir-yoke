@@ -12,7 +12,16 @@ NATIVE = ROOT / "native/handoff-packet/src"
 VALUE = re.compile(
     r'"([a-z][a-z0-9.@-]*(?:[/.][A-Za-z0-9._/-]+)?|\.mir/[a-z-]+\.json|HARNESS\.md)"'
 )
-SAMPLE = ("empty", "existing", "adopted", "blocked", "adoption-manifest", "malformed-marker")
+SAMPLE = (
+    "empty",
+    "existing",
+    "adopted",
+    "blocked",
+    "adoption-manifest",
+    "malformed-marker",
+    "shipped",
+    "changed",
+)
 
 
 def _planner_values() -> set[str]:
@@ -29,6 +38,8 @@ def test_guide_names_every_planner_value() -> None:
         assert expected in values, expected
     missing = sorted(value for value in values if value not in guide)
     assert not missing, missing
+    for expected in ("## Managed copies", "`managed`", "managed: "):
+        assert expected in guide, expected
 
 
 def test_guide_and_readme_carry_the_usage_line() -> None:

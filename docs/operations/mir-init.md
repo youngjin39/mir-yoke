@@ -52,6 +52,21 @@ needs a directory of its own.
 `unknown` when either side is absent. This revision does not say whether a different revision is
 older or newer.
 
+## Managed copies
+
+For an `existing` or `adopted` target, the planner checks the files named in its embedded index.
+The index covers the files in the Project Agent Kit template directory
+[`templates/common-harness/`](../../templates/common-harness/) and includes a digest for every
+version of their contents that Mir Yoke shipped.
+
+- `shipped` means the target file matches a shipped version byte for byte.
+- `changed` means the path contains different bytes, a directory or another non-regular file,
+  or a file the planner cannot read. A checkout with converted line endings reads as `changed`
+  because the conversion changes the bytes.
+
+The planner lists one entry per present path in ascending path order. Missing paths are omitted.
+The list is empty for `empty` and `blocked` targets. The planner writes nothing to the target.
+
 ## Output
 
 Text, one line per fact:
@@ -62,10 +77,13 @@ route: update
 git: root
 channel: adoption-manifest config/bootstrap-adoption.json <revision> different
 channel: starter HARNESS.md - unknown
+managed: harness_a.toml shipped
 ```
 
 `--json` prints one object with the keys `schema` (`mir.init-plan@1`), `case`, `reason`, `git`,
-`route` and `channels`; each channel has `channel`, `marker`, `revision` and `relation`.
+`route`, `channels` and `managed`. Each channel has `channel`, `marker`, `revision` and
+`relation`. The `managed` array is always present and contains objects with `path` and `state`
+keys, for example `{"path":"harness_a.toml","state":"shipped"}`.
 
 `git` is `root` when the target has a `.git` entry, `inside` when only an ancestor has one, and
 `none` otherwise.
@@ -87,5 +105,7 @@ channel: starter HARNESS.md - unknown
 ## What it reads
 
 The entries of the target directory, the marker files named above, and whether a `.git` entry
-exists in the target and its ancestors. Symbolic links are followed. Nothing else is read, and the
-result says which adoption records a checkout carries, not which hooks or binaries it runs.
+exists in the target and its ancestors. For `existing` and `adopted` targets, it also reads the
+files named in the embedded Kit digest index. Symbolic links are followed. Nothing else is read, and
+the result says which adoption records and managed copies a checkout carries, not which hooks or
+binaries it runs.

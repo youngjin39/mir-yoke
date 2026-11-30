@@ -38,5 +38,9 @@ done on this branch); S2 a standalone `mir-init` binary over that library
 only and its root is frozen against the Python reference; S3 guide
 (`docs/operations/mir-init.md`) and README pointer for the read-only command
 (done on this branch; the boundary sentences of the README are unchanged);
+S4 recognition of managed Kit copies by digest in `plan`
+(`native/handoff-packet/data/kit-digests.tsv`; a changed file under
+`templates/common-harness/` needs its new digest appended there, which a Cargo
+test checks; done on this branch);
 apply slices after the plan is checked on real repositories. No push, tag or release
 without the owner's order.

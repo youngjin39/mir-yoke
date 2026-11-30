@@ -45,7 +45,7 @@ fn empty() {
         0,
         EMPTY_TEXT,
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[],"managed":[]}"#,
             "\n"
         ),
     );
@@ -63,7 +63,7 @@ fn existing() {
         0,
         "case: existing\nroute: restructure\ngit: root\n",
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":[]}"#,
             "\n"
         ),
     );
@@ -89,7 +89,7 @@ fn adopted_with_two_channels() {
     let json = concat!(
         r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
         r#"{"channel":"capability-lock","marker":".mir/capability-lock.json","revision":"REVISION","relation":"same"},"#,
-        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}]}"#,
+        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}],"managed":[]}"#,
         "\n"
     )
     .replace("REVISION", REVISION);
@@ -111,7 +111,7 @@ fn blocked_missing() {
         3,
         MISSING_TEXT,
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"blocked","reason":"missing","git":"none","route":null,"channels":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"blocked","reason":"missing","git":"none","route":null,"channels":[],"managed":[]}"#,
             "\n"
         ),
     );
@@ -212,5 +212,39 @@ fn non_utf8_arguments() {
         2,
         "",
         USAGE,
+    );
+}
+
+#[test]
+fn adopted_with_two_managed_paths() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let target = tree.path().join("target");
+    fs::create_dir(target.join("harness")).unwrap();
+    fs::write(target.join("harness/project-agent-kit.json"), "{}").unwrap();
+    fs::write(target.join("harness/project-hooks.json"), "{}").unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../templates/common-harness/harness_a.toml"),
+        target.join("harness_a.toml"),
+    )
+    .unwrap();
+
+    check_plan(
+        &tree,
+        &["plan", "target"],
+        0,
+        concat!(
+            "case: adopted\nroute: update\ngit: root\n",
+            "channel: project-agent-kit harness/project-agent-kit.json - unknown\n",
+            "managed: harness/project-hooks.json changed\n",
+            "managed: harness_a.toml shipped\n",
+        ),
+        concat!(
+            r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
+            r#"{"channel":"project-agent-kit","marker":"harness/project-agent-kit.json","revision":null,"relation":"unknown"}],"managed":["#,
+            r#"{"path":"harness/project-hooks.json","state":"changed"},{"path":"harness_a.toml","state":"shipped"}]}"#,
+            "\n"
+        ),
     );
 }
