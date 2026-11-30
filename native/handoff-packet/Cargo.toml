@@ -79,3 +79,7 @@ path = "src/adoption_install.rs"
 [[bin]]
 name = "user-runtime-install"
 path = "src/user_runtime_install_main.rs"
+
+[[bin]]
+name = "mir-init"
+path = "src/mir_init.rs"

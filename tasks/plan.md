@@ -34,7 +34,7 @@ reads, and only a target that the caller names.
 
 Order: S1 classification library (`native/handoff-packet/src/init_plan.rs`,
 done on this branch); S2 a standalone `mir-init` binary over that library
-(`mir-init plan`), because the native `mir` console is published for Darwin
+(`mir-init plan`, done on this branch, not published), because the native `mir` console is published for Darwin
 only and its root is frozen against the Python reference; S3 guide and README;
 apply slices after the plan is checked on real repositories. No push, tag or release
 without the owner's order.

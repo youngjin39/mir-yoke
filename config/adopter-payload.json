@@ -2807,7 +2807,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/Cargo.toml",
-      "sha256": "5b562cfdb75e6e0eaab0aa4ed4da5b8457a2087a74f818c4c941f89e0356c6c2"
+      "sha256": "de4d87303bc6162bce9ac0e9d084774b2e3e37e860dd9257d48a0eadbd8ef3c3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3233,7 +3233,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
-      "sha256": "6572b39967f713a2898a5e1134578bdea1643509624d098b352eaa6ef9292b7c"
+      "sha256": "788add1911b78a9e918644cf83a63af9c220cd547a301b8496fee5bc40018726"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3720,6 +3720,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_front.rs",
       "sha256": "687912aa2bbd1d9a26eba400f4b6b94009fe426b641ac33e6904c24e2f752d64"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/mir_init.rs",
+      "sha256": "981d34e609f32703f8995927bdadd74636831a5f30c7ab67401cea843078fe84"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6400,6 +6406,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/mir_init.rs",
+      "sha256": "22a7190a9c5ec34ba1409543ca6c68bad27b937a7f5a3e21d7903a0c0d4f04af"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/native_hooks.rs",
       "sha256": "32ae92b88fdd243164325097c5da8aa350e5a411b50bad072812bf842417ee06"
     },
@@ -8519,7 +8531,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "fc0a682b87b3a4275f7de9ab45d7d6533f2c2dff9d4f64d6b2e3fc1fb3b0dc99"
+      "sha256": "aba434aeb99cfc44e3681359b338c5e57feb19180caeb2edcaf7e18fd9ef7593"
     },
     {
       "classification": "reference",

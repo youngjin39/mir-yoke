@@ -35,6 +35,35 @@ enum Outcome {
 }
 
 impl InitPlan {
+    pub fn is_blocked(&self) -> bool {
+        self.case == "blocked"
+    }
+
+    pub fn render_text(&self) -> String {
+        use std::fmt::Write;
+
+        let mut text = format!("case: {}\n", self.case);
+        if self.is_blocked() {
+            if let Some(reason) = self.reason {
+                let _ = writeln!(text, "reason: {reason}");
+            }
+        } else if let Some(route) = self.route {
+            let _ = writeln!(text, "route: {route}");
+        }
+        let _ = writeln!(text, "git: {}", self.git);
+        for channel in &self.channels {
+            let _ = writeln!(
+                text,
+                "channel: {} {} {} {}",
+                channel.channel,
+                channel.marker,
+                channel.revision.as_deref().unwrap_or("-"),
+                channel.relation
+            );
+        }
+        text
+    }
+
     fn new(outcome: Outcome, git: &'static str, channels: Vec<Channel>) -> Self {
         let (case, reason, route) = match outcome {
             Outcome::Empty => ("empty", None, Some("new-project")),

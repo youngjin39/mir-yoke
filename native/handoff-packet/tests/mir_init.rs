@@ -1,0 +1,216 @@
+use std::ffi::OsStr;
+use std::fs;
+use std::process::{Command, Output};
+use tempfile::TempDir;
+
+const USAGE: &str =
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n";
+const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
+const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+const EMPTY_TEXT: &str = "case: empty\nroute: new-project\ngit: root\n";
+const MISSING_TEXT: &str = "case: blocked\nreason: missing\ngit: none\n";
+
+fn run(tree: &TempDir, args: &[impl AsRef<OsStr>]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mir-init"))
+        .current_dir(tree.path())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn check(output: Output, code: i32, stdout: &str, stderr: &str) {
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    assert_eq!(output.stdout, stdout.as_bytes());
+    assert_eq!(output.stderr, stderr.as_bytes());
+}
+
+fn git_root(tree: &TempDir, target: &str) {
+    fs::create_dir_all(tree.path().join(target).join(".git")).unwrap();
+}
+
+fn check_plan(tree: &TempDir, args: &[&str], code: i32, text: &str, json: &str) {
+    let plain = run(tree, args);
+    let json_output = run(tree, &[args, &["--json"]].concat());
+    check(plain, code, text, "");
+    check(json_output, code, json, "");
+}
+
+#[test]
+fn empty() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    check_plan(
+        &tree,
+        &["plan", "target"],
+        0,
+        EMPTY_TEXT,
+        concat!(
+            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[]}"#,
+            "\n"
+        ),
+    );
+}
+
+#[test]
+fn existing() {
+    let tree = tempfile::tempdir().unwrap();
+    let target = "project \u{00e9}";
+    git_root(&tree, target);
+    fs::write(tree.path().join(target).join("README.md"), "project\n").unwrap();
+    check_plan(
+        &tree,
+        &["plan", target],
+        0,
+        "case: existing\nroute: restructure\ngit: root\n",
+        concat!(
+            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[]}"#,
+            "\n"
+        ),
+    );
+}
+
+#[test]
+fn adopted_with_two_channels() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let target = tree.path().join("target");
+    fs::create_dir(target.join(".mir")).unwrap();
+    fs::write(
+        target.join(".mir/capability-lock.json"),
+        format!(r#"{{"source":{{"commit":"{REVISION}"}}}}"#),
+    )
+    .unwrap();
+    fs::write(target.join("HARNESS.md"), "# Harness\n").unwrap();
+    let text = format!(
+        "case: adopted\nroute: update\ngit: root\n\
+         channel: capability-lock .mir/capability-lock.json {REVISION} same\n\
+         channel: starter HARNESS.md - unknown\n"
+    );
+    let json = concat!(
+        r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
+        r#"{"channel":"capability-lock","marker":".mir/capability-lock.json","revision":"REVISION","relation":"same"},"#,
+        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}]}"#,
+        "\n"
+    )
+    .replace("REVISION", REVISION);
+    check_plan(
+        &tree,
+        &["plan", "target", "--provider-revision", REVISION],
+        0,
+        &text,
+        &json,
+    );
+}
+
+#[test]
+fn blocked_missing() {
+    let tree = tempfile::tempdir().unwrap();
+    check_plan(
+        &tree,
+        &["plan", "missing"],
+        3,
+        MISSING_TEXT,
+        concat!(
+            r#"{"schema":"mir.init-plan@1","case":"blocked","reason":"missing","git":"none","route":null,"channels":[]}"#,
+            "\n"
+        ),
+    );
+}
+
+#[test]
+fn usage_errors() {
+    let tree = tempfile::tempdir().unwrap();
+    let short = &REVISION[..39];
+    let uppercase = REVISION.to_ascii_uppercase();
+    let cases: &[&[&str]] = &[
+        &[],
+        &["unknown"],
+        &["plan", "first", "second"],
+        &["plan", "--unknown"],
+        &["plan", "--provider-revision"],
+        &["plan", "--provider-revision", short],
+        &["plan", "--provider-revision", &uppercase],
+        &[
+            "plan",
+            "--provider-revision",
+            REVISION,
+            "--provider-revision",
+            REVISION,
+        ],
+        &["plan", "--json", "--json"],
+        &["--help", "plan"],
+        &["-h", "plan"],
+        &["--version", "plan"],
+    ];
+    for args in cases {
+        let output = run(&tree, args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        assert_eq!(output.stderr, USAGE.as_bytes(), "{args:?}");
+    }
+}
+
+#[test]
+fn help_and_version() {
+    let tree = tempfile::tempdir().unwrap();
+    check(run(&tree, &["--help"]), 0, USAGE, "");
+    check(run(&tree, &["-h"]), 0, USAGE, "");
+    check(run(&tree, &["--version"]), 0, "mir-init 0.1.0\n", "");
+}
+
+#[test]
+fn option_order() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let before = run(
+        &tree,
+        &[
+            "plan",
+            "--json",
+            "--provider-revision",
+            REVISION_64,
+            "target",
+        ],
+    );
+    let after = run(
+        &tree,
+        &[
+            "plan",
+            "target",
+            "--provider-revision",
+            REVISION_64,
+            "--json",
+        ],
+    );
+    assert!(!before.stdout.is_empty());
+    assert_eq!(before.status.code(), Some(0));
+    assert_eq!(after.status.code(), Some(0));
+    assert_eq!(before.stdout, after.stdout);
+    assert!(before.stderr.is_empty() && after.stderr.is_empty());
+}
+
+#[test]
+fn default_target_is_working_directory() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, ".");
+    check(run(&tree, &["plan"]), 0, EMPTY_TEXT, "");
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_arguments() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let tree = tempfile::tempdir().unwrap();
+    let plan = OsStr::new("plan");
+    let target = OsStr::from_bytes(b"target-\xff");
+    // A lossy conversion would resolve to an existing target.
+    git_root(&tree, "target-\u{fffd}");
+    check(run(&tree, &[plan, target]), 3, MISSING_TEXT, "");
+    check(
+        run(&tree, &[plan, OsStr::from_bytes(b"--\xff")]),
+        2,
+        "",
+        USAGE,
+    );
+}
