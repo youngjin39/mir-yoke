@@ -35,6 +35,8 @@ reads, and only a target that the caller names.
 Order: S1 classification library (`native/handoff-packet/src/init_plan.rs`,
 done on this branch); S2 a standalone `mir-init` binary over that library
 (`mir-init plan`, done on this branch, not published), because the native `mir` console is published for Darwin
-only and its root is frozen against the Python reference; S3 guide and README;
+only and its root is frozen against the Python reference; S3 guide
+(`docs/operations/mir-init.md`) and README pointer for the read-only command
+(done on this branch; the boundary sentences of the README are unchanged);
 apply slices after the plan is checked on real repositories. No push, tag or release
 without the owner's order.

@@ -229,6 +229,14 @@ Superseded ADR-82 composition files are preserved under
 Yoke publishes no active `yoke` composer. The remaining source, tools, examples, specifications,
 and history are reference or maintainer evidence without an adopter compatibility promise.
 
+## Find out which case a repository is in
+
+`mir-init plan <target>` reads one directory that you name and reports whether it is an empty
+target, a repository with content, or a repository that already carries a Mir Yoke adoption record,
+with each recorded revision. It writes nothing. The [`mir-init` guide](docs/operations/mir-init.md)
+lists the cases, the output and where to continue in each. In this revision the command is built
+from source; no artifact is published for it yet, and there is no command that applies a change.
+
 ## Improve an existing harness
 
 Use the [Harness Engineering Upgrade Guide](docs/operations/harness-engineering-upgrade.md) to

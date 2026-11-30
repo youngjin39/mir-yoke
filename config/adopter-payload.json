@@ -521,7 +521,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "248e86c37685b70f0c9dabc8f31383d3312610bbd2de3e74556b77e4603cb17b"
+      "sha256": "5fdb1342bb8466bde6799ff8a531e3e489d6ea13e3f62ff522657aa96bdddefb"
     },
     {
       "classification": "reference",
@@ -2298,6 +2298,12 @@
       "disposition": "remove",
       "path": "docs/operations/mir-executor-sync.md",
       "sha256": "3e3be3fd3fdff6b2fae2742538cba1568284dbd1a682ecd885e57119f6053039"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "docs/operations/mir-init.md",
+      "sha256": "819a8e71f75b6c977f6a643e65e826a886cc25769496e7c5f53d4b8966f04bf9"
     },
     {
       "classification": "reference",
@@ -8531,7 +8537,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "aba434aeb99cfc44e3681359b338c5e57feb19180caeb2edcaf7e18fd9ef7593"
+      "sha256": "80120d26546704c2ae36bfb0f842abe76508e7ddb151c97176e7d33c46f88e79"
     },
     {
       "classification": "reference",
@@ -9660,6 +9666,12 @@
       "disposition": "remove",
       "path": "tests/test_minimal_starter.py",
       "sha256": "0592248fed3785c99f0c43c7550fbe94ecd2768dfc1d7b75635d99e93212fcc6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_mir_init_guide.py",
+      "sha256": "49cd842b7702709767f94447c71a3fa49b5588b2e071cfe07780ea5370f98b8c"
     },
     {
       "classification": "template-maintainer-tool",
