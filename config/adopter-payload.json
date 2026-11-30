@@ -5213,7 +5213,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "12c4e1f1928f61188e43d73d49a7f8262c232e5225d971c4af6adcbe3f6707fd"
+      "sha256": "d47f8d01042935ab1af61eeb59d3a62218ef42134914c5886d8c73d809e5856f"
     },
     {
       "classification": "template-maintainer-tool",
