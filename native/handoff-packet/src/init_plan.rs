@@ -1,0 +1,187 @@
+use serde::Serialize;
+use serde_json::Value;
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::Path;
+
+const RECEIPT: &str = ".mir/bootstrap-receipt.json";
+const LOCK: &str = ".mir/capability-lock.json";
+const KIT: &str = "harness/project-agent-kit.json";
+const STARTER: &str = "HARNESS.md";
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct InitPlan {
+    schema: &'static str,
+    case: &'static str,
+    reason: Option<&'static str>,
+    git: &'static str,
+    route: Option<&'static str>,
+    channels: Vec<Channel>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+struct Channel {
+    channel: &'static str,
+    marker: &'static str,
+    revision: Option<String>,
+    relation: &'static str,
+}
+
+enum Outcome {
+    Empty,
+    Existing,
+    Adopted,
+    Blocked(&'static str),
+}
+
+impl InitPlan {
+    fn new(outcome: Outcome, git: &'static str, channels: Vec<Channel>) -> Self {
+        let (case, reason, route) = match outcome {
+            Outcome::Empty => ("empty", None, Some("new-project")),
+            Outcome::Existing => ("existing", None, Some("restructure")),
+            Outcome::Adopted => ("adopted", None, Some("update")),
+            Outcome::Blocked(reason) => ("blocked", Some(reason), None),
+        };
+        Self {
+            schema: "mir.init-plan@1",
+            case,
+            reason,
+            git,
+            route,
+            channels,
+        }
+    }
+}
+
+/// Classifies a target using its directory entries and local adoption markers.
+pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
+    let unreadable = || {
+        let git = git_state(target, target.join(".git").symlink_metadata().is_ok());
+        InitPlan::new(Outcome::Blocked("unreadable"), git, Vec::new())
+    };
+    match target.metadata() {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return InitPlan::new(Outcome::Blocked("not-a-directory"), "none", Vec::new()),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return InitPlan::new(Outcome::Blocked("missing"), "none", Vec::new());
+        }
+        Err(_) => return unreadable(),
+    };
+    let Ok((has_git, has_content)) = directory_entries(target) else {
+        return unreadable();
+    };
+    let git = git_state(target, has_git);
+    let mut channels = Vec::new();
+    for (marker, name, section, key) in [
+        (RECEIPT, "adoption-receipt", "source", "mir_yoke_commit"),
+        (LOCK, "capability-lock", "source", "commit"),
+        (KIT, "project-agent-kit", "provider", "revision"),
+    ] {
+        let mut channel = Channel {
+            channel: name,
+            marker,
+            revision: None,
+            relation: "unknown",
+        };
+        let object = match read_marker(&target.join(marker)) {
+            Ok(Some(object)) => object,
+            Ok(None) => continue,
+            Err(()) => {
+                return InitPlan::new(Outcome::Blocked("malformed-marker"), git, vec![channel]);
+            }
+        };
+        let mut revision = object.get(section).and_then(|section| section.get(key));
+        if marker == RECEIPT {
+            let mode = object.get("mode").and_then(Value::as_str);
+            let cli_revision = object.get("cli").and_then(|cli| cli.get("source_commit"));
+            if mode != Some("existing_repository_adoption")
+                && (cli_revision.is_some() || revision.is_none())
+            {
+                channel.channel = "greenfield-receipt";
+                revision = cli_revision;
+            }
+        }
+        if let Some(value) = revision {
+            let Some(revision) = value.as_str() else {
+                return InitPlan::new(Outcome::Blocked("malformed-marker"), git, vec![channel]);
+            };
+            channel.revision = Some(revision.to_owned());
+            channel.relation = match provider_revision {
+                Some(provider) if provider == revision => "same",
+                Some(_) => "different",
+                None => "unknown",
+            };
+        }
+        channels.push(channel);
+    }
+    if target
+        .join(STARTER)
+        .metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+    {
+        channels.push(Channel {
+            channel: "starter",
+            marker: STARTER,
+            revision: None,
+            relation: "unknown",
+        });
+    }
+    let outcome = if !channels.is_empty() {
+        Outcome::Adopted
+    } else if has_content {
+        Outcome::Existing
+    } else if git == "inside" {
+        Outcome::Blocked("empty-inside-work-tree")
+    } else {
+        Outcome::Empty
+    };
+    InitPlan::new(outcome, git, channels)
+}
+
+fn directory_entries(target: &Path) -> io::Result<(bool, bool)> {
+    let mut has_git = false;
+    let mut has_content = false;
+    for entry in target.read_dir()? {
+        if entry?.file_name() == ".git" {
+            has_git = true;
+        } else {
+            has_content = true;
+        }
+    }
+    Ok((has_git, has_content))
+}
+
+fn git_state(target: &Path, has_git: bool) -> &'static str {
+    if has_git {
+        return "root";
+    }
+    let resolved = target
+        .canonicalize()
+        .or_else(|_| std::path::absolute(target));
+    let target = resolved.as_deref().unwrap_or(target);
+    if target
+        .ancestors()
+        .skip(1)
+        .any(|ancestor| ancestor.join(".git").symlink_metadata().is_ok())
+    {
+        "inside"
+    } else {
+        "none"
+    }
+}
+
+fn read_marker(path: &Path) -> Result<Option<Value>, ()> {
+    if path
+        .symlink_metadata()
+        .is_err_and(|error| matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+    {
+        return Ok(None);
+    }
+    let contents = fs::read_to_string(path).map_err(|_| ())?;
+    let value: Value = serde_json::from_str(&contents).map_err(|_| ())?;
+    if value.is_object() {
+        Ok(Some(value))
+    } else {
+        Err(())
+    }
+}

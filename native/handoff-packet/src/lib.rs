@@ -57,6 +57,8 @@ pub mod executor_finalize;
 pub mod executor_hooks;
 #[forbid(unsafe_code)]
 pub mod executor_text;
+#[forbid(unsafe_code)]
+pub mod init_plan;
 pub(crate) mod python_decimal;
 #[forbid(unsafe_code)]
 pub mod python_json;

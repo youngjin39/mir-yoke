@@ -3232,8 +3232,14 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/src/init_plan.rs",
+      "sha256": "6572b39967f713a2898a5e1134578bdea1643509624d098b352eaa6ef9292b7c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "107655aed7a57c111d42b5f9169575175d85f180c5af09ba21fbcac4829f6bc3"
+      "sha256": "49f8b0d16fc369940a74ccbc73e556fd557c83f8723fd43d03cce9cee929fa92"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6064,6 +6070,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/init_plan.rs",
+      "sha256": "a8a889c6b788916e6d79a68ac5706ebdfa8d93f0551ca5ad3abce1b22d7b15eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/local_bridge_client.rs",
       "sha256": "4d4bf7fb413642c31b1600c050d17303f3ceed28773237a86f9d12b8eeeeba6d"
     },
@@ -8507,7 +8519,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "544595fe106e652ea5c5732ad88d4ad691224e480fede91fad00ae4b6fc74349"
+      "sha256": "fc0a682b87b3a4275f7de9ab45d7d6533f2c2dff9d4f64d6b2e3fc1fb3b0dc99"
     },
     {
       "classification": "reference",

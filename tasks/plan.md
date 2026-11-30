@@ -21,3 +21,20 @@ blocking.
 
 The previous cursor (release v0.14.4) is in `tasks/change_log.md` under
 "2026-11-30 - v0.14.5 release: superseded plan cursor (verbatim)".
+
+## Active task: `mir-init` for three cases (branch `feat/init-plan`, not released)
+
+Intent authority: the owner's order of 2026-11-30, given through the managing
+Mir Harness session (ADR-86), whose cursor and design record hold the full text.
+Scope: one Rust entry point that tells an empty target, a repository with
+content and a repository adopted at another revision apart, plans the work for
+each, and later applies it. The recorded boundaries that this touches (ADR-78,
+ADR-79, ADR-81, ADR-84) wait for the owner's answer; until then the command only
+reads, and only a target that the caller names.
+
+Order: S1 classification library (`native/handoff-packet/src/init_plan.rs`,
+done on this branch); S2 a standalone `mir-init` binary over that library
+(`mir-init plan`), because the native `mir` console is published for Darwin
+only and its root is frozen against the Python reference; S3 guide and README;
+apply slices after the plan is checked on real repositories. No push, tag or release
+without the owner's order.
