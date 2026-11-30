@@ -1,0 +1,1 @@
+{"schema_version": 3, "delivery": "plugin", "events": ["PreCompact", "PostCompact", "SessionStart:compact"]}

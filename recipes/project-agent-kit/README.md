@@ -64,9 +64,9 @@ Create only the foundation needed to make the future planning session reliable:
   paths and commands, and verification argv used by the observer;
 - the bounded common harness adapted from `templates/common-harness/`: `harness_a.toml`, the
   canonical handoff, a project-owned thin memory-sync wrapper, and `scripts/mir.sh` rendered with
-  the exact observed Mir Yoke revision; the canonical `harness/project-hooks.json`, its portable
-  renderer and Python launcher, and the project-owned PreCompact, PostCompact, and
-  SessionStart(source=compact) scripts; and
+  the exact observed Mir Yoke revision. In the first form, also copy the canonical
+  `harness/project-hooks.json`, its portable renderer and Python launcher, and the project-owned
+  PreCompact, PostCompact, and SessionStart(source=compact) scripts; and
 - the smallest toolchain manifest, lockfile, domain-neutral compile target, and smoke test needed
   for real lint, build, and test commands.
 
@@ -84,15 +84,16 @@ external provider revision and confines its home, caches, tools, Python installs
 files below ignored `.mir/runtime/`. Add `.mir/` to `.gitignore`; `.mir/memory.db` is a local index,
 never a tracked source of truth.
 
-Before the first commit, run the exact `common_harness.commands` in manifest order:
+Before the first commit in the first form, run the exact `common_harness.commands` in manifest order:
 `hook_render`, `hook_parity`, `memory_init`, `memory_sync`, `memory_doctor`, then `context_pull`.
-The hook renderer must produce both `.claude/settings.json` and `.codex/hooks.json` from the one
-canonical definition. Rendered commands must resolve the project root, including when the runtime
-starts a hook from a nested working directory or a path containing spaces. Doctor must report ready and the
-pull must use `intent.context_probe` to recover the full project purpose from the indexed
-`PROJECT.md`, `HARNESS.md`, `docs/`, and `tasks/` archive. Delete the
-database once, rerun those six commands, and prove the same ready state so the ignored database is
-rehydratable from tracked sources.
+In the first form, the hook renderer must produce both `.claude/settings.json` and
+`.codex/hooks.json` from the one canonical definition. Rendered commands must resolve the project
+root, including when the runtime starts a hook from a nested working directory or a
+path containing spaces.
+In both forms, Doctor must report ready and the pull must use `intent.context_probe` to recover
+the full project purpose from the indexed `PROJECT.md`, `HARNESS.md`, `docs/`, and `tasks/`
+archive. Delete the database once, rerun the same commands, and prove the same ready state so the
+ignored database is rehydratable from tracked sources.
 
 Do not create a development plan, API, UI, domain model, product feature, credential, deployment,
 remote, or release configuration. Every placeholder must be resolved before verification.
@@ -101,10 +102,10 @@ remote, or release configuration. Every placeholder must be resolved before veri
 
 Follow [`reviewer.md`](reviewer.md). Create one repository-unique code-review skill and one
 read-only reviewer agent. Keep Claude sources canonical, generate the Codex surfaces, and provide an
-idempotent reviewer parity check. Hook registrations are a separate dual-runtime generated surface:
-edit `harness/project-hooks.json`, run `hook_render`, and prove `hook_parity`; never hand-edit the
-generated hook JSON. Common Mir plugin skills remain optional host capabilities; do not copy or
-shadow their common slugs.
+idempotent reviewer parity check. In the first form, hook registrations are a separate dual-runtime
+generated surface: edit `harness/project-hooks.json`, run `hook_render`, and prove `hook_parity`;
+never hand-edit the generated hook JSON. Common Mir plugin skills remain optional host
+capabilities; do not copy or shadow their common slugs.
 
 ## Phase 4 — Verification and Git boundary
 
@@ -128,6 +129,25 @@ After the pre-Git `scripts/verify.sh` check passes:
 The commit must invoke the real pre-commit hook. Never bypass signing or hooks. A configured signing
 policy or missing author identity that prevents the commit is a visible blocker, not permission to
 weaken Git policy.
+
+## Central delivery (second form)
+
+Copy the [plugin declaration](central/harness/project-hooks.json) to `harness/project-hooks.json`
+and use `schema_version` 4 in `harness/project-agent-kit.json`. Retain `scripts/mir.sh` and its
+exact pinned revision, `harness_a.toml`, `scripts/memory-sync.sh`, the ignored local
+`.mir/memory.db`, `.githooks/pre-commit`, and the canonical handoff. Before the first commit,
+run the record's `memory_init`, `memory_sync`, `memory_doctor`, then `context_pull`.
+
+Omit the three compact scripts (`pre-compact.sh`, `post-compact.sh`, and `compact-resume.sh`),
+the two helpers (`invocation_log.sh` and `run-python.sh`), the renderer
+(`scripts/render-hook-configs.py`), and both generated hook files
+(`.claude/settings.json` and `.codex/hooks.json`).
+
+The account plugin `mir-lifecycle-hooks` serves `PreCompact`, `PostCompact`, and
+`SessionStart:compact` on a host whose `project-hooks capabilities` output contains
+`mir-project-hooks-plugin-v1`. Without that capability the three events do not run.
+Converting an existing project is the job of `mir-init apply`, which is not built.
+Release observation of this form is not built.
 
 ## Completion
 

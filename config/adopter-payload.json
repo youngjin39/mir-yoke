@@ -7415,13 +7415,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/README.md",
-      "sha256": "53dae7c91a0a39cb675807876c1c4cc07c5033d4b4a92d7b9083ac1a12a19f4d"
+      "sha256": "c3eec7aa56f9986ed20ca8bdc94a7bd5bdca0942157d18b52b2975a7b05d7e73"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "recipes/project-agent-kit/central/harness/project-hooks.json",
+      "sha256": "2b099e6fbba583197b88c836820f95c1ca8a24e4be1857c2e1766a12695f06dd"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/project-agent-kit.schema.json",
-      "sha256": "daea1fd73d664333c3b64463d1f64f1bf8c4be38b3b587f9483d6bd976b6f6ba"
+      "sha256": "a2d4b55d61f791d4bac8434867e3f76e3b15ea8897d450bb04957d2e76b74165"
     },
     {
       "classification": "reference",
@@ -7439,7 +7445,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/verification.md",
-      "sha256": "011d232589107a29c84a9cf921d2bbe26687331721b94cd7d255dcd2c6ebeb35"
+      "sha256": "ff4d33fae7937e0aea76cfce2f5027b42578fd27fd1be09534b3b5be5af7a6a6"
     },
     {
       "classification": "reference",
@@ -9869,7 +9875,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit.py",
-      "sha256": "2077fd71328779d8760b09695a41171c8471a415203df6c8867f9735826b1563"
+      "sha256": "5f8b0ee33a0567f2409bfc7924507c01a13879613150d8774310f3e82ad95f31"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_project_agent_kit_central.py",
+      "sha256": "bdd14835a2cda79f99862d03d8e02ff69fb1f013df62230881e4333c3c21b7e6"
     },
     {
       "classification": "template-maintainer-tool",

@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project_slug", "intent", "provider", "common_harness", "foundation", "generation", "commands"],
   "properties": {
-    "schema_version": {"const": 3},
+    "schema_version": {"enum": [3, 4]},
     "project_slug": {
       "type": "string",
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -40,10 +40,11 @@
       "additionalProperties": false,
       "required": ["paths", "commands"],
       "properties": {
+        "delivery": {"const": "plugin"},
         "paths": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["config", "database", "handoff", "mir_wrapper", "memory_sync_wrapper", "memory_sync_hook", "lifecycle_sources", "generated_hooks"],
+          "required": ["config", "database", "handoff", "mir_wrapper", "memory_sync_wrapper", "memory_sync_hook", "lifecycle_sources"],
           "properties": {
             "config": {"const": "harness_a.toml"},
             "database": {"const": ".mir/memory.db"},
@@ -51,17 +52,7 @@
             "mir_wrapper": {"const": "scripts/mir.sh"},
             "memory_sync_wrapper": {"const": "scripts/memory-sync.sh"},
             "memory_sync_hook": {"const": ".githooks/pre-commit"},
-            "lifecycle_sources": {
-              "const": [
-                "harness/project-hooks.json",
-                "scripts/render-hook-configs.py",
-                ".claude/hooks/_lib/invocation_log.sh",
-                ".claude/hooks/_lib/run-python.sh",
-                ".claude/hooks/pre-compact.sh",
-                ".claude/hooks/post-compact.sh",
-                ".claude/hooks/compact-resume.sh"
-              ]
-            },
+            "lifecycle_sources": true,
             "generated_hooks": {
               "const": [".claude/settings.json", ".codex/hooks.json"]
             }
@@ -70,7 +61,7 @@
         "commands": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["memory_init", "memory_sync", "memory_doctor", "context_pull", "hook_render", "hook_parity"],
+          "required": ["memory_init", "memory_sync", "memory_doctor", "context_pull"],
           "properties": {
             "memory_init": {"const": ["scripts/mir.sh", "migrate", "up", "--db", ".mir/memory.db"]},
             "memory_sync": {"const": ["scripts/memory-sync.sh"]},
@@ -171,6 +162,49 @@
         "lint": {"const": ["scripts/verify.sh", "lint"]},
         "build": {"const": ["scripts/verify.sh", "build"]},
         "test": {"const": ["scripts/verify.sh", "test"]}
+      }
+    }
+  },
+  "if": {"properties": {"schema_version": {"const": 3}}},
+  "then": {
+    "properties": {
+      "common_harness": {
+        "properties": {
+          "delivery": false,
+          "paths": {
+            "required": ["generated_hooks"],
+            "properties": {
+              "lifecycle_sources": {
+                "const": [
+                  "harness/project-hooks.json",
+                  "scripts/render-hook-configs.py",
+                  ".claude/hooks/_lib/invocation_log.sh",
+                  ".claude/hooks/_lib/run-python.sh",
+                  ".claude/hooks/pre-compact.sh",
+                  ".claude/hooks/post-compact.sh",
+                  ".claude/hooks/compact-resume.sh"
+                ]
+              }
+            }
+          },
+          "commands": {"required": ["hook_render", "hook_parity"]}
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "common_harness": {
+        "required": ["delivery"],
+        "properties": {
+          "paths": {
+            "properties": {
+              "lifecycle_sources": {"const": ["harness/project-hooks.json"]},
+              "generated_hooks": false
+            }
+          },
+          "commands": {"properties": {"hook_render": false, "hook_parity": false}}
+        }
       }
     }
   },

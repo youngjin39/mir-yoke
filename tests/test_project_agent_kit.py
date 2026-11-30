@@ -74,12 +74,14 @@ def test_should_require_the_bounded_common_harness_and_memory_commands() -> None
     verification = _read("recipes/project-agent-kit/verification.md")
     schema = json.loads(_read("recipes/project-agent-kit/project-agent-kit.schema.json"))
 
-    assert schema["properties"]["schema_version"] == {"const": 3}
+    first_form = schema["then"]["properties"]["common_harness"]["properties"]
+    assert schema["if"]["properties"]["schema_version"] == {"const": 3}
     assert "context_probe" in schema["properties"]["intent"]["required"]
     common = schema["properties"]["common_harness"]
     paths = common["properties"]["paths"]["properties"]
     commands = common["properties"]["commands"]["properties"]
-    assert {name: value["const"] for name, value in paths.items()} == {
+    first_form_paths = paths | first_form["paths"]["properties"]
+    assert {name: value["const"] for name, value in first_form_paths.items()} == {
         "config": "harness_a.toml",
         "database": ".mir/memory.db",
         "handoff": "tasks/handoffs/session-handoff-LATEST.md",
