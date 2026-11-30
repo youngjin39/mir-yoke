@@ -146,3 +146,4 @@ Mir Yoke decisions with the same numbers are different records.
 | [ADR-89](adr-89-dual-runtime-capability-management.md) | accepted | — |
 | [ADR-90](adr-90-role-plugins-and-common-hooks.md) | accepted | — |
 | [ADR-91](adr-91-stdio-mcp-package-admission.md) | accepted | — |
+| [ADR-92](adr-92-central-platform-account-delivery.md) | proposed | — |

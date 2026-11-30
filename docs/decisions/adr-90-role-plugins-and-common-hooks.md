@@ -628,3 +628,21 @@ Changed package bytes require review and fresh tree acknowledgement before deliv
 Rollback selects the prior source/version and validates its applicable acknowledgement;
 there is no automatic Python event fallback. Offline tests do not establish fresh
 Claude or Codex activation, and this amendment grants no consumer write authority.
+
+## Amendment: 2026-12-01 — project events for repositories that opt in (proposed with ADR-92)
+
+[The plugin's hook file](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) registers
+`PreCompact`, `PostCompact`, and `SessionStart` with the `compact` matcher. These three
+entries invoke `project-hooks plugin <event>`. When the plugin handler runs in a repository
+without a valid declaration for that event, it exits 0 with no output and no write.
+See [the native gate](../../native/handoff-packet/src/project_hooks.rs).
+
+The tracked `harness/project-hooks.json` declaration is the project's own act of opting in.
+For an opted-in repository, the compaction handlers write only that repository's handoff file
+and local telemetry after the write-path check. This narrows the 2026-10-22 amendments'
+requirement that persistent project state and writes belong to project-owned adapters for
+the three opted-in events. The four common events, their handlers and budgets, and the
+[required-observation list](../../config/capability-sources.json) remain unchanged.
+
+This amendment is proposed together with [ADR-92](adr-92-central-platform-account-delivery.md).
+It has neither been accepted nor released.

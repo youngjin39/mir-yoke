@@ -1319,7 +1319,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "fde4380608eb4409a5a1754955ec35a70b0e7db7fb8da2680323ff40891fad50"
+      "sha256": "1c17716844fecfcee583681bcf1d21e3ae74864b1f177dc603f5c2f48ee19cde"
     },
     {
       "classification": "historical",
@@ -1745,13 +1745,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "e215d501b34ee06b8730d0f81ca0ea4cd50448fa98f3a1ee7e4af918e701cad2"
+      "sha256": "871d1e52739edf5f3a64db0f1d03e9bca174b572c15fe2556633127e54c14bc8"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/adr-91-stdio-mcp-package-admission.md",
       "sha256": "9e06d1bb8c6c849e512fd6eb21b05ab1caead1c45b77a0a930cb0af794929d94"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
+      "sha256": "73479fe27e0342f250ce004625e31f95186997f33da4023fa04be4368c159b3b"
     },
     {
       "classification": "reference",
