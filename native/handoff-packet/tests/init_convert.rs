@@ -1,0 +1,522 @@
+#[path = "../src/digest.rs"]
+mod digest;
+
+use handoff_packet::init_plan::{Conversion, plan, plan_conversion};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+const KIT: &str = "harness/project-agent-kit.json";
+const DECLARATION: &str = "harness/project-hooks.json";
+const CENTRAL: &[u8] =
+    include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
+const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
+const COPIES: &[&str] = &[
+    "scripts/render-hook-configs.py",
+    ".claude/hooks/_lib/invocation_log.sh",
+    ".claude/hooks/_lib/run-python.sh",
+    ".claude/hooks/pre-compact.sh",
+    ".claude/hooks/post-compact.sh",
+    ".claude/hooks/compact-resume.sh",
+];
+const GENERATED: &[&str] = &[".claude/settings.json", ".codex/hooks.json"];
+const PRUNES: &[&str] = &[".claude/hooks/_lib", ".claude/hooks", ".codex", ".claude"];
+
+fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+fn copy_tree(source: &Path, target: &Path) {
+    fs::create_dir_all(target).unwrap();
+    for entry in source.read_dir().unwrap() {
+        let entry = entry.unwrap();
+        let path = target.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &path);
+        } else {
+            fs::copy(entry.path(), path).unwrap();
+        }
+    }
+}
+
+fn stock() -> (TempDir, PathBuf) {
+    let tree = tempfile::tempdir().unwrap();
+    let target = tree.path().join("target");
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    copy_tree(&crate_root.join("../../templates/common-harness"), &target);
+    copy_tree(&crate_root.join("tests/fixtures/kit-stock"), &target);
+    fs::create_dir(target.join(".git")).unwrap();
+    write(&target, KIT, FORM3);
+    write(&target, ".githooks/pre-commit", "#!/bin/sh\nexit 0\n");
+    write(&target, "scripts/verify.sh", "#!/bin/sh\nexit 0\n");
+    write(&target, "CLAUDE.md", "# Project\nSee hook_render.\n");
+    write(&target, "HARNESS.md", "# Harness\nSee hook_parity.\n");
+    (tree, target)
+}
+
+#[derive(Debug, PartialEq)]
+enum Entry {
+    Directory,
+    File(Vec<u8>),
+    Link(PathBuf),
+}
+
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, u32)> {
+    fn collect(path: &Path, entries: &mut BTreeMap<PathBuf, (Entry, u32)>) {
+        let metadata = fs::symlink_metadata(path).unwrap();
+        let entry = if metadata.is_symlink() {
+            Entry::Link(fs::read_link(path).unwrap())
+        } else if metadata.is_dir() {
+            for entry in path.read_dir().unwrap() {
+                collect(&entry.unwrap().path(), entries);
+            }
+            Entry::Directory
+        } else {
+            Entry::File(fs::read(path).unwrap())
+        };
+        #[cfg(unix)]
+        let mode = {
+            use std::os::unix::fs::MetadataExt;
+            metadata.mode()
+        };
+        #[cfg(not(unix))]
+        let mode = 0;
+        entries.insert(path.to_owned(), (entry, mode));
+    }
+    let mut entries = BTreeMap::new();
+    collect(root, &mut entries);
+    entries
+}
+
+fn inspect(tree: &TempDir, target: &Path) -> (Value, String) {
+    let before = snapshot(tree.path());
+    let library = plan(target, None);
+    let text = library.render_text();
+    let json_text = serde_json::to_string(&library).unwrap();
+    let result = serde_json::to_value(library).unwrap();
+    assert_eq!(
+        snapshot(tree.path()),
+        before,
+        "library plan changed the tree"
+    );
+    for (flag, expected) in [(None, text.clone()), (Some("--json"), json_text + "\n")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_mir-init"))
+            .arg("plan")
+            .arg(target)
+            .args(flag)
+            .output()
+            .unwrap();
+        assert_eq!(
+            snapshot(tree.path()),
+            before,
+            "binary plan changed the tree"
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+        assert!(output.stderr.is_empty());
+    }
+    (result, text)
+}
+
+fn operations(target: &Path) -> Vec<Value> {
+    let hashed =
+        |op, path, bytes: &[u8]| json!({"op": op, "path": path, "sha256": digest::sha256(bytes)});
+    [
+        hashed("write", KIT, FORM4),
+        hashed("write", DECLARATION, CENTRAL),
+    ]
+    .into_iter()
+    .chain(
+        COPIES
+            .iter()
+            .chain(GENERATED)
+            .map(|path| hashed("delete", path, &fs::read(target.join(path)).unwrap())),
+    )
+    .chain(
+        PRUNES
+            .iter()
+            .map(|path| json!({"op": "prune", "path": path})),
+    )
+    .collect()
+}
+
+fn library_conversion(tree: &TempDir, target: &Path) -> Conversion {
+    let before = snapshot(tree.path());
+    let conversion = plan_conversion(target).unwrap();
+    assert_eq!(snapshot(tree.path()), before);
+    conversion
+}
+
+fn execute(target: &Path, conversion: &Conversion, count: usize) {
+    for operation in conversion.operations.iter().take(count) {
+        let path = target.join(operation.path);
+        match operation.op {
+            "write" => fs::write(path, operation.bytes.as_ref().unwrap()).unwrap(),
+            "delete" => fs::remove_file(path).unwrap(),
+            "prune" => fs::remove_dir(path).unwrap(),
+            op => panic!("unexpected operation {op}"),
+        }
+    }
+}
+
+#[test]
+fn stock_operations_and_output() {
+    let (tree, target) = stock();
+    let (plan, text) = inspect(&tree, &target);
+    let conversion = library_conversion(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["operations"], json!(operations(&target)));
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(
+        plan["conversion"],
+        serde_json::to_value(&conversion).unwrap()
+    );
+    assert_eq!(conversion.operations[0].bytes.as_deref(), Some(FORM4));
+    assert_eq!(conversion.operations[1].bytes.as_deref(), Some(CENTRAL));
+    assert!(
+        conversion.operations[2..]
+            .iter()
+            .all(|op| op.bytes.is_none())
+    );
+
+    let raw = serde_json::to_string(&handoff_packet::init_plan::plan(&target, None)).unwrap();
+    assert!(raw.contains(r#"],"attention":[],"conversion":{"state":"convertible","operations":["#));
+    let operation_lines: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("operation: "))
+        .collect();
+    let expected_lines: Vec<_> = conversion
+        .operations
+        .iter()
+        .map(|operation| format!("operation: {} {}", operation.op, operation.path))
+        .collect();
+    assert_eq!(operation_lines, expected_lines);
+    assert!(text.contains("\nconversion: convertible\n"));
+    assert!(text.ends_with("note: reference CLAUDE.md:2\nnote: reference HARNESS.md:2\n"));
+}
+
+#[test]
+fn simulated_execution_leaves_the_project_converted() {
+    let (tree, target) = stock();
+    let conversion = library_conversion(&tree, &target);
+    let copy = tree.path().join("copy");
+    copy_tree(&target, &copy);
+    execute(&copy, &conversion, conversion.operations.len());
+    let (plan, _) = inspect(&tree, &copy);
+    assert_eq!(plan["conversion"]["state"], "converted");
+    assert_eq!(plan["conversion"]["operations"], json!([]));
+    assert_eq!(plan["attention"], json!([]));
+    assert!(
+        plan["managed"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"path": DECLARATION, "state": "central"}))
+    );
+}
+
+#[test]
+fn interrupted_conversion_lists_only_remaining_operations() {
+    let (tree, target) = stock();
+    let conversion = library_conversion(&tree, &target);
+    let expected = operations(&target);
+    execute(&target, &conversion, 2);
+    let (plan, text) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["operations"], json!(expected[2..]));
+    let mut attention = Vec::new();
+    for path in GENERATED {
+        for event in ["PreCompact", "PostCompact", "SessionStart"] {
+            attention.push(json!({"kind": "duplicate-delivery", "path": path, "event": event}));
+            assert!(text.contains(&format!("attention: duplicate-delivery {path} {event}\n")));
+        }
+    }
+    assert_eq!(plan["attention"], json!(attention));
+
+    for path in COPIES.iter().chain(GENERATED) {
+        fs::remove_file(target.join(path)).unwrap();
+    }
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["operations"], json!(expected[10..]));
+    assert_eq!(plan["attention"], json!([]));
+}
+
+#[test]
+fn prune_preserves_project_files_and_their_parents() {
+    for (protected, prunes) in [
+        (".claude/hooks/own.sh", &[PRUNES[0], PRUNES[2]][..]),
+        (".claude/skills/x/SKILL.md", &PRUNES[..3]),
+    ] {
+        let (tree, target) = stock();
+        write(&target, protected, "# Local\n");
+        let (plan, _) = inspect(&tree, &target);
+        let expected: Vec<_> = prunes
+            .iter()
+            .map(|path| json!({"op": "prune", "path": path}))
+            .collect();
+        assert_eq!(
+            plan["conversion"]["operations"].as_array().unwrap()[10..],
+            expected
+        );
+    }
+}
+
+fn assert_refused(tree: &TempDir, target: &Path, expected: &[Value]) -> String {
+    let (plan, text) = inspect(tree, target);
+    assert_eq!(plan["conversion"]["state"], "refused", "{target:?}");
+    assert_eq!(plan["conversion"]["refusals"], json!(expected));
+    assert_eq!(plan["conversion"]["operations"], json!([]));
+    text
+}
+
+fn changed(root: &Path, path: &str) {
+    let mut bytes = fs::read(root.join(path)).unwrap();
+    let last = bytes.last_mut().unwrap();
+    *last ^= 1;
+    write(root, path, bytes);
+}
+
+#[test]
+fn refuses_record_format_and_content() {
+    let source = std::str::from_utf8(FORM3).unwrap();
+    let four_spaces = source
+        .lines()
+        .map(|line| {
+            let spaces = line.len() - line.trim_start().len();
+            format!("{}{}\n", " ".repeat(spaces), line)
+        })
+        .collect::<String>();
+    for (bytes, detail) in [
+        (four_spaces, "format"),
+        (
+            source.replacen("\"run-python\"", "\"run-other\"", 1),
+            "content hook_render",
+        ),
+    ] {
+        let (tree, target) = stock();
+        write(&target, KIT, bytes);
+        let text = assert_refused(
+            &tree,
+            &target,
+            &[json!({"code": "record", "detail": detail})],
+        );
+        assert!(text.contains(&format!("refusal: record {detail}\n")));
+    }
+}
+
+#[test]
+fn refuses_each_changed_declaration_copy_and_rendering() {
+    for (paths, code) in [
+        (&[DECLARATION][..], "declaration-changed"),
+        (COPIES, "copy-changed"),
+        (GENERATED, "generated-changed"),
+    ] {
+        for path in paths {
+            let (tree, target) = stock();
+            changed(&target, path);
+            let refusal = if *path == DECLARATION {
+                json!({"code": code})
+            } else {
+                json!({"code": code, "path": path})
+            };
+            assert_refused(&tree, &target, &[refusal]);
+        }
+    }
+}
+
+#[test]
+fn refusals_are_aggregated_in_table_order() {
+    let (tree, target) = stock();
+    changed(&target, GENERATED[0]);
+    changed(&target, COPIES[0]);
+    assert_refused(
+        &tree,
+        &target,
+        &[
+            json!({"code": "copy-changed", "path": COPIES[0]}),
+            json!({"code": "generated-changed", "path": GENERATED[0]}),
+        ],
+    );
+}
+
+fn executable_reference(path: &str) {
+    let (tree, target) = stock();
+    write(
+        &target,
+        path,
+        "#!/bin/sh\ncall render-hook-configs\ncall hook_render\n",
+    );
+    let text = assert_refused(
+        &tree,
+        &target,
+        &[json!({
+            "code": "reference", "path": path, "detail": "2"
+        })],
+    );
+    assert!(text.contains(&format!("refusal: reference {path}:2\n")));
+}
+
+#[test]
+fn refuses_git_hook_reference() {
+    executable_reference(".githooks/pre-commit");
+}
+
+#[test]
+fn refuses_script_reference() {
+    executable_reference("scripts/verify.sh");
+}
+
+#[cfg(unix)]
+fn replace_with_link(tree: &TempDir, target: &Path, path: &str) {
+    use std::os::unix::fs::symlink;
+
+    let outside = tree.path().join("outside");
+    fs::rename(target.join(path), &outside).unwrap();
+    symlink(outside, target.join(path)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_linked_files_even_with_stock_bytes() {
+    for path in [KIT, DECLARATION, COPIES[0], GENERATED[0]] {
+        let (tree, target) = stock();
+        replace_with_link(&tree, &target, path);
+        assert_refused(&tree, &target, &[json!({"code": "linked", "path": path})]);
+        if [DECLARATION, COPIES[0]].contains(&path) {
+            let (plan, _) = inspect(&tree, &target);
+            // The existing managed inventory follows links. It is informational.
+            assert!(
+                plan["managed"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"path": path, "state": "shipped"}))
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_linked_directories_at_the_first_component() {
+    for path in ["harness", "scripts", ".claude/hooks"] {
+        let (tree, target) = stock();
+        replace_with_link(&tree, &target, path);
+        assert_refused(&tree, &target, &[json!({"code": "linked", "path": path})]);
+    }
+}
+
+#[test]
+fn prose_scan_reports_lines_depth_and_per_file_limit() {
+    let (tree, target) = stock();
+    write(
+        &target,
+        "docs/a/b.md",
+        "# Topic\n\nSee .codex/hooks.json.\n",
+    );
+    write(&target, "docs/a/b/c/deep.md", "hook_render\n");
+    write(
+        &target,
+        ".claude/skills/x/SKILL.md",
+        "# Skill\nhook_parity\n",
+    );
+    write(&target, ".agents/skills/x/y/SKILL.md", "hook_render\n");
+    write(&target, ".claude/agents/a.md", "hook_render\n");
+    write(&target, "notes.md", b"hook_render\n\xff");
+    write(
+        &target,
+        "many.md",
+        "hook_render and hook_parity\n".repeat(25),
+    );
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    let notes = plan["conversion"]["notes"].as_array().unwrap();
+    for (path, line) in [
+        ("CLAUDE.md", 2),
+        ("HARNESS.md", 2),
+        ("docs/a/b.md", 3),
+        (".claude/skills/x/SKILL.md", 2),
+        (".agents/skills/x/y/SKILL.md", 1),
+        (".claude/agents/a.md", 1),
+    ] {
+        assert!(notes.contains(&json!({"kind": "reference", "path": path, "line": line})));
+    }
+    let many: Vec<_> = notes
+        .iter()
+        .filter(|note| note["path"] == "many.md")
+        .collect();
+    assert_eq!(many.len(), 20);
+    assert_eq!(many[19]["line"], 20);
+    assert_eq!(notes.len(), 26);
+}
+
+#[test]
+fn detects_duplicate_delivery_without_a_kit_record() {
+    let tree = tempfile::tempdir().unwrap();
+    let target = tree.path().join("target");
+    write(&target, DECLARATION, CENTRAL);
+    write(
+        &target,
+        GENERATED[0],
+        r#"{"hooks":{"PreCompact":[],"SessionStart":[{"matcher":"startup"}]}}"#,
+    );
+    let (plan, text) = inspect(&tree, &target);
+    assert_eq!(plan["case"], "existing");
+    assert_eq!(plan["conversion"], Value::Null);
+    assert_eq!(
+        plan["attention"],
+        json!([
+            {"kind": "duplicate-delivery", "path": GENERATED[0], "event": "PreCompact"}
+        ])
+    );
+    assert!(text.ends_with("attention: duplicate-delivery .claude/settings.json PreCompact\n"));
+}
+
+#[test]
+fn refuses_oversize_and_wrong_type_conversion_paths() {
+    let (tree, target) = stock();
+    write(&target, COPIES[0], vec![b'x'; 1_048_577]);
+    fs::remove_file(target.join(GENERATED[0])).unwrap();
+    fs::create_dir(target.join(GENERATED[0])).unwrap();
+    assert_refused(
+        &tree,
+        &target,
+        &[
+            json!({"code": "too-large", "path": COPIES[0]}),
+            json!({"code": "linked", "path": GENERATED[0]}),
+        ],
+    );
+}
+
+#[test]
+fn reference_scan_reports_its_file_limit() {
+    let (tree, target) = stock();
+    for index in 0..2_000 {
+        write(&target, &format!("docs/{index:04}.md"), b"");
+    }
+    let (plan, text) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert!(
+        plan["conversion"]["notes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"kind": "scan-limit"}))
+    );
+    assert!(text.ends_with("note: scan-limit\n"));
+}
+
+#[test]
+fn library_conversion_respects_blocked_classification() {
+    let (tree, target) = stock();
+    write(&target, ".mir/bootstrap-receipt.json", "{");
+    let before = snapshot(tree.path());
+    assert!(plan(&target, None).is_blocked());
+    assert!(plan_conversion(&target).is_none());
+    assert_eq!(snapshot(tree.path()), before);
+}

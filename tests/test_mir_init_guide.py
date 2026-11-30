@@ -50,3 +50,23 @@ def test_guide_and_readme_carry_the_usage_line() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme
     assert "mir-init plan <target>" in readme
+
+
+def test_guide_names_conversion_states_and_refusals() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert "## Conversion to the central form" in guide
+    for name in (
+        "refused",
+        "convertible",
+        "converted",
+        "linked",
+        "too-large",
+        "unreadable",
+        "record",
+        "declaration-changed",
+        "copy-changed",
+        "generated-changed",
+        "reference",
+        "scan-limit",
+    ):
+        assert f"`{name}`" in guide, name

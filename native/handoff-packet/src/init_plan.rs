@@ -5,11 +5,14 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+mod convert;
 mod kit_record;
+use convert::{CENTRAL, GENERATED, read_bounded, read_file};
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
+const DECLARATION: &str = "harness/project-hooks.json";
 const KIT: &str = "harness/project-agent-kit.json";
 const STARTER: &str = "HARNESS.md";
 
@@ -22,6 +25,51 @@ pub struct InitPlan {
     route: Option<&'static str>,
     channels: Vec<Channel>,
     managed: Vec<ManagedCopy>,
+    attention: Vec<Attention>,
+    conversion: Option<Conversion>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Conversion {
+    pub state: &'static str,
+    pub operations: Vec<ConversionOperation>,
+    pub refusals: Vec<Refusal>,
+    pub notes: Vec<ConversionNote>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ConversionOperation {
+    pub op: &'static str,
+    pub path: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(skip)]
+    pub bytes: Option<Vec<u8>>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Refusal {
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ConversionNote {
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct Attention {
+    kind: &'static str,
+    path: &'static str,
+    event: &'static str,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -75,6 +123,41 @@ impl InitPlan {
         for copy in &self.managed {
             let _ = writeln!(text, "managed: {} {}", copy.path, copy.state);
         }
+        for attention in &self.attention {
+            let _ = writeln!(
+                text,
+                "attention: {} {} {}",
+                attention.kind, attention.path, attention.event
+            );
+        }
+        if let Some(conversion) = &self.conversion {
+            let _ = writeln!(text, "conversion: {}", conversion.state);
+            for operation in &conversion.operations {
+                let _ = writeln!(text, "operation: {} {}", operation.op, operation.path);
+            }
+            for refusal in &conversion.refusals {
+                let _ = write!(text, "refusal: {}", refusal.code);
+                if let Some(path) = &refusal.path {
+                    let _ = write!(text, " {path}");
+                }
+                if let Some(detail) = &refusal.detail {
+                    let separator = if refusal.code == "reference" {
+                        ":"
+                    } else {
+                        " "
+                    };
+                    let _ = write!(text, "{separator}{detail}");
+                }
+                text.push('\n');
+            }
+            for note in &conversion.notes {
+                let _ = write!(text, "note: {}", note.kind);
+                if let (Some(path), Some(line)) = (&note.path, note.line) {
+                    let _ = write!(text, " {path}:{line}");
+                }
+                text.push('\n');
+            }
+        }
         text
     }
 
@@ -93,8 +176,15 @@ impl InitPlan {
             route,
             channels,
             managed: Vec::new(),
+            attention: Vec::new(),
+            conversion: None,
         }
     }
+}
+
+/// Returns the same conversion and write payloads as the target's plan.
+pub fn plan_conversion(target: &Path) -> Option<Conversion> {
+    plan(target, None).conversion
 }
 
 /// Classifies a target and identifies copies of shipped Kit files.
@@ -193,13 +283,13 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     } else {
         Outcome::Empty
     };
-    let managed = if matches!(outcome, Outcome::Existing | Outcome::Adopted) {
-        managed_copies(target)
-    } else {
-        Vec::new()
-    };
+    let has_project = matches!(outcome, Outcome::Existing | Outcome::Adopted);
     let mut plan = InitPlan::new(outcome, git, channels);
-    plan.managed = managed;
+    if has_project {
+        plan.managed = managed_copies(target);
+        plan.attention = duplicate_delivery(target);
+        plan.conversion = convert::convert(target, read_file(target, Path::new(KIT)));
+    }
     plan
 }
 
@@ -217,24 +307,72 @@ fn managed_copies(target: &Path) -> Vec<ManagedCopy> {
                     path.push(part);
                     path
                 });
-            managed_state(&resolved, &digests).map(|state| ManagedCopy { path, state })
+            managed_state(path, &resolved, &digests).map(|state| ManagedCopy { path, state })
         })
         .collect()
 }
 
-fn managed_state(path: &Path, digests: &[&str]) -> Option<&'static str> {
-    match path.metadata() {
+fn managed_state(path: &str, resolved: &Path, digests: &[&str]) -> Option<&'static str> {
+    match resolved.metadata() {
         Ok(metadata) if metadata.is_file() => {
-            let shipped = fs::read(path)
-                .map(|bytes| crate::digest::sha256(&bytes))
-                .is_ok_and(|digest| digests.contains(&digest.as_str()));
-            Some(if shipped { "shipped" } else { "changed" })
+            let state = match read_bounded(resolved, metadata.len()) {
+                Ok(Some(bytes)) if path == DECLARATION && bytes == CENTRAL => "central",
+                Ok(Some(bytes)) if digests.contains(&crate::digest::sha256(&bytes).as_str()) => {
+                    "shipped"
+                }
+                _ => "changed",
+            };
+            Some(state)
         }
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             None
         }
         _ => Some("changed"),
     }
+}
+
+fn duplicate_delivery(root: &Path) -> Vec<Attention> {
+    let mut attention = Vec::new();
+    if !read_file(root, Path::new(DECLARATION)).is_ok_and(|bytes| bytes.as_deref() == Some(CENTRAL))
+    {
+        return attention;
+    }
+    for &path in GENERATED {
+        let Ok(Some(bytes)) = read_file(root, Path::new(path)) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+            continue;
+        };
+        let Some(hooks) = value.get("hooks").and_then(Value::as_object) else {
+            continue;
+        };
+        let compact_start = hooks
+            .get("SessionStart")
+            .and_then(Value::as_array)
+            .is_some_and(|groups| {
+                groups.iter().any(|group| {
+                    group
+                        .get("matcher")
+                        .and_then(Value::as_str)
+                        .is_some_and(|matcher| matcher.contains("compact"))
+                })
+            });
+        for (event, present) in [
+            ("PreCompact", hooks.contains_key("PreCompact")),
+            ("PostCompact", hooks.contains_key("PostCompact")),
+            ("SessionStart", compact_start),
+        ] {
+            if present {
+                attention.push(Attention {
+                    kind: "duplicate-delivery",
+                    path,
+                    event,
+                });
+            }
+        }
+    }
+    attention
 }
 
 fn directory_entries(target: &Path) -> io::Result<(bool, bool)> {

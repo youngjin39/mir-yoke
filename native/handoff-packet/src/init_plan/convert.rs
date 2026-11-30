@@ -1,0 +1,354 @@
+use super::kit_record::{RecordRefusal, rewrite_to_central};
+use super::{
+    Conversion, ConversionNote, ConversionOperation, DECLARATION, KIT, KIT_DIGESTS, Refusal,
+};
+use crate::digest::sha256;
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+pub(super) const CENTRAL: &[u8] =
+    include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const RENDERINGS: &str = include_str!("../../data/kit-renderings.tsv");
+const MAX_BYTES: u64 = 1_048_576;
+const MAX_FILES: usize = 2_000;
+const COPIES: &[&str] = &[
+    "scripts/render-hook-configs.py",
+    ".claude/hooks/_lib/invocation_log.sh",
+    ".claude/hooks/_lib/run-python.sh",
+    ".claude/hooks/pre-compact.sh",
+    ".claude/hooks/post-compact.sh",
+    ".claude/hooks/compact-resume.sh",
+];
+pub(super) const GENERATED: &[&str] = &[".claude/settings.json", ".codex/hooks.json"];
+const PRUNES: &[&str] = &[".claude/hooks/_lib", ".claude/hooks", ".codex", ".claude"];
+
+impl Refusal {
+    fn at(code: &'static str, path: &Path) -> Self {
+        Self {
+            code,
+            path: Some(display_path(path)),
+            detail: None,
+        }
+    }
+}
+
+type Checked<T> = Result<Option<T>, Refusal>;
+
+pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversion> {
+    if matches!(record, Ok(None)) {
+        return None;
+    }
+    let mut result = Conversion {
+        state: "convertible",
+        operations: Vec::new(),
+        refusals: Vec::new(),
+        notes: Vec::new(),
+    };
+    if let Some(bytes) = result.checked(record) {
+        match rewrite_to_central(&bytes) {
+            Ok(bytes) => result.add_write(KIT, bytes),
+            Err(reason) => {
+                if let Some(detail) = record_detail(reason) {
+                    result.refusals.push(Refusal {
+                        code: "record",
+                        path: None,
+                        detail: Some(detail),
+                    });
+                }
+            }
+        }
+    }
+    match read_file(root, Path::new(DECLARATION)) {
+        Ok(Some(bytes)) if bytes == CENTRAL => {}
+        Ok(Some(bytes)) if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => {
+            result.refusals.push(Refusal {
+                code: "declaration-changed",
+                path: None,
+                detail: None,
+            });
+        }
+        Ok(_) => result.add_write(DECLARATION, CENTRAL.to_vec()),
+        Err(refusal) => result.refuse(refusal),
+    }
+    for (paths, index, code) in [
+        (COPIES, KIT_DIGESTS, "copy-changed"),
+        (GENERATED, RENDERINGS, "generated-changed"),
+    ] {
+        for &path in paths {
+            if let Some(bytes) = result.checked(read_file(root, Path::new(path))) {
+                let digest = sha256(&bytes);
+                if indexed(index, path, &digest) {
+                    result.add_operation("delete", path, Some(digest), None);
+                } else {
+                    result.refusals.push(Refusal::at(code, Path::new(path)));
+                }
+            }
+        }
+    }
+    for &path in PRUNES {
+        if let Some(entries) = result.checked(directory(root, Path::new(path)))
+            && entries.iter().all(|entry| {
+                result
+                    .operations
+                    .iter()
+                    .any(|operation| operation.op != "write" && entry == Path::new(operation.path))
+            })
+        {
+            result.add_operation("prune", path, None, None);
+        }
+    }
+    scan_references(root, &mut result);
+    if !result.refusals.is_empty() {
+        result.state = "refused";
+        result.operations.clear();
+    } else if result.operations.is_empty() {
+        result.state = "converted";
+    }
+    Some(result)
+}
+
+fn record_detail(reason: RecordRefusal) -> Option<String> {
+    Some(match reason {
+        RecordRefusal::Size => "size".into(),
+        RecordRefusal::Utf8 => "utf8".into(),
+        RecordRefusal::Json => "json".into(),
+        RecordRefusal::DuplicateKey(scope) => format!("duplicate-key {scope}"),
+        RecordRefusal::Format => "format".into(),
+        RecordRefusal::Content(member) => format!("content {member}"),
+        RecordRefusal::Version => "version".into(),
+        RecordRefusal::AlreadyCentral => return None,
+    })
+}
+
+impl Conversion {
+    fn refuse(&mut self, refusal: Refusal) {
+        if !self.refusals.contains(&refusal) {
+            self.refusals.push(refusal);
+        }
+    }
+
+    fn checked<T>(&mut self, result: Checked<T>) -> Option<T> {
+        result.unwrap_or_else(|refusal| {
+            self.refuse(refusal);
+            None
+        })
+    }
+
+    fn add_write(&mut self, path: &'static str, bytes: Vec<u8>) {
+        self.add_operation("write", path, Some(sha256(&bytes)), Some(bytes));
+    }
+
+    fn add_operation(
+        &mut self,
+        op: &'static str,
+        path: &'static str,
+        sha256: Option<String>,
+        bytes: Option<Vec<u8>>,
+    ) {
+        self.operations.push(ConversionOperation {
+            op,
+            path,
+            sha256,
+            bytes,
+        });
+    }
+}
+
+fn indexed(index: &str, path: &str, digest: &str) -> bool {
+    index
+        .lines()
+        .any(|line| line.split_once('\t') == Some((path, digest)))
+}
+
+fn display_path(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        return ".".into();
+    }
+    path.iter()
+        .map(|component| {
+            component
+                .to_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| component.as_encoded_bytes().escape_ascii().to_string())
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn check_path(root: &Path, path: &Path, directory: bool) -> Checked<fs::Metadata> {
+    // Strip trailing separators or dots before checking the target root itself.
+    let mut resolved: PathBuf = root.components().collect();
+    let mut relative = PathBuf::new();
+    let mut components = path.components().peekable();
+    loop {
+        let want_dir = directory || components.peek().is_some();
+        let metadata = match fs::symlink_metadata(&resolved) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Refusal::at("unreadable", &relative)),
+        };
+        let file_type = metadata.file_type();
+        let expected_type = if want_dir {
+            file_type.is_dir()
+        } else {
+            file_type.is_file()
+        };
+        if file_type.is_symlink() || !expected_type {
+            return Err(Refusal::at("linked", &relative));
+        }
+        let Some(component) = components.next() else {
+            return Ok(Some(metadata));
+        };
+        relative.push(component);
+        resolved.push(component);
+    }
+}
+
+pub(super) fn read_file(root: &Path, path: &Path) -> Checked<Vec<u8>> {
+    let Some(metadata) = check_path(root, path, false)? else {
+        return Ok(None);
+    };
+    let bytes = read_bounded(&root.join(path), metadata.len())
+        .map_err(|_| Refusal::at("unreadable", path))?
+        .ok_or_else(|| Refusal::at("too-large", path))?;
+    Ok(Some(bytes))
+}
+
+pub(super) fn read_bounded(path: &Path, size: u64) -> io::Result<Option<Vec<u8>>> {
+    if size > MAX_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_BYTES).then_some(bytes))
+}
+
+fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
+    if check_path(root, path, true)?.is_none() {
+        return Ok(None);
+    }
+    let mut entries = root
+        .join(path)
+        .read_dir()
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| path.join(entry.file_name())))
+                .collect::<io::Result<Vec<_>>>()
+        })
+        .map_err(|_| Refusal::at("unreadable", path))?;
+    entries.sort();
+    Ok(Some(entries))
+}
+
+fn scan_references(root: &Path, result: &mut Conversion) {
+    let mut scan = ReferenceScan {
+        root,
+        result,
+        opened: 0,
+    };
+    for (path, depth, names) in [
+        (".githooks", 0, "executable"),
+        ("scripts", 0, "executable"),
+        ("", 0, "markdown"),
+        ("docs", 2, "markdown"),
+        (".claude/skills", 2, "skill"),
+        (".agents/skills", 2, "skill"),
+        (".claude/agents", 0, "markdown"),
+    ] {
+        scan.visit(Path::new(path), depth, names);
+    }
+    if scan.opened == MAX_FILES {
+        scan.result.notes.push(ConversionNote {
+            kind: "scan-limit",
+            path: None,
+            line: None,
+        });
+    }
+}
+
+struct ReferenceScan<'a> {
+    root: &'a Path,
+    result: &'a mut Conversion,
+    opened: usize,
+}
+
+impl ReferenceScan<'_> {
+    fn visit(&mut self, dir: &Path, depth: usize, names: &str) {
+        if self.opened == MAX_FILES {
+            return;
+        }
+        let executable = names == "executable";
+        let entries = match directory(self.root, dir) {
+            Ok(Some(entries)) => entries,
+            Err(refusal) if executable && refusal.code == "unreadable" => {
+                self.result.refuse(refusal);
+                return;
+            }
+            _ => return,
+        };
+        for path in entries {
+            if self.opened == MAX_FILES {
+                break;
+            }
+            match fs::symlink_metadata(self.root.join(&path)) {
+                Ok(metadata) if metadata.is_dir() && depth > 0 => {
+                    self.visit(&path, depth - 1, names)
+                }
+                Ok(metadata)
+                    if metadata.is_file()
+                        && metadata.len() <= MAX_BYTES
+                        && match names {
+                            "executable" => path != Path::new(COPIES[0]),
+                            "skill" => path.file_name().is_some_and(|name| name == "SKILL.md"),
+                            _ => path.extension().is_some_and(|extension| extension == "md"),
+                        } =>
+                {
+                    self.read(&path, executable)
+                }
+                Err(_) if executable => self.result.refuse(Refusal::at("unreadable", &path)),
+                _ => {}
+            }
+        }
+    }
+
+    fn read(&mut self, path: &Path, executable: bool) {
+        self.opened += 1;
+        let bytes = match read_file(self.root, path) {
+            Ok(Some(bytes)) => bytes,
+            Err(refusal) if executable && refusal.code == "unreadable" => {
+                self.result.refuse(refusal);
+                return;
+            }
+            _ => return,
+        };
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            return;
+        };
+        let matches = text.lines().enumerate().filter_map(|(index, line)| {
+            ["render-hook-configs", "hook_render", "hook_parity"]
+                .into_iter()
+                .chain(COPIES[1..].iter().copied())
+                .chain(GENERATED.iter().copied())
+                .any(|needle| line.contains(needle))
+                .then_some(index + 1)
+        });
+        for line in matches.take(if executable { 1 } else { 20 }) {
+            if executable {
+                self.result.refusals.push(Refusal {
+                    code: "reference",
+                    path: Some(display_path(path)),
+                    detail: Some(line.to_string()),
+                });
+            } else {
+                self.result.notes.push(ConversionNote {
+                    kind: "reference",
+                    path: Some(display_path(path)),
+                    line: Some(line),
+                });
+            }
+        }
+    }
+}

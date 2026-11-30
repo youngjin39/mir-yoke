@@ -1,5 +1,4 @@
 // The planner will call this private module when it gains a Kit rewrite operation.
-#![allow(dead_code, reason = "the planner integration is a separate slice")]
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;

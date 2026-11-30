@@ -59,6 +59,7 @@ The index covers the files in the Project Agent Kit template directory
 [`templates/common-harness/`](../../templates/common-harness/) and includes a digest for every
 version of their contents that Mir Yoke shipped.
 
+- `central` means `harness/project-hooks.json` matches the central declaration byte for byte.
 - `shipped` means the target file matches a shipped version byte for byte.
 - `changed` means the path contains different bytes, a directory or another non-regular file,
   or a file the planner cannot read. A checkout with converted line endings reads as `changed`
@@ -66,6 +67,51 @@ version of their contents that Mir Yoke shipped.
 
 The planner lists one entry per present path in ascending path order. Missing paths are omitted.
 The list is empty for `empty` and `blocked` targets. The planner writes nothing to the target.
+
+## Conversion to the central form
+
+For an `existing` or `adopted` target with a Project Agent Kit record at
+`harness/project-agent-kit.json`, the planner computes the exact ordered list of file operations
+a later `apply` would execute. The `apply` command does not exist yet.
+
+- `convertible` means the list has operations ready to apply.
+- `converted` means no operations remain.
+- `refused` means the planner found at least one refusal. It reports all refusals and returns an
+  empty operations list. The classification and its exit code still describe the target case.
+
+The planner lists the following operations in execution order. It uses raw bytes for every
+comparison and digest.
+
+| Operation | What it would do |
+|---|---|
+| `write` | Rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing. The digest covers the new bytes. |
+| `delete` | Remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
+| `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
+
+| Refusal code | Meaning |
+|---|---|
+| `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
+| `declaration-changed` | The declaration matches neither a shipped version nor the central asset. |
+| `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
+| `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
+| `linked` | The indicated component is the first link or wrong file type on an operation path. |
+| `too-large` | An operation path contains more than 1,048,576 bytes. |
+| `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
+| `reference` | A regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. The first matching line is reported. The renderer itself is excluded. |
+
+A prose `reference` note records a matching line in root Markdown, Markdown within two
+subdirectories of `docs/`, `SKILL.md` within two subdirectories of `.claude/skills/` or
+`.agents/skills/`, or Markdown directly in `.claude/agents/`. It lists up to 20 lines per file.
+Notes leave the operation list eligible to run. The search matches literal strings in these
+locations and skips links, oversized files and files that are not UTF-8. It does not resolve
+indirect references or cover files outside these locations. The `scan-limit` note marks the
+2,000-file search limit.
+
+A converted project runs compaction hooks only on a host whose `project-hooks capabilities` output
+contains `mir-project-hooks-plugin-v1`. When the central declaration and a local registration are
+both present, the planner reports a `duplicate-delivery` attention entry for each affected local
+file and event. It checks for `PreCompact`, `PostCompact` and a `SessionStart` matcher containing
+`compact` in the `hooks` object of `.claude/settings.json` or `.codex/hooks.json`.
 
 ## Output
 
@@ -76,14 +122,27 @@ case: adopted
 route: update
 git: root
 channel: adoption-manifest config/bootstrap-adoption.json <revision> different
+channel: project-agent-kit harness/project-agent-kit.json <revision> same
 channel: starter HARNESS.md - unknown
+managed: harness/project-hooks.json central
 managed: harness_a.toml shipped
+attention: duplicate-delivery .claude/settings.json PreCompact
+conversion: refused
+refusal: generated-changed .claude/settings.json
+note: reference HARNESS.md:12
 ```
 
 `--json` prints one object with the keys `schema` (`mir.init-plan@1`), `case`, `reason`, `git`,
-`route`, `channels` and `managed`. Each channel has `channel`, `marker`, `revision` and
-`relation`. The `managed` array is always present and contains objects with `path` and `state`
-keys, for example `{"path":"harness_a.toml","state":"shipped"}`.
+`route`, `channels`, `managed`, `attention` and `conversion`. Each channel has `channel`, `marker`,
+`revision` and `relation`. The `managed` array is always present and contains objects with `path` and `state`
+keys, for example `{"path":"harness_a.toml","state":"shipped"}`. The `attention` array
+is always present and its entries have `kind`, `path` and `event`. The `conversion` key is
+`null` outside eligible Kit targets. Otherwise it contains `state`, `operations`, `refusals` and
+`notes`. An operation has `op`, `path` and, where applicable, `sha256`. Refusals have `code` and
+can have `path` and `detail`. Notes have `kind` and, for references, `path` and `line`.
+The text output prints `operation: <op> <path>` and `refusal: <code> <path> <detail>` lines
+with inapplicable fields omitted. References print as `refusal: reference <path>:<line>` or
+`note: reference <path>:<line>`. Write payloads are available through the library.
 
 `git` is `root` when the target has a `.git` entry, `inside` when only an ancestor has one, and
 `none` otherwise.
@@ -104,8 +163,12 @@ keys, for example `{"path":"harness_a.toml","state":"shipped"}`.
 
 ## What it reads
 
-The entries of the target directory, the marker files named above, and whether a `.git` entry
-exists in the target and its ancestors. For `existing` and `adopted` targets, it also reads the
-files named in the embedded Kit digest index. Symbolic links are followed. Nothing else is read, and
-the result says which adoption records and managed copies a checkout carries, not which hooks or
-binaries it runs.
+The planner lists the target directory, checks for Git entries in the target and its ancestors,
+and reads the marker files named above, following symbolic links. For `existing` and `adopted`
+targets it also reads the paths in the embedded Kit digest index. That informational inventory
+follows symbolic links and reads up to 1,048,576 bytes per file.
+For the conversion the Kit record is read a second time. That read, the conversion paths and the
+duplicate-delivery candidates are checked from the target root with no-follow metadata checks and
+a 1,048,576-byte limit per file, so a linked Kit record is classified and then refused as `linked`. Conversion also lists
+candidate prune directories and scans the reference locations described above. It starts no
+process and writes no files.

@@ -45,7 +45,7 @@ fn empty() {
         0,
         EMPTY_TEXT,
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[],"managed":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[],"managed":[],"attention":[],"conversion":null}"#,
             "\n"
         ),
     );
@@ -63,7 +63,7 @@ fn existing() {
         0,
         "case: existing\nroute: restructure\ngit: root\n",
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":[],"attention":[],"conversion":null}"#,
             "\n"
         ),
     );
@@ -89,7 +89,7 @@ fn adopted_with_two_channels() {
     let json = concat!(
         r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
         r#"{"channel":"capability-lock","marker":".mir/capability-lock.json","revision":"REVISION","relation":"same"},"#,
-        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}],"managed":[]}"#,
+        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}],"managed":[],"attention":[],"conversion":null}"#,
         "\n"
     )
     .replace("REVISION", REVISION);
@@ -111,7 +111,7 @@ fn blocked_missing() {
         3,
         MISSING_TEXT,
         concat!(
-            r#"{"schema":"mir.init-plan@1","case":"blocked","reason":"missing","git":"none","route":null,"channels":[],"managed":[]}"#,
+            r#"{"schema":"mir.init-plan@1","case":"blocked","reason":"missing","git":"none","route":null,"channels":[],"managed":[],"attention":[],"conversion":null}"#,
             "\n"
         ),
     );
@@ -239,11 +239,14 @@ fn adopted_with_two_managed_paths() {
             "channel: project-agent-kit harness/project-agent-kit.json - unknown\n",
             "managed: harness/project-hooks.json changed\n",
             "managed: harness_a.toml shipped\n",
+            "conversion: refused\n",
+            "refusal: record format\n",
+            "refusal: declaration-changed\n",
         ),
         concat!(
             r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
             r#"{"channel":"project-agent-kit","marker":"harness/project-agent-kit.json","revision":null,"relation":"unknown"}],"managed":["#,
-            r#"{"path":"harness/project-hooks.json","state":"changed"},{"path":"harness_a.toml","state":"shipped"}]}"#,
+            r#"{"path":"harness/project-hooks.json","state":"changed"},{"path":"harness_a.toml","state":"shipped"}],"attention":[],"conversion":{"state":"refused","operations":[],"refusals":[{"code":"record","detail":"format"},{"code":"declaration-changed"}],"notes":[]}}"#,
             "\n"
         ),
     );
