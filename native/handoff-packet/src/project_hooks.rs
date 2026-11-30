@@ -14,7 +14,9 @@ mod tool_contract_hook;
 use std::{
     env,
     ffi::OsString,
+    fs,
     io::{self, Read, Write},
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -31,8 +33,91 @@ fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     (64, "", "project-hooks: unknown subcommand\n")
 }
 
+const PLUGIN_EVENTS: [(&str, &str); 3] = [
+    ("pre-compact", "PreCompact"),
+    ("post-compact", "PostCompact"),
+    ("compact-resume", "SessionStart:compact"),
+];
+
+fn find_git_root(cwd: &Path) -> Option<PathBuf> {
+    for path in cwd.ancestors() {
+        match fs::symlink_metadata(path.join(".git")) {
+            Ok(meta) if meta.is_file() || meta.is_dir() => return Some(path.to_path_buf()),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn plugin_project() -> Option<PathBuf> {
+    env::var_os("CLAUDE_PROJECT_DIR")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| find_git_root(&env::current_dir().ok()?))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginDeclaration {
+    schema_version: u64,
+    delivery: String,
+    events: Vec<String>,
+}
+
+fn plugin_opted_in(project: &Path, event: &str) -> bool {
+    const MAX_BYTES: u64 = 65_536;
+
+    let harness = project.join("harness");
+    if !fs::symlink_metadata(&harness).is_ok_and(|meta| meta.is_dir()) {
+        return false;
+    }
+    let path = harness.join("project-hooks.json");
+    let bounded_file = |meta: fs::Metadata| meta.is_file() && meta.len() <= MAX_BYTES;
+    if !fs::symlink_metadata(&path).is_ok_and(bounded_file) {
+        return false;
+    }
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(bounded_file) {
+        return false;
+    }
+
+    let mut bytes = Vec::new();
+    if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() as u64 > MAX_BYTES
+        // Derived struct deserialization also accepts positional arrays.
+        || bytes.trim_ascii_start().first() != Some(&b'{')
+    {
+        return false;
+    }
+    let Ok(declaration) = serde_json::from_slice::<PluginDeclaration>(&bytes) else {
+        return false;
+    };
+    declaration.schema_version == 3
+        && declaration.delivery == "plugin"
+        && declaration.events.iter().enumerate().all(|(index, event)| {
+            PLUGIN_EVENTS.iter().any(|(_, name)| event == name)
+                && !declaration.events[..index].contains(event)
+        })
+        && declaration.events.iter().any(|name| name == event)
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    let (args, plugin_project) = if let [mode, event] = args.as_slice()
+        && mode == "plugin"
+        && let Some((_, name)) = PLUGIN_EVENTS.iter().find(|(arg, _)| event == *arg)
+    {
+        let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, name)) else {
+            return ExitCode::SUCCESS;
+        };
+        (&args[1..], Some(project))
+    } else {
+        (args.as_slice(), None)
+    };
     if args.len() == 1 && args[0] == "post-edit-memory-sync" {
         let project = std::path::PathBuf::from(
             env::var_os("CLAUDE_PROJECT_DIR")
@@ -146,11 +231,13 @@ fn main() -> ExitCode {
     if (args.len() == 1 && (args[0] == "pre-compact" || args[0] == "session-end"))
         || (args.len() == 3 && args[0] == "invocation-log")
     {
-        let project = std::path::PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+        let project = plugin_project.unwrap_or_else(|| {
+            PathBuf::from(
+                env::var_os("CLAUDE_PROJECT_DIR")
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| ".".into()),
+            )
+        });
         if args[0] == "invocation-log" {
             let Some(name) = args[1].to_str() else {
                 return ExitCode::from(64);
@@ -175,10 +262,13 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && (args[0] == "compact-resume" || args[0] == "post-compact") {
-        let project = env::var_os("CLAUDE_PROJECT_DIR")
-            .filter(|path| !path.is_empty())
-            .unwrap_or_else(|| ".".into());
-        let project = std::path::PathBuf::from(project);
+        let project = plugin_project.unwrap_or_else(|| {
+            PathBuf::from(
+                env::var_os("CLAUDE_PROJECT_DIR")
+                    .filter(|path| !path.is_empty())
+                    .unwrap_or_else(|| ".".into()),
+            )
+        });
         let path = project.join("tasks/handoffs/session-handoff-LATEST.md");
         let started = std::time::Instant::now();
         let mut input = Vec::new();
@@ -200,7 +290,7 @@ fn main() -> ExitCode {
             }
         };
     }
-    let (code, stdout, stderr) = response(&args);
+    let (code, stdout, stderr) = response(args);
     if stdout.is_empty() && stderr.is_empty() {
         return ExitCode::from(code);
     }
@@ -217,6 +307,13 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_git_root_stops_at_filesystem_root() {
+        let cwd = env::current_dir().unwrap();
+        let filesystem_root = cwd.ancestors().last().unwrap();
+        assert_eq!(find_git_root(filesystem_root), None);
+    }
 
     #[test]
     fn capability_probe() {
