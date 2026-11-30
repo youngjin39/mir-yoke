@@ -632,7 +632,7 @@ Claude or Codex activation, and this amendment grants no consumer write authorit
 ## Amendment: 2026-12-01 — project events for repositories that opt in (proposed with ADR-92)
 
 [The plugin's hook file](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) registers
-`PreCompact`, `PostCompact`, and `SessionStart` with the `compact` matcher. These three
+`PreCompact`, `PostCompact`, and `SessionStart` with the `^compact$` matcher. These three
 entries invoke `project-hooks plugin <event>`. When the plugin handler runs in a repository
 without a valid declaration for that event, it exits 0 with no output and no write.
 See [the native gate](../../native/handoff-packet/src/project_hooks.rs).

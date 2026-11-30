@@ -119,7 +119,7 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
         group = groups[index]
         assert list(group) == (["matcher", "hooks"] if index else ["hooks"])
         if index:
-            assert group["matcher"] == "compact"
+            assert group["matcher"] == "^compact$"
         assert len(group["hooks"]) == 1
         hook = group["hooks"][0]
         assert list(hook) == ["type", "command", "commandWindows", "timeout"]
@@ -330,3 +330,23 @@ def test_should_keep_frozen_h1_context_permission_aware():
     )
     assert b"If commands allowed" in context
     assert len(context) < 800
+
+
+def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:
+    plugin = ROOT / "plugins" / "mir-lifecycle-hooks"
+    claude = _json(plugin / ".claude-plugin/plugin.json")
+    codex = _json(plugin / ".codex-plugin/plugin.json")
+    marketplace = _json(ROOT / ".claude-plugin/marketplace.json")
+    entry = next(item for item in marketplace["plugins"] if item["name"] == claude["name"])
+    assert claude["description"] == codex["description"]
+    for description in (claude["description"], codex["interface"]["longDescription"], entry["description"]):
+        assert "four common" in description
+        assert "three opt-in compact" in description
+        assert "silent without a valid" in description
+        assert "harness/project-hooks.json" in description
+        assert "handoff file and local log" in description
+    assert "opt-in compact" in codex["interface"]["shortDescription"]
+    assert "Portable, read-only session continuity guidance" not in claude["description"]
+    assert "Shared read-only session continuity context" not in codex["interface"]["shortDescription"]
+    assert "target-independent lifecycle continuity context" not in codex["interface"]["longDescription"]
+    assert "Read-only session continuity hook and guidance" not in entry["description"]

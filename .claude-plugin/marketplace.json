@@ -41,7 +41,7 @@
     {
       "name": "mir-lifecycle-hooks",
       "source": "./plugins/mir-lifecycle-hooks",
-      "description": "Read-only session continuity hook and guidance.",
+      "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus three opt-in compact events. Compact handlers are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file and local log.",
       "version": "0.14.5",
       "author": {"name": "Harness Contributors"},
       "category": "Development"

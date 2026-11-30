@@ -52,6 +52,11 @@ def test_guide_and_readme_carry_the_usage() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme
     assert "mir-init plan <target>" in readme
+    assert "mir-init apply <target>" in readme
+    assert all(f"`{case}`" in readme for case in ("empty", "existing", "adopted", "blocked"))
+    assert "there is no command that applies a change" not in readme
+    assert "keeps all project-coupled" not in readme
+    assert "account-plugin delivery of the three compact events" in readme
 
 
 def test_guide_names_conversion_states_and_refusals() -> None:

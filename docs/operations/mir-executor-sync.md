@@ -928,14 +928,12 @@ also include `mir`. Full publication requires 47 assets and the Mac cohort requi
 digests before writing any pins. Pass `--cli-pin config/cli-native-artifacts.json` for
 a release containing `mir` and add `--mac-only` for a Mac cohort.
 
-`project-hooks` is a source-only release declaration until its first native
-prerelease is published and verified. The tracked capability lock keeps existing
-released pins and omits `project-hooks`; it must not contain fabricated pins.
-The optional `native_artifacts` validation schema already admits omitted binary
-records. Neither a Cargo declaration nor a release inventory entry implies a
-released or installed artifact. Binding a complete published prerelease adds
-`project-hooks` through the same `plugin`, `install_path`, `targets` record
-shape as the other lifecycle binaries, with a URL, SHA-256 and size per target.
+The tracked capability lock pins `project-hooks` for five targets, each with a
+URL, SHA-256 and size. These builds predate plugin delivery. A release must rebind
+the pins before the three account-plugin registrations can deliver events. Live
+delivery and both CLIs' hook-trust behavior remain unobserved for this change.
+The lock must not contain fabricated pins. Neither a Cargo declaration nor a release
+inventory entry implies a released or installed artifact.
 
 Capability placement uses `mir-lifecycle-hooks/bin/project-hooks` (with `.exe`
 on Windows), verifies size and SHA-256 and excludes only verified declared
@@ -946,8 +944,11 @@ Sync checks verify this receipt when present. Without a released host pin, sync
 skips installation and removes a stale receipt; dry-run never installs it.
 Existing binaries are preserved when no replacement is available.
 
-The initial entrypoint only supports `capabilities`, which prints
-`mir-project-hooks-v1` and exits 0, and `--mir-warmup`, which returns silently
-before dispatch without reading stdin. Missing or unknown subcommands exit 64
-with an explicit diagnostic. Hook families, launchers and registrations are
-reserved for later slices; installing the binary registers no hooks.
+The pinned source advertises the project-local handler capabilities and returns
+64 for an unknown subcommand. The branch source also advertises
+`mir-project-hooks-plugin-v1` and gates `project-hooks plugin <event>` on the
+project declaration. `--mir-warmup` returns silently without reading stdin in both
+revisions. Executor sync places its copy of the binary and receipt in the repository.
+Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
+for account delivery of the three compact events through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.

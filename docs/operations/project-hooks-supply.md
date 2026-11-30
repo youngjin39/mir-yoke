@@ -1,8 +1,12 @@
-# Explicit project-hooks supply and dormant native declarations
+# Project-local project-hooks supply and dormant native declarations
 
 The provider CLI offers `scripts/mir.sh project-hooks install --project-root .`
 and `scripts/mir.sh project-hooks check --project-root .`. The target is explicit;
 these operations do not activate hooks or change registrations.
+
+Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
+for account delivery of the three compact events through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
 
 Release metadata lives in `config/project-hooks-provider.json` and is packaged as
 `mir/resources/project-hooks-provider.json`. Pins require an immutable provider

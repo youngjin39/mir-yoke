@@ -68,8 +68,13 @@ readiness requirement. Three role plugins group the common workflows formerly co
 repositories: core, code, and content. A fourth `mir-lifecycle-hooks` plugin supplies the same
 read-only `SessionStart` continuity reminder, handoff hooks, and supporting skill to Claude and
 Codex. Schema 4+ requires acknowledgement of its admitted active-package digest.
-[ADR-90](docs/decisions/adr-90-role-plugins-and-common-hooks.md) keeps all project-coupled
-hooks behind repository-owned adapters. The separate `mir-mcp` package supplies five read-only
+Projects keep their own adapters for project-coupled hooks under
+[ADR-90](docs/decisions/adr-90-role-plugins-and-common-hooks.md). A project can opt in to
+account-plugin delivery of the three compact events through `harness/project-hooks.json`
+as described in the [central Kit form](recipes/project-agent-kit/README.md#central-delivery-second-form).
+The published `project-hooks` pins predate plugin delivery and must be rebound in a release
+before these registrations can deliver events. Live delivery and hook-trust behavior in either
+CLI remain unobserved for this change. The separate `mir-mcp` package supplies five read-only
 stdio tools under [ADR-91](docs/decisions/adr-91-stdio-mcp-package-admission.md).
 Schema 5 admits its exact package shape; no default Profile selects it, and marketplace presence
 does not select it. Registration requires an explicit `mir capability sync --mcp --apply` and an
@@ -231,11 +236,13 @@ and history are reference or maintainer evidence without an adopter compatibilit
 
 ## Find out which case a repository is in
 
-`mir-init plan <target>` reads one directory that you name and reports whether it is an empty
-target, a repository with content, or a repository that already carries a Mir Yoke adoption record,
-with each recorded revision. It writes nothing. The [`mir-init` guide](docs/operations/mir-init.md)
-lists the cases, the output and where to continue in each. In this revision the command is built
-from source; no artifact is published for it yet, and there is no command that applies a change.
+`mir-init plan <target>` classifies the named directory as `empty`, `existing`, `adopted` or
+`blocked` and lists the planned operations or refusals without writing files.
+At a Git root, `mir-init apply <target>` opts an empty or existing repository into account delivery
+or converts a stock Project Agent Kit project to the central form. The
+[`mir-init` guide](docs/operations/mir-init.md) covers the files written, the refusal conditions
+and how to retry after a failure. Build from source. No artifact has been published for this
+command. It has been run on synthetic repositories only. Windows verification remains for CI.
 
 ## Improve an existing harness
 

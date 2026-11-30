@@ -1,7 +1,7 @@
 {
   "name": "mir-lifecycle-hooks",
   "version": "0.14.5",
-  "description": "Portable, read-only session continuity guidance for Claude Code and Codex.",
+  "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus three opt-in compact events. Compact handlers are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file and local log.",
   "author": {
     "name": "Harness Contributors",
     "url": "https://github.com/youngjin39"
@@ -13,8 +13,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Mir Lifecycle Hooks",
-    "shortDescription": "Shared read-only session continuity context.",
-    "longDescription": "Mir Lifecycle Hooks provides bounded, target-independent lifecycle continuity context and one supporting skill.",
+    "shortDescription": "Common continuity and opt-in compact events.",
+    "longDescription": "Supplies four common continuity and handoff handlers with a supporting skill, plus three opt-in compact events. Compact handlers are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file and local log.",
     "developerName": "Harness Contributors",
     "category": "Developer Tools",
     "capabilities": ["Lifecycle", "Continuity"],

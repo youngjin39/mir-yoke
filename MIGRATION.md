@@ -22,6 +22,16 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## Unreleased account delivery for compact events
+
+The three opt-in compact entries use `harness/project-hooks.json` and require
+`mir-project-hooks-plugin-v1`. `mir-init apply` opts empty and existing Git roots in or converts
+a stock project to the central Kit form. See the [`mir-init` guide](docs/operations/mir-init.md)
+for the exact scope and refusals. The lifecycle plugin tree digest changed and requires fresh
+acknowledgement. A release must rebind the older native pins before the entries can deliver
+events. Live event delivery and both CLIs' hook-trust behavior remain unobserved. Windows
+verification remains for CI, and release observation of the central form is not built.
+
 ## 0.14.5 leftover of the previous capability tree on Windows
 
 An apply of 0.14.4 or earlier that ran while a client session still used the
@@ -184,6 +194,9 @@ otherwise `python3` runs the reference. Paths with spaces and deny exit status
 are preserved. Claude Code continues using the unchanged POSIX command.
 
 ## Native lifecycle hook selection
+
+This section records the earlier fallback migration. Current common handlers are native-only,
+with a launch-only Python shim on Windows.
 
 The shared lifecycle commands select executable `bin/handoff-packet` for
 UserPromptSubmit, PreToolUse and Stop, or `bin/runtime-continuity` for SessionStart.

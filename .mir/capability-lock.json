@@ -83,7 +83,7 @@
       "sha256": "4a34749ad8306f073feaad21e7735b7d7a8e1026b8f575f689977d7f7ff5a256"
     },
     ".claude-plugin/marketplace.json": {
-      "sha256": "49393fa245e010eca29452b00ad8db8ab9807a01b369b99d1dee808859cfe7c1"
+      "sha256": "bcc32bf54d86f6ea36e52b1ef898d0d920d65906d4cfc70de032ad81308b61e9"
     }
   },
   "native_artifacts": {
@@ -355,7 +355,7 @@
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "44888fcce95ff3266e372195b8c892e03f6b806562b37efa243e175280925eb1"
+      "sha256": "72692ab0abe3cbdd770a1ccf8a498f86fa2c6bc01438b3acc0f3f69270f2a40a"
     },
     "mir-mcp": {
       "mcp": {

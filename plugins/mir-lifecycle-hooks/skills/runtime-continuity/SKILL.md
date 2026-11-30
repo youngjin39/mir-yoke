@@ -9,7 +9,7 @@ Re-establish the current task from the repository-owned cursor and active eviden
 
 Apply the proportional [default work method](references/default-work-method.md) in its seven-step order.
 
-Keep repository policy, paths, state, and write authority owned by the target repository. Treat the lifecycle hook as bounded context only; it does not discover state, grant authority, or mutate files.
+Keep repository policy, paths, state, and write authority owned by the target repository. The four common handlers provide bounded continuity context and handoff checks without granting authority or writing files.
 
 The [mechanical handoff packet](references/handoff-packet.md) uses the common
 UserPromptSubmit/PreToolUse/Stop hooks without adapters or persisted state. It supplies
@@ -20,9 +20,15 @@ uses the native continuity reminder.
 Missing native events, transcript evidence or retry flags are coverage gaps;
 offline fixture checks do not prove live runtime delivery or activation.
 
+The three opt-in compact entries (`PreCompact`, `PostCompact` and `SessionStart` with
+`^compact$`) are silent without a valid plugin-form declaration in `harness/project-hooks.json`.
+For an opted-in repository, they read and write the repository's handoff file and local log.
+The published binary pins predate plugin delivery. A release must rebind them before these
+entries can deliver events. Live delivery and hook-trust behavior in either CLI remain unobserved.
+
 Lifecycle event logic runs only in admitted native binaries. The Windows launcher
 still requires Python. Missing or disabled native availability is silent for
-SessionStart/UserPromptSubmit, blocks PreToolUse with a bounded stderr diagnostic
-and exit 2, and reports Stop unavailability on stderr with exit 0. See the
+common SessionStart/UserPromptSubmit and reports PreToolUse and Stop unavailability
+with bounded stderr diagnostics and exit 0. See the
 [delivery contract](references/handoff-packet.md#delivery-boundary). Review and
 acknowledge the fresh package tree; recovery uses source/version rollback.

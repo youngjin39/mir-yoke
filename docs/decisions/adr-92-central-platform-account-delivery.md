@@ -61,7 +61,7 @@ no step in that repository.
    when the native binary is absent, disabled, or older than the plugin form, with a current
    POSIX stderr gap for the older pin documented in verification [E4].
 4. **Project events.** The first family is `PreCompact`, `PostCompact`, and `SessionStart` with the
-   `compact` matcher, registered in `plugins/mir-lifecycle-hooks/hooks/hooks.json` as
+   `^compact$` matcher, registered in `plugins/mir-lifecycle-hooks/hooks/hooks.json` as
    `project-hooks plugin <event>` to read and update the opted-in repository's handoff and record
    local telemetry, subject to the write-path check below [E4, E5]. Add each further family
    separately with a replay test against the script it replaces.
@@ -69,7 +69,8 @@ no step in that repository.
    remain the host attestation requirements for the lifecycle plugin. Project events are opt-in
    and add no required observation [E6].
 6. **One entry, three cases.** `mir-init plan` classifies a target as empty, existing, or adopted
-   and writes nothing, and `mir-init apply` converts a stock project [E7]. Restructure each
+   and writes nothing. `mir-init apply` converts a stock project or opts an empty or existing
+   repository in by writing the declaration [E7]. Restructure each
    repository once under an instruction from its owner that names it, with no standing write
    authority for Mir Yoke.
 7. **The measure.** After restructuring, a Yoke release changes no tracked byte in the project

@@ -190,3 +190,31 @@ def test_should_route_centralization_decisions_to_history_when_reading_current_a
     assert "docs/history/centralization" in index
     for adr in ("ADR-26", "ADR-27", "ADR-48", "ADR-52", "ADR-54"):
         assert adr in history
+
+
+def test_operations_guides_route_compact_events_to_account_delivery() -> None:
+    for filename in (
+        "global-plugin-migration.md",
+        "new-machine-setup.md",
+        "harness-engineering-upgrade.md",
+        "project-hooks-supply.md",
+        "mir-executor-sync.md",
+        "windows-wsl-reference-adaptation.md",
+    ):
+        guide = " ".join((ROOT / "docs/operations" / filename).read_text(encoding="utf-8").split())
+        assert "README.md#central-delivery-second-form" in guide, filename
+        assert "same compact event locally and through the declaration" in guide, filename
+        assert "Repository-coupled hooks remain local." not in guide, filename
+        if filename == "mir-executor-sync.md":
+            assert "mir-project-hooks-plugin-v1" in guide
+            assert "reserved for later slices" not in guide
+
+
+def test_proposed_compact_delivery_decisions_name_the_exact_matcher_and_opt_in() -> None:
+    adr_90_amendment = ROLE_PLUGIN_ADR.read_text(encoding="utf-8").rsplit("2026-12-01", 1)[1]
+    adr_92 = (
+        ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
+    ).read_text(encoding="utf-8")
+    assert "`^compact$`" in adr_90_amendment
+    assert "`^compact$`" in adr_92
+    assert "opts an empty or existing repository in by writing" in " ".join(adr_92.split())

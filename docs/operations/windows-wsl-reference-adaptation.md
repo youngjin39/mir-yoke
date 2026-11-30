@@ -37,11 +37,18 @@ plugin, write an agent home, trust a hook, select a project Profile, or authoriz
 | Hooks | `docs/decisions/adr-90-role-plugins-and-common-hooks.md` and the lifecycle package | Keep target-coupled enforcement local. Never infer protected paths, family identity, or trust from Yoke. |
 | MCP | `.mcp.json.example` | Reference only. Yoke currently owns and registers no MCP server. |
 
+For the account plugin's launch-only Windows path, see the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
+for account delivery of the three compact events through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+The pinned builds predate plugin delivery. A release must rebind them, and native Windows CI
+and live delivery and trust checks are pending.
+
 ## Known non-portable assumptions
 
 Review these before taking any file into a native Windows project:
 
-- The lifecycle plugin command uses `python3` and `${CLAUDE_PLUGIN_ROOT}` shell expansion.
+- The account plugin's Windows command uses `python3` for the launch-only shim and
+  `${CLAUDE_PLUGIN_ROOT}` for the package path.
 - Capability agent integration invokes Bash and `scripts/generate_codex_derivatives.sh`.
 - Some agents refer to `scripts/mir.sh`, `scripts/loop_driver.sh`, Unix pipelines, or Bash-based
   verification.

@@ -189,13 +189,17 @@ only relevant references. No runtime or artifact set is required by these additi
 Use hooks for deterministic, bounded lifecycle work that must happen automatically. Use
 instructions or skills for judgment.
 
-- Author one canonical event definition and render runtime-specific formats.
+- For project-local delivery, author one canonical event definition and render runtime-specific formats.
 - Normalize runtime wire formats at the adapter boundary.
 - Resolve the repository root rather than assuming the hook working directory.
 - Keep output and time bounded, and choose fail-open or fail-closed explicitly.
 - Treat project and hook trust as prerequisites. A configured hook is not active enforcement until
   the runtime trusts the project and the current hook hash.
 - Test the real runtime payload, including Codex `apply_patch` in `tool_input.command`.
+
+Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
+for account delivery of the three compact events through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
 
 Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke keeps
 `config/project-hooks.json` canonical, renders Claude settings and Codex hooks separately, and

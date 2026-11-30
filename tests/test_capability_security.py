@@ -648,7 +648,8 @@ def test_r19_active_package_rejects_shared_handoff_registration_drift(
 
 @pytest.mark.parametrize("mutation", [
     "command", "commandWindows", "timeout", "changed-matcher", "missing-matcher",
-    "pre-compact-matcher", "post-compact-matcher", "removed-event", "third-session-group",
+    "unanchored-matcher", "pre-compact-matcher", "post-compact-matcher",
+    "removed-event", "third-session-group",
     "swapped-arguments",
 ])
 def test_active_package_rejects_project_hook_registration_drift(tmp_path, mutation):
@@ -667,6 +668,8 @@ def test_active_package_rejects_project_hook_registration_drift(tmp_path, mutati
         compact_resume["hooks"][0]["timeout"] += 1
     elif mutation == "changed-matcher":
         compact_resume["matcher"] = "*"
+    elif mutation == "unanchored-matcher":
+        compact_resume["matcher"] = "compact"
     elif mutation == "missing-matcher":
         del compact_resume["matcher"]
     elif mutation == "pre-compact-matcher":

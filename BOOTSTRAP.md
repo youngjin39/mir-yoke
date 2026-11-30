@@ -7,6 +7,15 @@ Before forming a project, run the [new-machine global setup check](docs/operatio
 Propose missing global setup and obtain confirmation before user-home writes; keep
 optional host adoption separate from the chosen layer below.
 
+## Inspect or apply account delivery
+
+Build `mir-init` from source. No artifact has been published for this command. It has been run
+on synthetic repositories only. Windows verification remains for CI.
+`mir-init plan <target>` reports `empty`, `existing`, `adopted` or `blocked` and lists operations
+or refusals without writing files. At a Git root, `mir-init apply <target>` opts an empty or existing
+repository into account delivery or converts an adopted stock Project Agent Kit project to the
+central form. See the [`mir-init` guide](docs/operations/mir-init.md) for write scope, refusals and retry.
+
 ## Existing repository: Minimal Starter
 
 Use `starter/` as reference material. The active agent first records the target root, Git status,

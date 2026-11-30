@@ -235,3 +235,9 @@ def test_recipe_describes_central_delivery() -> None:
     assert "mir-project-hooks-plugin-v1" in central
     assert "`mir-init apply` converts a stock project" in central
     assert "Release observation of this form is not built" in central
+
+
+def test_existing_stock_project_routes_to_central_conversion() -> None:
+    opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
+    assert "`mir-init apply <target>`" in opening
+    assert "(#central-delivery-second-form" in opening

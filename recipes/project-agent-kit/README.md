@@ -8,6 +8,8 @@ Use this recipe only for one explicit empty target directory. An existing reposi
 inside another Git worktree, or a target with repository-owned files must use the preservation-first
 `starter/` adoption flow instead. The recipe does not copy Mir Yoke's Git history, mutate Mir Yoke,
 discover other repositories, or run `yoke plan` or `yoke apply`.
+For an existing stock Kit project, see the [central form](#central-delivery-second-form)
+and use `mir-init apply <target>` as described in the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).
 
 Before forming the project, run the [new-machine global setup check](../../docs/operations/new-machine-setup.md).
 Inspect the OS and global layer first. Propose missing setup with backups and a merged

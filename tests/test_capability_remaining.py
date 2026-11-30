@@ -131,7 +131,14 @@ def read(relative):
         ),
         (
             "mir-lifecycle-hooks/runtime-continuity/references/handoff-packet.md",
-            ("[bounded design](handoff-design.md)", "local CLI guards", "The source prepares"),
+            (
+                "[bounded design](handoff-design.md)",
+                "local CLI guards",
+                "The source prepares",
+                "four common handlers",
+                "silent without a valid plugin-form declaration",
+                "read and write the repository's handoff file and local log",
+            ),
             (
                 "Harness active cursor",
                 "1562831233971392553",
@@ -139,6 +146,7 @@ def read(relative):
                 "env-read-gate.sh",
                 "0.13.22 source",
                 "pre-tool-use.sh",
+                "No target adapter, environment configuration, state directory, state file or other write is used.",
             ),
         ),
         (

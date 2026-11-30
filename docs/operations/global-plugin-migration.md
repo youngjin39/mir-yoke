@@ -12,10 +12,16 @@ cross-repository write, deletion, commit, or push.
 
 The published packages group common work by role (`mir-core`, `mir-code`, and `mir-content`). Do not
 copy their common skill bodies back into repositories. ADR-90's `mir-lifecycle-hooks` is the fourth
-current package and contains only one acknowledged, read-only `SessionStart` reminder plus its
-supporting skill. Repository-coupled hooks remain local. ADR-91 adds the separate, opt-in
-`mir-mcp` stdio package. Marketplace availability does not select it; none of the default
-Profiles includes it. Its owner acknowledgement and live B4 evidence remain separate gates.
+package and contains four common handlers and a supporting skill. The four common events remain
+the required host observations. Other repository-coupled hooks remain local. ADR-91 adds the separate, opt-in `mir-mcp` stdio package.
+Marketplace availability does not select it; none of the default Profiles includes it. Its owner
+acknowledgement and live B4 evidence remain separate gates.
+
+Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
+for account delivery of the three compact events through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+The published `project-hooks` pins predate plugin delivery and must be rebound in a release.
+Live delivery of the three compact events and hook-trust behavior in either CLI remain unobserved.
 
 This runbook describes the primary macOS host flow. Linux and WSL are separate compatibility lanes
 with separate user homes and receipts. Native Windows must not execute these commands as a claimed
@@ -192,7 +198,7 @@ The lifecycle event implementations are native-only; the Python event sources ha
 been retired. Admission verifies lock-pinned native bytes. POSIX launches only
 `bin/<name>` and Windows only `bin/<name>.exe`; the Windows launch-only Python
 shim still requires an interpreter. The repository pin runner may also require Python.
-Missing, invalid or unlaunchable artifacts and `MIR_NATIVE_HOOKS=0` leave SessionStart
+Missing, invalid or unlaunchable artifacts and `MIR_NATIVE_HOOKS=0` leave common SessionStart
 and UserPromptSubmit silent with exit 0. PreToolUse returns empty stdout, the bounded
 stderr line `mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse`
 and exit 0. Stop returns empty stdout, the same diagnostic with `Stop` in place of

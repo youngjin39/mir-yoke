@@ -132,7 +132,7 @@ _HOOKS_SCHEMA = {
                     }
                 ]
             },
-            {"matcher": "compact", "hooks": [_project_hook("compact-resume", 30)]},
+            {"matcher": "^compact$", "hooks": [_project_hook("compact-resume", 30)]},
         ],
         "UserPromptSubmit": [
             {

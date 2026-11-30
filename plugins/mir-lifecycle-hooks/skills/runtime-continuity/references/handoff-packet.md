@@ -30,16 +30,16 @@ boundary for this stateless packet.
 
 ## Events, runtime evidence and budgets
 
-Both plugin manifests auto-discover the common `hooks/hooks.json`. It registers
-UserPromptSubmit (supply), PreToolUse (owner command/file-write guards) and Stop (check),
+Both plugin manifests auto-discover the shared `hooks/hooks.json`. Of its four common handlers,
+three register for UserPromptSubmit (supply), PreToolUse (owner command/file-write guards) and Stop (check),
 each with an 8-second host budget and the native `handoff-packet` handler.
 SessionStart uses native `runtime-continuity` with its 2-second timeout. Ordinary prompt-submit turns do detection
 only: no output, path discovery, runner call or file operation. Stop must read the
 explicit transcript tail to detect the current turn; ordinary turns then return
 silently without running the pin supplier.
 
-No target adapter, environment configuration, state directory, state file or
-other write is used. No network, model, Memory Keeper or agent is called. The
+The common handoff packet uses no target adapter, environment configuration,
+persisted state or file writes. No network, model, Memory Keeper or agent is called. The
 handler walks upward from native absolute cwd to the nearest `.git` marker (file
 or directory), then invokes only that root's `scripts/mir_ontology.py` with Python,
 `mapping --handoff <paths>`, argv, no shell. A missing repository/runner warns and
@@ -69,6 +69,12 @@ offline native-shape fixtures. They are not fresh live-host verification. A host
 without either event has no corresponding supply/check; without the explicit
 transcript or retry flag, checking warns and skips. Do not claim runtime parity
 from fixtures. This preparation does not change runtime bindings or receipts.
+
+The three opt-in compact entries (`PreCompact`, `PostCompact` and `SessionStart` with
+`^compact$`) are silent without a valid plugin-form declaration in `harness/project-hooks.json`.
+For an opted-in repository, they read and write the repository's handoff file and local log.
+The published binary pins predate plugin delivery. A release must rebind them before these
+entries can deliver events. Live delivery and hook-trust behavior in either CLI remain unobserved.
 
 ## Detection and owner grammar
 
@@ -402,7 +408,7 @@ native bytes. POSIX launches only `bin/<name>`; Windows launches only
 `bin/<name>.exe` through a launch-only Python shim, which still needs Python.
 The repository pin runner also retains its Python requirement.
 
-Missing, invalid or unlaunchable binaries, or `MIR_NATIVE_HOOKS=0`, leave SessionStart
+Missing, invalid or unlaunchable binaries, or `MIR_NATIVE_HOOKS=0`, leave common SessionStart
 and UserPromptSubmit silent with exit 0. PreToolUse emits only the bounded stderr
 line `mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse` and exits 0.
 Stop emits only `mir-lifecycle-hooks: native handoff-packet unavailable for Stop`
