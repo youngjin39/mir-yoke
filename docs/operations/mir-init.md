@@ -5,8 +5,7 @@ target, a repository with content, or a repository that already carries a Mir Yo
 It writes nothing, starts no process and opens no network connection. The target repository owns
 every decision that follows.
 
-Status of this revision: only the read-only `plan` command exists. There is no `apply` command, and
-no artifact is published for `mir-init` yet; build it from source as shown below.
+No artifact is published for `mir-init` yet. Build it from source as shown below.
 
 ## Build and run
 
@@ -19,11 +18,12 @@ target/release/mir-init plan /path/to/target --provider-revision "$(git rev-pars
 
 ```text
 usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]
+       mir-init apply <target>
 ```
 
-The target defaults to the working directory. `--provider-revision` is the full Mir Yoke commit to
-compare with; an abbreviated hash is refused. A target whose name starts with a hyphen is passed as
-`./-name`.
+For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
+Yoke commit to compare with; an abbreviated hash is refused. A target whose name starts with a
+hyphen is passed as `./-name`.
 
 ## The three cases and what to do next
 
@@ -72,7 +72,7 @@ The list is empty for `empty` and `blocked` targets. The planner writes nothing 
 
 For an `existing` or `adopted` target with a Project Agent Kit record at
 `harness/project-agent-kit.json`, the planner computes the exact ordered list of file operations
-a later `apply` would execute. The `apply` command does not exist yet.
+`apply` executes.
 
 - `convertible` means the list has operations ready to apply.
 - `converted` means no operations remain.
@@ -113,6 +113,46 @@ both present, the planner reports a `duplicate-delivery` attention entry for eac
 file and event. It checks for `PreCompact`, `PostCompact` and a `SessionStart` matcher containing
 `compact` in the `hooks` object of `.claude/settings.json` or `.codex/hooks.json`.
 
+## Applying the conversion
+
+Run `mir-init apply <target>` with an explicit path and no options. The command runs no Git command,
+does not require a clean working tree, and commits nothing. Verification has run on synthetic
+repositories only. Windows verification remains for CI.
+
+The command plans the target before writing. These checks leave the target unchanged.
+
+| Condition | Exit | Output |
+|---|---|---|
+| Blocked plan | 3 | `mir-init: apply: target is blocked (<reason>)` on standard error. |
+| No Kit conversion | 1 | `mir-init: apply: no Project Agent Kit record in <target>` on standard error. |
+| Target has no local `.git` entry | 1 | `mir-init: apply: <target> is not the root of a Git work tree` on standard error. |
+| Refused conversion | 1 | `conversion: refused` and the plan's `refusal:` lines on standard output, with `mir-init: apply: conversion refused` on standard error. |
+| Already converted | 0 | `conversion: converted` on standard output. |
+| Missing target argument or extra arguments | 2 | Usage on standard error. |
+
+The command resolves the path of the target once, so a target reached through a symbolic link or
+a `..` component is accepted. Below the target no link is followed. Immediately before each
+operation, the command checks the entry through its parent directory opened from the target root
+without following links. A delete requires a regular file with the
+planned digest. A write requires either the original digest or the original absence, as recorded
+by the plan. A regular file that already matches the planned new bytes counts as done. A
+replacement preserves the file's permission bits, and a new file gets mode `0644` on POSIX.
+A prune requires an empty directory. A missing delete or prune entry counts as done.
+
+Each completed operation, including one already done, prints `applied: <op> <path>`. A failed
+operation prints `failed: <op> <path>`, followed by `remaining: <op> <path>` for each operation
+the command did not attempt. The cause appears on standard error as `mir-init: apply: <cause>`.
+The command stops at the first failure with exit code 1 and leaves completed operations in place.
+Resolve the cause and rerun the command to plan and apply the remaining operations.
+
+After all operations, the command checks a fresh plan. If that plan is not converted, the command
+prints `mir-init: apply: final plan is not converted` on standard error and exits 1. On success it
+prints `conversion: converted`, the plan's `note:` lines, and the following host line, then exits 0.
+
+```text
+host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1
+```
+
 ## Output
 
 Text, one line per fact:
@@ -151,7 +191,7 @@ with inapplicable fields omitted. References print as `refusal: reference <path>
 |---|---|
 | 0 | The target was classified as `empty`, `existing` or `adopted`. |
 | 3 | The case is `blocked`; the plan is still printed. |
-| 2 | Usage error; the usage line is on standard error and standard output is empty. |
+| 2 | Usage error. Usage is on standard error and standard output is empty. |
 
 | `reason` | Meaning |
 |---|---|

@@ -146,7 +146,7 @@ the two helpers (`invocation_log.sh` and `run-python.sh`), the renderer
 The account plugin `mir-lifecycle-hooks` serves `PreCompact`, `PostCompact`, and
 `SessionStart:compact` on a host whose `project-hooks capabilities` output contains
 `mir-project-hooks-plugin-v1`. Without that capability the three events do not run.
-Converting an existing project is the job of `mir-init apply`, which is not built.
+`mir-init apply` converts a stock project. See the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).
 Release observation of this form is not built.
 
 ## Completion

@@ -3,8 +3,10 @@ use std::fs;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
-const USAGE: &str =
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n";
+const USAGE: &str = concat!(
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n",
+    "       mir-init apply <target>\n",
+);
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
 const EMPTY_TEXT: &str = "case: empty\nroute: new-project\ngit: root\n";

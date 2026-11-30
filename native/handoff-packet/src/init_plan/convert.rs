@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 pub(super) const CENTRAL: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
 const RENDERINGS: &str = include_str!("../../data/kit-renderings.tsv");
-const MAX_BYTES: u64 = 1_048_576;
+pub(super) const MAX_BYTES: u64 = 1_048_576;
 const MAX_FILES: usize = 2_000;
 const COPIES: &[&str] = &[
     "scripts/render-hook-configs.py",
@@ -47,7 +47,7 @@ pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversio
     };
     if let Some(bytes) = result.checked(record) {
         match rewrite_to_central(&bytes) {
-            Ok(bytes) => result.add_write(KIT, bytes),
+            Ok(rewritten) => result.add_write(KIT, rewritten, Some(sha256(&bytes))),
             Err(reason) => {
                 if let Some(detail) = record_detail(reason) {
                     result.refusals.push(Refusal {
@@ -68,7 +68,7 @@ pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversio
                 detail: None,
             });
         }
-        Ok(_) => result.add_write(DECLARATION, CENTRAL.to_vec()),
+        Ok(bytes) => result.add_write(DECLARATION, CENTRAL.to_vec(), bytes.as_deref().map(sha256)),
         Err(refusal) => result.refuse(refusal),
     }
     for (paths, index, code) in [
@@ -79,7 +79,7 @@ pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversio
             if let Some(bytes) = result.checked(read_file(root, Path::new(path))) {
                 let digest = sha256(&bytes);
                 if indexed(index, path, &digest) {
-                    result.add_operation("delete", path, Some(digest), None);
+                    result.add_operation("delete", path, Some(digest));
                 } else {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
                 }
@@ -95,7 +95,7 @@ pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversio
                     .any(|operation| operation.op != "write" && entry == Path::new(operation.path))
             })
         {
-            result.add_operation("prune", path, None, None);
+            result.add_operation("prune", path, None);
         }
     }
     scan_references(root, &mut result);
@@ -135,22 +135,23 @@ impl Conversion {
         })
     }
 
-    fn add_write(&mut self, path: &'static str, bytes: Vec<u8>) {
-        self.add_operation("write", path, Some(sha256(&bytes)), Some(bytes));
+    fn add_write(&mut self, path: &'static str, bytes: Vec<u8>, preimage: Option<String>) {
+        self.operations.push(ConversionOperation {
+            op: "write",
+            path,
+            sha256: Some(sha256(&bytes)),
+            bytes: Some(bytes),
+            preimage,
+        });
     }
 
-    fn add_operation(
-        &mut self,
-        op: &'static str,
-        path: &'static str,
-        sha256: Option<String>,
-        bytes: Option<Vec<u8>>,
-    ) {
+    fn add_operation(&mut self, op: &'static str, path: &'static str, sha256: Option<String>) {
         self.operations.push(ConversionOperation {
             op,
             path,
             sha256,
-            bytes,
+            bytes: None,
+            preimage: None,
         });
     }
 }

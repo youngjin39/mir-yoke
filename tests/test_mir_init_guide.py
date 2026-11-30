@@ -1,4 +1,4 @@
-"""The mir-init guide names every value the planner can print."""
+"""The mir-init guide documents the planner and conversion command."""
 
 from __future__ import annotations
 
@@ -42,11 +42,13 @@ def test_guide_names_every_planner_value() -> None:
         assert expected in guide, expected
 
 
-def test_guide_and_readme_carry_the_usage_line() -> None:
+def test_guide_and_readme_carry_the_usage() -> None:
     source = (NATIVE / "mir_init.rs").read_text(encoding="utf-8")
     usage = re.search(r'"(usage: mir-init [^"\\]+)\\n"', source)
     assert usage is not None
-    assert usage.group(1) in GUIDE.read_text(encoding="utf-8")
+    guide = GUIDE.read_text(encoding="utf-8")
+    assert usage.group(1) in guide
+    assert "       mir-init apply <target>" in guide
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/operations/mir-init.md" in readme
     assert "mir-init plan <target>" in readme
@@ -70,3 +72,27 @@ def test_guide_names_conversion_states_and_refusals() -> None:
         "scan-limit",
     ):
         assert f"`{name}`" in guide, name
+
+
+def test_guide_describes_applying_the_conversion() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    _, heading, rest = guide.partition("## Applying the conversion\n")
+    assert heading
+    section = " ".join(rest.split("\n## ", 1)[0].split())
+    for text in (
+        "mir-init apply <target>",
+        "mir-init: apply: target is blocked (<reason>)",
+        "mir-init: apply: no Project Agent Kit record in <target>",
+        "mir-init: apply: <target> is not the root of a Git work tree",
+        "mir-init: apply: conversion refused",
+        "conversion: refused",
+        "refusal:",
+        "conversion: converted",
+        "applied: <op> <path>",
+        "failed: <op> <path>",
+        "remaining: <op> <path>",
+        "host: compaction hooks of this project now run only where "
+        "`project-hooks capabilities` prints mir-project-hooks-plugin-v1",
+        "synthetic repositories only",
+    ):
+        assert text in section, text

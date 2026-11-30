@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use handoff_packet::init_plan::plan;
+use handoff_packet::init_plan::{apply_conversion, plan};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n";
+const USAGE: &str = concat!(
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n",
+    "       mir-init apply <target>\n",
+);
 
 fn main() -> ExitCode {
     match run() {
@@ -35,6 +37,15 @@ fn run() -> io::Result<ExitCode> {
         Some("--version") if args.next().is_none() => {
             io::stdout().write_all(b"mir-init 0.1.0\n")?;
             return Ok(ExitCode::SUCCESS);
+        }
+        Some("apply") => {
+            let Some(target) = args.next() else {
+                return usage_error();
+            };
+            if target.as_encoded_bytes().starts_with(b"-") || args.next().is_some() {
+                return usage_error();
+            }
+            return apply(Path::new(&target));
         }
         Some("plan") => {}
         _ => return usage_error(),
@@ -77,4 +88,77 @@ fn run() -> io::Result<ExitCode> {
     }
     stdout.flush()?;
     Ok(ExitCode::from(if result.is_blocked() { 3 } else { 0 }))
+}
+
+fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode> {
+    let message = message.to_string().replace(['\r', '\n'], " ");
+    writeln!(io::stderr(), "mir-init: apply: {message}")?;
+    Ok(ExitCode::from(code))
+}
+
+fn apply(target: &Path) -> io::Result<ExitCode> {
+    let result = plan(target, None);
+    if let Some(reason) = result.blocked_reason() {
+        return apply_error(format_args!("target is blocked ({reason})"), 3);
+    }
+    let Some(conversion) = result.conversion() else {
+        return apply_error(
+            format_args!("no Project Agent Kit record in {}", target.display()),
+            1,
+        );
+    };
+    if result.git() != "root" {
+        return apply_error(
+            format_args!("{} is not the root of a Git work tree", target.display()),
+            1,
+        );
+    }
+    let mut stdout = io::stdout().lock();
+    match conversion.state {
+        "refused" => {
+            writeln!(stdout, "conversion: refused")?;
+            for refusal in &conversion.refusals {
+                writeln!(stdout, "{refusal}")?;
+            }
+            stdout.flush()?;
+            return apply_error("conversion refused", 1);
+        }
+        "converted" => {
+            writeln!(stdout, "conversion: converted")?;
+            stdout.flush()?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
+    }
+
+    let execution = apply_conversion(target, conversion);
+    let applied = match &execution {
+        Ok(applied) => *applied,
+        Err(error) => error.applied,
+    };
+    for operation in &conversion.operations[..applied] {
+        writeln!(stdout, "applied: {} {}", operation.op, operation.path)?;
+    }
+    if let Err(error) = execution {
+        if let Some(index) = error.operation {
+            let failed = &conversion.operations[index];
+            writeln!(stdout, "failed: {} {}", failed.op, failed.path)?;
+            for operation in &conversion.operations[index + 1..] {
+                writeln!(stdout, "remaining: {} {}", operation.op, operation.path)?;
+            }
+        }
+        stdout.flush()?;
+        return apply_error(error.cause, 1);
+    }
+
+    writeln!(stdout, "conversion: converted")?;
+    for note in &conversion.notes {
+        writeln!(stdout, "{note}")?;
+    }
+    writeln!(
+        stdout,
+        "host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1"
+    )?;
+    stdout.flush()?;
+    Ok(ExitCode::SUCCESS)
 }

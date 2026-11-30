@@ -5,8 +5,10 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+mod apply;
 mod convert;
 mod kit_record;
+pub use apply::{ApplyError, apply_conversion};
 use convert::{CENTRAL, GENERATED, read_bounded, read_file};
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
@@ -45,6 +47,8 @@ pub struct ConversionOperation {
     pub sha256: Option<String>,
     #[serde(skip)]
     pub bytes: Option<Vec<u8>>,
+    #[serde(skip)]
+    preimage: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -93,9 +97,45 @@ enum Outcome {
     Blocked(&'static str),
 }
 
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "refusal: {}", self.code)?;
+        if let Some(path) = &self.path {
+            write!(f, " {path}")?;
+        }
+        if let Some(detail) = &self.detail {
+            let separator = if self.code == "reference" { ":" } else { " " };
+            write!(f, "{separator}{detail}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for ConversionNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "note: {}", self.kind)?;
+        if let (Some(path), Some(line)) = (&self.path, self.line) {
+            write!(f, " {path}:{line}")?;
+        }
+        Ok(())
+    }
+}
+
 impl InitPlan {
     pub fn is_blocked(&self) -> bool {
         self.case == "blocked"
+    }
+
+    pub fn blocked_reason(&self) -> Option<&str> {
+        self.reason
+    }
+
+    pub fn git(&self) -> &str {
+        self.git
+    }
+
+    pub fn conversion(&self) -> Option<&Conversion> {
+        self.conversion.as_ref()
     }
 
     pub fn render_text(&self) -> String {
@@ -136,26 +176,10 @@ impl InitPlan {
                 let _ = writeln!(text, "operation: {} {}", operation.op, operation.path);
             }
             for refusal in &conversion.refusals {
-                let _ = write!(text, "refusal: {}", refusal.code);
-                if let Some(path) = &refusal.path {
-                    let _ = write!(text, " {path}");
-                }
-                if let Some(detail) = &refusal.detail {
-                    let separator = if refusal.code == "reference" {
-                        ":"
-                    } else {
-                        " "
-                    };
-                    let _ = write!(text, "{separator}{detail}");
-                }
-                text.push('\n');
+                let _ = writeln!(text, "{refusal}");
             }
             for note in &conversion.notes {
-                let _ = write!(text, "note: {}", note.kind);
-                if let (Some(path), Some(line)) = (&note.path, note.line) {
-                    let _ = write!(text, " {path}:{line}");
-                }
-                text.push('\n');
+                let _ = writeln!(text, "{note}");
             }
         }
         text

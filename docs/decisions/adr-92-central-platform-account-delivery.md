@@ -69,8 +69,9 @@ no step in that repository.
    remain the host attestation requirements for the lifecycle plugin. Project events are opt-in
    and add no required observation [E6].
 6. **One entry, three cases.** `mir-init plan` classifies a target as empty, existing, or adopted
-   and writes nothing, and `mir-init apply` is not built [E7]. Restructure each repository once
-   under an instruction from its owner that names it, with no standing write authority for Mir Yoke.
+   and writes nothing, and `mir-init apply` converts a stock project [E7]. Restructure each
+   repository once under an instruction from its owner that names it, with no standing write
+   authority for Mir Yoke.
 7. **The measure.** After restructuring, a Yoke release changes no tracked byte in the project
    for account-delivered capabilities. The project's console wrapper and its pinned provider
    revision remain until the account can deliver a native console, which is not built [E1].
@@ -176,7 +177,8 @@ and do not establish live delivery or native Windows readiness.
   the missing observations from that list.
 - **E7.** [The init guide](../operations/mir-init.md) documents the three cases and the blocked
   result for an unclassifiable target. [The init command](../../native/handoff-packet/src/mir_init.rs)
-  routes only `plan` as an operation to [the read-only planner](../../native/handoff-packet/src/init_plan.rs).
+  routes `plan` to [the read-only planner](../../native/handoff-packet/src/init_plan.rs) and
+  `apply` to the conversion executor.
 - **E8.** [The Windows launcher tests](../../tests/test_lifecycle_windows_launcher.py) include
   POSIX fixtures for dispatch and stream forwarding. Native Windows behavior for these events
   remains for CI.
