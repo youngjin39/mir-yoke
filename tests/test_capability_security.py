@@ -646,6 +646,47 @@ def test_r19_active_package_rejects_shared_handoff_registration_drift(
         _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
 
 
+@pytest.mark.parametrize("mutation", [
+    "command", "commandWindows", "timeout", "changed-matcher", "missing-matcher",
+    "pre-compact-matcher", "post-compact-matcher", "removed-event", "third-session-group",
+    "swapped-arguments",
+])
+def test_active_package_rejects_project_hook_registration_drift(tmp_path, mutation):
+    plugin = tmp_path / "mir-lifecycle-hooks"
+    shutil.copytree(ROOT / "plugins/mir-lifecycle-hooks", plugin)
+    hooks_path = plugin / "hooks/hooks.json"
+    payload = json.loads(hooks_path.read_text())
+    events = payload["hooks"]
+    compact_resume = events["SessionStart"][1]
+    pre_compact = events["PreCompact"][0]
+    post_compact = events["PostCompact"][0]
+
+    if mutation in {"command", "commandWindows"}:
+        compact_resume["hooks"][0][mutation] += " --unreviewed"
+    elif mutation == "timeout":
+        compact_resume["hooks"][0]["timeout"] += 1
+    elif mutation == "changed-matcher":
+        compact_resume["matcher"] = "*"
+    elif mutation == "missing-matcher":
+        del compact_resume["matcher"]
+    elif mutation == "pre-compact-matcher":
+        pre_compact["matcher"] = "*"
+    elif mutation == "post-compact-matcher":
+        post_compact["matcher"] = "*"
+    elif mutation == "removed-event":
+        del events["PostCompact"]
+    elif mutation == "third-session-group":
+        events["SessionStart"].append(compact_resume)
+    else:
+        for key in ("command", "commandWindows"):
+            pre_hook, post_hook = pre_compact["hooks"][0], post_compact["hooks"][0]
+            pre_hook[key], post_hook[key] = post_hook[key], pre_hook[key]
+
+    hooks_path.write_text(json.dumps(payload))
+    with pytest.raises(CapabilityError, match="shared hook schema drift"):
+        _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
+
+
 @pytest.mark.parametrize("relative", [
     "hooks/runtime_continuity.py",
     "skills/runtime-continuity/scripts/handoff_packet.py",

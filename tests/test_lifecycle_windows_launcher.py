@@ -17,6 +17,9 @@ PAIRS = [
     ('handoff-packet', 'PreToolUse'),
     ('handoff-packet', 'Stop'),
 ]
+PROJECT_PAIRS = [('project-hooks', event) for event in (
+    'pre-compact', 'post-compact', 'compact-resume',
+)]
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']
 PAYLOAD = '\u00e9 \ud55c\n'.encode('utf-8')
 
@@ -42,7 +45,7 @@ def load_launcher(plugin):
     return module
 
 
-@pytest.mark.parametrize('name,event', PAIRS)
+@pytest.mark.parametrize('name,event', [*PAIRS, *PROJECT_PAIRS])
 @pytest.mark.parametrize('tail', [[], [';', 'exit', '$LASTEXITCODE']])
 @pytest.mark.parametrize('mode', ['absent', 'file', 'directory', 'symlink', 'rollback', 'nonexec'])
 def test_launcher_selects_only_regular_native_file(plugin, monkeypatch, capfdbinary, name, event,
@@ -83,7 +86,8 @@ def test_launcher_selects_only_regular_native_file(plugin, monkeypatch, capfdbin
     admitted = mode == 'file' or (mode == 'nonexec' and os.name == 'nt')
     expected = (PAYLOAD, b'fixture stderr\n', 37) if admitted else unavailable(event)
     assert (streams.out, streams.err, code) == expected
-    assert calls == ([[str(binary), '--mir-warmup'], [str(binary)]] if admitted else [])
+    child_argv = [str(binary), 'plugin', event] if name == 'project-hooks' else [str(binary)]
+    assert calls == ([[str(binary), '--mir-warmup'], child_argv] if admitted else [])
 
 
 @pytest.mark.parametrize('args', [
@@ -119,7 +123,7 @@ def test_launcher_absent_uses_event_class(plugin, name, event, tail):
     assert (result.stdout, result.stderr, result.returncode) == unavailable(event)
 
 
-@pytest.mark.parametrize('name,event', PAIRS)
+@pytest.mark.parametrize('name,event', [*PAIRS, *PROJECT_PAIRS])
 @pytest.mark.parametrize('status', [0, 2, 37, 64, 126, 127, 'launch-failure'])
 @pytest.mark.parametrize('stage', ['probe', 'execution'])
 def test_launcher_buffers_child_streams_until_status_is_known(plugin, monkeypatch, capfdbinary,
@@ -163,6 +167,55 @@ def test_launcher_real_child_preserves_or_discards_bytes(plugin, name, event, st
                             input=PAYLOAD, capture_output=True, timeout=15)
     expected = (PAYLOAD, b'fixture stderr\n', status) if status in (2, 37) else unavailable(event)
     assert (result.stdout, result.stderr, result.returncode) == expected
+
+
+@pytest.mark.parametrize('args', [
+    ['project-hooks', 'SessionStart'],
+    ['handoff-packet', 'pre-compact'],
+    ['project-hooks', 'plugin'],
+    ['project-hooks', 'pre-compact', 'extra'],
+])
+def test_launcher_rejects_invalid_project_hook_pairs(plugin, monkeypatch, args):
+    launcher = load_launcher(plugin)
+    for name in ('project-hooks', 'handoff-packet'):
+        binary = plugin / 'bin' / (name + '.exe')
+        binary.parent.mkdir(exist_ok=True)
+        binary.write_bytes(b'fixture')
+        binary.chmod(0o755)
+    monkeypatch.setattr(sys, 'argv', ['windows_hook.py', *args])
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('unadmitted invocation executed a child')
+
+    monkeypatch.setattr(launcher.subprocess, 'run', forbidden)
+    assert launcher.main() == 1
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX executable fixture')
+@pytest.mark.parametrize('name,event', PROJECT_PAIRS)
+@pytest.mark.parametrize('tail', [[], [';', 'exit', '$LASTEXITCODE']])
+@pytest.mark.parametrize('status', [0, 2])
+def test_project_hook_launcher_forwards_payload(plugin, name, event, tail, status):
+    binary = plugin / 'bin' / (name + '.exe')
+    binary.parent.mkdir()
+    binary.write_text(
+        '#!/bin/sh\n'
+        'if [ "$1" = "--mir-warmup" ]; then\n'
+        '  [ "$#" -eq 1 ] && [ -z "$(cat)" ]; exit $?\n'
+        'fi\n'
+        f'[ "$#" -eq 2 ] && [ "$1" = plugin ] && [ "$2" = {event} ] || exit 99\n'
+        'cat\n'
+        'printf "event stderr\\n" >&2\n'
+        f'exit {status}\n',
+    )
+    binary.chmod(0o755)
+    result = subprocess.run(
+        [sys.executable, str(plugin / 'hooks/windows_hook.py'), name, event, *tail],
+        input=PAYLOAD, capture_output=True, timeout=15,
+    )
+    assert (result.stdout, result.stderr, result.returncode) == (
+        PAYLOAD, b'event stderr\n', status,
+    )
 
 
 @pytest.fixture

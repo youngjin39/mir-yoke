@@ -25,9 +25,10 @@ from tests.test_mechanical_handoff import HANDLER_PYTHON
 
 def test_frozen_event_inventory():
     registered = json.loads((ROOT / 'plugins/mir-lifecycle-hooks/hooks/hooks.json').read_text())
-    assert set(registered['hooks']) == {'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'}
+    original_events = {'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'}
+    assert set(registered['hooks']) == original_events | {'PreCompact', 'PostCompact'}
     counts = GOLDEN['provenance']['event_counts']
-    assert all(counts[event] > 0 for event in registered['hooks'])
+    assert all(counts[event] > 0 for event in original_events)
 
 
 def test_windows_stream_endings_preserve_json_escapes(tmp_path, monkeypatch):

@@ -58,6 +58,20 @@ def consumer_candidate(tmp_path, monkeypatch):
                 b'  grep -q \'"hook_event_name"\'\n'
                 b'else\n  [ "$1" = "--mir-warmup" ]\nfi\n'
             )
+        if name == "project-hooks":
+            blob = (
+                b'#!/bin/sh\n'
+                b'if [ "$#" -eq 1 ] && [ "$1" = "--mir-warmup" ]; then exit 0; fi\n'
+                b'[ "$#" -eq 2 ] && [ "$1" = plugin ] || exit 42\n'
+                b'case "$2" in\n'
+                b'  compact-resume) event=SessionStart ;;\n'
+                b'  pre-compact) event=PreCompact ;;\n'
+                b'  post-compact) event=PostCompact ;;\n'
+                b'  *) exit 42 ;;\n'
+                b'esac\n'
+                b'grep -q \'"hook_event_name": "\'"$event"\'"\' || exit 42\n'
+                b'printf "%s\\n" "$2" >> project-events\n'
+            )
         artifact.write_bytes(blob)
         artifact.chmod(0o700)
         pin.update(sha256=hashlib.sha256(blob).hexdigest(), size=len(blob))
@@ -158,6 +172,7 @@ def test_consumer_contract_passes_candidate_manifests(consumer_candidate, monkey
         '[ -x "$1/bin/mir" ] &&\n'
         '[ -x "$1/plugins/mir-lifecycle-hooks/bin/handoff-packet" ] &&\n'
         '[ -x "$1/plugins/mir-mcp/bin/mir-mcp" ] &&\n'
+        'printf "compact-resume\\npre-compact\\npost-compact\\n" | cmp - project-events &&\n'
         'touch "$1/consumer-check-ran"\n'
     )
     runner.chmod(0o700)

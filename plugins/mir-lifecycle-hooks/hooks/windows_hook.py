@@ -8,6 +8,7 @@ from pathlib import Path
 EVENTS = {
     "runtime-continuity": ("SessionStart",),
     "handoff-packet": ("UserPromptSubmit", "PreToolUse", "Stop"),
+    "project-hooks": ("pre-compact", "post-compact", "compact-resume"),
 }
 
 
@@ -38,7 +39,8 @@ def main() -> int:
                                capture_output=True)
         if probe.returncode != 0:
             return unavailable(event)
-        result = subprocess.run([str(binary)], capture_output=True)
+        command = [str(binary), "plugin", event] if name == "project-hooks" else [str(binary)]
+        result = subprocess.run(command, capture_output=True)
     except OSError:
         return unavailable(event)
     if result.returncode in (64, 126, 127):

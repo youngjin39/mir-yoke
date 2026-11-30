@@ -75,19 +75,59 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
     assert "hooks" not in claude
     assert "hooks" not in codex
     assert codex["skills"] == "./skills/"
-    assert set(hooks["hooks"]) == {"SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"}
-    for event, groups in hooks["hooks"].items():
-        assert len(groups) == 1 and len(groups[0]["hooks"]) == 1
+    original_events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"]
+    assert list(hooks["hooks"]) == [*original_events, "PreCompact", "PostCompact"]
+    for event in original_events:
+        groups = hooks["hooks"][event]
+        assert len(groups) == (2 if event == "SessionStart" else 1)
+        assert len(groups[0]["hooks"]) == 1
         hook = groups[0]["hooks"][0]
         assert hook["type"] == "command"
         assert hook["timeout"] == (2 if event == "SessionStart" else 8)
         name = "runtime-continuity" if event == "SessionStart" else "handoff-packet"
         assert f'${{CLAUDE_PLUGIN_ROOT}}/bin/{name}' in hook["command"]
+        base = "${CLAUDE_PLUGIN_ROOT}/bin/" + name
+        unavailable = "exit 0"
+        if event in {"PreToolUse", "Stop"}:
+            unavailable = (
+                f"printf '%s\\n' 'mir-lifecycle-hooks: native {name} unavailable for {event}' >&2; "
+                "exit 0"
+            )
+        assert hook["command"] == (
+            f'if [ "${{MIR_NATIVE_HOOKS:-1}}" != 0 ] && [ -f "{base}" ] && '
+            f'[ -x "{base}" ] && [ ! -L "{base}" ] && '
+            f'"{base}" --mir-warmup </dev/null >/dev/null 2>&1; then '
+            f'( exec "{base}" ); _mir_status=$?; '
+            f'case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; '
+            f'{unavailable}'
+        )
+        assert set(hook) == {"type", "command", "commandWindows", "timeout"}
+        assert groups[0] == {"hooks": [hook]}
         assert "python3" not in hook["command"]
         assert ".exe" not in hook["command"]
         assert hook["commandWindows"] == (
             'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
             f'{name} {event} ; exit $LASTEXITCODE'
+        )
+    for event, index, argument, timeout in (
+        ("SessionStart", 1, "compact-resume", 30),
+        ("PreCompact", 0, "pre-compact", 60),
+        ("PostCompact", 0, "post-compact", 60),
+    ):
+        groups = hooks["hooks"][event]
+        assert len(groups) == index + 1
+        group = groups[index]
+        assert list(group) == (["matcher", "hooks"] if index else ["hooks"])
+        if index:
+            assert group["matcher"] == "compact"
+        assert len(group["hooks"]) == 1
+        hook = group["hooks"][0]
+        assert list(hook) == ["type", "command", "commandWindows", "timeout"]
+        assert hook["type"] == "command"
+        assert hook["timeout"] == timeout
+        assert hook["commandWindows"] == (
+            'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
+            f'project-hooks {argument} ; exit $LASTEXITCODE'
         )
     from mir.core.capabilities.manager import _HOOKS_SCHEMA
     assert hooks == _HOOKS_SCHEMA

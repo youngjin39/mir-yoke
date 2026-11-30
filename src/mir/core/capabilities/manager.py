@@ -103,6 +103,18 @@ def _windows_hook_command(name: str, event: str) -> str:
     )
 
 
+def _project_hook(event: str, timeout: int) -> dict[str, str | int]:
+    executable = '"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks"'
+    return {
+        "type": "command",
+        "command": _native_hook_command("project-hooks", event).replace(
+            f"exec {executable} )", f"exec {executable} plugin {event} )"
+        ),
+        "commandWindows": _windows_hook_command("project-hooks", event),
+        "timeout": timeout,
+    }
+
+
 _HOOKS_SCHEMA = {
     "hooks": {
         "SessionStart": [
@@ -119,7 +131,8 @@ _HOOKS_SCHEMA = {
                         "timeout": 2,
                     }
                 ]
-            }
+            },
+            {"matcher": "compact", "hooks": [_project_hook("compact-resume", 30)]},
         ],
         "UserPromptSubmit": [
             {
@@ -169,10 +182,12 @@ _HOOKS_SCHEMA = {
                 ]
             }
         ],
+        "PreCompact": [{"hooks": [_project_hook("pre-compact", 60)]}],
+        "PostCompact": [{"hooks": [_project_hook("post-compact", 60)]}],
     }
 }
 # ADR-90: exact reviewed launch-only Windows glue; native artifacts have lock pins.
-_WINDOWS_LAUNCHER_SHA256 = "3af2ba7cdf4c25218cd47de24827e7c3032d94b5d56272fffa44ba2817504e39"
+_WINDOWS_LAUNCHER_SHA256 = "c800934b3cafe6f63827b857eaa6dce5c19d3a19e619a00345032b28424a7bb0"
 _ACTIVE_PACKAGE_CREDENTIAL_PATTERNS = (
     re.compile(rb"https?://[^\s/@]+@", re.IGNORECASE),
     re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

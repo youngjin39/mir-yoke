@@ -198,3 +198,58 @@ def test_missing_native_event_contract(tmp_path, event, mode):
                                 capture_output=True, env=env, timeout=10)
         assert (result.stdout, result.stderr, result.returncode) == (
             expected.stdout, expected.stderr, expected.returncode)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX hook shell contract')
+@pytest.mark.parametrize('event,index,argument', [
+    ('SessionStart', 1, 'compact-resume'),
+    ('PreCompact', 0, 'pre-compact'),
+    ('PostCompact', 0, 'post-compact'),
+])
+@pytest.mark.parametrize('mode', [
+    0, 2, 64, 126, 127, 'absent', 'nonexec', 'symlink', 'disabled', 'warmup-failure',
+])
+def test_project_hook_posix_command(tmp_path, event, index, argument, mode):
+    plugin = tmp_path / 'plugin with spaces'
+    binary = plugin / 'bin' / 'project-hooks'
+    binary.parent.mkdir(parents=True)
+    calls = tmp_path / 'calls'
+    status = mode if isinstance(mode, int) else 0
+    warmup_status = 2 if mode == 'warmup-failure' else 0
+    if mode != 'absent':
+        stub = tmp_path / 'stub' if mode == 'symlink' else binary
+        stub.write_text(
+            '#!/bin/sh\n'
+            'printf "%s %s\\n" "$#" "$*" >> "$CALLS"\n'
+            'if [ "$1" = "--mir-warmup" ]; then\n'
+            '  if [ -n "$(cat)" ]; then exit 9; fi\n'
+            '  printf "warmup stdout"; printf "warmup stderr" >&2\n'
+            f'  exit {warmup_status}\n'
+            'fi\n'
+            'cat\n'
+            'printf "event stderr\\n" >&2\n'
+            f'exit {status}\n',
+        )
+        stub.chmod(0o644 if mode == 'nonexec' else 0o755)
+        if mode == 'symlink':
+            binary.symlink_to(stub)
+
+    manifest = json.loads((PLUGIN / 'hooks/hooks.json').read_text())
+    command = manifest['hooks'][event][index]['hooks'][0]['command']
+    payload = json.dumps({'hook_event_name': event}).encode() + b'\n'
+    result = subprocess.run(
+        ['/bin/sh', '-c', command], input=payload, capture_output=True, timeout=15,
+        env=dict(os.environ, CLAUDE_PLUGIN_ROOT=str(plugin), CALLS=str(calls),
+                 MIR_NATIVE_HOOKS='0' if mode == 'disabled' else '1'),
+    )
+    assert result.returncode == (2 if mode == 2 else 0)
+    if isinstance(mode, int):
+        assert calls.read_text().splitlines() == ['1 --mir-warmup', f'2 plugin {argument}']
+        if mode in (0, 2):
+            assert (result.stdout, result.stderr) == (payload, b'event stderr\n')
+    else:
+        assert (result.stdout, result.stderr) == (b'', b'')
+        if mode == 'warmup-failure':
+            assert calls.read_text().splitlines() == ['1 --mir-warmup']
+        else:
+            assert not calls.exists()

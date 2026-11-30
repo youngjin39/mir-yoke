@@ -521,7 +521,9 @@ def test_should_fail_open_visibly_for_bad_payload_or_missing_native_cwd(native_b
 
 def test_should_register_common_events_without_changing_session_start():
     active = json.loads((ROOT / 'plugins/mir-lifecycle-hooks/hooks/hooks.json').read_text())
-    assert set(active['hooks']) == {'SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse'}
+    assert set(active['hooks']) == {
+        'SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse', 'PreCompact', 'PostCompact',
+    }
     for name in ('UserPromptSubmit', 'Stop', 'PreToolUse'):
         command = active['hooks'][name][0]['hooks'][0]
         assert command['timeout'] == 8

@@ -10,6 +10,17 @@
             "timeout": 2
           }
         ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin compact-resume ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks compact-resume ; exit $LASTEXITCODE",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -44,6 +55,30 @@
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; printf '%s\\n' 'mir-lifecycle-hooks: native handoff-packet unavailable for Stop' >&2; exit 0",
             "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" handoff-packet Stop ; exit $LASTEXITCODE",
             "timeout": 8
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin pre-compact ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks pre-compact ; exit $LASTEXITCODE",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin post-compact ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks post-compact ; exit $LASTEXITCODE",
+            "timeout": 60
           }
         ]
       }
