@@ -234,7 +234,7 @@ def test_recipe_describes_central_delivery() -> None:
     central = " ".join(after.split("\n## ", 1)[0].split())
     assert "mir-project-hooks-plugin-v1" in central
     assert "`mir-init apply` converts a stock project" in central
-    assert "Release observation of this form is not built" in central
+    assert "The release observer and verifier accept a target created in this form" in central
 
 
 def test_existing_stock_project_routes_to_central_conversion() -> None:

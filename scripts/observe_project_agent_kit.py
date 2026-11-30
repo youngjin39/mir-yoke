@@ -22,12 +22,13 @@ if str(SOURCE_ROOT) not in sys.path:
 
 from scripts.verify_project_agent_kit_evidence import (  # noqa: E402
     ALLOWED_TARGET_LOCAL_GIT_KEYS,
-    BASE_TARGET_FILES,
     ROOT,
+    _common_harness_command_names,
     _mapping,
     _run_git,
     _sha256,
     _target_contract,
+    _target_files,
     _verify_run_artifacts,
     _verify_target_checkout,
     content_hashes,
@@ -334,14 +335,7 @@ def _run_common_harness_cycle(
     common_harness = _mapping(contract, "common_harness")
     commands = _mapping(common_harness, "commands")
     observations: dict[str, object] = {}
-    for name in (
-        "hook_render",
-        "hook_parity",
-        "memory_init",
-        "memory_sync",
-        "memory_doctor",
-        "context_pull",
-    ):
+    for name in _common_harness_command_names(contract):
         argv = commands.get(name)
         if not isinstance(argv, list) or not all(isinstance(item, str) for item in argv):
             raise ValueError(f"common harness command {name} is invalid")
@@ -422,12 +416,14 @@ def _product_file_count(target: Path, contract: dict[str, Any]) -> int:
         )
         for path in target.glob(pattern)
     }
-    allowed = BASE_TARGET_FILES | reviewer_paths | {
+    allowed = _target_files(
+        contract,
+        *reviewer_paths,
         foundation["manifest"],
         foundation["lockfile"],
         *foundation["compile_targets"],
         *foundation["smoke_tests"],
-    }
+    )
     return len(_tracked_paths(target) - allowed)
 
 

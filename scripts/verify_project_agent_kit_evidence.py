@@ -22,11 +22,14 @@ PURPOSE_FIXTURE_PATH = Path("release-evidence/project-agent-kit/fixture/purpose.
 RENDERED_PROMPT_PATH = Path(
     "release-evidence/project-agent-kit/fixture/rendered-prompt.txt"
 )
+LIFECYCLE_DECLARATION = "harness/project-hooks.json"
+CENTRAL_DECLARATION_ASSET = Path("recipes/project-agent-kit/central") / LIFECYCLE_DECLARATION
 RECIPE_PATHS = (
     Path("recipes/project-agent-kit/README.md"),
     Path("recipes/project-agent-kit/reviewer.md"),
     Path("recipes/project-agent-kit/verification.md"),
     Path("recipes/project-agent-kit/project-agent-kit.schema.json"),
+    CENTRAL_DECLARATION_ASSET,
     Path("templates/common-harness/harness_a.toml"),
     Path("templates/common-harness/scripts/mir.sh"),
     Path("templates/common-harness/scripts/memory-sync.sh"),
@@ -71,7 +74,7 @@ BASE_TARGET_FILES = {
     "scripts/mir.sh",
     "scripts/render-hook-configs.py",
     "scripts/verify.sh",
-    "harness/project-hooks.json",
+    LIFECYCLE_DECLARATION,
     ".claude/hooks/_lib/invocation_log.sh",
     ".claude/hooks/_lib/run-python.sh",
     ".claude/hooks/pre-compact.sh",
@@ -99,7 +102,7 @@ EXPECTED_COMMON_HARNESS_PATHS = {
     "memory_sync_wrapper": "scripts/memory-sync.sh",
     "memory_sync_hook": ".githooks/pre-commit",
     "lifecycle_sources": [
-        "harness/project-hooks.json",
+        LIFECYCLE_DECLARATION,
         "scripts/render-hook-configs.py",
         ".claude/hooks/_lib/invocation_log.sh",
         ".claude/hooks/_lib/run-python.sh",
@@ -108,6 +111,10 @@ EXPECTED_COMMON_HARNESS_PATHS = {
         ".claude/hooks/compact-resume.sh",
     ],
     "generated_hooks": [".claude/settings.json", ".codex/hooks.json"],
+}
+FIRST_FORM_ONLY_FILES = {
+    *EXPECTED_COMMON_HARNESS_PATHS["lifecycle_sources"][1:],
+    *EXPECTED_COMMON_HARNESS_PATHS["generated_hooks"],
 }
 EXPECTED_COMMON_HARNESS_COMMANDS = {
     "memory_init": ["scripts/mir.sh", "migrate", "up", "--db", ".mir/memory.db"],
@@ -224,6 +231,20 @@ def _relative_file(value: object, label: str) -> str:
     return value
 
 
+def _target_files(contract: dict[str, Any], *additional_files: str) -> set[str]:
+    files = BASE_TARGET_FILES.union(additional_files)
+    if contract["schema_version"] == 4:
+        return files - FIRST_FORM_ONLY_FILES
+    return files
+
+
+def _common_harness_command_names(contract: dict[str, Any]) -> tuple[str, ...]:
+    memory_commands = ("memory_init", "memory_sync", "memory_doctor", "context_pull")
+    if contract["schema_version"] == 4:
+        return memory_commands
+    return ("hook_render", "hook_parity", *memory_commands)
+
+
 def _target_contract(target: Path, source_root: Path = ROOT) -> dict[str, Any]:
     path = target / TARGET_CONTRACT_PATH
     try:
@@ -265,15 +286,21 @@ def _target_contract(target: Path, source_root: Path = ROOT) -> dict[str, Any]:
     common_harness = _mapping(payload, "common_harness")
     common_paths = _mapping(common_harness, "paths")
     common_commands = _mapping(common_harness, "commands")
-    for name, expected in EXPECTED_COMMON_HARNESS_PATHS.items():
+    expected_paths = EXPECTED_COMMON_HARNESS_PATHS
+    if payload["schema_version"] == 4:
+        expected_paths = {**expected_paths, "lifecycle_sources": [LIFECYCLE_DECLARATION]}
+        del expected_paths["generated_hooks"]
+    for name, expected in expected_paths.items():
         _require_exact(common_paths, name, expected)
         if isinstance(expected, list):
             for index, relative in enumerate(expected):
                 _relative_file(relative, f"common_harness.paths.{name}[{index}]")
         else:
             _relative_file(expected, f"common_harness.paths.{name}")
+    command_names = _common_harness_command_names(payload)
     for name, expected in EXPECTED_COMMON_HARNESS_COMMANDS.items():
-        _require_exact(common_commands, name, expected)
+        if name in command_names:
+            _require_exact(common_commands, name, expected)
     _require_exact(
         common_commands,
         "context_pull",
@@ -416,6 +443,7 @@ def _verify_common_harness(
     target: Path,
     contract: dict[str, Any],
     tracked: set[str],
+    source_root: Path,
 ) -> None:
     common_harness = _mapping(contract, "common_harness")
     paths = _mapping(common_harness, "paths")
@@ -537,6 +565,22 @@ def _verify_common_harness(
     if re.search(r"(?s)if\s+.*memory\.db.*memory-sync", hook):
         raise ValueError("pre-commit hook must not skip memory sync when the database is absent")
 
+    if contract["schema_version"] == 4:
+        for relative in sorted(FIRST_FORM_ONLY_FILES):
+            path = target / relative
+            if relative in tracked or path.exists() or path.is_symlink():
+                raise ValueError(f"central target must omit {relative}")
+        declaration = target / LIFECYCLE_DECLARATION
+        if declaration.read_bytes() != (source_root / CENTRAL_DECLARATION_ASSET).read_bytes():
+            raise ValueError(
+                f"central lifecycle declaration {LIFECYCLE_DECLARATION} differs from the asset"
+            )
+        for relative in sorted(tracked):
+            body = (target / relative).read_bytes()
+            if b"hook_render" in body or b"render-hook-configs.py" in body:
+                raise ValueError(f"central target file references hook rendering: {relative}")
+        return
+
     definition = json.loads(
         (target / paths["lifecycle_sources"][0]).read_text(encoding="utf-8")
     )
@@ -547,7 +591,9 @@ def _verify_common_harness(
         raise ValueError("compact resume must be limited to SessionStart(source=compact)")
 
 
-def _verify_target_checkout(target: Path, payload: dict[str, Any]) -> None:
+def _verify_target_checkout(
+    target: Path, payload: dict[str, Any], source_root: Path = ROOT
+) -> dict[str, Any]:
     result = _mapping(payload, "result")
     observation = _mapping(payload, "observation")
     _require_exact(result, "branch", _run_git(target, "branch", "--show-current"))
@@ -562,25 +608,29 @@ def _verify_target_checkout(target: Path, payload: dict[str, Any]) -> None:
         tracked_tree_sha256(target),
     )
 
-    contract = _target_contract(target)
+    contract = _target_contract(target, source_root)
     intent = _mapping(contract, "intent")
     provider = _mapping(contract, "provider")
     binding = _mapping(payload, "binding")
     _require_exact(intent, "purpose_sha256", binding["purpose_sha256"])
     _require_exact(intent, "rendered_prompt_sha256", binding["rendered_prompt_sha256"])
     _require_exact(provider, "revision", binding["provider_revision"])
-    missing = [relative for relative in BASE_TARGET_FILES if not (target / relative).is_file()]
+    base_files = _target_files(contract)
+    missing = [relative for relative in base_files if not (target / relative).is_file()]
     if missing:
         raise ValueError(f"bundled target is missing required artifacts: {missing}")
     if not (target / ".githooks/pre-commit").stat().st_mode & 0o111:
         raise ValueError("bundled pre-commit hook is not executable")
     if not (target / "scripts/verify.sh").stat().st_mode & 0o111:
         raise ValueError("bundled verification entrypoint is not executable")
-    tracked = set(_run_git(target, "ls-files").splitlines())
+    if contract["schema_version"] == 4:
+        tracked = set(_run_git(target, "ls-files", "-z").split("\0")) - {""}
+    else:
+        tracked = set(_run_git(target, "ls-files").splitlines())
     symlinks = sorted(relative for relative in tracked if (target / relative).is_symlink())
     if symlinks:
         raise ValueError(f"bundled target contains tracked symlinks: {symlinks}")
-    _verify_common_harness(target, contract, tracked)
+    _verify_common_harness(target, contract, tracked, source_root)
 
     purpose = intent["purpose"].strip()
     project = (target / "PROJECT.md").read_text(encoding="utf-8")
@@ -748,13 +798,14 @@ def _verify_target_checkout(target: Path, payload: dict[str, Any]) -> None:
     if claude_skills[0].read_bytes() != codex_skills[0].read_bytes():
         raise ValueError("bundled generated reviewer skill differs from its Claude source")
 
-    allowed = BASE_TARGET_FILES | {
+    allowed = _target_files(
+        contract,
         foundation["manifest"],
         foundation["lockfile"],
         *foundation["compile_targets"],
         *foundation["smoke_tests"],
         *(path.relative_to(target).as_posix() for paths in reviewer_surfaces for path in paths),
-    }
+    )
     extras = sorted(tracked - allowed)
     _require_exact(_mapping(payload, "result"), "product_implementation_files", len(extras))
     if extras:
@@ -777,6 +828,7 @@ def _verify_target_checkout(target: Path, payload: dict[str, Any]) -> None:
             raise ValueError(f"bundled target retains provider identity in {relative}")
         if any(marker in text for marker in ("<project-slug>", "[Prepared project", "TODO", "TBD")):
             raise ValueError(f"bundled target contains an unresolved placeholder in {relative}")
+    return contract
 
 
 def _verify_run_artifacts(
@@ -903,21 +955,13 @@ def _verify_run_artifacts(
         if completed.returncode != 0:
             detail = completed.stderr.strip() or completed.stdout.strip()
             raise ValueError(f"cannot inspect target bundle: {detail}")
-        _verify_target_checkout(target, payload)
-        contract_commands = _mapping(_target_contract(target), "commands")
-        contract = _target_contract(target)
+        contract = _verify_target_checkout(target, payload, source_root)
+        contract_commands = _mapping(contract, "commands")
         common_commands = _mapping(_mapping(contract, "common_harness"), "commands")
         intent = _mapping(contract, "intent")
+        expected_names = set(_common_harness_command_names(contract))
         for phase in ("initial", "rehydrated"):
             phase_observations = _mapping(common_observation, phase)
-            expected_names = {
-                "hook_render",
-                "hook_parity",
-                "memory_init",
-                "memory_sync",
-                "memory_doctor",
-                "context_pull",
-            }
             if set(phase_observations) != expected_names:
                 raise ValueError(f"common harness {phase} observation is incomplete")
             for name in sorted(expected_names):

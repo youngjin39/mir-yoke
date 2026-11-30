@@ -149,7 +149,9 @@ The account plugin `mir-lifecycle-hooks` serves `PreCompact`, `PostCompact`, and
 `SessionStart:compact` on a host whose `project-hooks capabilities` output contains
 `mir-project-hooks-plugin-v1`. Without that capability the three events do not run.
 `mir-init apply` converts a stock project. See the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).
-Release observation of this form is not built.
+The release observer and verifier accept a target created in this form. They do not observe a
+converted target (a second commit after `mir-init apply`) or the delivery of the compact events
+to the plugin by a CLI.
 
 ## Completion
 

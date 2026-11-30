@@ -4,14 +4,23 @@ import copy
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 import pytest
 
-from scripts.observe_project_agent_kit import collect, prepare
+from scripts.observe_project_agent_kit import _product_file_count, collect, prepare
 from scripts.verify_project_agent_kit_evidence import (
+    PROMPT_PATH,
+    PURPOSE_FIXTURE_PATH,
+    RECIPE_PATHS,
+    RENDERED_PROMPT_PATH,
+    _target_contract,
     _verify_run_artifacts,
     _verify_target_checkout,
     content_hashes,
@@ -21,6 +30,20 @@ from scripts.verify_project_agent_kit_evidence import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+DECLARATION_PATH = "harness/project-hooks.json"
+CENTRAL_ASSET = Path("recipes/project-agent-kit/central") / DECLARATION_PATH
+FIRST_FORM_ONLY_FILES = (
+    ".claude/hooks/pre-compact.sh",
+    ".claude/hooks/post-compact.sh",
+    ".claude/hooks/compact-resume.sh",
+    ".claude/hooks/_lib/invocation_log.sh",
+    ".claude/hooks/_lib/run-python.sh",
+    "scripts/render-hook-configs.py",
+    ".claude/settings.json",
+    ".codex/hooks.json",
+)
+MEMORY_COMMANDS = ("memory_init", "memory_sync", "memory_doctor", "context_pull")
+RENDER_COMMANDS = ("hook_render", "hook_parity")
 
 
 def _evidence(
@@ -202,6 +225,7 @@ def _write_test_uvx(target: Path) -> Path:
         "[ \"${1:-}\" = mir ] || exit 2\n"
         "shift\n"
         f'export PYTHONPATH="{ROOT / "src"}:{ROOT}"\n'
+        "export PYTHONDONTWRITEBYTECODE=1\n"
         f'exec "{sys.executable}" -m mir "$@"\n',
         encoding="utf-8",
     )
@@ -209,7 +233,13 @@ def _write_test_uvx(target: Path) -> Path:
     return bin_dir
 
 
-def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
+def _build_valid_target(
+    target: Path,
+    invalid_case: str | None = None,
+    *,
+    version: int = 3,
+    file_overrides: dict[str, bytes] | None = None,
+) -> None:
     slug = "sample"
     _, purpose_sha256, rendered_prompt_sha256, _ = content_hashes(ROOT)
     purpose = (
@@ -217,7 +247,7 @@ def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
     ).read_text(encoding="utf-8").strip()
     _git(target, "init", "-q", "-b", "main")
     contract = {
-        "schema_version": 3,
+        "schema_version": version,
         "project_slug": slug,
         "intent": {
             "purpose": purpose,
@@ -321,6 +351,13 @@ def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
             "test": ["scripts/verify.sh", "test"],
         },
     }
+    if version == 4:
+        common = contract["common_harness"]
+        common["delivery"] = "plugin"
+        common["paths"]["lifecycle_sources"] = [DECLARATION_PATH]
+        del common["paths"]["generated_hooks"]
+        for name in RENDER_COMMANDS:
+            del common["commands"][name]
     project = (
         "# Sample project\n\n"
         f"{purpose}\n\n"
@@ -500,18 +537,11 @@ def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
     files[".agents/skills/sample-code-review/SKILL.md"] = files[
         ".claude/skills/sample-code-review/SKILL.md"
     ]
-    for relative in (
-        "harness/project-hooks.json",
-        "scripts/render-hook-configs.py",
-        ".claude/hooks/_lib/invocation_log.sh",
-        ".claude/hooks/_lib/run-python.sh",
-        ".claude/hooks/pre-compact.sh",
-        ".claude/hooks/post-compact.sh",
-        ".claude/hooks/compact-resume.sh",
-    ):
-        files[relative] = (ROOT / "templates" / "common-harness" / relative).read_text(
-            encoding="utf-8"
-        )
+    if version == 3:
+        for relative in contract["common_harness"]["paths"]["lifecycle_sources"]:
+            files[relative] = (ROOT / "templates" / "common-harness" / relative).read_text(
+                encoding="utf-8"
+            )
     if invalid_case == "noop-verifier":
         files["scripts/verify.sh"] = (
             "#!/bin/sh\n# lint build test placeholder with enough padding for inspection\n"
@@ -573,19 +603,26 @@ def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")
-    for relative in (
+    if version == 4:
+        (target / DECLARATION_PATH).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / CENTRAL_ASSET, target / DECLARATION_PATH)
+    for relative, body in (file_overrides or {}).items():
+        path = target / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+    executable_paths = (
         "scripts/generate_agent_derivatives.py",
         "scripts/memory-sync.sh",
         "scripts/mir.sh",
-        "scripts/render-hook-configs.py",
         "scripts/verify.sh",
         ".githooks/pre-commit",
-        ".claude/hooks/_lib/invocation_log.sh",
-        ".claude/hooks/_lib/run-python.sh",
-        ".claude/hooks/pre-compact.sh",
-        ".claude/hooks/post-compact.sh",
-        ".claude/hooks/compact-resume.sh",
-    ):
+        *(
+            relative
+            for relative in contract["common_harness"]["paths"]["lifecycle_sources"]
+            if relative.endswith((".sh", ".py"))
+        ),
+    )
+    for relative in executable_paths:
         (target / relative).chmod(0o755)
     _git(target, "config", "core.hooksPath", ".githooks")
     direct_environment = os.environ.copy()
@@ -593,14 +630,7 @@ def _build_valid_target(target: Path, invalid_case: str | None = None) -> None:
     direct_environment["PATH"] = f"{runtime_bin}{os.pathsep}{direct_environment['PATH']}"
     common_commands = contract["common_harness"]["commands"]
     assert isinstance(common_commands, dict)
-    for name in (
-        "hook_render",
-        "hook_parity",
-        "memory_init",
-        "memory_sync",
-        "memory_doctor",
-        "context_pull",
-    ):
+    for name in (RENDER_COMMANDS + MEMORY_COMMANDS if version == 3 else MEMORY_COMMANDS):
         command = common_commands[name]
         assert isinstance(command, list)
         completed = subprocess.run(
@@ -642,6 +672,8 @@ def _write_run_evidence(
     workspace: Path,
     runtime: str,
     invalid_case: str | None = None,
+    *,
+    version: int = 3,
 ) -> Path:
     evidence_root = workspace / "evidence"
     target = workspace / f"target-{runtime}"
@@ -659,7 +691,7 @@ def _write_run_evidence(
     os.environ["GIT_CONFIG_GLOBAL"] = str(global_config)
     try:
         prepare(target, state_dir, [outside])
-        _build_valid_target(target, invalid_case)
+        _build_valid_target(target, invalid_case, version=version)
         runtime_bin = target / ".harness-runtime" / "bin"
         os.environ["PATH"] = f"{runtime_bin}{os.pathsep}{previous_path}"
         runtime_log = state_dir / "runtime-source.log"
@@ -806,3 +838,189 @@ def test_release_evidence_has_a_dedicated_maintainer_classification() -> None:
     )
     assert "scripts/observe_project_agent_kit.py" in maintainer["include"]
     assert "scripts/observe_project_agent_kit.py" in retained["exclude"]
+
+
+@pytest.fixture(scope="module")
+def kit_run(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str, int], Path]:
+    @cache
+    def collect_run(runtime: str, version: int) -> Path:
+        workspace = tmp_path_factory.mktemp(f"kit-{runtime}-{version}")
+        return _write_run_evidence(workspace, runtime, version=version) / runtime
+
+    return collect_run
+
+
+def test_release_evidence_accepts_two_central_runs(
+    tmp_path: Path, kit_run: Callable[[str, int], Path]
+) -> None:
+    for runtime in ("claude", "codex"):
+        run_root = kit_run(runtime, 4)
+        verification = json.loads((run_root / "verification.json").read_bytes())
+        assert verification["schema_version"] == 4
+        assert json.loads((run_root / "evidence.json").read_bytes())["schema_version"] == 1
+        for phase in ("initial", "rehydrated"):
+            assert set(verification["common_harness"][phase]) == set(MEMORY_COMMANDS)
+        shutil.copytree(run_root, tmp_path / runtime)
+
+    assert verify_evidence_root(tmp_path, ROOT)["runtimes"] == ["claude", "codex"]
+
+
+def test_release_evidence_accepts_mixed_kit_forms(
+    tmp_path: Path, kit_run: Callable[[str, int], Path]
+) -> None:
+    for runtime, version in (("claude", 3), ("codex", 4)):
+        shutil.copytree(kit_run(runtime, version), tmp_path / runtime)
+
+    assert verify_evidence_root(tmp_path, ROOT)["runtimes"] == ["claude", "codex"]
+
+
+def _checkout_payload(target: Path) -> dict:
+    payload = _evidence("claude", *content_hashes(ROOT))
+    payload["result"]["initial_commit"] = _git(target, "rev-parse", "HEAD")
+    payload["observation"]["target_tree_sha256"] = tracked_tree_sha256(target)
+    return payload
+
+
+@pytest.mark.parametrize("relative", FIRST_FORM_ONLY_FILES)
+def test_central_checkout_rejects_committed_first_form_files(
+    tmp_path: Path, kit_run: Callable[[str, int], Path], relative: str
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _build_valid_target(target, version=4, file_overrides={relative: b"first form only\n"})
+    payload = _checkout_payload(target)
+    with pytest.raises(ValueError, match=rf"central target must omit {re.escape(relative)}$"):
+        _verify_target_checkout(target, payload)
+    assert _product_file_count(target, _target_contract(target)) == 1
+
+    if relative == ".codex/hooks.json":
+        run_root = tmp_path / "run"
+        shutil.copytree(kit_run("claude", 4), run_root)
+        bundle = run_root / "target.bundle"
+        bundle.unlink()
+        _git(target, "bundle", "create", str(bundle), "main")
+        payload = _refresh_artifact_hash(run_root, "target.bundle", "target_bundle_sha256")
+        payload["result"]["initial_commit"] = _git(target, "rev-parse", "HEAD")
+        payload["observation"]["target_tree_sha256"] = tracked_tree_sha256(target)
+        with pytest.raises(ValueError, match=rf"central target must omit {re.escape(relative)}$"):
+            _verify_run_artifacts(run_root, payload, ROOT)
+
+
+def test_central_checkout_rejects_ignored_first_form_file(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    relative = ".claude/settings.json"
+    _build_valid_target(
+        target,
+        version=4,
+        file_overrides={
+            ".gitignore": f".mir/\n.harness-runtime/\n__pycache__/\n*.pyc\n/{relative}\n".encode(),
+        },
+    )
+    path = target / relative
+    path.touch()
+    with pytest.raises(ValueError, match=rf"central target must omit {re.escape(relative)}$"):
+        _verify_target_checkout(target, _checkout_payload(target))
+
+
+@pytest.mark.parametrize("declaration", ("one-byte-change", "first-form"))
+def test_central_checkout_requires_exact_declaration(tmp_path: Path, declaration: str) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    if declaration == "one-byte-change":
+        body = (ROOT / CENTRAL_ASSET).read_bytes() + b" "
+    else:
+        body = (ROOT / "templates/common-harness" / DECLARATION_PATH).read_bytes()
+    _build_valid_target(target, version=4, file_overrides={DECLARATION_PATH: body})
+
+    with pytest.raises(
+        ValueError,
+        match=rf"central lifecycle declaration {re.escape(DECLARATION_PATH)} differs",
+    ):
+        _verify_target_checkout(target, _checkout_payload(target))
+
+
+@pytest.mark.parametrize(
+    ("relative", "body"),
+    (("README.md", b"# Sample\nRun hook_render\n"), ("uv.lock", b"\xffrender-hook-configs.py")),
+)
+def test_central_checkout_rejects_tracked_render_references(
+    tmp_path: Path, relative: str, body: bytes
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _build_valid_target(target, version=4, file_overrides={relative: body})
+
+    with pytest.raises(
+        ValueError, match=rf"central target file references hook rendering: {re.escape(relative)}$"
+    ):
+        _verify_target_checkout(target, _checkout_payload(target))
+
+
+@pytest.mark.parametrize(
+    ("version", "phase", "extra_command"),
+    ((4, "initial", "hook_render"), (4, "rehydrated", "hook_parity"), (3, "rehydrated", None)),
+)
+def test_release_evidence_requires_the_commands_for_each_kit_form(
+    tmp_path: Path,
+    kit_run: Callable[[str, int], Path],
+    version: int,
+    phase: str,
+    extra_command: str | None,
+) -> None:
+    run_root = tmp_path / "run"
+    shutil.copytree(kit_run("claude", version), run_root)
+    verification_path = run_root / "verification.json"
+    verification = json.loads(verification_path.read_bytes())
+    observations = verification["common_harness"][phase]
+    if extra_command:
+        first_form = kit_run("claude", 3)
+        first_verification = json.loads((first_form / "verification.json").read_bytes())
+        observations[extra_command] = first_verification["common_harness"][phase][extra_command]
+    else:
+        for name in RENDER_COMMANDS:
+            del observations[name]
+    verification_path.write_text(json.dumps(verification), encoding="utf-8")
+    payload = _refresh_artifact_hash(run_root, "verification.json", "verification_log_sha256")
+
+    with pytest.raises(ValueError, match=f"common harness {phase} observation is incomplete"):
+        _verify_run_artifacts(run_root, payload, ROOT)
+
+
+@pytest.mark.parametrize("invalid_field", ("delivery", "lifecycle_sources"))
+def test_central_contract_rejects_invalid_lifecycle_record(
+    tmp_path: Path, invalid_field: str
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _build_valid_target(target, version=4)
+    record_path = target / "harness/project-agent-kit.json"
+    record = json.loads(record_path.read_bytes())
+    common = record["common_harness"]
+    if invalid_field == "delivery":
+        del common["delivery"]
+        reason = "'delivery' is a required property"
+    else:
+        common["paths"]["lifecycle_sources"].append("scripts/render-hook-configs.py")
+        reason = re.escape("['harness/project-hooks.json'] was expected")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    with pytest.raises(
+        ValueError, match=f"target contract does not match the recipe schema: {reason}"
+    ):
+        _target_contract(target)
+
+
+def test_recipe_digest_binds_central_declaration(tmp_path: Path) -> None:
+    inputs = {*RECIPE_PATHS, PROMPT_PATH, PURPOSE_FIXTURE_PATH, RENDERED_PROMPT_PATH, CENTRAL_ASSET}
+    for relative in inputs:
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / relative, destination)
+    original = content_hashes(tmp_path)
+    asset = tmp_path / CENTRAL_ASSET
+    asset.write_bytes(asset.read_bytes() + b" ")
+
+    changed = content_hashes(tmp_path)
+    assert changed[:3] == original[:3]
+    assert changed[3] != original[3]

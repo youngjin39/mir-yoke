@@ -30,7 +30,8 @@ a stock project to the central Kit form. See the [`mir-init` guide](docs/operati
 for the exact scope and refusals. The lifecycle plugin tree digest changed and requires fresh
 acknowledgement. A release must rebind the older native pins before the entries can deliver
 events. Live event delivery and both CLIs' hook-trust behavior remain unobserved. Windows
-verification remains for CI, and release observation of the central form is not built.
+verification remains for CI. The release observer accepts a target created in the central form
+and does not observe a converted target (a second commit after `mir-init apply`).
 
 ## 0.14.5 leftover of the previous capability tree on Windows
 

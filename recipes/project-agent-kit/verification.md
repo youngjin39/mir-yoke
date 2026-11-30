@@ -8,7 +8,7 @@ must exist and exercise the selected toolchain foundation.
 
 A placeholder, `true`, `echo skip`, `--if-present`, missing-command fallback, or empty test selector
 is not successful evidence. If a real command cannot run, the Project Agent Kit is incomplete.
-For the first form, the release observer confirms that lint and build fail when the declared
+For both forms, the release observer confirms that lint and build fail when the declared
 compile probe is absent, build fails when either the manifest or lockfile is absent, test fails
 when the smoke test is absent, and parity fails independently for each canonical and generated
 reviewer surface.
@@ -84,13 +84,19 @@ prove it runs again during the initial commit. The final marker contains exactly
   are absent;
 - no tracked project file instructs the reader to run `hook_render`.
 
-## Maintainer observation for the first form
+## Maintainer observation for both forms
 
 Maintainer clean-room observation uses only bounded, non-secret outside directories. Before running
 target commands it validates the tracked foundation, rejects symlinks and extra product files, and
 uses a credential-free environment with target-local home/cache/temp directories and offline package
 manager flags. It content-hashes each declared outside directory and requires a preconfigured
 publishable Git identity; it never changes the identity or signing policy.
+
+Both forms record the four memory commands before and after deleting the database. First-form
+runs also record `hook_render` and `hook_parity` at the start of each pass. Central runs check
+the four [central lifecycle requirements](#lifecycle-checks-for-the-central-form). In maintainer
+observation, the declaration must match the asset byte for byte, and no tracked file may contain
+the literal strings `hook_render` or `render-hook-configs.py`.
 
 The owner performs the same published prompt in separate empty directories under Claude and Codex
 as post-release acceptance. Those runs are not a tag or release prerequisite, and static contract

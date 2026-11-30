@@ -36,5 +36,6 @@ appended to `native/handoff-packet/data/kit-digests.tsv`, and a changed renderin
 stock hook files to `data/kit-renderings.tsv`; tests check both.
 
 Open: rebind the native pins, observe live delivery and hook trust in both CLIs,
-verify on Windows CI, and build release observation of the central form.
+verify on Windows CI. The release observer accepts a target created in the central form and
+does not observe a converted target (a second commit after `mir-init apply`).
 No push, tag or release without the owner's order.
