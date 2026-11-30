@@ -82,7 +82,6 @@ def test_guide_describes_applying_the_conversion() -> None:
     for text in (
         "mir-init apply <target>",
         "mir-init: apply: target is blocked (<reason>)",
-        "mir-init: apply: no Project Agent Kit record in <target>",
         "mir-init: apply: <target> is not the root of a Git work tree",
         "mir-init: apply: conversion refused",
         "conversion: refused",
@@ -96,3 +95,19 @@ def test_guide_describes_applying_the_conversion() -> None:
         "synthetic repositories only",
     ):
         assert text in section, text
+
+
+def test_guide_describes_opt_in_without_a_kit_record() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    for text in (
+        "`mkdir`",
+        "`handoff-snapshot`",
+        "`ignore-missing`",
+        "| `duplicate-delivery` |",
+        "`.claude/settings.local.json`",
+        "writes no instruction file",
+    ):
+        assert text in guide, text
+    removed = "no Project Agent Kit record in"
+    assert removed not in guide
+    assert removed not in (NATIVE / "mir_init.rs").read_text(encoding="utf-8")

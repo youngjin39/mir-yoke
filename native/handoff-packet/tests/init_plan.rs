@@ -23,6 +23,21 @@ fn fixture() -> (TempDir, PathBuf) {
     (temp, target)
 }
 
+fn opt_in() -> Value {
+    let central =
+        include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+    json!({
+        "state": "convertible",
+        "operations": [
+            {"op": "mkdir", "path": "harness"},
+            {"op": "write", "path": "harness/project-hooks.json", "sha256": digest::sha256(central)},
+            {"op": "write", "path": ".gitignore", "sha256": digest::sha256(b".mir/\n")}
+        ],
+        "refusals": [],
+        "notes": []
+    })
+}
+
 fn write(root: &Path, path: &str, contents: impl AsRef<[u8]>) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -117,7 +132,7 @@ fn empty_directory() {
     } else {
         json!({
             "schema": "mir.init-plan@1", "case": "empty", "reason": null,
-            "git": "none", "route": "new-project", "channels": [], "managed": [], "attention": [], "conversion": null
+            "git": "none", "route": "new-project", "channels": [], "managed": [], "attention": [], "conversion": opt_in()
         })
     };
     check(&tree, &target, None, expected);
@@ -133,7 +148,7 @@ fn empty_git_root() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "empty", "reason": null,
-            "git": "root", "route": "new-project", "channels": [], "managed": [], "attention": [], "conversion": null
+            "git": "root", "route": "new-project", "channels": [], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -163,7 +178,7 @@ fn existing_files() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
-            "git": host_git(&tree), "route": "restructure", "channels": [], "managed": [], "attention": [], "conversion": null
+            "git": host_git(&tree), "route": "restructure", "channels": [], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -180,7 +195,7 @@ fn existing_git_root_with_only_a_profile() {
         None,
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
-            "git": "root", "route": "restructure", "channels": [], "managed": [], "attention": [], "conversion": null
+            "git": "root", "route": "restructure", "channels": [], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -202,7 +217,7 @@ fn adoption_manifest_matches_provider_without_receipt() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -227,7 +242,7 @@ fn adoption_manifest_precedes_receipt() {
                  "revision": SECOND, "relation": "different"},
                 {"channel": "adoption-receipt", "marker": RECEIPT,
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -269,7 +284,7 @@ fn adoption_manifest_without_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": null, "relation": "unknown"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -287,7 +302,7 @@ fn adoption_receipt_matches_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -309,7 +324,7 @@ fn greenfield_receipt_differs_from_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "greenfield-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "different"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -331,7 +346,7 @@ fn capability_lock_schema_two() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "capability-lock", "marker": ".mir/capability-lock.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -353,7 +368,7 @@ fn capability_lock_schema_one() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "capability-lock", "marker": ".mir/capability-lock.json",
                  "revision": SECOND, "relation": "different"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -389,7 +404,7 @@ fn starter_has_no_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "starter", "marker": "HARNESS.md",
                  "revision": null, "relation": "unknown"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -521,7 +536,7 @@ fn target_path_contains_unicode_and_spaces() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -543,7 +558,7 @@ fn adoption_receipt_in_symlinked_directory() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -565,7 +580,7 @@ fn starter_symlink_to_regular_file() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "starter", "marker": "HARNESS.md",
                  "revision": null, "relation": "unknown"}
-            ], "managed": [], "attention": [], "conversion": null
+            ], "managed": [], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -805,7 +820,7 @@ fn existing_target_with_a_kit_copy_keeps_its_case() {
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
             "git": host_git(&tree), "route": "restructure", "channels": [],
-            "managed": [{"path": path, "state": "shipped"}], "attention": [], "conversion": null
+            "managed": [{"path": path, "state": "shipped"}], "attention": [], "conversion": opt_in()
         }),
     );
 }
@@ -824,4 +839,27 @@ fn managed_symlink_to_a_shipped_file_is_shipped() {
         actual["managed"],
         json!([{"path": path, "state": "shipped"}])
     );
+}
+
+#[test]
+fn adopted_non_kit_target_refuses_opt_in_that_would_duplicate_delivery() {
+    let (tree, target) = fixture();
+    write(&target, MANIFEST, "{}");
+    let initial = serde_json::to_value(plan(&target, None)).unwrap();
+    assert_eq!(initial["case"], "adopted");
+    assert_eq!(initial["conversion"], opt_in());
+
+    let path = ".codex/hooks.json";
+    write(&target, path, r#"{"hooks":{"PostCompact":[]}}"#);
+    let before = snapshot(tree.path());
+    let duplicate = serde_json::to_value(plan(&target, None)).unwrap();
+    assert_eq!(duplicate["case"], "adopted");
+    assert_eq!(
+        duplicate["conversion"],
+        json!({
+            "state": "refused", "operations": [], "notes": [],
+            "refusals": [{"code": "duplicate-delivery", "path": path, "detail": "PostCompact"}]
+        })
+    );
+    assert_eq!(snapshot(tree.path()), before);
 }

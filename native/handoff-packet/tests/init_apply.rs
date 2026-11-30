@@ -124,6 +124,7 @@ fn execute_prefix(target: &Path, operations: &[ConversionOperation]) {
     for operation in operations {
         let path = target.join(operation.path);
         match operation.op {
+            "mkdir" => fs::create_dir(path).unwrap(),
             "write" => fs::write(path, operation.bytes.as_ref().unwrap()).unwrap(),
             "delete" => fs::remove_file(path).unwrap(),
             "prune" => fs::remove_dir(path).unwrap(),
@@ -370,17 +371,6 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
     assert_tree(&tree, &before);
 
     let (tree, target) = stock();
-    fs::remove_file(target.join(KIT)).unwrap();
-    let before = snapshot(tree.path());
-    check(
-        apply(&tree),
-        1,
-        "",
-        "mir-init: apply: no Project Agent Kit record in target\n",
-    );
-    assert_tree(&tree, &before);
-
-    let (tree, target) = stock();
     fs::remove_dir_all(target.join(".git")).unwrap();
     for git in [None, Some(tree.path().join(".git"))] {
         if let Some(git) = git {
@@ -471,4 +461,428 @@ fn reports_when_fresh_plan_is_not_converted() {
             .contains("final plan is not converted")
     );
     assert_tree(&tree, &before);
+}
+
+const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
+const IGNORE: &str = ".mir/\n";
+const IGNORE_NOTE: &str = "note: ignore-missing .gitignore\n";
+const HANDOFF_NOTE: &str = "note: handoff-snapshot tasks/handoffs/session-handoff-LATEST.md\n";
+const OPT_IN: &[(&str, &str)] = &[
+    ("mkdir", "harness"),
+    ("write", DECLARATION),
+    ("write", ".gitignore"),
+];
+
+fn unadopted() -> (TempDir, PathBuf) {
+    let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let target = tree.path().join("target");
+    fs::create_dir_all(target.join(".git")).unwrap();
+    (tree, target)
+}
+
+fn opt_in_operations(target: &Path, expected: &[(&str, &str)]) -> Conversion {
+    let conversion = plan_conversion(target).unwrap();
+    let actual: Vec<_> = conversion
+        .operations
+        .iter()
+        .map(|op| (op.op, op.path))
+        .collect();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        conversion.state,
+        if expected.is_empty() {
+            "converted"
+        } else {
+            "convertible"
+        }
+    );
+    assert!(conversion.refusals.is_empty());
+    conversion
+}
+
+fn expected_opt_in(mut before: Snapshot, mkdir: bool, ignore: bool) -> Snapshot {
+    let mode = |unix_mode| if cfg!(unix) { unix_mode } else { 0 };
+    if mkdir {
+        before.insert("target/harness".into(), (Entry::Directory, mode(0o755)));
+    }
+    before.insert(
+        Path::new("target").join(DECLARATION),
+        (Entry::File(CENTRAL.to_vec()), mode(0o644)),
+    );
+    if ignore {
+        before.insert(
+            "target/.gitignore".into(),
+            (Entry::File(IGNORE.as_bytes().to_vec()), mode(0o644)),
+        );
+    }
+    before
+}
+
+#[test]
+fn empty_opt_in_and_second_run() {
+    let (tree, target) = unadopted();
+    let before = snapshot(tree.path());
+    let conversion = opt_in_operations(&target, OPT_IN);
+    assert_eq!(conversion.operations[0].sha256, None);
+    assert!(conversion.notes.is_empty());
+    assert_tree(&tree, &before);
+    check(
+        apply(&tree),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        "",
+    );
+    let expected = expected_opt_in(before, true, true);
+    assert_tree(&tree, &expected);
+    opt_in_operations(&target, &[]);
+    check(apply(&tree), 0, "conversion: converted\n", "");
+    assert_tree(&tree, &expected);
+}
+
+#[test]
+fn existing_opt_in_preserves_content() {
+    let (tree, target) = unadopted();
+    write(&target, ".gitignore", "local/*\n.mir/\r\n");
+    write(&target, "src/main.txt", "source\n");
+    write(&target, "scripts/local.sh", "hook_render\n");
+    let expected = expected_opt_in(snapshot(tree.path()), true, false);
+    let conversion = opt_in_operations(&target, &OPT_IN[..2]);
+    assert!(conversion.notes.is_empty());
+    check(
+        apply(&tree),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        "",
+    );
+    assert_tree(&tree, &expected);
+}
+
+#[test]
+fn existing_harness_and_literal_ignore_lines() {
+    for (entry, note) in [
+        (".mir", ""),
+        (".mir/", ""),
+        ("/.mir", ""),
+        ("/.mir/", ""),
+        (".mir/*", ""),
+        ("/.mir/*", ""),
+        (".mir/runtime", ""),
+        (".mir/runtime/", ""),
+        ("/.mir/runtime", ""),
+        ("/.mir/runtime/", ""),
+        (".mir/*.db", IGNORE_NOTE),
+        (".mirror", IGNORE_NOTE),
+        ("# .mir/", IGNORE_NOTE),
+        (" .mir/", IGNORE_NOTE),
+    ] {
+        let (tree, target) = unadopted();
+        fs::create_dir(target.join("harness")).unwrap();
+        write(&target, ".gitignore", format!("*~\n{entry} \t\r\n"));
+        let expected = expected_opt_in(snapshot(tree.path()), false, false);
+        let conversion = opt_in_operations(&target, &OPT_IN[1..2]);
+        assert_eq!(
+            conversion
+                .notes
+                .iter()
+                .map(|note| format!("{note}\n"))
+                .collect::<String>(),
+            note,
+            "{entry:?}",
+        );
+        check(
+            apply(&tree),
+            0,
+            &(lines("applied", &conversion.operations) + "conversion: converted\n" + note + HOST),
+            "",
+        );
+        assert_tree(&tree, &expected);
+    }
+}
+
+#[test]
+fn hand_written_handoff_snapshot_note() {
+    let begin = "<!-- mir:runtime-snapshot:begin -->";
+    let end = "<!-- mir:runtime-snapshot:end -->";
+    for (markers, note) in [
+        (String::new(), HANDOFF_NOTE),
+        (format!("{begin}\n{end}\n"), ""),
+        (format!("{begin}\n"), HANDOFF_NOTE),
+        (format!("{end}\n"), HANDOFF_NOTE),
+    ] {
+        let (tree, target) = unadopted();
+        write(&target, HANDOFF, format!("# Local handoff\n{markers}"));
+        let expected = expected_opt_in(snapshot(tree.path()), true, true);
+        let conversion = opt_in_operations(&target, OPT_IN);
+        assert_eq!(
+            conversion
+                .notes
+                .iter()
+                .map(|note| format!("{note}\n"))
+                .collect::<String>(),
+            note,
+        );
+        check(
+            apply(&tree),
+            0,
+            &(lines("applied", &conversion.operations) + "conversion: converted\n" + note + HOST),
+            "",
+        );
+        assert_tree(&tree, &expected);
+    }
+}
+
+fn assert_opt_in_refused(tree: &TempDir, target: &Path, refusals: &[(&str, &str, Option<&str>)]) {
+    let before = snapshot(tree.path());
+    let conversion = plan_conversion(target).unwrap();
+    let actual: Vec<_> = conversion
+        .refusals
+        .iter()
+        .map(|refusal| {
+            (
+                refusal.code,
+                refusal.path.as_deref().unwrap(),
+                refusal.detail.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(actual, refusals);
+    assert_eq!(conversion.state, "refused");
+    assert!(conversion.operations.is_empty());
+    let mut stdout = String::from("conversion: refused\n");
+    stdout.extend(
+        conversion
+            .refusals
+            .iter()
+            .map(|refusal| format!("{refusal}\n")),
+    );
+    check(
+        apply(tree),
+        1,
+        &stdout,
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(tree, &before);
+}
+
+#[test]
+fn refuses_other_declaration_bytes() {
+    let schema_one = include_bytes!("../../../templates/common-harness/harness/project-hooks.json");
+    let extra_byte = [CENTRAL, b" "].concat();
+    for bytes in [&schema_one[..], &extra_byte] {
+        let (tree, target) = unadopted();
+        write(&target, DECLARATION, bytes);
+        assert_opt_in_refused(
+            &tree,
+            &target,
+            &[("declaration-changed", DECLARATION, None)],
+        );
+    }
+}
+
+#[test]
+fn refuses_wrong_type_and_reports_all_offending_paths() {
+    let (tree, target) = unadopted();
+    write(&target, "harness", "file");
+    write(&target, "tasks", "file");
+    write(&target, ".gitignore", vec![b'x'; 1_048_577]);
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[
+            ("linked", "harness", None),
+            ("too-large", ".gitignore", None),
+            ("linked", "tasks", None),
+        ],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_linked_opt_in_paths() {
+    use std::os::unix::fs::symlink;
+
+    for (path, directory) in [
+        ("harness", true),
+        (DECLARATION, false),
+        (".gitignore", false),
+        ("tasks/handoffs", true),
+    ] {
+        let (tree, target) = unadopted();
+        let destination = tree.path().join("outside");
+        if directory {
+            fs::create_dir(&destination).unwrap();
+        } else {
+            fs::write(&destination, CENTRAL).unwrap();
+        }
+        let link = target.join(path);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(destination, link).unwrap();
+        assert_opt_in_refused(&tree, &target, &[("linked", path, None)]);
+    }
+}
+
+#[test]
+fn refuses_opt_in_duplicate_delivery() {
+    for path in [
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".codex/hooks.json",
+    ] {
+        for (event, groups) in [
+            ("PreCompact", "[]"),
+            ("PostCompact", "[]"),
+            ("SessionStart", r#"[{"matcher":"startup|compact"}]"#),
+        ] {
+            let (tree, target) = unadopted();
+            write(
+                &target,
+                path,
+                format!(r#"{{"hooks":{{"{event}":{groups}}}}}"#),
+            );
+            assert_opt_in_refused(&tree, &target, &[("duplicate-delivery", path, Some(event))]);
+        }
+    }
+}
+
+#[test]
+fn accepts_startup_registration_and_non_json() {
+    let (tree, target) = unadopted();
+    write(
+        &target,
+        ".claude/settings.json",
+        r#"{"hooks":{"SessionStart":[{"matcher":"startup"}]}}"#,
+    );
+    write(&target, ".codex/hooks.json", "not JSON\n");
+    let expected = expected_opt_in(snapshot(tree.path()), true, true);
+    let conversion = opt_in_operations(&target, OPT_IN);
+    check(
+        apply(&tree),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        "",
+    );
+    assert_tree(&tree, &expected);
+}
+
+#[test]
+fn kit_refuses_duplicate_delivery_in_local_settings() {
+    let (tree, target) = stock();
+    let path = ".claude/settings.local.json";
+    write(&target, path, r#"{"hooks":{"PreCompact":[]}}"#);
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[("duplicate-delivery", path, Some("PreCompact"))],
+    );
+}
+
+#[test]
+fn central_opt_in_leaves_existing_files_and_reports_duplicates_as_attention() {
+    let (tree, target) = unadopted();
+    write(&target, DECLARATION, CENTRAL);
+    opt_in_operations(&target, &OPT_IN[2..]);
+    write(&target, ".gitignore", IGNORE);
+    for path in [None, Some(".claude/settings.local.json")] {
+        if let Some(path) = path {
+            write(&target, path, r#"{"hooks":{"PreCompact":[]}}"#);
+        }
+        let expected = snapshot(tree.path());
+        opt_in_operations(&target, &[]);
+        let output = run(&tree, &["plan", "target", "--json"]);
+        assert_eq!(output.status.code(), Some(0));
+        let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            plan["attention"],
+            path.map_or_else(|| serde_json::json!([]), |path| {
+                serde_json::json!([{"kind": "duplicate-delivery", "path": path, "event": "PreCompact"}])
+            }),
+        );
+        check(apply(&tree), 0, "conversion: converted\n", "");
+        assert_tree(&tree, &expected);
+    }
+}
+
+#[test]
+fn every_opt_in_prefix_resumes_with_the_remaining_suffix() {
+    for existing in [false, true] {
+        let operations = if existing { &OPT_IN[..2] } else { OPT_IN };
+        for prefix in 0..=operations.len() {
+            let (tree, target) = unadopted();
+            if existing {
+                write(&target, ".gitignore", IGNORE);
+                write(&target, "README.md", "existing\n");
+            }
+            let expected = expected_opt_in(snapshot(tree.path()), true, !existing);
+            let conversion = opt_in_operations(&target, operations);
+            execute_prefix(&target, &conversion.operations[..prefix]);
+            let after = opt_in_operations(&target, &operations[prefix..]);
+            assert_eq!(after.operations, conversion.operations[prefix..]);
+            let output = apply(&tree);
+            assert_eq!(output.status.code(), Some(0), "prefix {prefix}: {output:?}");
+            assert_tree(&tree, &expected);
+        }
+    }
+}
+
+fn stale_opt_in(index: usize, change: impl Fn(&TempDir, &Path), cause: &str) {
+    let (tree, target) = unadopted();
+    let conversion = opt_in_operations(&target, OPT_IN);
+    execute_prefix(&target, &conversion.operations[..index]);
+    change(&tree, &target);
+    let expected = snapshot(tree.path());
+    let error = apply_conversion(&target, &conversion).unwrap_err();
+    assert_eq!(error.operation, Some(index));
+    assert_eq!(error.applied, index);
+    assert!(error.cause.to_string().contains(cause), "{}", error.cause);
+    assert_tree(&tree, &expected);
+}
+
+#[test]
+fn stale_opt_in_mkdir_refuses_file() {
+    stale_opt_in(
+        0,
+        |_, target| write(target, "harness", "local"),
+        "mkdir target must be a directory",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn stale_opt_in_mkdir_refuses_link() {
+    stale_opt_in(
+        0,
+        |tree, target| {
+            let directory = tree.path().join("outside");
+            fs::create_dir(&directory).unwrap();
+            std::os::unix::fs::symlink(directory, target.join("harness")).unwrap();
+        },
+        "mkdir target must be a directory",
+    );
+}
+
+#[test]
+fn stale_opt_in_write_refuses_changed_preimage() {
+    stale_opt_in(
+        1,
+        |_, target| write(target, DECLARATION, "{}\n"),
+        "write pre-image changed",
+    );
+    stale_opt_in(
+        2,
+        |_, target| write(target, ".gitignore", "local\n"),
+        "write pre-image changed",
+    );
+}
+
+#[test]
+fn stale_opt_in_mkdir_accepts_existing_directory() {
+    let (tree, target) = unadopted();
+    let conversion = opt_in_operations(&target, OPT_IN);
+    fs::create_dir(target.join("harness")).unwrap();
+    let expected = expected_opt_in(snapshot(tree.path()), false, true);
+    assert_eq!(
+        apply_conversion(&target, &conversion).unwrap(),
+        OPT_IN.len()
+    );
+    assert_tree(&tree, &expected);
 }

@@ -17,6 +17,8 @@ const LOCK: &str = ".mir/capability-lock.json";
 const DECLARATION: &str = "harness/project-hooks.json";
 const KIT: &str = "harness/project-agent-kit.json";
 const STARTER: &str = "HARNESS.md";
+const LOCAL_SETTINGS: &str = ".claude/settings.local.json";
+const DELIVERY_SETTINGS: &[&str] = &[GENERATED[0], GENERATED[1], LOCAL_SETTINGS];
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct InitPlan {
@@ -114,8 +116,11 @@ impl std::fmt::Display for Refusal {
 impl std::fmt::Display for ConversionNote {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "note: {}", self.kind)?;
-        if let (Some(path), Some(line)) = (&self.path, self.line) {
-            write!(f, " {path}:{line}")?;
+        if let Some(path) = &self.path {
+            write!(f, " {path}")?;
+            if let Some(line) = self.line {
+                write!(f, ":{line}")?;
+            }
         }
         Ok(())
     }
@@ -311,8 +316,19 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     let mut plan = InitPlan::new(outcome, git, channels);
     if has_project {
         plan.managed = managed_copies(target);
-        plan.attention = duplicate_delivery(target);
-        plan.conversion = convert::convert(target, read_file(target, Path::new(KIT)));
+        if read_file(target, Path::new(DECLARATION))
+            .is_ok_and(|bytes| bytes.as_deref() == Some(CENTRAL))
+        {
+            plan.attention = duplicate_delivery(target, DELIVERY_SETTINGS);
+        }
+    }
+    if !plan.is_blocked() {
+        let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
+        plan.conversion = Some(convert::convert(
+            target,
+            read_file(target, Path::new(KIT)),
+            kit_marker_present,
+        ));
     }
     plan
 }
@@ -355,13 +371,9 @@ fn managed_state(path: &str, resolved: &Path, digests: &[&str]) -> Option<&'stat
     }
 }
 
-fn duplicate_delivery(root: &Path) -> Vec<Attention> {
+fn duplicate_delivery(root: &Path, paths: &[&'static str]) -> Vec<Attention> {
     let mut attention = Vec::new();
-    if !read_file(root, Path::new(DECLARATION)).is_ok_and(|bytes| bytes.as_deref() == Some(CENTRAL))
-    {
-        return attention;
-    }
-    for &path in GENERATED {
+    for &path in paths {
         let Ok(Some(bytes)) = read_file(root, Path::new(path)) else {
             continue;
         };

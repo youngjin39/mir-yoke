@@ -98,14 +98,9 @@ fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode
 
 fn apply(target: &Path) -> io::Result<ExitCode> {
     let result = plan(target, None);
-    if let Some(reason) = result.blocked_reason() {
-        return apply_error(format_args!("target is blocked ({reason})"), 3);
-    }
     let Some(conversion) = result.conversion() else {
-        return apply_error(
-            format_args!("no Project Agent Kit record in {}", target.display()),
-            1,
-        );
+        let reason = result.blocked_reason().unwrap_or("unknown");
+        return apply_error(format_args!("target is blocked ({reason})"), 3);
     };
     if result.git() != "root" {
         return apply_error(

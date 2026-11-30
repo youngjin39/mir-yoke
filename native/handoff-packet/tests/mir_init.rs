@@ -9,6 +9,19 @@ const USAGE: &str = concat!(
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+const OPT_IN_TEXT: &str = concat!(
+    "conversion: convertible\n",
+    "operation: mkdir harness\n",
+    "operation: write harness/project-hooks.json\n",
+    "operation: write .gitignore\n",
+);
+const OPT_IN_JSON: &str = concat!(
+    r#"{"state":"convertible","operations":["#,
+    r#"{"op":"mkdir","path":"harness"},"#,
+    r#"{"op":"write","path":"harness/project-hooks.json","sha256":"2b099e6fbba583197b88c836820f95c1ca8a24e4be1857c2e1766a12695f06dd"},"#,
+    r#"{"op":"write","path":".gitignore","sha256":"008a476f5d364818ba002998ab1d86dc51219de9fd746971721178c290df055e"}"#,
+    r#"],"refusals":[],"notes":[]}"#,
+);
 const EMPTY_TEXT: &str = "case: empty\nroute: new-project\ngit: root\n";
 const MISSING_TEXT: &str = "case: blocked\nreason: missing\ngit: none\n";
 
@@ -30,6 +43,10 @@ fn git_root(tree: &TempDir, target: &str) {
     fs::create_dir_all(tree.path().join(target).join(".git")).unwrap();
 }
 
+fn opt_in_json(prefix: &str) -> String {
+    format!("{prefix}{OPT_IN_JSON}}}\n")
+}
+
 fn check_plan(tree: &TempDir, args: &[&str], code: i32, text: &str, json: &str) {
     let plain = run(tree, args);
     let json_output = run(tree, &[args, &["--json"]].concat());
@@ -45,10 +62,9 @@ fn empty() {
         &tree,
         &["plan", "target"],
         0,
-        EMPTY_TEXT,
-        concat!(
-            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[],"managed":[],"attention":[],"conversion":null}"#,
-            "\n"
+        &(EMPTY_TEXT.to_owned() + OPT_IN_TEXT),
+        &opt_in_json(
+            r#"{"schema":"mir.init-plan@1","case":"empty","reason":null,"git":"root","route":"new-project","channels":[],"managed":[],"attention":[],"conversion":"#,
         ),
     );
 }
@@ -63,10 +79,9 @@ fn existing() {
         &tree,
         &["plan", target],
         0,
-        "case: existing\nroute: restructure\ngit: root\n",
-        concat!(
-            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":[],"attention":[],"conversion":null}"#,
-            "\n"
+        &("case: existing\nroute: restructure\ngit: root\n".to_owned() + OPT_IN_TEXT),
+        &opt_in_json(
+            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":[],"attention":[],"conversion":"#,
         ),
     );
 }
@@ -88,18 +103,17 @@ fn adopted_with_two_channels() {
          channel: capability-lock .mir/capability-lock.json {REVISION} same\n\
          channel: starter HARNESS.md - unknown\n"
     );
-    let json = concat!(
+    let json = opt_in_json(concat!(
         r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
         r#"{"channel":"capability-lock","marker":".mir/capability-lock.json","revision":"REVISION","relation":"same"},"#,
-        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}],"managed":[],"attention":[],"conversion":null}"#,
-        "\n"
-    )
+        r#"{"channel":"starter","marker":"HARNESS.md","revision":null,"relation":"unknown"}],"managed":[],"attention":[],"conversion":"#,
+    ))
     .replace("REVISION", REVISION);
     check_plan(
         &tree,
         &["plan", "target", "--provider-revision", REVISION],
         0,
-        &text,
+        &(text + OPT_IN_TEXT),
         &json,
     );
 }
@@ -195,7 +209,12 @@ fn option_order() {
 fn default_target_is_working_directory() {
     let tree = tempfile::tempdir().unwrap();
     git_root(&tree, ".");
-    check(run(&tree, &["plan"]), 0, EMPTY_TEXT, "");
+    check(
+        run(&tree, &["plan"]),
+        0,
+        &(EMPTY_TEXT.to_owned() + OPT_IN_TEXT),
+        "",
+    );
 }
 
 #[cfg(unix)]

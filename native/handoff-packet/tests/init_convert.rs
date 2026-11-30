@@ -468,14 +468,26 @@ fn detects_duplicate_delivery_without_a_kit_record() {
     );
     let (plan, text) = inspect(&tree, &target);
     assert_eq!(plan["case"], "existing");
-    assert_eq!(plan["conversion"], Value::Null);
+    assert_eq!(
+        plan["conversion"],
+        json!({
+            "state": "convertible",
+            "operations": [{"op": "write", "path": ".gitignore", "sha256": digest::sha256(b".mir/\n")}],
+            "refusals": [],
+            "notes": []
+        })
+    );
     assert_eq!(
         plan["attention"],
         json!([
             {"kind": "duplicate-delivery", "path": GENERATED[0], "event": "PreCompact"}
         ])
     );
-    assert!(text.ends_with("attention: duplicate-delivery .claude/settings.json PreCompact\n"));
+    assert!(text.ends_with(concat!(
+        "attention: duplicate-delivery .claude/settings.json PreCompact\n",
+        "conversion: convertible\n",
+        "operation: write .gitignore\n",
+    )));
 }
 
 #[test]

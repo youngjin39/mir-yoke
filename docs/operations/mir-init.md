@@ -27,12 +27,17 @@ hyphen is passed as `./-name`.
 
 ## The three cases and what to do next
 
-| `case` | Meaning | `route` | Where to continue today |
-|---|---|---|---|
-| `empty` | The directory has no entry other than `.git`. | `new-project` | [Start a new project](../../README.md#start-a-new-project) with the [Project Agent Kit](../../recipes/project-agent-kit/README.md). |
-| `existing` | The directory has content and no adoption record. A repository that holds only a README is `existing`, not `empty`. | `restructure` | [Existing repository: Minimal Starter](../../BOOTSTRAP.md#existing-repository-minimal-starter), the [Harness Engineering Upgrade Guide](harness-engineering-upgrade.md) and, before any wider change, [preservation-first reconciliation](preservation-first-reconciliation.md). |
-| `adopted` | At least one adoption record is present. Each is listed as a channel with the revision it records. | `update` | The channel table below and the [Migration Guide](../../MIGRATION.md). |
-| `blocked` | The target cannot be classified. `reason` says why. | none | Resolve the reason and run the command again. |
+| `case` | Meaning | `route` | What `apply` does | Where to continue |
+|---|---|---|---|---|
+| `empty` | The directory is empty apart from an optional `.git` entry. | `new-project` | At a Git root, opts in to account delivery with the central declaration and adds `.gitignore` if absent. | [Start a new project](../../README.md#start-a-new-project) with the [Project Agent Kit](../../recipes/project-agent-kit/README.md). |
+| `existing` | The directory has content and no adoption record. A README counts as content. | `restructure` | Opts in to account delivery with the central declaration and adds `.gitignore` if absent. | [Existing repository: Minimal Starter](../../BOOTSTRAP.md#existing-repository-minimal-starter), the [Harness Engineering Upgrade Guide](harness-engineering-upgrade.md) and, before any wider change, [preservation-first reconciliation](preservation-first-reconciliation.md). |
+| `adopted` | At least one adoption record is present. Each is listed as a channel with the revision it records. | `update` | Converts a stock Project Agent Kit project. Projects without a Kit record use the same opt-in as an existing repository. | The channel table below and the [Migration Guide](../../MIGRATION.md). |
+| `blocked` | The target cannot be classified. `reason` says why. | none | Leaves the target unchanged. | Resolve the reason and run the command again. |
+
+Opt-in writes no instruction file, memory file, or wrapper. Use the
+[Project Agent Kit recipe](../../recipes/project-agent-kit/README.md) to add those.
+The handlers create `tasks/handoffs/session-handoff-LATEST.md` and begin logging under
+`.mir/runtime/` at the first compaction.
 
 An empty directory that lies inside another Git work tree is `blocked`, because a new project
 needs a directory of its own.
@@ -70,9 +75,10 @@ The list is empty for `empty` and `blocked` targets. The planner writes nothing 
 
 ## Conversion to the central form
 
-For an `existing` or `adopted` target with a Project Agent Kit record at
-`harness/project-agent-kit.json`, the planner computes the exact ordered list of file operations
-`apply` executes.
+For each target that can be classified, the planner computes the ordered list of file operations
+that `apply` executes at a Git root. A target with a Project Agent Kit record at
+`harness/project-agent-kit.json` uses the Kit conversion. Other targets use the account-delivery
+opt-in.
 
 - `convertible` means the list has operations ready to apply.
 - `converted` means no operations remain.
@@ -84,20 +90,36 @@ comparison and digest.
 
 | Operation | What it would do |
 |---|---|
-| `write` | Rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing. The digest covers the new bytes. |
+| `mkdir` | For opt-in, create `harness` if it is missing. This operation has no digest. |
+| `write` | For opt-in, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing. The digest covers the new bytes. |
 | `delete` | Remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
 | `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
 
 | Refusal code | Meaning |
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
-| `declaration-changed` | The declaration matches neither a shipped version nor the central asset. |
+| `declaration-changed` | For opt-in, an existing declaration differs from the central asset. For a Kit project, the declaration matches neither a shipped version nor the central asset. |
+| `duplicate-delivery` | Opt-in would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` also refuses conversion. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
 | `reference` | A regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. The first matching line is reported. The renderer itself is excluded. |
+
+Opt-in reports two notes when applicable:
+
+- `handoff-snapshot` means an existing handoff file lacks at least one runtime snapshot marker.
+  If both markers are missing, the first compaction appends a generated block to the existing
+  file. If only one marker is missing, the handler reports unbalanced markers.
+- `ignore-missing` means an existing `.gitignore` has no line exactly equal to `.mir`, `.mir/`,
+  `.mir/*`, `.mir/runtime` or `.mir/runtime/`, with or without a leading `/`, after trimming
+  trailing whitespace. This literal check does not evaluate Git ignore rules. The local runtime
+  log may show as untracked.
+
+Opt-in checks the declaration, `.gitignore`, and the file and directory paths the handlers use
+under `tasks/handoffs`. An existing handoff must be readable as UTF-8. The reference scan applies
+only to the Kit conversion.
 
 A prose `reference` note records a matching line in root Markdown, Markdown within two
 subdirectories of `docs/`, `SKILL.md` within two subdirectories of `.claude/skills/` or
@@ -111,7 +133,11 @@ A converted project runs compaction hooks only on a host whose `project-hooks ca
 contains `mir-project-hooks-plugin-v1`. When the central declaration and a local registration are
 both present, the planner reports a `duplicate-delivery` attention entry for each affected local
 file and event. It checks for `PreCompact`, `PostCompact` and a `SessionStart` matcher containing
-`compact` in the `hooks` object of `.claude/settings.json` or `.codex/hooks.json`.
+`compact` in the `hooks` object of `.claude/settings.json`, `.claude/settings.local.json` or
+`.codex/hooks.json`. Before opt-in installs the central declaration, these registrations refuse
+the conversion. After the declaration is central, they are reported as attention entries. Kit
+conversion removes matching generated registrations from `.claude/settings.json` and
+`.codex/hooks.json`.
 
 ## Applying the conversion
 
@@ -124,7 +150,6 @@ The command plans the target before writing. These checks leave the target uncha
 | Condition | Exit | Output |
 |---|---|---|
 | Blocked plan | 3 | `mir-init: apply: target is blocked (<reason>)` on standard error. |
-| No Kit conversion | 1 | `mir-init: apply: no Project Agent Kit record in <target>` on standard error. |
 | Target has no local `.git` entry | 1 | `mir-init: apply: <target> is not the root of a Git work tree` on standard error. |
 | Refused conversion | 1 | `conversion: refused` and the plan's `refusal:` lines on standard output, with `mir-init: apply: conversion refused` on standard error. |
 | Already converted | 0 | `conversion: converted` on standard output. |
@@ -137,7 +162,9 @@ without following links. A delete requires a regular file with the
 planned digest. A write requires either the original digest or the original absence, as recorded
 by the plan. A regular file that already matches the planned new bytes counts as done. A
 replacement preserves the file's permission bits, and a new file gets mode `0644` on POSIX.
-A prune requires an empty directory. A missing delete or prune entry counts as done.
+A `mkdir` requests mode `0755` on POSIX, subject to the process umask. An existing real directory
+counts as done. A prune
+requires an empty directory. A missing delete or prune entry counts as done.
 
 Each completed operation, including one already done, prints `applied: <op> <path>`. A failed
 operation prints `failed: <op> <path>`, followed by `remaining: <op> <path>` for each operation
@@ -177,12 +204,13 @@ note: reference HARNESS.md:12
 `revision` and `relation`. The `managed` array is always present and contains objects with `path` and `state`
 keys, for example `{"path":"harness_a.toml","state":"shipped"}`. The `attention` array
 is always present and its entries have `kind`, `path` and `event`. The `conversion` key is
-`null` outside eligible Kit targets. Otherwise it contains `state`, `operations`, `refusals` and
+`null` only for a blocked target. Otherwise it contains `state`, `operations`, `refusals` and
 `notes`. An operation has `op`, `path` and, where applicable, `sha256`. Refusals have `code` and
-can have `path` and `detail`. Notes have `kind` and, for references, `path` and `line`.
+can have `path` and `detail`. Notes have `kind`, an optional `path`, and a `line` for references.
 The text output prints `operation: <op> <path>` and `refusal: <code> <path> <detail>` lines
 with inapplicable fields omitted. References print as `refusal: reference <path>:<line>` or
-`note: reference <path>:<line>`. Write payloads are available through the library.
+`note: reference <path>:<line>`. A note with a path and no line prints as `note: <kind> <path>`.
+Write payloads are available through the library.
 
 `git` is `root` when the target has a `.git` entry, `inside` when only an ancestor has one, and
 `none` otherwise.
@@ -209,6 +237,6 @@ targets it also reads the paths in the embedded Kit digest index. That informati
 follows symbolic links and reads up to 1,048,576 bytes per file.
 For the conversion the Kit record is read a second time. That read, the conversion paths and the
 duplicate-delivery candidates are checked from the target root with no-follow metadata checks and
-a 1,048,576-byte limit per file, so a linked Kit record is classified and then refused as `linked`. Conversion also lists
+a 1,048,576-byte limit per file, so a linked Kit record is classified and then refused as `linked`. Kit conversion also lists
 candidate prune directories and scans the reference locations described above. It starts no
 process and writes no files.

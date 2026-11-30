@@ -49,7 +49,10 @@ fn apply_operation(root: &Path, operation: &ConversionOperation) -> io::Result<(
     let path = root.join(operation.path);
     let pinned = match adoption_fs::parent(root, &path) {
         Ok(parent) => parent,
-        Err(error) if error.kind() == ErrorKind::NotFound && operation.op != "write" => {
+        Err(error)
+            if error.kind() == ErrorKind::NotFound
+                && matches!(operation.op, "delete" | "prune") =>
+        {
             return Ok(());
         }
         Err(error) => {
@@ -59,6 +62,19 @@ fn apply_operation(root: &Path, operation: &ConversionOperation) -> io::Result<(
         }
     };
     match operation.op {
+        "mkdir" => {
+            let exists = prove_mkdir(&pinned)?;
+            pinned.verify_parent(root, &path)?;
+            if exists {
+                return Ok(());
+            }
+            match adoption_fs::mkdir(root, &path, 0o755) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists && prove_mkdir(&pinned)? => {
+                    pinned.verify_parent(root, &path)
+                }
+                result => result,
+            }
+        }
         "write" => write(root, &path, &pinned, operation),
         "delete" => {
             let Some((file, digest)) = read_target(&pinned)? else {
@@ -88,6 +104,15 @@ fn apply_operation(root: &Path, operation: &ConversionOperation) -> io::Result<(
             pinned.unlink(&pinned.name, true)
         }
         _ => Err(io::Error::other("unknown conversion operation")),
+    }
+}
+
+fn prove_mkdir(pinned: &Parent) -> io::Result<bool> {
+    match pinned.object_identity(true) {
+        Ok(Some(_)) => Ok(true),
+        Ok(None) => Err(io::Error::other("mkdir target must be a directory")),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

@@ -1,6 +1,7 @@
 use super::kit_record::{RecordRefusal, rewrite_to_central};
 use super::{
-    Conversion, ConversionNote, ConversionOperation, DECLARATION, KIT, KIT_DIGESTS, Refusal,
+    Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, KIT,
+    KIT_DIGESTS, LOCAL_SETTINGS, Refusal, duplicate_delivery,
 };
 use crate::digest::sha256;
 use std::fs;
@@ -12,6 +13,8 @@ pub(super) const CENTRAL: &[u8] =
 const RENDERINGS: &str = include_str!("../../data/kit-renderings.tsv");
 pub(super) const MAX_BYTES: u64 = 1_048_576;
 const MAX_FILES: usize = 2_000;
+const IGNORE: &str = ".gitignore";
+const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 const COPIES: &[&str] = &[
     "scripts/render-hook-configs.py",
     ".claude/hooks/_lib/invocation_log.sh",
@@ -35,16 +38,99 @@ impl Refusal {
 
 type Checked<T> = Result<Option<T>, Refusal>;
 
-pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversion> {
-    if matches!(record, Ok(None)) {
-        return None;
-    }
+pub(super) fn convert(
+    root: &Path,
+    record: Checked<Vec<u8>>,
+    kit_marker_present: bool,
+) -> Conversion {
     let mut result = Conversion {
         state: "convertible",
         operations: Vec::new(),
         refusals: Vec::new(),
         notes: Vec::new(),
     };
+    match record {
+        Ok(None) => plan_opt_in(root, &mut result),
+        Err(refusal) if !kit_marker_present => {
+            result.refuse(refusal);
+            plan_opt_in(root, &mut result);
+        }
+        record => plan_kit_conversion(root, record, &mut result),
+    }
+    if !result.refusals.is_empty() {
+        result.state = "refused";
+        result.operations.clear();
+    } else if result.operations.is_empty() {
+        result.state = "converted";
+    }
+    result
+}
+
+fn plan_opt_in(root: &Path, result: &mut Conversion) {
+    match opt_in_directory(root, "harness") {
+        Ok(None) => result.add_operation("mkdir", "harness", None),
+        Ok(Some(())) => {}
+        Err(refusal) => result.refuse(refusal),
+    }
+    let declaration = read_file(root, Path::new(DECLARATION));
+    if !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL) {
+        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS);
+        match declaration {
+            Ok(None) => result.add_write(DECLARATION, CENTRAL.to_vec(), None),
+            Ok(Some(_)) => {
+                result.refuse(Refusal::at("declaration-changed", Path::new(DECLARATION)))
+            }
+            Err(refusal) => result.refuse(refusal),
+        }
+    }
+    match read_file(root, Path::new(IGNORE)) {
+        Ok(None) => result.add_write(IGNORE, b".mir/\n".to_vec(), None),
+        Ok(Some(bytes)) => {
+            let ignores_runtime = bytes.split(|&byte| byte == b'\n').any(|line| {
+                std::str::from_utf8(line).is_ok_and(|line| {
+                    let line = line.trim_end();
+                    let line = line.strip_prefix('/').unwrap_or(line);
+                    matches!(
+                        line,
+                        ".mir" | ".mir/" | ".mir/*" | ".mir/runtime" | ".mir/runtime/"
+                    )
+                })
+            });
+            if !ignores_runtime {
+                result.add_note("ignore-missing", IGNORE);
+            }
+        }
+        Err(refusal) => result.refuse(refusal),
+    }
+    for directory in ["tasks", "tasks/handoffs"] {
+        result.checked(opt_in_directory(root, directory));
+    }
+    if let Some(bytes) = result.checked(read_file(root, Path::new(HANDOFF))) {
+        match std::str::from_utf8(&bytes) {
+            Ok(text)
+                if !text.contains("<!-- mir:runtime-snapshot:begin -->")
+                    || !text.contains("<!-- mir:runtime-snapshot:end -->") =>
+            {
+                result.add_note("handoff-snapshot", HANDOFF);
+            }
+            Ok(_) => {}
+            Err(_) => result.refuse(Refusal::at("unreadable", Path::new(HANDOFF))),
+        }
+    }
+}
+
+fn opt_in_directory(root: &Path, relative: &str) -> Checked<()> {
+    let path = Path::new(relative);
+    if check_path(root, path, true)?.is_none() {
+        return Ok(None);
+    }
+    root.join(path)
+        .read_dir()
+        .map(|_| Some(()))
+        .map_err(|_| Refusal::at("unreadable", path))
+}
+
+fn plan_kit_conversion(root: &Path, record: Checked<Vec<u8>>, result: &mut Conversion) {
     if let Some(bytes) = result.checked(record) {
         match rewrite_to_central(&bytes) {
             Ok(rewritten) => result.add_write(KIT, rewritten, Some(sha256(&bytes))),
@@ -98,14 +184,8 @@ pub(super) fn convert(root: &Path, record: Checked<Vec<u8>>) -> Option<Conversio
             result.add_operation("prune", path, None);
         }
     }
-    scan_references(root, &mut result);
-    if !result.refusals.is_empty() {
-        result.state = "refused";
-        result.operations.clear();
-    } else if result.operations.is_empty() {
-        result.state = "converted";
-    }
-    Some(result)
+    result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS]);
+    scan_references(root, result);
 }
 
 fn record_detail(reason: RecordRefusal) -> Option<String> {
@@ -126,6 +206,24 @@ impl Conversion {
         if !self.refusals.contains(&refusal) {
             self.refusals.push(refusal);
         }
+    }
+
+    fn refuse_duplicate_delivery(&mut self, root: &Path, paths: &[&'static str]) {
+        for attention in duplicate_delivery(root, paths) {
+            self.refuse(Refusal {
+                code: attention.kind,
+                path: Some(attention.path.into()),
+                detail: Some(attention.event.into()),
+            });
+        }
+    }
+
+    fn add_note(&mut self, kind: &'static str, path: &str) {
+        self.notes.push(ConversionNote {
+            kind,
+            path: Some(path.into()),
+            line: None,
+        });
     }
 
     fn checked<T>(&mut self, result: Checked<T>) -> Option<T> {
