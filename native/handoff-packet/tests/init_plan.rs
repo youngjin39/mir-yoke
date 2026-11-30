@@ -7,6 +7,7 @@ use tempfile::TempDir;
 
 const FIRST: &str = "1111111111111111111111111111111111111111";
 const SECOND: &str = "2222222222222222222222222222222222222222";
+const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
 const KIT: &str = "harness/project-agent-kit.json";
@@ -176,6 +177,93 @@ fn existing_git_root_with_only_a_profile() {
         json!({
             "schema": "mir.init-plan@1", "case": "existing", "reason": null,
             "git": "root", "route": "restructure", "channels": []
+        }),
+    );
+}
+
+#[test]
+fn adoption_manifest_matches_provider_without_receipt() {
+    let (tree, target) = fixture();
+    write(
+        &target,
+        MANIFEST,
+        json!({"schema_version": 1, "mir_yoke_source_commit": FIRST}).to_string(),
+    );
+    check(
+        &tree,
+        &target,
+        Some(FIRST),
+        json!({
+            "schema": "mir.init-plan@1", "case": "adopted", "reason": null,
+            "git": host_git(&tree), "route": "update", "channels": [
+                {"channel": "adoption-manifest", "marker": MANIFEST,
+                 "revision": FIRST, "relation": "same"}
+            ]
+        }),
+    );
+}
+
+#[test]
+fn adoption_manifest_precedes_receipt() {
+    let (tree, target) = fixture();
+    adoption(&target);
+    write(
+        &target,
+        MANIFEST,
+        json!({"schema_version": 1, "mir_yoke_source_commit": SECOND}).to_string(),
+    );
+    check(
+        &tree,
+        &target,
+        Some(FIRST),
+        json!({
+            "schema": "mir.init-plan@1", "case": "adopted", "reason": null,
+            "git": host_git(&tree), "route": "update", "channels": [
+                {"channel": "adoption-manifest", "marker": MANIFEST,
+                 "revision": SECOND, "relation": "different"},
+                {"channel": "adoption-receipt", "marker": RECEIPT,
+                 "revision": FIRST, "relation": "same"}
+            ]
+        }),
+    );
+}
+
+#[test]
+fn adoption_manifest_with_non_string_revision() {
+    let (tree, target) = fixture();
+    write(
+        &target,
+        MANIFEST,
+        r#"{"schema_version":1,"mir_yoke_source_commit":7}"#,
+    );
+    check(
+        &tree,
+        &target,
+        Some(FIRST),
+        json!({
+            "schema": "mir.init-plan@1", "case": "blocked", "reason": "malformed-marker",
+            "git": host_git(&tree), "route": null, "channels": [
+                {"channel": "adoption-manifest", "marker": MANIFEST,
+                 "revision": null, "relation": "unknown"}
+            ]
+        }),
+    );
+}
+
+#[test]
+fn adoption_manifest_without_revision() {
+    let (tree, target) = fixture();
+    write(&target, MANIFEST, r#"{"schema_version":1}"#);
+    check(
+        &tree,
+        &target,
+        Some(FIRST),
+        json!({
+            "schema": "mir.init-plan@1", "case": "adopted", "reason": null,
+            "git": host_git(&tree), "route": "update", "channels": [
+                {"channel": "adoption-manifest", "marker": MANIFEST,
+                 "revision": null, "relation": "unknown"}
+            ]
         }),
     );
 }

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
 const KIT: &str = "harness/project-agent-kit.json";
@@ -102,9 +103,20 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     let git = git_state(target, has_git);
     let mut channels = Vec::new();
     for (marker, name, section, key) in [
-        (RECEIPT, "adoption-receipt", "source", "mir_yoke_commit"),
-        (LOCK, "capability-lock", "source", "commit"),
-        (KIT, "project-agent-kit", "provider", "revision"),
+        (
+            MANIFEST,
+            "adoption-manifest",
+            None,
+            "mir_yoke_source_commit",
+        ),
+        (
+            RECEIPT,
+            "adoption-receipt",
+            Some("source"),
+            "mir_yoke_commit",
+        ),
+        (LOCK, "capability-lock", Some("source"), "commit"),
+        (KIT, "project-agent-kit", Some("provider"), "revision"),
     ] {
         let mut channel = Channel {
             channel: name,
@@ -119,7 +131,10 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
                 return InitPlan::new(Outcome::Blocked("malformed-marker"), git, vec![channel]);
             }
         };
-        let mut revision = object.get(section).and_then(|section| section.get(key));
+        let mut revision = match section {
+            Some(section) => object.get(section).and_then(|section| section.get(key)),
+            None => object.get(key),
+        };
         if marker == RECEIPT {
             let mode = object.get("mode").and_then(Value::as_str);
             let cli_revision = object.get("cli").and_then(|cli| cli.get("source_commit"));
