@@ -92,6 +92,12 @@ jobs:
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | "$mcp" --reference-python "$python" --reference-script ../../plugins/mir-mcp/mir_mcp.py > mcp.out
           grep -q '"tools"' mcp.out
           grep -q '"jsonrpc":"2.0"' mcp.out
+          init="target/${{ matrix.target }}/release/mir-init${{ matrix.exe }}"
+          (
+            init_root="$(mktemp -d)"
+            trap 'rmdir "$init_root"' EXIT
+            "$init" plan "$init_root" | grep -qx 'case: empty'
+          )
           if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then
             mir="target/${{ matrix.target }}/release/mir"
             "$mir" --help
@@ -108,7 +114,7 @@ jobs:
           cd ../../dist-native
           console=""
           if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then console=mir; fi
-          for name in handoff-packet runtime-continuity bootstrap-gate runtime-verify executor-query delegation-gate project-hooks mir-mcp $console; do
+          for name in handoff-packet runtime-continuity bootstrap-gate runtime-verify executor-query delegation-gate project-hooks mir-init mir-mcp $console; do
             f="$name-${{ matrix.target }}${{ matrix.exe }}"
             crate=handoff-packet
             if test "$name" = mir-mcp; then crate=mir-mcp; fi
@@ -148,8 +154,8 @@ jobs:
           set -euo pipefail
           tag="native-${SOURCE_SHA:0:12}"
           cd dist-native
-          expected=47
-          if [[ "$MAC_ONLY" == true ]]; then expected=20; fi
+          expected=52
+          if [[ "$MAC_ONLY" == true ]]; then expected=22; fi
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq "$expected"
           for digest in SHA256-*.txt; do
             if command -v sha256sum >/dev/null; then

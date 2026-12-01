@@ -34,6 +34,7 @@ BINARIES = {
     "executor-query": "mir-lifecycle-hooks",
     "delegation-gate": "mir-lifecycle-hooks",
     "project-hooks": "mir-lifecycle-hooks",
+    "mir-init": "mir-lifecycle-hooks",
     "mir-mcp": "mir-mcp",
 }
 

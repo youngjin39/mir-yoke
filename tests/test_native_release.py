@@ -19,7 +19,7 @@ TARGETS = (
 )
 NAMES = (
     'handoff-packet', 'runtime-continuity', 'bootstrap-gate', 'runtime-verify', 'executor-query',
-    'delegation-gate', 'project-hooks', 'mir-mcp',
+    'delegation-gate', 'project-hooks', 'mir-init', 'mir-mcp',
 )
 SOURCE = 'a' * 40
 TAG = 'native-' + SOURCE[:12]
@@ -128,6 +128,40 @@ def test_mac_cohort_pins_console_separately(assets, failure, message):
     for name in NAMES:
         for target in TARGETS[2:]:
             assert records[name]['targets'][target] == old[name]['targets'][target]
+
+
+def test_mac_cohort_pins_new_plugin_binary_only_for_darwin(assets, monkeypatch):
+    from mir.core.capabilities import native
+
+    directory, lock = assets
+    cli = lock.with_name('cli-native-artifacts.json')
+    add_console(directory)
+    manifest = directory / 'release.json'
+    release = json.loads(manifest.read_text())
+    release['assets'] = [asset for asset in release['assets']
+                         if asset['name'].endswith(('-apple-darwin', '-apple-darwin.txt'))]
+    manifest.write_text(json.dumps(release))
+
+    result = run_tool(directory, lock, options=('--mac-only', '--cli-pin', str(cli)))
+    assert result.returncode == 0, result.stderr
+    record = json.loads(lock.read_text())['native_artifacts']['mir-init']
+    assert record['plugin'] == 'mir-lifecycle-hooks'
+    assert record['install_path'] == 'bin/mir-init'
+    assert set(record['targets']) == set(TARGETS[:2])
+
+    def unexpected_read(*args):
+        pytest.fail('an unpinned host must not download mir-init')
+
+    monkeypatch.setattr(native, '_read', unexpected_read)
+    monkeypatch.delenv('MIR_CAPABILITY_NATIVE_ARTIFACTS', raising=False)
+    root = lock.parent / 'plugin'
+    root.mkdir()
+    records = {'mir-init': record}
+    for target in TARGETS[2:]:
+        native.place_artifacts(root, 'mir-lifecycle-hooks', records, target=target)
+        assert not list(root.iterdir())
+        with native.source_tree(root, 'mir-lifecycle-hooks', records, target=target) as view:
+            assert not list(view.iterdir())
 
 
 @pytest.mark.parametrize('alias', ['same-path', 'symlink', 'hardlink'])
@@ -435,7 +469,7 @@ gh() {
     return output, calls, run
 
 
-@pytest.mark.parametrize(('mac_only', 'count'), [(False, 47), (True, 20)])
+@pytest.mark.parametrize(('mac_only', 'count'), [(False, 52), (True, 22)])
 @pytest.mark.parametrize('delta', [-1, 0, 1])
 def test_publish_requires_exact_asset_count(staged_publish, count, delta):
     output, calls, run = staged_publish
@@ -600,6 +634,18 @@ def test_native_workflow_smokes_delegation_gate():
     smoke = next(step['run'] for step in workflow['jobs']['build']['steps']
                  if step.get('name') == 'smoke run')
     assert 'delegation-gate${{ matrix.exe }}' in smoke
+
+
+def test_native_workflow_smokes_mir_init():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/native-artifacts.yml').read_text())
+    step = next(step for step in workflow['jobs']['build']['steps']
+                if step.get('name') == 'smoke run')
+    assert 'if' not in step
+    smoke = step['run']
+    assert 'mir-init${{ matrix.exe }}' in smoke
+    assert 'init_root="$(mktemp -d)"' in smoke
+    assert '"$init" plan "$init_root"' in smoke
+    assert "grep -qx 'case: empty'" in smoke
 
 
 def test_rejects_missing_project_hooks_windows_asset_without_lock_writes(assets):

@@ -918,12 +918,12 @@ require validation with the built release artifacts on the target platform.
 
 ## Native release inventory and generic project hooks
 
-The native release train declares eight binaries: `handoff-packet`,
+The native release train declares nine binaries: `handoff-packet`,
 `runtime-continuity`, `bootstrap-gate`, `runtime-verify`, `executor-query`,
-`delegation-gate`, `project-hooks` (all from `native/handoff-packet`) and
+`delegation-gate`, `project-hooks`, `mir-init` (all from `native/handoff-packet`) and
 `mir-mcp` (from `native/mir-mcp`). The native-artifacts workflow builds each
 for macOS arm64/x86_64, Linux arm64/x86_64 and Windows x86_64 MSVC. Both Mac targets
-also include `mir`. Full publication requires 47 assets and the Mac cohort requires 20.
+also include `mir`. Full publication requires 52 assets and the Mac cohort requires 22.
 `tools/native_release.py` rejects missing assets, wrong sizes and wrong SHA-256
 digests before writing any pins. Pass `--cli-pin config/cli-native-artifacts.json` for
 a release containing `mir` and add `--mac-only` for a Mac cohort.
