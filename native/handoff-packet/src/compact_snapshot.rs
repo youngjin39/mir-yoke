@@ -31,21 +31,25 @@ pub fn read_handoff(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|error| {
         #[cfg(test)]
         trace_io_error("read", path, &error);
-        if error.kind() == io::ErrorKind::NotFound {
-            "canonical handoff is missing".to_owned()
-        } else {
-            let class = match error.kind() {
-                io::ErrorKind::PermissionDenied => "PermissionError",
-                io::ErrorKind::IsADirectory => "IsADirectoryError",
-                io::ErrorKind::NotADirectory => "NotADirectoryError",
-                _ => "OSError",
-            };
-            format!("canonical handoff is unreadable: {class}")
-        }
+        read_error(&error)
     })?;
     String::from_utf8(bytes)
         .map(|body| body.replace("\r\n", "\n").replace('\r', "\n"))
         .map_err(|_| "canonical handoff is unreadable: UnicodeDecodeError".into())
+}
+
+pub fn read_error(error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::NotFound {
+        "canonical handoff is missing".to_owned()
+    } else {
+        let class = match error.kind() {
+            io::ErrorKind::PermissionDenied => "PermissionError",
+            io::ErrorKind::IsADirectory => "IsADirectoryError",
+            io::ErrorKind::NotADirectory => "NotADirectoryError",
+            _ => "OSError",
+        };
+        format!("canonical handoff is unreadable: {class}")
+    }
 }
 
 /// Return only the marked body, rejecting duplicate, missing or reversed markers.
@@ -106,14 +110,15 @@ pub fn post_compact(path: &Path) -> String {
     };
     match error {
         None => String::new(),
-        Some(error) => {
-            let warning =
-                format!("[mir] PostCompact degraded: session-handoff-LATEST.md — {error}");
-            // Python json.dumps uses these spaces and preserves non-ASCII bytes.
-            format!(
-                "{{\"continue\": true, \"systemMessage\": {}}}\n",
-                serde_json::Value::String(warning)
-            )
-        }
+        Some(error) => post_compact_warning("session-handoff-LATEST.md", &error),
     }
+}
+
+pub fn post_compact_warning(file: &str, error: &str) -> String {
+    let warning = format!("[mir] PostCompact degraded: {file} \u{2014} {error}");
+    // Python json.dumps uses these spaces and preserves non-ASCII bytes.
+    format!(
+        "{{\"continue\": true, \"systemMessage\": {}}}\n",
+        serde_json::Value::String(warning)
+    )
 }

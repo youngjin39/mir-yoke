@@ -145,3 +145,17 @@ def test_guide_names_the_commands_of_the_prompt_policy_family() -> None:
     assert "| `command` |" in section
     for value in re.findall(r'"([^"]+)"', commands.group(1)):
         assert f"`{value}`" in section, value
+
+
+def test_guide_names_every_key_and_value_of_the_compact_policy_families() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    section = guide.split("### A project's own values", 1)[1].split("\n## ", 1)[0]
+    source = (NATIVE / "checkpoint.rs").read_text(encoding="utf-8")
+    for family in ("pre_compact", "session_end"):
+        keys = re.search(rf"const {family.upper()}_KEYS: &\[&str\] = &\[([^\]]+)\];", source)
+        assert keys is not None, family
+        table = section.split(f"Family `{family}`", 1)[1].split("\nFamily ", 1)[0]
+        for key in re.findall(r'"([a-z_]+)"', keys.group(1)):
+            assert f"| `{key}` |" in table, key
+        for value in re.findall(r'Some\("([a-z_]+)"\) =>', source):
+            assert f"`{value}`" in table, value

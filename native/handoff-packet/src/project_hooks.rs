@@ -148,6 +148,93 @@ fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str
     None
 }
 
+fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
+    let plugin_delivery = plugin_project.is_some();
+    let project = plugin_project.unwrap_or_else(|| {
+        PathBuf::from(
+            env::var_os("CLAUDE_PROJECT_DIR")
+                .filter(|path| !path.is_empty())
+                .unwrap_or_else(|| ".".into()),
+        )
+    });
+    let session_end = job == "session-end";
+    let started = std::time::Instant::now();
+    let policy = if job == "compact-resume" {
+        Ok(checkpoint::HandoffPolicy::Refresh)
+    } else {
+        checkpoint::policy(
+            read_harness_object(&project, checkpoint::POLICY_FILE),
+            session_end,
+        )
+    };
+    let policy = match policy {
+        Ok(policy) => policy,
+        Err(message) => {
+            let stdout = if plugin_delivery || job == "post-compact" {
+                compact_hook_json(&message)
+            } else {
+                format!("[PreCompact] ERROR: {message}\n")
+            };
+            if job == "post-compact" {
+                return write_compact_output(&stdout);
+            }
+            let _ = io::stdout().write_all(stdout.as_bytes());
+            return ExitCode::SUCCESS;
+        }
+    };
+    if plugin_delivery && let Some((path, kind)) = plugin_write_path_error(&project) {
+        let _ = writeln!(
+            io::stderr(),
+            "project-hooks: plugin delivery refused: {path} is not a plain {kind}"
+        );
+        return ExitCode::SUCCESS;
+    }
+    if job == "pre-compact" || session_end {
+        let (mut stdout, stderr) = checkpoint::pre_compact(&project, policy);
+        if session_end {
+            stdout.push_str(&format!(
+                "[SessionEnd] Closeout state: {}\n",
+                project.join(checkpoint::HANDOFF).display()
+            ));
+        } else if plugin_delivery && !stdout.is_empty() {
+            stdout = compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout));
+        }
+        let _ = io::stdout().write_all(stdout.as_bytes());
+        let _ = io::stderr().write_all(stderr.as_bytes());
+        return ExitCode::SUCCESS;
+    }
+
+    let stdout = if job == "post-compact" {
+        // PostCompact ignores stdin, as the shell reference does.
+        checkpoint::post_compact(&project, policy)
+    } else {
+        let mut input = Vec::new();
+        let _ = io::stdin().read_to_end(&mut input);
+        compact_snapshot::compact_resume(&project.join(checkpoint::HANDOFF), &input)
+    };
+    if job == "post-compact" || !stdout.is_empty() {
+        checkpoint::telemetry(&project, job, 0, started);
+    }
+    write_compact_output(&stdout)
+}
+
+fn compact_hook_json(message: &str) -> String {
+    format!(
+        "{{\"continue\": true, \"systemMessage\": {}}}\n",
+        serde_json::Value::String(message.to_owned())
+    )
+}
+
+fn write_compact_output(stdout: &str) -> ExitCode {
+    match io::stdout().write_all(stdout.as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("project-hooks: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
@@ -157,13 +244,6 @@ fn main() -> ExitCode {
         let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, job)) else {
             return ExitCode::SUCCESS;
         };
-        if let Some((path, kind)) = plugin_write_path_error(&project) {
-            let _ = writeln!(
-                io::stderr(),
-                "project-hooks: plugin delivery refused: {path} is not a plain {kind}"
-            );
-            return ExitCode::SUCCESS;
-        }
         (&args[1..], Some(project))
     } else {
         (args.as_slice(), None)
@@ -284,74 +364,26 @@ fn main() -> ExitCode {
         }
         return ExitCode::from(code);
     }
-    if (args.len() == 1 && (args[0] == "pre-compact" || args[0] == "session-end"))
-        || (args.len() == 3 && args[0] == "invocation-log")
+    if let [job] = args
+        && let Some(job @ ("pre-compact" | "session-end" | "post-compact" | "compact-resume")) =
+            job.to_str()
     {
-        let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            PathBuf::from(
-                env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|p| !p.is_empty())
-                    .unwrap_or_else(|| ".".into()),
-            )
-        });
-        if args[0] == "invocation-log" {
-            let Some(name) = args[1].to_str() else {
-                return ExitCode::from(64);
-            };
-            let Some(exit) = args[2].to_str().and_then(|value| value.parse::<u8>().ok()) else {
-                return ExitCode::from(64);
-            };
-            checkpoint::telemetry(&project, name, i32::from(exit), std::time::Instant::now());
-            return ExitCode::from(exit);
-        }
-        let (mut stdout, stderr) = checkpoint::pre_compact(&project);
-        if args[0] == "session-end" {
-            stdout.push_str(&format!(
-                "[SessionEnd] Closeout state: {}\n",
-                project
-                    .join("tasks/handoffs/session-handoff-LATEST.md")
-                    .display()
-            ));
-        } else if plugin_delivery && !stdout.is_empty() {
-            let message = stdout.strip_suffix('\n').unwrap_or(&stdout);
-            stdout = format!(
-                "{{\"continue\": true, \"systemMessage\": {}}}\n",
-                serde_json::Value::String(message.to_owned())
-            );
-        }
-        let _ = io::stdout().write_all(stdout.as_bytes());
-        let _ = io::stderr().write_all(stderr.as_bytes());
-        return ExitCode::SUCCESS;
+        return run_compact_job(job, plugin_project);
     }
-    if args.len() == 1 && (args[0] == "compact-resume" || args[0] == "post-compact") {
-        let project = plugin_project.unwrap_or_else(|| {
-            PathBuf::from(
-                env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|path| !path.is_empty())
-                    .unwrap_or_else(|| ".".into()),
-            )
-        });
-        let path = project.join("tasks/handoffs/session-handoff-LATEST.md");
-        let started = std::time::Instant::now();
-        let mut input = Vec::new();
-        // PostCompact ignores stdin, as the shell reference does.
-        let stdout = if args[0] == "post-compact" {
-            compact_snapshot::post_compact(&path)
-        } else {
-            let _ = io::stdin().read_to_end(&mut input);
-            compact_snapshot::compact_resume(&path, &input)
+    if args.len() == 3 && args[0] == "invocation-log" {
+        let project = PathBuf::from(
+            env::var_os("CLAUDE_PROJECT_DIR")
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| ".".into()),
+        );
+        let Some(name) = args[1].to_str() else {
+            return ExitCode::from(64);
         };
-        if args[0] == "post-compact" || !stdout.is_empty() {
-            checkpoint::telemetry(&project, args[0].to_str().unwrap(), 0, started);
-        }
-        return match io::stdout().write_all(stdout.as_bytes()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("project-hooks: {error}");
-                ExitCode::FAILURE
-            }
+        let Some(exit) = args[2].to_str().and_then(|value| value.parse::<u8>().ok()) else {
+            return ExitCode::from(64);
         };
+        checkpoint::telemetry(&project, name, i32::from(exit), std::time::Instant::now());
+        return ExitCode::from(exit);
     }
     let (code, stdout, stderr) = response(args);
     if stdout.is_empty() && stderr.is_empty() {

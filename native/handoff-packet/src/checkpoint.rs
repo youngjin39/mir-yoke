@@ -1,15 +1,182 @@
 //! Portable checkpoint capture; registrations still use the shell reference.
-use crate::compact_snapshot::{BEGIN, END, read_handoff};
+use crate::compact_snapshot::{self, BEGIN, END, read_handoff};
+use handoff_packet::project_policy::{Family, read_family};
 use regex::Regex;
 use std::{
     fs,
     io::{self, Read, Seek, Write},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Output, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const SCAFFOLD: &str = "# Session Handoff — Current\n\n## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n";
+const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n";
+
+pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
+pub const POLICY_FILE: &str = "project-policy.json";
+const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
+const PRE_COMPACT_KEYS: &[&str] = &["handoff", "recovery_file"];
+const SESSION_END_KEYS: &[&str] = &["handoff"];
+
+pub enum HandoffPolicy {
+    Refresh,
+    Preserve { recovery_file: Option<String> },
+}
+
+pub fn policy(
+    bytes: Result<Option<Vec<u8>>, &'static str>,
+    session_end: bool,
+) -> Result<HandoffPolicy, String> {
+    let (family, keys) = if session_end {
+        ("session_end", SESSION_END_KEYS)
+    } else {
+        ("pre_compact", PRE_COMPACT_KEYS)
+    };
+    let decoded = match bytes {
+        Ok(bytes) => read_family(bytes.as_deref(), family, keys, |fields| {
+            let preserve = match fields
+                .get("handoff")
+                .map_or(Some("refresh"), |v| v.as_str())
+            {
+                Some("refresh") => false,
+                Some("preserve") => true,
+                _ => return Err("invalid handoff"),
+            };
+            let recovery_file = fields
+                .get("recovery_file")
+                .map(|value| {
+                    if !preserve {
+                        return Err("recovery_file requires handoff preserve");
+                    }
+                    value
+                        .as_str()
+                        .filter(|path| {
+                            *path != HANDOFF
+                                && path.len() <= 255
+                                && !path.contains(['\\', '\0'])
+                                && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+                        })
+                        .map(str::to_owned)
+                        .ok_or("invalid recovery_file")
+                })
+                .transpose()?;
+            Ok(if preserve {
+                HandoffPolicy::Preserve { recovery_file }
+            } else {
+                HandoffPolicy::Refresh
+            })
+        }),
+        Err(reason) => Family::Invalid(reason),
+    };
+    match decoded {
+        Family::Absent => Ok(HandoffPolicy::Refresh),
+        Family::Valid(policy) => Ok(policy),
+        Family::Invalid(reason) => Err(format!("harness/{POLICY_FILE} ({family}): {reason}")),
+    }
+}
+
+// Resolve each component separately so a configured output cannot traverse a link.
+fn recovery_path(project: &Path, relative: &str, create_parents: bool) -> io::Result<PathBuf> {
+    // A verbatim root prevents Win32 from normalizing the configured components.
+    #[cfg(windows)]
+    let mut path = project.canonicalize()?;
+    #[cfg(not(windows))]
+    let mut path = project.to_path_buf();
+
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if !matches!(
+            Path::new(part).components().next(),
+            Some(Component::Normal(_))
+        ) || (cfg!(windows) && part.contains(':'))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid recovery component",
+            ));
+        }
+        path.push(part);
+        let directory = parts.peek().is_some();
+        if directory && create_parents {
+            match fs::create_dir(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if if directory {
+                    meta.is_dir()
+                } else {
+                    meta.is_file()
+                } => {}
+            Ok(_) => {
+                return Err(io::Error::other(
+                    "recovery path is not a plain directory or file",
+                ));
+            }
+            Err(error) if !directory && error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(path)
+}
+
+fn write_recovery(project: &Path, relative: &str, snapshot: &str) -> io::Result<()> {
+    // A recovery block and invocation records cannot share a file. Protect the
+    // log and its directory, including alternate case on case-insensitive volumes.
+    let folded = relative.to_ascii_lowercase();
+    let requested = Path::new(&folded);
+    let log = Path::new(TELEMETRY);
+    if requested.starts_with(log) || log.starts_with(requested) {
+        return Err(io::Error::other(
+            "recovery path conflicts with invocation log",
+        ));
+    }
+    let path = recovery_path(project, relative, true)?;
+    atomic_write(&path, snapshot.as_bytes(), || {
+        let path = recovery_path(project, relative, false)?;
+        // Case-insensitive filesystems can give the canonical handoff another spelling.
+        if let (Ok(output), Ok(handoff)) =
+            (path.canonicalize(), project.join(HANDOFF).canonicalize())
+            && output == handoff
+        {
+            return Err(io::Error::other(
+                "recovery path resolves to canonical handoff",
+            ));
+        }
+        Ok(())
+    })
+}
+
+pub fn post_compact(project: &Path, policy: HandoffPolicy) -> String {
+    let path = project.join(HANDOFF);
+    let HandoffPolicy::Preserve { recovery_file } = policy else {
+        return compact_snapshot::post_compact(&path);
+    };
+    if let Err(error) = read_handoff(&path) {
+        return compact_snapshot::post_compact_warning("session-handoff-LATEST.md", &error);
+    }
+    let Some(relative) = recovery_file else {
+        return String::new();
+    };
+    let result = recovery_path(project, &relative, false)
+        .map_err(|error| compact_snapshot::read_error(&error))
+        .and_then(|path| read_handoff(&path));
+    let error = result
+        .and_then(|body| compact_snapshot::parse(&body).map(|_| ()))
+        .err()
+        // The shared reader names the canonical handoff; this file is the recovery file.
+        .map(|error| error.replacen("canonical handoff", "recovery file", 1));
+    match error {
+        Some(error) => compact_snapshot::post_compact_warning(
+            relative.rsplit('/').next().unwrap_or(&relative),
+            &error,
+        ),
+        None => String::new(),
+    }
+}
 
 // Preserve the result unchanged; diagnostics exist only in the unit-test binary.
 macro_rules! checkpoint_io {
@@ -318,21 +485,53 @@ fn python_value(value: &serde_json::Value) -> String {
     }
 }
 
-pub fn pre_compact(project: &Path) -> (String, String) {
+pub fn pre_compact(project: &Path, policy: HandoffPolicy) -> (String, String) {
     let start = Instant::now();
-    let result = checkpoint(project, start + COLLECTION_BUDGET);
+    let result = checkpoint(project, start + COLLECTION_BUDGET, policy);
     telemetry(project, "pre-compact", 0, start);
     result
 }
 
-fn checkpoint(project: &Path, deadline: Instant) -> (String, String) {
+fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (String, String) {
     let dir = project.join("tasks/handoffs");
-    let path = dir.join("session-handoff-LATEST.md");
+    let path = project.join(HANDOFF);
     if checkpoint_io!("mkdir", &dir, fs::create_dir_all(&dir)).is_err() {
         return (
             format!("[PreCompact] ERROR: Cannot create {}\n", dir.display()),
             String::new(),
         );
+    }
+    if let HandoffPolicy::Preserve { recovery_file } = policy {
+        // Exclusive creation leaves an existing file or link untouched, including
+        // a handoff another writer creates between directory creation and this call.
+        let scaffold = checkpoint_io!(
+            "scaffold",
+            &path,
+            fs::File::create_new(&path).and_then(|mut file| file.write_all(SCAFFOLD.as_bytes()))
+        );
+        if scaffold.is_err_and(|error| error.kind() != io::ErrorKind::AlreadyExists) {
+            return (
+                "[PreCompact] ERROR: Failed to scaffold canonical handoff.\n".into(),
+                String::new(),
+            );
+        }
+        let mut stdout = format!(
+            "[PreCompact] Canonical handoff preserved: {}\n",
+            path.display()
+        );
+        let Some(relative) = recovery_file else {
+            return (stdout, String::new());
+        };
+        let (snapshot, stderr) = snapshot(project, deadline);
+        if write_recovery(project, &relative, &snapshot).is_ok() {
+            stdout.push_str(&format!(
+                "[PreCompact] Recovery state written: {}\n",
+                project.join(&relative).display()
+            ));
+        } else {
+            stdout.push_str("[PreCompact] ERROR: Failed to write recovery state.\n");
+        }
+        return (stdout, stderr);
     }
     if !path.is_file() {
         let _ = checkpoint_io!("scaffold", &path, fs::write(&path, SCAFFOLD));
@@ -395,7 +594,7 @@ pub fn telemetry(project: &Path, name: &str, exit: i32, started: Instant) {
     if let Ok(mut file) = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("hook-invocations.jsonl"))
+        .open(project.join(TELEMETRY))
     {
         let _ = file.write_all(row.as_bytes());
     }
@@ -412,7 +611,7 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         let error = fs::read(&path).unwrap_err();
         crate::compact_snapshot::IO_DIAGNOSTICS.with(|log| log.borrow_mut().clear());
-        let (stdout, stderr) = checkpoint(dir.path(), Instant::now());
+        let (stdout, stderr) = checkpoint(dir.path(), Instant::now(), HandoffPolicy::Refresh);
         assert_eq!(
             stdout,
             "[PreCompact] ERROR: Failed to refresh canonical handoff.\n"
@@ -652,7 +851,7 @@ mod tests {
             for _ in 0..16 {
                 let project = dir.path();
                 scope.spawn(move || {
-                    let result = pre_compact(project);
+                    let result = pre_compact(project, HandoffPolicy::Refresh);
                     assert!(result.0.contains("Canonical handoff updated"), "{result:?}");
                 });
             }
