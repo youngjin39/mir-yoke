@@ -397,6 +397,10 @@ mod prompt_submit {
 }
 
 #[cfg(unix)]
+#[path = "../src/digest.rs"]
+mod digest;
+
+#[cfg(unix)]
 #[path = "../src/stop_audit.rs"]
 #[allow(dead_code)] // The replay suite also exercises deterministic filename collisions.
 mod stop_audit_impl;

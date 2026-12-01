@@ -3281,7 +3281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "34f91d2ab61fc47574d55f079e616bc2fb40dbe4b13a250b870b7b165ea8d544"
+      "sha256": "3eb82baab715988c9b9d13be60f69b02d9aa03cdb1d7620e051e6dd8c6582f26"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3845,7 +3845,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/project_hooks.rs",
-      "sha256": "edfcd5efbcf2003beca9678ba721341efe410b48e8e4d322fc06ec7be655d389"
+      "sha256": "59cf3f972007bd08f7ab82c0481de8818ebfa6ab748d2f6a4b06d672e10a7f7f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/project_policy.rs",
+      "sha256": "3219a1f6eb5cbe2416348c3ba084d074ed339cd27362cdcc1890921451c80500"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3941,7 +3947,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/stop_audit.rs",
-      "sha256": "abf7f89ee3f5ad9e31fbf483c21d33bc6a3c85c3391bec15646c2ad8e6cef86a"
+      "sha256": "034f302d8b532a01f87de1d1cd161605b3ad95115e318d39bf97d2de7fcd8bf4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6545,7 +6551,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks.rs",
-      "sha256": "9b0636bf485a61ebbf2ff83ff334d7733aca5e3351e67c738fa81a33b32ad218"
+      "sha256": "454c03ddbbd4888adda6f123342c0f7a9cdb227559fff25bea0435e885eca137"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6576,6 +6582,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_session_start.rs",
       "sha256": "865b286ff0ea52f575206d383279fbb0885ed8ea116d7579df4763a89fa0b632"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/project_policy_stop.rs",
+      "sha256": "16a7a9260c9a3d72686ba6c51b5019d469b855634ae291f984f7e5d047b20263"
     },
     {
       "classification": "template-maintainer-tool",

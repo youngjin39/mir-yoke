@@ -1,16 +1,18 @@
 //! Yoke's own audit-only Stop/StopFailure paths. Callers remain on the shell hooks.
 //! CPython exception strings are retired: invalid JSON records `invalid JSON`;
-//! non-object JSON creates the sessions directory but writes no log or traceback.
+//! without a policy, non-object JSON creates the sessions directory without a log.
 //! Review is an opt-in, separate `mir-stop-review-adapter` executable (override with
 //! MIR_STOP_REVIEW_ADAPTER), accepting the reference Python launcher argv verbatim.
+use crate::digest::sha256;
+use handoff_packet::project_policy::{Family, read_family};
 use regex::Regex;
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
-use serde_json::{Value, value::RawValue};
+use serde_json::{Map, Value, value::RawValue};
 use std::{
     env, fmt,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    path::Path,
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -237,14 +239,154 @@ pub(crate) fn create_log(
     ))
 }
 
-fn audit(project: &Path, raw: &str, failure: bool) -> io::Result<()> {
-    let sessions = project.join("tasks/sessions");
-    fs::create_dir_all(&sessions)?;
-    let event = Json::parse(if raw.trim().is_empty() { "{}" } else { raw });
-    if event.as_ref().is_ok_and(|v| !matches!(v, Json::Object(_))) {
-        return Ok(());
+pub const POLICY_FILE: &str = "project-policy.json";
+const STOP_KEYS: &[&str] = &["directory", "assistant_record", "non_object", "review"];
+
+#[derive(Clone, Copy)]
+enum AssistantRecord {
+    Snippet,
+    None,
+    Chars,
+    LengthSha256,
+}
+
+impl AssistantRecord {
+    fn fields(self, event: &Json, empty: &Json, nonprintable: &Regex) -> String {
+        if matches!(self, Self::None) {
+            return String::new();
+        }
+        let message = event.get("last_assistant_message").unwrap_or(empty);
+        let message = match message {
+            Json::Scalar(Value::String(s)) => s.clone(),
+            _ => message.repr(nonprintable),
+        };
+        match self {
+            Self::Snippet => {
+                let snippet: String = message.chars().take(500).collect();
+                format!(
+                    "last_assistant_message_snippet: {}\n",
+                    py_quote(&snippet, nonprintable)
+                )
+            }
+            Self::None => String::new(),
+            Self::Chars => format!(
+                "last_assistant_message_chars: {}\n",
+                message.chars().count()
+            ),
+            Self::LengthSha256 => format!(
+                "last_assistant_message_length: {}\nlast_assistant_message_sha256: {}\n",
+                message.chars().count(),
+                sha256(message.as_bytes())
+            ),
+        }
     }
+}
+
+struct StopPolicy {
+    directory: String,
+    assistant_record: AssistantRecord,
+    record_non_object: bool,
+    review_from_env: bool,
+}
+
+const DEFAULT_DIRECTORY: &str = "tasks/sessions";
+
+impl Default for StopPolicy {
+    fn default() -> Self {
+        Self {
+            directory: DEFAULT_DIRECTORY.into(),
+            assistant_record: AssistantRecord::Snippet,
+            record_non_object: false,
+            review_from_env: true,
+        }
+    }
+}
+
+impl StopPolicy {
+    fn from_object(fields: Map<String, Value>) -> Result<Self, &'static str> {
+        let setting = |name, default| fields.get(name).map_or(Some(default), Value::as_str);
+        let directory = setting("directory", DEFAULT_DIRECTORY)
+            .filter(|path| {
+                path.len() <= 255
+                    && !path.contains(['\\', '\0'])
+                    && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+            })
+            .ok_or("invalid directory")?;
+        let assistant_record = match setting("assistant_record", "snippet") {
+            Some("snippet") => AssistantRecord::Snippet,
+            Some("none") => AssistantRecord::None,
+            Some("chars") => AssistantRecord::Chars,
+            Some("length_sha256") => AssistantRecord::LengthSha256,
+            _ => return Err("invalid assistant_record"),
+        };
+        let record_non_object = match setting("non_object", "skip") {
+            Some("skip") => false,
+            Some("record") => true,
+            _ => return Err("invalid non_object"),
+        };
+        let review_from_env = match setting("review", "environment") {
+            Some("environment") => true,
+            Some("off") => false,
+            _ => return Err("invalid review"),
+        };
+        Ok(Self {
+            directory: directory.into(),
+            assistant_record,
+            record_non_object,
+            review_from_env,
+        })
+    }
+}
+
+fn policy_directory(project: &Path, directory: &str) -> io::Result<PathBuf> {
+    // On Windows, use the resolved root's verbatim path to prevent Win32
+    // normalization of trailing spaces or dots in policy path components.
+    #[cfg(windows)]
+    let mut path = project.canonicalize()?;
+    #[cfg(not(windows))]
+    let mut path = project.to_path_buf();
+
+    for part in directory.split('/') {
+        if !matches!(
+            Path::new(part).components().next(),
+            Some(Component::Normal(_))
+        ) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid directory component",
+            ));
+        }
+        path.push(part);
+        match fs::create_dir(&path) {
+            Ok(()) => {}
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists
+                    && fs::symlink_metadata(&path)?.is_dir() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(path)
+}
+
+fn audit(project: &Path, raw: &str, failure: bool, policy: Option<&StopPolicy>) -> io::Result<()> {
+    let defaults = StopPolicy::default();
+    let sessions = match policy {
+        Some(policy) => policy_directory(project, &policy.directory)?,
+        None => {
+            let sessions = project.join(DEFAULT_DIRECTORY);
+            fs::create_dir_all(&sessions)?;
+            sessions
+        }
+    };
+    let policy = policy.unwrap_or(&defaults);
+    let event = match Json::parse(if raw.trim().is_empty() { "{}" } else { raw }) {
+        Ok(object @ Json::Object(_)) => Ok(object),
+        Ok(_) if policy.record_non_object => Err("not a JSON object"),
+        Ok(_) => return Ok(()),
+        Err(_) => Err("invalid JSON"),
+    };
     let parse_ok = event.is_ok();
+    let parse_error = event.as_ref().err().copied().unwrap_or_default();
     let event = event.unwrap_or_else(|_| Json::Object(Vec::new()));
     let Some((ts, iso)) = timestamp() else {
         return Ok(());
@@ -255,10 +397,7 @@ fn audit(project: &Path, raw: &str, failure: bool) -> io::Result<()> {
             ("hook".into(), Json::string("StopFailure")),
             ("ts".into(), Json::string(iso)),
             ("parse_ok".into(), Json::Scalar(Value::Bool(parse_ok))),
-            (
-                "parse_error".into(),
-                Json::string(if parse_ok { "" } else { "invalid JSON" }),
-            ),
+            ("parse_error".into(), Json::string(parse_error)),
         ];
         for key in [
             "session_id",
@@ -284,24 +423,20 @@ fn audit(project: &Path, raw: &str, failure: bool) -> io::Result<()> {
         ));
         format!("{}\n", Json::Object(entries).pretty(0))
     } else if !parse_ok {
-        format!("timestamp: {iso}\nparse_error: 'invalid JSON'\nstop_hook_active: parse-failure\n")
+        format!("timestamp: {iso}\nparse_error: '{parse_error}'\nstop_hook_active: parse-failure\n")
     } else {
         let empty = Json::string("");
         let cwd = Json::string(env::var("CLAUDE_PROJECT_DIR").unwrap_or_default());
         let hook = Json::string("Stop");
-        let message = event.get("last_assistant_message").unwrap_or(&empty);
-        let message = match message {
-            Json::Scalar(Value::String(s)) => s.clone(),
-            _ => message.repr(&nonprintable),
-        };
-        let message: String = message.chars().take(500).collect();
+        let assistant_fields = policy
+            .assistant_record
+            .fields(&event, &empty, &nonprintable);
         format!(
-            "timestamp: {iso}\nstop_hook_active: {}\nlast_assistant_message_snippet: {}\ncwd: {}\nhook_event_name: {}\n",
+            "timestamp: {iso}\nstop_hook_active: {}\n{assistant_fields}cwd: {}\nhook_event_name: {}\n",
             event
                 .get("stop_hook_active")
                 .unwrap_or(&empty)
                 .repr(&nonprintable),
-            py_quote(&message, &nonprintable),
             event.get("cwd").unwrap_or(&cwd).repr(&nonprintable),
             event
                 .get("hook_event_name")
@@ -415,7 +550,10 @@ fn review_hash(input: &[u8]) -> String {
     format!("{:08x}{:04x}", h[0], h[1] >> 16)
 }
 
-pub fn run(failure: bool) {
+pub fn run(
+    failure: bool,
+    read_policy: impl FnOnce(&Path) -> Result<Option<Vec<u8>>, &'static str>,
+) {
     let mut raw = String::new();
     let _ = io::stdin().read_to_string(&mut raw);
     // Bash command substitution removes trailing line feeds before both consumers.
@@ -423,13 +561,33 @@ pub fn run(failure: bool) {
     let project = env::var_os("CLAUDE_PROJECT_DIR")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| ".".into());
-    if let Err(error) = audit(Path::new(&project), raw, failure) {
+    let project = Path::new(&project);
+    let family = match read_policy(project) {
+        Ok(bytes) => read_family(
+            bytes.as_deref(),
+            "stop_audit",
+            STOP_KEYS,
+            StopPolicy::from_object,
+        ),
+        Err(reason) => Family::Invalid(reason),
+    };
+    let policy = match family {
+        Family::Absent => None,
+        Family::Valid(policy) => Some(policy),
+        Family::Invalid(reason) => {
+            let message = Value::String(format!("harness/{POLICY_FILE} (stop_audit): {reason}"));
+            println!("{{\"continue\": true, \"systemMessage\": {message}}}");
+            return;
+        }
+    };
+    if let Err(error) = audit(project, raw, failure, policy.as_ref()) {
         // Directory-creation failures stay non-blocking. No CPython traceback.
         if failure {
             eprintln!("[mir stop-failure-audit] cannot create dir: {error}");
         }
     }
     if !failure
+        && policy.is_none_or(|policy| policy.review_from_env)
         && env::var_os("MIR_REVIEW_GATE").is_some_and(|v| v == "1")
         && let Some((ts, _)) = timestamp()
     {

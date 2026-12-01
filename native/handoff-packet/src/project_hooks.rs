@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod checkpoint;
 mod compact_snapshot;
+mod digest;
 mod post_edit_check;
 mod pre_commit_verification;
 mod pre_tool_use;
@@ -55,33 +56,62 @@ fn plugin_project() -> Option<PathBuf> {
         .or_else(|| find_git_root(&env::current_dir().ok()?))
 }
 
-fn plugin_opted_in(project: &Path, job: &str) -> bool {
+fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'static str> {
     const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
 
     let harness = project.join("harness");
-    if !fs::symlink_metadata(&harness).is_ok_and(|meta| meta.is_dir()) {
-        return false;
+    // Nothing at the path, even through links: absent, so a project without the file is untouched.
+    if fs::metadata(harness.join(name)).is_err_and(|error| {
+        matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        )
+    }) {
+        return Ok(None);
     }
-    let path = harness.join("project-hooks.json");
-    let bounded_file = |meta: fs::Metadata| meta.is_file() && meta.len() <= MAX_BYTES;
-    if !fs::symlink_metadata(&path).is_ok_and(bounded_file) {
-        return false;
+    match fs::symlink_metadata(&harness) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err("harness is not a real directory"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("cannot inspect harness directory"),
     }
-    let Ok(file) = fs::File::open(path) else {
-        return false;
+    let path = harness.join(name);
+    let check_file = |meta: fs::Metadata| {
+        if !meta.is_file() {
+            Err("file is not a regular file")
+        } else if meta.len() > MAX_BYTES {
+            Err("file exceeds 65536 bytes")
+        } else {
+            Ok(())
+        }
     };
-    if !file.metadata().is_ok_and(bounded_file) {
-        return false;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => check_file(meta)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("cannot inspect file"),
     }
+    let file = fs::File::open(path).map_err(|_| "cannot open file")?;
+    check_file(file.metadata().map_err(|_| "cannot inspect open file")?)?;
 
     let mut bytes = Vec::new();
-    if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err()
-        || bytes.len() as u64 > MAX_BYTES
-        || !starts_with_object(&bytes)
-    {
-        return false;
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "cannot read file")?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("file exceeds 65536 bytes");
     }
-    PluginDeclaration::parse(&bytes).is_some_and(|declaration| declaration.serves(job))
+    if !starts_with_object(&bytes) {
+        return Err("first non-space byte must be '{'");
+    }
+    Ok(Some(bytes))
+}
+
+fn plugin_opted_in(project: &Path, job: &str) -> bool {
+    read_harness_object(project, "project-hooks.json")
+        .ok()
+        .flatten()
+        .and_then(|bytes| PluginDeclaration::parse(&bytes))
+        .is_some_and(|declaration| declaration.serves(job))
 }
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
@@ -183,7 +213,9 @@ fn main() -> ExitCode {
         };
     }
     if args.len() == 1 && (args[0] == "stop-audit" || args[0] == "stop-failure-audit") {
-        stop_audit::run(args[0] == "stop-failure-audit");
+        stop_audit::run(args[0] == "stop-failure-audit", |project| {
+            read_harness_object(project, stop_audit::POLICY_FILE)
+        });
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "prompt-submit" {

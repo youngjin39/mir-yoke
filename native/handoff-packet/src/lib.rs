@@ -61,6 +61,8 @@ pub mod executor_text;
 pub mod init_plan;
 #[forbid(unsafe_code)]
 pub mod plugin_declaration;
+#[forbid(unsafe_code)]
+pub mod project_policy;
 pub(crate) mod python_decimal;
 #[forbid(unsafe_code)]
 pub mod python_json;
