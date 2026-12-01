@@ -1,5 +1,8 @@
 //! PostToolUse durable-memory adapter. The receipt-bound external CLI owns DB writes.
-use crate::python_json::{self, Value};
+use crate::{
+    project_policy::{Family, read_family},
+    python_json::{self, Value},
+};
 use std::{
     env, fs, io,
     path::{Component, Path, PathBuf},
@@ -7,6 +10,40 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+const POLICY_KEYS: &[&str] = &["scope"];
+
+#[derive(Clone, Copy)]
+pub enum Scope {
+    Native,
+    AdrMarkdown,
+}
+
+pub fn policy(bytes: Result<Option<Vec<u8>>, &'static str>) -> Result<Scope, &'static str> {
+    let family = match bytes {
+        Ok(bytes) => read_family(
+            bytes.as_deref(),
+            "post_edit_memory_sync",
+            POLICY_KEYS,
+            |fields| {
+                let Some(value) = fields.get("scope") else {
+                    return Ok(Scope::Native);
+                };
+                match value.as_str() {
+                    Some("native") => Ok(Scope::Native),
+                    Some("adr_markdown") => Ok(Scope::AdrMarkdown),
+                    _ => Err("invalid scope"),
+                }
+            },
+        ),
+        Err(reason) => Family::Invalid(reason),
+    };
+    match family {
+        Family::Absent => Ok(Scope::Native),
+        Family::Valid(scope) => Ok(scope),
+        Family::Invalid(reason) => Err(reason),
+    }
+}
 
 // Large Write/apply_patch events must still index their durable paths. Bound the
 // raw reader at 16 MiB before decoding/allocating JSON, rather than silently
@@ -102,7 +139,7 @@ fn resolved(path: &Path, depth: usize) -> io::Result<PathBuf> {
     }
     Ok(result)
 }
-fn relevant(raw: &Value, root: &Path) -> io::Result<bool> {
+fn relevant(raw: &Value, root: &Path, scope: Scope) -> io::Result<bool> {
     let Some(raw) = raw.as_str() else {
         return Ok(false);
     };
@@ -121,15 +158,23 @@ fn relevant(raw: &Value, root: &Path) -> io::Result<bool> {
         && !matches!(relative, "docs/memory-map.md" | "tasks/lessons.md")
         && ["docs/", "tasks/", ".ai-harness/"]
             .iter()
-            .any(|prefix| relative.starts_with(prefix)))
+            .any(|prefix| relative.starts_with(prefix))
+        && match scope {
+            Scope::Native => true,
+            Scope::AdrMarkdown => relative.starts_with("docs/decisions/adr-"),
+        })
 }
-fn has_relevant(payload: &Value, root: &Path) -> io::Result<bool> {
+fn has_relevant(payload: &Value, root: &Path, scope: Scope) -> io::Result<bool> {
     let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
         return Ok(false);
     };
     let mut found = false;
     for field in ["file_path", "path"] {
-        found |= relevant(&input.get(field).cloned().unwrap_or(Value::Null), root)?;
+        found |= relevant(
+            &input.get(field).cloned().unwrap_or(Value::Null),
+            root,
+            scope,
+        )?;
     }
     for field in ["command", "patch", "input", "content"] {
         if let Some(body) = input.get(field).and_then(Value::as_str) {
@@ -141,6 +186,7 @@ fn has_relevant(payload: &Value, root: &Path) -> io::Result<bool> {
                                 raw.chars().map(u32::from).collect(),
                             )),
                             root,
+                            scope,
                         )?;
                     }
                 }
@@ -322,12 +368,16 @@ fn sync(root: &Path, timeout: Duration) -> Result<(), String> {
     }
     Ok(())
 }
-pub fn run(project: &Path, input: &[u8]) -> Result<(), String> {
-    let root = resolved(
+/// Resolve the project root for both policy lookup and path admission.
+pub fn project_root(project: &Path) -> Result<PathBuf, String> {
+    resolved(
         &expanded(project).map_err(|e| diagnostic(&e.to_string()))?,
         0,
     )
-    .map_err(|e| diagnostic(&e.to_string()))?;
+    .map_err(|e| diagnostic(&e.to_string()))
+}
+
+pub fn run(root: &Path, input: &[u8], scope: Scope) -> Result<(), String> {
     // External hook payloads intentionally allow unknown fields and malformed JSON is quiet.
     if input.len() > MAX_PAYLOAD_BYTES {
         return Err(diagnostic(
@@ -337,8 +387,8 @@ pub fn run(project: &Path, input: &[u8]) -> Result<(), String> {
     let Ok(payload) = python_json::parse_stdin_with_limit(input, MAX_PAYLOAD_BYTES) else {
         return Ok(());
     };
-    if !has_relevant(&payload, &root).map_err(|e| diagnostic(&e.to_string()))? {
+    if !has_relevant(&payload, root, scope).map_err(|e| diagnostic(&e.to_string()))? {
         return Ok(());
     }
-    sync(&root, Duration::from_secs(25))
+    sync(root, Duration::from_secs(25))
 }

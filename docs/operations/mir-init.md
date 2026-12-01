@@ -230,6 +230,19 @@ Family `session_end` is read by `project-hooks session-end`, including its plugi
 Direct `pre-compact` and `session-end` print policy errors as
 `[PreCompact] ERROR: harness/project-policy.json (<family>): <reason>`.
 
+Family `post_edit_check` is read by `project-hooks post-edit-check`, including its plugin form.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `credential_detail` | `first_three`, `presence` | `first_three` | With `presence`, the credential advisory omits its line numbers. The debug advisory keeps its line numbers. |
+
+Family `post_edit_memory_sync` is read by `project-hooks post-edit-memory-sync`,
+including its plugin form.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `scope` | `native`, `adr_markdown` | `native` | With `adr_markdown`, sync runs only for otherwise eligible Markdown paths whose resolved project-relative spelling starts with `docs/decisions/adr-`, including nested paths under that prefix. |
+
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,

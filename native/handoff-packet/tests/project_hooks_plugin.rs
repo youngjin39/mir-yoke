@@ -1225,10 +1225,10 @@ const CHECK_INPUT: &[u8] =
 const SYNC_INPUT: &[u8] =
     br#"{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"docs/entry.md"}}"#;
 
-fn check_fixture(root: &Path, content: &str) {
+fn check_fixture(root: &Path, content: &str, policy: &str) {
     fs::create_dir_all(root.join("harness")).unwrap();
     fs::write(root.join("caf\u{e9}.py"), content).unwrap();
-    fs::write(root.join(POLICY), "malformed policy").unwrap();
+    fs::write(root.join(POLICY), policy).unwrap();
 }
 
 #[test]
@@ -1238,10 +1238,12 @@ fn plugin_post_edit_check_uses_the_selected_root_and_post_tool_use_schema() {
     for root in [&fixture.root, &fixture.elsewhere] {
         declare(root, ALL_JOBS);
     }
-    check_fixture(&fixture.root, "print('one')\nprint('two')\n");
+    let policy = r#"{"schema_version":1,"stop_audit":{"unknown":true}}"#;
+    check_fixture(&fixture.root, "print('one')\nprint('two')\n", policy);
     check_fixture(
         &fixture.elsewhere,
         "# sample\nprint('three')\naws_secret_access_key = 'placeholder'\n",
+        policy,
     );
     let cwd = fixture.root.join("nested");
     fs::create_dir(&cwd).unwrap();
@@ -1318,7 +1320,7 @@ fn plugin_post_edit_check_is_gated_before_input() {
         if let Some(declaration) = declaration {
             declare(&fixture.root, declaration);
         }
-        check_fixture(&fixture.root, "print('one')\n");
+        check_fixture(&fixture.root, "print('one')\n", "malformed policy");
         let before = snapshot(&fixture.sandbox);
         let mut command = fixture.command(&fixture.root, None);
         command.args(["plugin", EDIT_CHECK]);
@@ -1370,7 +1372,11 @@ fn plugin_post_edit_sync_calls_the_stub_once_at_the_selected_root() {
     prepare_empty_project(&other);
     for root in [&fixture.root, &other] {
         declare(root, ALL_JOBS);
-        fs::write(root.join(POLICY), "malformed policy").unwrap();
+        fs::write(
+            root.join(POLICY),
+            r#"{"schema_version":1,"post_edit_check":{"unknown":true}}"#,
+        )
+        .unwrap();
         ready_sync(root, &fixture.elsewhere);
     }
     let cwd = fixture.root.join("nested");

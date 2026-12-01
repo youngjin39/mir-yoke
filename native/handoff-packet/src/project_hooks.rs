@@ -267,6 +267,19 @@ fn main() -> ExitCode {
         {
             return ExitCode::SUCCESS;
         }
+        let root = handoff_packet::post_edit_memory_sync::project_root(&project);
+        let policy = root.as_ref().map_or(Ok(None), |root| {
+            read_harness_object(root, stop_audit::POLICY_FILE)
+        });
+        let scope = match handoff_packet::post_edit_memory_sync::policy(policy) {
+            Ok(scope) => scope,
+            Err(reason) => {
+                let message =
+                    format!("harness/project-policy.json (post_edit_memory_sync): {reason}");
+                let _ = io::stdout().write_all(compact_hook_json(&message).as_bytes());
+                return ExitCode::SUCCESS;
+            }
+        };
         let mut input = Vec::new();
         let limit = handoff_packet::post_edit_memory_sync::MAX_PAYLOAD_BYTES;
         let read = io::stdin().take(limit as u64 + 1).read_to_end(&mut input);
@@ -276,7 +289,9 @@ fn main() -> ExitCode {
             );
             return ExitCode::SUCCESS;
         }
-        return match handoff_packet::post_edit_memory_sync::run(&project, &input) {
+        let result =
+            root.and_then(|root| handoff_packet::post_edit_memory_sync::run(&root, &input, scope));
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 let _ = io::stderr().write_all(error.as_bytes());
@@ -340,9 +355,18 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| ".".into())
                 .into()
         });
+        let policy = read_harness_object(&project, stop_audit::POLICY_FILE);
+        let detail = match post_edit_check::policy(policy) {
+            Ok(detail) => detail,
+            Err(reason) => {
+                let message = format!("harness/project-policy.json (post_edit_check): {reason}");
+                let _ = io::stdout().write_all(compact_hook_json(&message).as_bytes());
+                return ExitCode::SUCCESS;
+            }
+        };
         let mut input = Vec::new();
         let _ = io::stdin().read_to_end(&mut input);
-        let stdout = post_edit_check::scan(&project, &input);
+        let stdout = post_edit_check::scan(&project, &input, detail);
         let stdout = if plugin_delivery && !stdout.is_empty() {
             compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
         } else {

@@ -1,5 +1,6 @@
 //! Read-only advisory scanner matching Yoke's post-edit shell reference.
 #![forbid(unsafe_code)]
+use handoff_packet::project_policy::{Family, read_family};
 use regex::bytes::Regex;
 use serde_json::Value;
 use std::{
@@ -7,6 +8,36 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+const POLICY_KEYS: &[&str] = &["credential_detail"];
+
+pub enum CredentialDetail {
+    FirstThree,
+    Presence,
+}
+
+pub fn policy(
+    bytes: Result<Option<Vec<u8>>, &'static str>,
+) -> Result<CredentialDetail, &'static str> {
+    let family = match bytes {
+        Ok(bytes) => read_family(bytes.as_deref(), "post_edit_check", POLICY_KEYS, |fields| {
+            let Some(value) = fields.get("credential_detail") else {
+                return Ok(CredentialDetail::FirstThree);
+            };
+            match value.as_str() {
+                Some("first_three") => Ok(CredentialDetail::FirstThree),
+                Some("presence") => Ok(CredentialDetail::Presence),
+                _ => Err("invalid credential_detail"),
+            }
+        }),
+        Err(reason) => Family::Invalid(reason),
+    };
+    match family {
+        Family::Absent => Ok(CredentialDetail::FirstThree),
+        Family::Valid(detail) => Ok(detail),
+        Family::Invalid(reason) => Err(reason),
+    }
+}
 
 fn field(value: &Value, keys: &[&str]) -> String {
     keys.iter()
@@ -32,7 +63,7 @@ fn lookup_path(project: &Path, raw: &str) -> PathBuf {
     project.join(raw)
 }
 
-pub fn scan(project: &Path, input: &[u8]) -> String {
+pub fn scan(project: &Path, input: &[u8], detail: CredentialDetail) -> String {
     let Ok(value) = serde_json::from_slice::<Value>(input) else {
         return String::new();
     };
@@ -108,7 +139,11 @@ pub fn scan(project: &Path, input: &[u8]) -> String {
         ) {
             let lines = hits(&credential, false);
             if !lines.is_empty() {
-                output.push_str(&format!("[CRITICAL] Possible credential/API key detected in {display} at line(s) {lines} — value redacted; rotate immediately if real.\n"));
+                let suffix = match detail {
+                    CredentialDetail::FirstThree => format!(" at line(s) {lines}"),
+                    CredentialDetail::Presence => String::new(),
+                };
+                output.push_str(&format!("[CRITICAL] Possible credential/API key detected in {display}{suffix} \u{2014} value redacted; rotate immediately if real.\n"));
             }
         }
     }

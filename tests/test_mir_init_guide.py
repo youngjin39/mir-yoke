@@ -170,3 +170,19 @@ def test_guide_names_new_plugin_forms_and_registration_status() -> None:
     ):
         assert f"`project-hooks plugin {job}`" in guide
     assert "These six forms are not registered in a hooks file yet." in guide
+
+
+def test_guide_names_every_key_and_value_of_the_post_edit_policy_families() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    section = guide.split("### A project's own values", 1)[1].split("\n## ", 1)[0]
+    for family in ("post_edit_check", "post_edit_memory_sync"):
+        source = (NATIVE / f"{family}.rs").read_text(encoding="utf-8")
+        keys = re.search(r"const POLICY_KEYS: &\[&str\] = &\[([^\]]+)\];", source)
+        assert keys is not None, family
+        table = section.split(f"Family `{family}`", 1)[1].split("\nFamily ", 1)[0]
+        for key in re.findall(r'"([a-z_]+)"', keys.group(1)):
+            assert f"| `{key}` |" in table, key
+        values = re.findall(r'Some\("([a-z_]+)"\)', source)
+        assert values, family
+        for value in values:
+            assert f"`{value}`" in table, value
