@@ -1,15 +1,16 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use handoff_packet::init_plan::{apply_conversion, plan};
+use handoff_packet::init_plan::{apply_conversion, plan_with_exceptions};
+use handoff_packet::plugin_declaration::PLUGIN_JOBS;
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n",
-    "       mir-init apply <target>\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
+    "       mir-init apply <target> [--except <job>]...\n",
 );
 
 fn main() -> ExitCode {
@@ -27,9 +28,14 @@ fn usage_error() -> io::Result<ExitCode> {
     Ok(ExitCode::from(2))
 }
 
+fn except_usage_error(reason: impl std::fmt::Display) -> io::Result<ExitCode> {
+    writeln!(io::stderr(), "mir-init: --except: {reason}")?;
+    usage_error()
+}
+
 fn run() -> io::Result<ExitCode> {
     let mut args = std::env::args_os().skip(1);
-    match args.next().as_deref().and_then(OsStr::to_str) {
+    let applying = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("--help" | "-h") if args.next().is_none() => {
             io::stdout().write_all(USAGE.as_bytes())?;
             return Ok(ExitCode::SUCCESS);
@@ -38,26 +44,37 @@ fn run() -> io::Result<ExitCode> {
             io::stdout().write_all(b"mir-init 0.1.0\n")?;
             return Ok(ExitCode::SUCCESS);
         }
-        Some("apply") => {
-            let Some(target) = args.next() else {
-                return usage_error();
-            };
-            if target.as_encoded_bytes().starts_with(b"-") || args.next().is_some() {
-                return usage_error();
-            }
-            return apply(Path::new(&target));
-        }
-        Some("plan") => {}
+        Some("apply") => true,
+        Some("plan") => false,
         _ => return usage_error(),
-    }
+    };
 
     let mut target = None;
     let mut provider_revision = None;
     let mut json = false;
+    let mut except = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--json") if !json => json = true,
-            Some("--provider-revision") if provider_revision.is_none() => {
+            Some("--except") => {
+                let Some(job) = args.next().and_then(|value| value.into_string().ok()) else {
+                    return except_usage_error("expected a job name");
+                };
+                let Some(name) = PLUGIN_JOBS.into_iter().find(|&name| name == job) else {
+                    return except_usage_error(format_args!(
+                        "unknown job '{}'",
+                        job.escape_debug()
+                    ));
+                };
+                if except.contains(&name) {
+                    return except_usage_error(format_args!("repeated job '{name}'"));
+                }
+                except.push(name);
+                if except.len() == PLUGIN_JOBS.len() {
+                    return except_usage_error("cannot except all three jobs");
+                }
+            }
+            Some("--json") if !applying && !json => json = true,
+            Some("--provider-revision") if !applying && provider_revision.is_none() => {
                 let Some(revision) = args.next().and_then(|value| value.into_string().ok()) else {
                     return usage_error();
                 };
@@ -77,8 +94,14 @@ fn run() -> io::Result<ExitCode> {
         }
     }
 
+    if applying {
+        let Some(target) = target.as_deref() else {
+            return usage_error();
+        };
+        return apply(Path::new(target), &except);
+    }
     let target = target.as_deref().unwrap_or_else(|| OsStr::new("."));
-    let result = plan(Path::new(target), provider_revision.as_deref());
+    let result = plan_with_exceptions(Path::new(target), provider_revision.as_deref(), &except);
     let mut stdout = io::stdout().lock();
     if json {
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
@@ -96,8 +119,8 @@ fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode
     Ok(ExitCode::from(code))
 }
 
-fn apply(target: &Path) -> io::Result<ExitCode> {
-    let result = plan(target, None);
+fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
+    let result = plan_with_exceptions(target, None, except);
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);

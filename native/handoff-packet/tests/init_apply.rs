@@ -27,8 +27,8 @@ const DELETE: &[&str] = &[
 const PRUNE: &[&str] = &[".claude/hooks/_lib", ".claude/hooks", ".codex", ".claude"];
 const HOST: &str = "host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1\n";
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n",
-    "       mir-init apply <target>\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
+    "       mir-init apply <target> [--except <job>]...\n",
 );
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -942,4 +942,116 @@ fn declared_opt_in_apply_preserves_the_declaration() {
         check(apply(&tree), 0, "conversion: converted\n", "");
         assert_tree(&tree, &expected);
     }
+}
+
+#[test]
+fn except_pre_compact_keeps_the_local_registration_and_applies_the_plan() {
+    const EXCEPT_PRE: &[u8] =
+        b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\"]}\n";
+    let (tree, target) = unadopted();
+    let settings = ".claude/settings.local.json";
+    let registration = r#"{"hooks":{"PreCompact":[]}}"#;
+    write(&target, "README.md", "# Project\n");
+    write(&target, settings, registration);
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[("duplicate-delivery", settings, Some("PreCompact"))],
+    );
+
+    let output = run(
+        &tree,
+        &["plan", "target", "--except", "pre-compact", "--json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    let planned: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(planned["conversion"]["state"], "convertible");
+    let operations = planned["conversion"]["operations"].as_array().unwrap();
+    let actual: Vec<_> = operations
+        .iter()
+        .map(|op| (op["op"].as_str().unwrap(), op["path"].as_str().unwrap()))
+        .collect();
+    assert_eq!(actual, OPT_IN);
+    assert_eq!(
+        operations[1]["sha256"],
+        "6153fb45eb0dc3344906c3bfb0c8cab556cec30f47bb885ced1b29a419e363c1",
+    );
+    let applied: String = actual
+        .iter()
+        .map(|(op, path)| format!("applied: {op} {path}\n"))
+        .collect();
+
+    check(
+        run(&tree, &["apply", "target", "--except", "pre-compact"]),
+        0,
+        &(applied + "conversion: converted\n" + HOST),
+        "",
+    );
+    assert_eq!(fs::read(target.join(DECLARATION)).unwrap(), EXCEPT_PRE);
+    assert_eq!(
+        fs::read_to_string(target.join(settings)).unwrap(),
+        registration
+    );
+    let before = snapshot(tree.path());
+    check(
+        run(&tree, &["apply", "target", "--except", "pre-compact"]),
+        0,
+        "conversion: converted\n",
+        "",
+    );
+    check(apply(&tree), 0, "conversion: converted\n", "");
+    assert_tree(&tree, &before);
+}
+
+#[test]
+fn except_differs_adds_to_refusals_and_preserves_present_declarations() {
+    for (bytes, other_refusal) in [
+        (CENTRAL, ""),
+        (&b"{\"schema_version\":4,\"delivery\":\"plugin\",\"jobs\":\"all\",\"except\":[\"post-compact\"]}"[..], ""),
+        (&b"{\"schema_version\":3,\"delivery\":\"local\"}"[..], "refusal: declaration-changed harness/project-hooks.json\n"),
+    ] {
+        let (tree, target) = unadopted();
+        write(&target, DECLARATION, bytes);
+        let before = snapshot(tree.path());
+        check(
+            run(&tree, &["apply", "target", "--except", "pre-compact"]),
+            1,
+            &format!("conversion: refused\n{other_refusal}refusal: except-differs harness/project-hooks.json\n"),
+            "mir-init: apply: conversion refused\n",
+        );
+        assert_tree(&tree, &before);
+    }
+}
+
+#[test]
+fn kit_with_pending_operations_refuses_except() {
+    let (tree, target) = stock();
+    fs::remove_file(target.join(DECLARATION)).unwrap();
+    let before = snapshot(tree.path());
+    let output = run(
+        &tree,
+        &["plan", "target", "--except", "pre-compact", "--json"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let planned: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        planned["conversion"],
+        serde_json::json!({
+            "state": "refused",
+            "operations": [],
+            "refusals": [{"code": "declaration-jobs", "path": DECLARATION}],
+            "notes": [
+                {"kind": "reference", "path": "CLAUDE.md", "line": 2},
+                {"kind": "reference", "path": "HARNESS.md", "line": 2},
+            ],
+        }),
+    );
+    check(
+        run(&tree, &["apply", "target", "--except", "pre-compact"]),
+        1,
+        "conversion: refused\nrefusal: declaration-jobs harness/project-hooks.json\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
 }

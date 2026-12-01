@@ -44,3 +44,24 @@ fn accepts_whitespace_through_the_byte_limit() {
     bytes.push(b' ');
     assert!(PluginDeclaration::parse(&bytes).is_none());
 }
+
+#[test]
+fn rendered_exceptions_round_trip_and_empty_matches_central() {
+    let central =
+        include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+    assert_eq!(super::render_plugin_declaration(&[]), central);
+    for mask in 0..(1 << PLUGIN_JOBS.len()) {
+        let except: Vec<_> = PLUGIN_JOBS
+            .into_iter()
+            .rev()
+            .enumerate()
+            .filter_map(|(index, job)| (mask & (1 << index) != 0).then_some(job))
+            .collect();
+        let bytes = super::render_plugin_declaration(&except);
+        let declaration = PluginDeclaration::parse(&bytes).unwrap();
+        assert_eq!(
+            PLUGIN_JOBS.map(|job| declaration.serves(job)),
+            PLUGIN_JOBS.map(|job| !except.contains(&job)),
+        );
+    }
+}

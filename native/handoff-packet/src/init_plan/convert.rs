@@ -4,7 +4,7 @@ use super::{
     KIT_DIGESTS, LOCAL_SETTINGS, Refusal, duplicate_delivery,
 };
 use crate::digest::sha256;
-use crate::plugin_declaration::PluginDeclaration;
+use crate::plugin_declaration::{PluginDeclaration, render_plugin_declaration};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -45,6 +45,7 @@ pub(super) fn convert(
     kit_marker_present: bool,
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
+    except: &[&str],
 ) -> Conversion {
     let mut result = Conversion {
         state: "convertible",
@@ -52,13 +53,24 @@ pub(super) fn convert(
         refusals: Vec::new(),
         notes: Vec::new(),
     };
+    let except_differs = !except.is_empty()
+        && !matches!(declaration, Ok(None))
+        && !declared.is_some_and(|declaration| {
+            declaration
+                .jobs
+                .iter()
+                .all(|entry| entry.served != except.contains(&entry.job))
+        });
     match record {
-        Ok(None) => plan_opt_in(root, declaration, declared, &mut result),
+        Ok(None) => plan_opt_in(root, declaration, declared, except, &mut result),
         Err(refusal) if !kit_marker_present => {
             result.refuse(refusal);
-            plan_opt_in(root, declaration, declared, &mut result);
+            plan_opt_in(root, declaration, declared, except, &mut result);
         }
-        record => plan_kit_conversion(root, record, declaration, declared, &mut result),
+        record => plan_kit_conversion(root, record, declaration, declared, except, &mut result),
+    }
+    if except_differs {
+        result.refuse(Refusal::at("except-differs", Path::new(DECLARATION)));
     }
     if !result.refusals.is_empty() {
         result.state = "refused";
@@ -73,6 +85,7 @@ fn plan_opt_in(
     root: &Path,
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
+    except: &[&str],
     result: &mut Conversion,
 ) {
     match opt_in_directory(root, "harness") {
@@ -81,9 +94,16 @@ fn plan_opt_in(
         Err(refusal) => result.refuse(refusal),
     }
     if declared.is_none() && !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL) {
-        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, None);
+        let proposed_bytes = (!except.is_empty() && matches!(declaration, Ok(None)))
+            .then(|| render_plugin_declaration(except));
+        let proposed = proposed_bytes.as_deref().and_then(PluginDeclaration::parse);
+        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, proposed.as_ref());
         match declaration {
-            Ok(None) => result.add_write(DECLARATION, CENTRAL.to_vec(), None),
+            Ok(None) => result.add_write(
+                DECLARATION,
+                proposed_bytes.unwrap_or_else(|| CENTRAL.to_vec()),
+                None,
+            ),
             Ok(Some(_)) => {
                 result.refuse(Refusal::at("declaration-changed", Path::new(DECLARATION)))
             }
@@ -142,6 +162,7 @@ fn plan_kit_conversion(
     record: Checked<Vec<u8>>,
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
+    except: &[&str],
     result: &mut Conversion,
 ) {
     if let Some(bytes) = result.checked(record) {
@@ -198,7 +219,9 @@ fn plan_kit_conversion(
         }
     }
     if !result.operations.is_empty()
-        && declared.is_some_and(|declaration| !declaration.jobs.iter().all(|entry| entry.served))
+        && (!except.is_empty()
+            || declared
+                .is_some_and(|declaration| !declaration.jobs.iter().all(|entry| entry.served)))
     {
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }

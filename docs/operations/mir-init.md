@@ -17,8 +17,8 @@ target/release/mir-init plan /path/to/target --provider-revision "$(git rev-pars
 ```
 
 ```text
-usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]
-       mir-init apply <target>
+usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...
+       mir-init apply <target> [--except <job>]...
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -26,6 +26,8 @@ Yoke commit to compare with; an abbreviated hash is refused. A target whose name
 hyphen is passed as `./-name`.
 
 ## The three cases and what to do next
+
+The table describes `apply` without options.
 
 | `case` | Meaning | `route` | What `apply` does | Where to continue |
 |---|---|---|---|---|
@@ -102,8 +104,9 @@ comparison and digest.
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
 | `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
-| `declaration-jobs` | Kit conversion still has operations to run, and the project declaration serves fewer than three jobs. Convert with all three jobs served before setting exceptions. |
-| `duplicate-delivery` | Installing the central declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
+| `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than three jobs. Convert with all three jobs served before setting exceptions. |
+| `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
+| `duplicate-delivery` | The planned declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
@@ -139,15 +142,25 @@ contains `mir-project-hooks-plugin-v1`. The planner checks the `hooks` object in
 `PreCompact`, `PostCompact` and `SessionStart` with a matcher containing `compact`.
 Those events correspond to `pre-compact`, `post-compact` and `compact-resume`.
 For a `central` or `declared` declaration, each registration for a served job produces
-a `duplicate-delivery` attention entry. Before opt-in, the central declaration would serve
-all three jobs, so each matching registration refuses conversion. Kit conversion removes
+a `duplicate-delivery` attention entry. Before opt-in without `--except`, the central declaration
+would serve all three jobs, so each matching registration refuses conversion. Kit conversion removes
 matching generated registrations from `.claude/settings.json` and `.codex/hooks.json`.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
 
+### Keeping a job under project control
+
+Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then run
+`mir-init apply <target> --except pre-compact` to write a schema 4 plugin declaration with
+`"jobs": "all"` and `"except": ["pre-compact"]` when the declaration is absent. The project
+keeps its local `PreCompact` registration. Repeat `--except <job>` for two distinct jobs
+chosen from `pre-compact`, `post-compact` and `compact-resume`. For an existing declaration,
+`--except` must match exactly the set of jobs the declaration leaves to the project. Kit
+conversion requires all three jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
+
 ## Applying the conversion
 
-Run `mir-init apply <target>` with an explicit path and no options. The command runs no Git command,
+Run `mir-init apply <target>` with an explicit path. The command runs no Git command,
 does not require a clean working tree, and commits nothing. Verification has run on synthetic
 repositories only. Windows verification remains for CI.
 
@@ -160,6 +173,7 @@ The command plans the target before writing. These checks leave the target uncha
 | Refused conversion | 1 | `conversion: refused` and the plan's `refusal:` lines on standard output, with `mir-init: apply: conversion refused` on standard error. |
 | Already converted | 0 | `conversion: converted` on standard output. |
 | Missing target argument or extra arguments | 2 | Usage on standard error. |
+| Invalid `--except` | 2 | The reason and usage on standard error. |
 
 The command resolves the path of the target once, so a target reached through a symbolic link or
 a `..` component is accepted. Below the target no link is followed. Immediately before each

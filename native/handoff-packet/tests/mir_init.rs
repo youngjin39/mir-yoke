@@ -4,8 +4,8 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json]\n",
-    "       mir-init apply <target>\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
+    "       mir-init apply <target> [--except <job>]...\n",
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
@@ -316,4 +316,115 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
             "\n",
         ),
     );
+}
+
+fn check_except_usage(jobs: &[&str], reason: &str) {
+    let tree = tempfile::tempdir().unwrap();
+    for verb in ["plan", "apply"] {
+        let mut args = vec![verb, "target"];
+        for job in jobs {
+            args.extend(["--except", job]);
+        }
+        let output = run(&tree, &args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("[--except <job>]"), "{stderr}");
+        assert_eq!(
+            stderr.lines().filter(|line| line.contains(reason)).count(),
+            1,
+            "{stderr}",
+        );
+    }
+}
+
+#[test]
+fn except_rejects_an_unknown_job() {
+    check_except_usage(&["unknown"], "unknown job 'unknown'");
+}
+
+#[test]
+fn except_rejects_a_repeated_job() {
+    check_except_usage(
+        &["pre-compact", "pre-compact"],
+        "repeated job 'pre-compact'",
+    );
+}
+
+#[test]
+fn except_rejects_all_three_jobs() {
+    check_except_usage(
+        &["compact-resume", "pre-compact", "post-compact"],
+        "cannot except all three jobs",
+    );
+}
+
+#[test]
+fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let path = tree.path().join("target/harness/project-hooks.json");
+    check(
+        run(
+            &tree,
+            &[
+                "apply",
+                "--except",
+                "compact-resume",
+                "target",
+                "--except",
+                "pre-compact",
+            ],
+        ),
+        0,
+        concat!(
+            "applied: mkdir harness\n",
+            "applied: write harness/project-hooks.json\n",
+            "applied: write .gitignore\n",
+            "conversion: converted\n",
+            "host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1\n",
+        ),
+        "",
+    );
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"compact-resume\"]}\n",
+    );
+
+    let declaration = r#"{"schema_version":4,"delivery":"plugin","jobs":["post-compact"],"except":["future-job"]}"#;
+    fs::write(&path, declaration).unwrap();
+    let plain = run(&tree, &["plan", "target", "--json"]);
+    let excepted = run(
+        &tree,
+        &[
+            "plan",
+            "--except",
+            "pre-compact",
+            "target",
+            "--except",
+            "compact-resume",
+            "--json",
+        ],
+    );
+    assert!(plain.status.success(), "{plain:?}");
+    assert!(excepted.status.success(), "{excepted:?}");
+    assert_eq!(excepted.stdout, plain.stdout);
+    assert!(excepted.stderr.is_empty());
+    check(
+        run(
+            &tree,
+            &[
+                "apply",
+                "target",
+                "--except",
+                "compact-resume",
+                "--except",
+                "pre-compact",
+            ],
+        ),
+        0,
+        "conversion: converted\n",
+        "",
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), declaration);
 }

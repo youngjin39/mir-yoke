@@ -231,6 +231,15 @@ pub fn plan_conversion(target: &Path) -> Option<Conversion> {
 
 /// Classifies a target and identifies copies of shipped Kit files.
 pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
+    plan_with_exceptions(target, provider_revision, &[])
+}
+
+/// Plans opt-in with the given known jobs reserved for the project.
+pub fn plan_with_exceptions(
+    target: &Path,
+    provider_revision: Option<&str>,
+    except: &[&str],
+) -> InitPlan {
     let unreadable = || {
         let git = git_state(target, target.join(".git").symlink_metadata().is_ok());
         InitPlan::new(Outcome::Blocked("unreadable"), git, Vec::new())
@@ -349,6 +358,7 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
         kit_marker_present,
         declaration,
         plan.declared.as_ref(),
+        except,
     ));
     plan
 }

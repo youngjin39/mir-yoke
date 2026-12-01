@@ -80,6 +80,19 @@ impl PluginDeclaration {
     }
 }
 
+pub(crate) fn render_plugin_declaration(except: &[&str]) -> Vec<u8> {
+    let names = PLUGIN_JOBS
+        .into_iter()
+        .filter(|job| except.contains(job))
+        .map(|job| format!("\"{job}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [{names}]}}\n"
+    )
+    .into_bytes()
+}
+
 pub fn starts_with_object(bytes: &[u8]) -> bool {
     bytes.trim_ascii_start().first() == Some(&b'{')
 }
