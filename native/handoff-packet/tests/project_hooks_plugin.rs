@@ -214,6 +214,13 @@ fn assert_refusal(output: &Output, event: &str, path: &str, kind: &str) {
     assert!(output.stdout.is_empty(), "{case}: {output:?}");
 }
 
+fn pre_compact_hook_json(message: &str) -> String {
+    format!(
+        "{{\"continue\": true, \"systemMessage\": {}}}\n",
+        json!(message)
+    )
+}
+
 fn assert_parity(
     event: &str,
     input: &[u8],
@@ -254,8 +261,8 @@ fn assert_parity(
     );
     let plugin_effects = stable_effects(&fixture.sandbox);
 
-    // Re-create the prepared project at the same path so absolute stdout bytes
-    // can be compared unchanged. Keep the first project in a sibling temp tree.
+    // Re-create the prepared project at the same path to compare absolute
+    // paths in stdout. Keep the first project in a sibling temp tree.
     fs::rename(root, fixture.sandbox.with_file_name("plugin")).unwrap();
     prepare(root);
     setup();
@@ -263,7 +270,13 @@ fn assert_parity(
     let direct = invoke(fixture.command(root, Some(root)).arg(event), input);
 
     assert_eq!(plugin.status, direct.status, "{event}");
-    assert_eq!(plugin.stdout, direct.stdout, "{event}");
+    if event == "pre-compact" && !direct.stdout.is_empty() {
+        let text = std::str::from_utf8(&direct.stdout).unwrap();
+        let expected = pre_compact_hook_json(text.strip_suffix('\n').unwrap());
+        assert_eq!(String::from_utf8_lossy(&plugin.stdout), expected, "{event}");
+    } else {
+        assert_eq!(plugin.stdout, direct.stdout, "{event}");
+    }
     assert_eq!(plugin.stderr, direct.stderr, "{event}");
     assert_eq!(plugin_effects, stable_effects(&fixture.sandbox), "{event}");
     if !(event == "compact-resume" && input != COMPACT_INPUT) {
@@ -519,6 +532,54 @@ fn direct_pre_compact_follows_linked_handoff_directory() {
 }
 
 #[test]
+fn plugin_pre_compact_emits_hook_json_on_checkpoint_error_and_success() {
+    let fixture = Fixture::new();
+    let root = fixture.root.join("r\u{e9}sum\u{e9}");
+    prepare_project(&root);
+    declare(&root, PRE_JOB_ONLY);
+    let handoff = root.join(HANDOFF);
+    for (body, message, stderr) in [
+        (
+            "<!-- mir:runtime-snapshot:begin -->\n",
+            "[PreCompact] ERROR: Failed to refresh canonical handoff.".to_owned(),
+            "Traceback (most recent call last):\n  File \"<stdin>\", line 15, in <module>\nValueError: runtime snapshot markers are unbalanced\n",
+        ),
+        (
+            "# Handoff\n",
+            format!(
+                "[PreCompact] Canonical handoff updated: {}",
+                handoff.display()
+            ),
+            "",
+        ),
+    ] {
+        fs::write(&handoff, body).unwrap();
+        let output = invoke(
+            fixture.command(&root, None).args(["plugin", "pre-compact"]),
+            COMPACT_INPUT,
+        );
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(output.stderr, stderr.as_bytes());
+        let object: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| {
+            panic!(
+                "invalid hook JSON: {:?}",
+                String::from_utf8_lossy(&output.stdout)
+            )
+        });
+        assert!(
+            object.as_object().unwrap().keys().all(|key| matches!(
+                key.as_str(),
+                "continue" | "stopReason" | "suppressOutput" | "systemMessage"
+            )),
+            "{object}"
+        );
+        assert_eq!(object["continue"], true);
+        assert_eq!(object["systemMessage"], message);
+        assert_eq!(output.stdout, pre_compact_hook_json(&message).as_bytes());
+    }
+}
+
+#[test]
 fn declaration_only_enables_listed_jobs() {
     let fixture = Fixture::new();
     let declaration = padded_declaration(65_536);
@@ -536,10 +597,13 @@ fn declaration_only_enables_listed_jobs() {
     );
     assert!(output.status.success());
     assert_eq!(output.stderr, b"");
-    assert!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .contains("Canonical handoff updated")
+    assert_eq!(
+        output.stdout,
+        pre_compact_hook_json(&format!(
+            "[PreCompact] Canonical handoff updated: {}",
+            fixture.root.join(HANDOFF).display()
+        ))
+        .as_bytes()
     );
     assert!(
         fs::read_to_string(fixture.root.join(HANDOFF))
@@ -569,10 +633,13 @@ fn unknown_job_names_do_not_disable_known_jobs() {
     );
     assert!(output.status.success());
     assert_eq!(output.stderr, b"");
-    assert!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .contains("Canonical handoff updated")
+    assert_eq!(
+        output.stdout,
+        pre_compact_hook_json(&format!(
+            "[PreCompact] Canonical handoff updated: {}",
+            fixture.root.join(HANDOFF).display()
+        ))
+        .as_bytes()
     );
     assert!(fixture.root.join(TELEMETRY).is_file());
 }

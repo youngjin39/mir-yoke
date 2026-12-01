@@ -251,6 +251,7 @@ fn main() -> ExitCode {
     if (args.len() == 1 && (args[0] == "pre-compact" || args[0] == "session-end"))
         || (args.len() == 3 && args[0] == "invocation-log")
     {
+        let plugin_delivery = plugin_project.is_some();
         let project = plugin_project.unwrap_or_else(|| {
             PathBuf::from(
                 env::var_os("CLAUDE_PROJECT_DIR")
@@ -276,6 +277,12 @@ fn main() -> ExitCode {
                     .join("tasks/handoffs/session-handoff-LATEST.md")
                     .display()
             ));
+        } else if plugin_delivery && !stdout.is_empty() {
+            let message = stdout.strip_suffix('\n').unwrap_or(&stdout);
+            stdout = format!(
+                "{{\"continue\": true, \"systemMessage\": {}}}\n",
+                serde_json::Value::String(message.to_owned())
+            );
         }
         let _ = io::stdout().write_all(stdout.as_bytes());
         let _ = io::stderr().write_all(stderr.as_bytes());
