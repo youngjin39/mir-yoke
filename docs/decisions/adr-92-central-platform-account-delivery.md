@@ -76,12 +76,18 @@ no step in that repository.
 7. **The measure.** After restructuring, a Yoke release changes no tracked byte in the project
    for account-delivered capabilities. The project's console wrapper and its pinned provider
    revision remain until the account can deliver a native console, which is not built [E1].
-8. **Review of executable bytes stays.** A person reviews the exact executable bytes before
-   they run on a host, with validation, rollback, and a renewed approval decision when bytes
-   change, as required by ADR-88 and ADR-91. The review location remains governed by those records.
-9. **Systems.** macOS, Linux, and native Windows are platform targets, with Windows built last.
-   This change has no native Windows execution evidence, and the launcher change has POSIX
-   test coverage for the Windows path pending Windows CI [E8].
+8. **Review of executable bytes: once per release, at the account.** A person reviews the exact
+   executable bytes of a release before they run on a host and approves that release once for
+   the host. Every restructured project on the host then uses it. Validation, rollback, and a
+   renewed approval decision when bytes change stay as required by ADR-88 and ADR-91. Their
+   renewal in each enrolled consumer is replaced by the release decision for account-delivered
+   capabilities.
+9. **Systems.** macOS is built first. Native Windows is a platform target built after the macOS
+   form is complete. Linux stays a compatibility target with no new work. This change has no
+   native Windows execution evidence, and the launcher change has POSIX test coverage for the
+   Windows path pending Windows CI [E8].
+10. **MCP tools.** The tools of an account-registered MCP package are visible in every
+    repository of the host. A project declaration does not restrict a tool call [E2].
 
 ### Relation to earlier records
 
@@ -93,7 +99,7 @@ no step in that repository.
 | [ADR-78](adr-78-public-template-identity-and-non-authority.md), [ADR-86](adr-86-mir-harness-managed-repository-maintenance.md) | Independent ownership and explicit authority for a write in a named repository. Mir Harness coordinates authorized delivery. | ADR-78's assessment and receipt path for an existing repository gains a platform restructuring route with explicit authority. Use without reconstruction stays available. ADR-86's existing-interface boundary expands to account delivery for shared capabilities. |
 | [ADR-79](adr-79-agent-guided-platform-scope.md) | Separate WSL and native Windows runtime homes and evidence. | The guidance-only native Windows boundary for platform automation. Native Windows becomes a target, with readiness subject to verification. |
 | [ADR-83](adr-83-project-agent-kit-recipe-and-supported-surfaces.md) | The Kit's purpose, project-owned data and checks, and the earlier Kit form for repositories yet to restructure. | The exact-revision console wrapper remains until account delivery of a native console. For account-served events, restructuring replaces project-generated wiring, narrows the existing-repository reconstruction exclusion, and preserves parity generation for project-specific sources. |
-| [ADR-88](adr-88-active-plugin-component-admission.md), [ADR-91](adr-91-stdio-mcp-package-admission.md) | Review and approval of exact bytes, validation, rollback, and renewed approval when bytes change. ADR-91 also places acknowledgement in host-local consumer state. | ADR-90 narrows ADR-88's target-relative write restriction for the specified opt-in only. The review location stays as recorded. See Not decided. |
+| [ADR-88](adr-88-active-plugin-component-admission.md), [ADR-91](adr-91-stdio-mcp-package-admission.md) | Review and approval of exact bytes, validation, rollback, and renewed approval when bytes change. ADR-91 also places acknowledgement in host-local consumer state. | ADR-90 narrows ADR-88's target-relative write restriction for the specified opt-in only. The renewal in each enrolled consumer is replaced by one approval of a release per host (clause 8). |
 | [ADR-89](adr-89-dual-runtime-capability-management.md) | User-scoped plugin registration and a host-active provider union. | Per-project copy and lock rules for selected agent and command sources continue where those sources remain project-local. Project-local integration gives way to account registration for the specified events, and a restructured repository needs no pending local update to receive account-delivered capabilities. |
 | [ADR-90](adr-90-role-plugins-and-common-hooks.md) | The four common events, their bounded handlers and budgets, and the required-observation list. | The hook file may register the three project entries in addition to the common four. The adapter rule for handoff and telemetry writes narrows only for repositories that opt into those project events. |
 
@@ -125,16 +131,11 @@ without a general content safety check, and paths can be replaced after the chec
 
 ## 8. Out-of-Scope — HARD
 
-Standing authority to edit consumer repositories, build-out of the apply command and native
-console, and executable-byte approval changes are outside this record.
+Standing authority to edit consumer repositories and build-out of the native console are
+outside this record.
 
 ### Not decided
 
-- The owner decides whether executable-byte review stays with each enrolled consumer on each host
-  or moves to one review per release whose result Mir Harness conveys to the owner's hosts.
-- The owner decides whether an account-registered MCP package's tools may remain visible in a
-  repository that did not opt in. Account registration currently makes the read-only tools visible
-  there [E2].
 - The requirements for each CLI's hook-trust prompt after a plugin hook file or bundled binary
   changes are unverified for this change. The maintainers of each CLI determine its trust
   requirements.
