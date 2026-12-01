@@ -30,6 +30,10 @@ Scope: the account plugin serves three compact events for repositories that
 opt in through `harness/project-hooks.json`. The central Kit form and proposed ADR-92
 are in this branch. The standalone `mir-init plan` and `mir-init apply` cover empty,
 existing and adopted targets. The guide is `docs/operations/mir-init.md`.
+The declaration selects by job: `{"schema_version": 4, "delivery": "plugin", "jobs": "all",
+"except": []}`; `mir-init` writes exactly these bytes and refuses any other declaration,
+a valid one with a job excepted included. `mir-init` is in the native release inventory as a
+binary of `mir-lifecycle-hooks`; no pin exists before a prerelease.
 The recorded boundaries that this touches are listed in proposed ADR-92 and wait
 for the owner. A changed file under `templates/common-harness/` needs its new digest
 appended to `native/handoff-packet/data/kit-digests.tsv`, and a changed rendering of the

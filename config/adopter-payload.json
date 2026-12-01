@@ -407,7 +407,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/native-artifacts.yml",
-      "sha256": "7d516be861b9d6d621ac417955426d198b68b545bcfd837867497af2f321fdda"
+      "sha256": "68e7e9920c4de7e4dc3a789f7792bfc0ee65244c915a757cfad3b8e397a051d8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8621,7 +8621,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "700a78594afdadcaff22380766f4b685f0b6278ef3241f2c5cc52566f40ee6fb"
+      "sha256": "47c2de815ebff3236fc3cac7e3134e6050c81a1734ced330654dd85cc9c99786"
     },
     {
       "classification": "reference",

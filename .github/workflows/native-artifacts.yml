@@ -96,7 +96,8 @@ jobs:
           (
             init_root="$(mktemp -d)"
             trap 'rmdir "$init_root"' EXIT
-            "$init" plan "$init_root" | grep -qx 'case: empty'
+            "$init" plan "$init_root" > init.out
+            grep -qx 'case: empty' init.out
           )
           if [[ '${{ matrix.target }}' == *-apple-darwin ]]; then
             mir="target/${{ matrix.target }}/release/mir"
