@@ -1,1 +1,1 @@
-{"schema_version": 3, "delivery": "plugin", "events": ["PreCompact", "PostCompact", "SessionStart:compact"]}
+{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}

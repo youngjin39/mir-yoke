@@ -946,7 +946,7 @@ Existing binaries are preserved when no replacement is available.
 
 The pinned source advertises the project-local handler capabilities and returns
 64 for an unknown subcommand. The branch source also advertises
-`mir-project-hooks-plugin-v1` and gates `project-hooks plugin <event>` on the
+`mir-project-hooks-plugin-v1` and gates `project-hooks plugin <job>` on the
 project declaration. `--mir-warmup` returns silently without reading stdin in both
 revisions. Executor sync places its copy of the binary and receipt in the repository.
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)

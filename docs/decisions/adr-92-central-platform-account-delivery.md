@@ -49,21 +49,24 @@ no step in that repository.
    account-level plugins. A restructured project carries no copy of those capabilities, no
    generated registration for the events the plugin serves, and no copy of a hook binary.
 2. **Project declaration.** A project opts in through the tracked `harness/project-hooks.json`
-   declaration `{"schema_version": 3, "delivery": "plugin", "events": [...]}`, which the gate
-   reads without starting a process and accepts only in a real `harness` directory as a regular
-   file of at most 65,536 bytes, with a symbolic link at either path treated as no opt-in.
+   declaration `{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}`, which
+   the gate reads without starting a process and accepts only in a real `harness` directory as
+   a regular file of at most 65,536 bytes, with a symbolic link at either path treated as no opt-in.
    The gate reads the file system and does not ask Git whether the file is tracked; keeping it
    tracked is the project's convention, so a repository that carries the file opts itself in.
-   The gate ignores unknown event names for version compatibility and rejects duplicate names,
-   and structural changes require a new `schema_version` [E3].
-3. **Silence where nobody asked.** Without a valid declaration for the event, the plugin handler
+   The `jobs` field accepts `"all"` or an array of job names. A job name is the argument to
+   `project-hooks plugin <job>`. The gate ignores unknown job names, rejects duplicate names
+   within `jobs` and within `except`, and excludes any job named in `except` even if `jobs`
+   selects it. Structural changes require a new `schema_version` [E3].
+3. **Silence where nobody asked.** Without a valid declaration for the job, the plugin handler
    exits 0 with no output and no filesystem effect [E3]. The registration must exit 0 silently
    when the native binary is absent, disabled, or older than the plugin form, with a current
    POSIX stderr gap for the older pin documented in verification [E4].
 4. **Project events.** The first family is `PreCompact`, `PostCompact`, and `SessionStart` with the
-   `^compact$` matcher, registered in `plugins/mir-lifecycle-hooks/hooks/hooks.json` as
-   `project-hooks plugin <event>` to read and update the opted-in repository's handoff and record
-   local telemetry, subject to the write-path check below [E4, E5]. Add each further family
+   `^compact$` matcher. The registrations in `plugins/mir-lifecycle-hooks/hooks/hooks.json`
+   invoke `project-hooks plugin <job>` with `pre-compact`, `post-compact`, and `compact-resume`,
+   respectively. The jobs read and update the opted-in repository's handoff and record local
+   telemetry, subject to the write-path check below [E4, E5]. Add each further family
    separately with a replay test against the script it replaces.
 5. **Required observations stay four.** The four common events in `config/capability-sources.json`
    remain the host attestation requirements for the lifecycle plugin. Project events are opt-in

@@ -633,8 +633,8 @@ Claude or Codex activation, and this amendment grants no consumer write authorit
 
 [The plugin's hook file](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) registers
 `PreCompact`, `PostCompact`, and `SessionStart` with the `^compact$` matcher. These three
-entries invoke `project-hooks plugin <event>`. When the plugin handler runs in a repository
-without a valid declaration for that event, it exits 0 with no output and no write.
+entries invoke `project-hooks plugin <job>`. When the plugin handler runs in a repository
+without a valid declaration for that job, it exits 0 with no output and no write.
 See [the native gate](../../native/handoff-packet/src/project_hooks.rs).
 
 The tracked `harness/project-hooks.json` declaration is the project's own act of opting in.

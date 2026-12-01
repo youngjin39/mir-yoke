@@ -18,7 +18,7 @@ const OPT_IN_TEXT: &str = concat!(
 const OPT_IN_JSON: &str = concat!(
     r#"{"state":"convertible","operations":["#,
     r#"{"op":"mkdir","path":"harness"},"#,
-    r#"{"op":"write","path":"harness/project-hooks.json","sha256":"2b099e6fbba583197b88c836820f95c1ca8a24e4be1857c2e1766a12695f06dd"},"#,
+    r#"{"op":"write","path":"harness/project-hooks.json","sha256":"43c323033ad43fc838580c7d18c9d869e8cc8c301ae4a9799bc41036016e2329"},"#,
     r#"{"op":"write","path":".gitignore","sha256":"008a476f5d364818ba002998ab1d86dc51219de9fd746971721178c290df055e"}"#,
     r#"],"refusals":[],"notes":[]}"#,
 );

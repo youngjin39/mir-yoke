@@ -115,8 +115,7 @@ def central_form(first_form: dict) -> dict:
 
 def test_central_declaration_has_exact_bytes() -> None:
     assert DECLARATION_ASSET.read_bytes() == (
-        b'{"schema_version": 3, "delivery": "plugin", '
-        b'"events": ["PreCompact", "PostCompact", "SessionStart:compact"]}\n'
+        b'{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []}\n'
     )
 
 
@@ -153,6 +152,35 @@ def test_native_post_compact_runs_only_with_the_declaration(tmp_path: Path, bina
     declaration.unlink()
     disabled = subprocess.run(command, **options)
     assert (disabled.stdout, disabled.stderr) == (b"", b"")
+
+
+def test_native_plugin_serves_all_jobs_with_the_schema_four_asset(
+    tmp_path: Path, binary: Path
+) -> None:
+    (tmp_path / ".git").mkdir()
+    declaration = tmp_path / DECLARATION_PATH
+    declaration.parent.mkdir()
+    asset = DECLARATION_ASSET.read_bytes()
+    declaration.write_bytes(asset)
+    executable = binary.with_name("project-hooks" + binary.suffix)
+    env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}
+    env.update(HOME=str(tmp_path), PATH="")
+    jobs = ("pre-compact", "post-compact", "compact-resume")
+
+    for job in jobs:
+        subprocess.run(
+            [str(executable), "plugin", job],
+            cwd=tmp_path,
+            env=env,
+            input=b'{"source":"compact"}',
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+
+    telemetry = tmp_path / ".mir/runtime/hook-invocations.jsonl"
+    assert [json.loads(line)["name"] for line in telemetry.read_bytes().splitlines()] == list(jobs)
+    assert json.loads(asset)["schema_version"] == 4
 
 
 def test_both_kit_forms_validate(

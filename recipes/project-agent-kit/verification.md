@@ -78,7 +78,7 @@ prove it runs again during the initial commit. The final marker contains exactly
 ## Lifecycle checks for the central form
 
 - `harness/project-hooks.json` matches the [declaration asset](central/harness/project-hooks.json)
-  or is a valid schema 3 plugin declaration;
+  or is a valid schema 4 plugin declaration;
 - `harness/project-agent-kit.json` validates with `schema_version` 4;
 - the eight files listed for omission in [the central recipe](README.md#central-delivery-second-form)
   are absent;

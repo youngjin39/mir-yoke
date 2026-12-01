@@ -1745,7 +1745,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "686ec8dea3b7097c40d3a65820432036de54d7e0cc75c620cdd100431ceae357"
+      "sha256": "8f80a48ea23976686530dd7a2987bca426df5793fdf1ba86d5f6d849128853d9"
     },
     {
       "classification": "historical",
@@ -1757,7 +1757,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "5c6dba3b1f195df4f957241ba5add65fd9a4bd6a5a4635f6d139aadf7bbb122a"
+      "sha256": "4e93526e101012aff098a93cd82cb1191f8a15c3bc6febe9c41552bd0c41f11a"
     },
     {
       "classification": "reference",
@@ -2303,7 +2303,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-executor-sync.md",
-      "sha256": "82749edbeb543b203da61113b4ddc5712e7757ce390575314cb8a1446a3ad17f"
+      "sha256": "9d1193c8880c5ffa212e4361f144b49fc7f0c98f074e8e44dbfb1d3243c9e8bf"
     },
     {
       "classification": "reference",
@@ -6143,7 +6143,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_apply.rs",
-      "sha256": "db89d28432f66c91a9930fb1d571e315241263758d684e4f03f0e35c5de82edc"
+      "sha256": "1e05d8decd1c8ff28aef6a6a62fe5ebaca1acf0d04affdcb37ad2e22b76732db"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6485,7 +6485,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_init.rs",
-      "sha256": "2fa6565e208c859caab1661725451f2f334c040c9f49bc1be842cbaaff7b4bbb"
+      "sha256": "fa1ab54d6af5162c2b8aa2b4680692d0bb65f58fe9a0c9e669dd44d961735ad9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7481,7 +7481,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/central/harness/project-hooks.json",
-      "sha256": "2b099e6fbba583197b88c836820f95c1ca8a24e4be1857c2e1766a12695f06dd"
+      "sha256": "43c323033ad43fc838580c7d18c9d869e8cc8c301ae4a9799bc41036016e2329"
     },
     {
       "classification": "reference",
@@ -7505,7 +7505,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/verification.md",
-      "sha256": "fc586ba7c6942a79affd194c0c8cc5124dc51e6fdf608ed631ab76f138289ca2"
+      "sha256": "d9358b5cb3a6ab4a2e440b54f5fbb8a94c355d2d88781fc929ee67b57c48c56d"
     },
     {
       "classification": "reference",
@@ -9953,7 +9953,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit_central.py",
-      "sha256": "c72ab62c7de5127eeddce3f879198a09dcea9084f1b00f049a3510de642db817"
+      "sha256": "0ad011e1dc6b18d669639f7e02c238b37569ebc79aec66107bd5af1aece75a2a"
     },
     {
       "classification": "template-maintainer-tool",

@@ -680,6 +680,32 @@ fn refuses_other_declaration_bytes() {
 }
 
 #[test]
+fn former_schema_three_declaration_is_refused_without_writes() {
+    let (tree, target) = unadopted();
+    let previous = concat!(
+        r#"{"schema_version": 3, "delivery": "plugin", "events": ["PreCompact", "PostCompact", "SessionStart:compact"]}"#,
+        "\n",
+    );
+    write(&target, DECLARATION, previous);
+    let before = snapshot(tree.path());
+
+    let planned = run(&tree, &["plan", "target", "--json"]);
+    assert!(planned.status.success(), "{planned:?}");
+    let plan: serde_json::Value = serde_json::from_slice(&planned.stdout).unwrap();
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        serde_json::json!([{"code": "declaration-changed", "path": DECLARATION}]),
+    );
+    check(
+        apply(&tree),
+        1,
+        "conversion: refused\nrefusal: declaration-changed harness/project-hooks.json\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
+}
+
+#[test]
 fn refuses_wrong_type_and_reports_all_offending_paths() {
     let (tree, target) = unadopted();
     write(&target, "harness", "file");
