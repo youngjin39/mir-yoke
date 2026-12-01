@@ -758,3 +758,275 @@ fn invalid_plugin_arguments_and_capability_bytes() {
     assert_eq!(capabilities.stdout, b"mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n");
     assert_eq!(snapshot(&fixture.sandbox), before);
 }
+
+const ALL_JOBS: &str = r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#;
+const PRE_JOB_ONLY: &str =
+    r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact"],"except":[]}"#;
+
+fn assert_job_selection(declaration: &str, selected: &[&str]) {
+    let fixture = Fixture::new();
+    let root = &fixture.root;
+    declare(root, declaration);
+    for job in EVENTS {
+        if !selected.contains(&job) {
+            fixture.assert_noop(job, root, None, declaration);
+            continue;
+        }
+
+        let before = snapshot(&fixture.sandbox);
+        let plugin = invoke(
+            fixture.command(root, None).args(["plugin", job]),
+            COMPACT_INPUT,
+        );
+        let plugin_effects = stable_effects(&fixture.sandbox);
+
+        fs::remove_dir_all(root).unwrap();
+        prepare_project(root);
+        declare(root, declaration);
+        assert_eq!(snapshot(&fixture.sandbox), before, "{job}: setup");
+        let direct = invoke(fixture.command(root, Some(root)).arg(job), COMPACT_INPUT);
+
+        assert_eq!(plugin.status, direct.status, "{job}");
+        assert_eq!(plugin.stdout, direct.stdout, "{job}");
+        assert_eq!(plugin.stderr, direct.stderr, "{job}");
+        assert_eq!(plugin_effects, stable_effects(&fixture.sandbox), "{job}");
+        assert!(root.join(TELEMETRY).is_file(), "{job}");
+
+        fs::remove_dir_all(root).unwrap();
+        prepare_project(root);
+        declare(root, declaration);
+    }
+}
+
+#[test]
+fn schema_four_all_jobs_match_direct_handlers() {
+    assert_job_selection(ALL_JOBS, &EVENTS);
+}
+
+#[test]
+fn schema_four_only_listed_jobs_run() {
+    assert_job_selection(PRE_JOB_ONLY, &["pre-compact"]);
+}
+
+#[test]
+fn schema_four_excludes_jobs_from_all() {
+    assert_job_selection(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["post-compact"]}"#,
+        &["pre-compact", "compact-resume"],
+    );
+}
+
+#[test]
+fn schema_four_exclusion_overrides_listed_job() {
+    assert_job_selection(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact","post-compact"],"except":["pre-compact"]}"#,
+        &["post-compact"],
+    );
+}
+
+#[test]
+fn schema_four_empty_jobs_select_nothing() {
+    assert_job_selection(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":[],"except":[]}"#,
+        &[],
+    );
+}
+
+#[test]
+fn schema_four_ignores_unknown_names_in_both_lists() {
+    assert_job_selection(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["future-job","pre-compact"],"except":["other-future-job"]}"#,
+        &["pre-compact"],
+    );
+}
+
+#[test]
+fn schema_four_job_names_and_schema_three_event_names_are_distinct() {
+    assert_job_selection(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["PreCompact"],"except":[]}"#,
+        &[],
+    );
+    assert_job_selection(
+        r#"{"schema_version":3,"delivery":"plugin","events":["pre-compact"]}"#,
+        &[],
+    );
+}
+
+#[test]
+fn schema_four_accepts_reordered_keys_and_whitespace() {
+    assert_job_selection(
+        r#"
+{
+    "except": [],
+    "jobs": "all",
+    "delivery": "plugin",
+    "schema_version": 4
+}
+"#,
+        &EVENTS,
+    );
+}
+
+fn assert_declarations_declined(declarations: &[&str]) {
+    let fixture = Fixture::new();
+    for declaration in declarations {
+        declare(&fixture.root, declaration);
+        let before = snapshot(&fixture.sandbox);
+        for job in EVENTS {
+            let output = invoke_with_open_stdin(
+                fixture.command(&fixture.root, None).args(["plugin", job]),
+                declaration,
+            );
+            assert_silent_success(&output, declaration);
+            assert_eq!(snapshot(&fixture.sandbox), before, "{job}: {declaration}");
+        }
+    }
+}
+
+#[test]
+fn schema_four_declines_events_key() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"],"jobs":"all","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_requires_both_job_fields() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all"}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_jobs_strings_other_than_all() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"ALL","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"pre-compact","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_other_jobs_types() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":1,"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":true,"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":null,"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":{},"except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_invalid_jobs_lists() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact",1],"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact","pre-compact"],"except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_invalid_except_lists() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":"pre-compact"}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":null}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[1]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact","pre-compact"]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_unknown_key() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"other":false}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_duplicate_keys() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"delivery":"plugin","jobs":[],"jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
+        r#"{"schema_version":3,"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_requires_plugin_delivery() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4,"jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"native","jobs":"all","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_requires_integer_version_four() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":4.0,"delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":"4","delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":5,"delivery":"plugin","jobs":"all","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_three_declines_schema_four_keys() {
+    assert_declarations_declined(&[
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"except":[]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"jobs":"all"}"#,
+        r#"{"schema_version":3,"delivery":"plugin","jobs":"all","except":[]}"#,
+    ]);
+}
+
+#[test]
+fn schema_four_declines_positional_array() {
+    assert_declarations_declined(&[r#"[4,"plugin","all",[]]"#]);
+}
+
+#[test]
+fn schema_four_refuses_invalid_write_path_for_selected_job() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    declare(&fixture.root, PRE_JOB_ONLY);
+    fs::write(fixture.root.join("tasks"), b"preserve file\n").unwrap();
+    fixture.assert_plugin_refused("pre-compact", "tasks", "directory");
+}
+
+#[test]
+fn schema_four_unselected_resume_does_not_wait_for_open_stdin() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, PRE_JOB_ONLY);
+    let before = snapshot(&fixture.sandbox);
+    let output = invoke_with_open_stdin(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "compact-resume"]),
+        "schema four unselected",
+    );
+    assert_silent_success(&output, "open stdin");
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[test]
+fn schema_four_oversized_declaration_is_a_silent_noop() {
+    let mut declaration = ALL_JOBS.to_owned();
+    declaration.extend(std::iter::repeat_n(' ', 65_537 - declaration.len()));
+    assert_declarations_declined(&[&declaration]);
+}
+
+#[test]
+#[cfg(unix)]
+fn schema_four_linked_declaration_is_a_silent_noop() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_JOBS);
+    fixture.link_outside(DECLARATION);
+    fixture.assert_all_noop("schema four linked declaration");
+}
+
+#[test]
+#[cfg(unix)]
+fn schema_four_linked_harness_is_a_silent_noop() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_JOBS);
+    fixture.link_outside("harness");
+    fixture.assert_all_noop("schema four linked harness");
+}

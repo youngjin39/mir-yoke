@@ -60,13 +60,29 @@ fn plugin_project() -> Option<PathBuf> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PluginDeclaration {
+struct PluginDeclarationV3 {
     schema_version: u64,
     delivery: String,
     events: Vec<String>,
 }
 
-fn plugin_opted_in(project: &Path, event: &str) -> bool {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PluginDeclarationV4 {
+    schema_version: u64,
+    delivery: String,
+    jobs: PluginJobs,
+    except: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum PluginJobs {
+    Keyword(String),
+    Names(Vec<String>),
+}
+
+fn plugin_opted_in(project: &Path, job: &str, event: &str) -> bool {
     const MAX_BYTES: u64 = 65_536;
 
     let harness = project.join("harness");
@@ -93,18 +109,33 @@ fn plugin_opted_in(project: &Path, event: &str) -> bool {
     {
         return false;
     }
-    let Ok(declaration) = serde_json::from_slice::<PluginDeclaration>(&bytes) else {
+    // Read schema 3 until the declaration asset written by mir-init moves to schema 4.
+    if let Ok(declaration) = serde_json::from_slice::<PluginDeclarationV3>(&bytes) {
+        return declaration.schema_version == 3
+            && declaration.delivery == "plugin"
+            // An unknown name is ignored, so a declaration written for a newer plugin still works.
+            && declaration
+                .events
+                .iter()
+                .enumerate()
+                .all(|(index, event)| !declaration.events[..index].contains(event))
+            && declaration.events.iter().any(|name| name == event);
+    }
+    let Ok(declaration) = serde_json::from_slice::<PluginDeclarationV4>(&bytes) else {
         return false;
     };
-    declaration.schema_version == 3
+    let unique = |names: &[String]| {
+        let mut seen = std::collections::HashSet::new();
+        names.iter().all(|name| seen.insert(name))
+    };
+    declaration.schema_version == 4
         && declaration.delivery == "plugin"
-        // An unknown name is ignored, so a declaration written for a newer plugin still works.
-        && declaration
-            .events
-            .iter()
-            .enumerate()
-            .all(|(index, event)| !declaration.events[..index].contains(event))
-        && declaration.events.iter().any(|name| name == event)
+        && unique(&declaration.except)
+        && !declaration.except.iter().any(|name| name == job)
+        && match declaration.jobs {
+            PluginJobs::Keyword(keyword) => keyword == "all",
+            PluginJobs::Names(names) => unique(&names) && names.iter().any(|name| name == job),
+        }
 }
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
@@ -143,11 +174,12 @@ fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let (args, plugin_project) = if let [mode, event] = args.as_slice()
+    let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"
-        && let Some((_, name)) = PLUGIN_EVENTS.iter().find(|(arg, _)| event == *arg)
+        && let Some(&(job, event)) = PLUGIN_EVENTS.iter().find(|(arg, _)| command == *arg)
     {
-        let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, name)) else {
+        let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, job, event))
+        else {
             return ExitCode::SUCCESS;
         };
         if let Some((path, kind)) = plugin_write_path_error(&project) {
