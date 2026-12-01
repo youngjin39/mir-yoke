@@ -207,14 +207,14 @@ including their plugin forms.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `handoff` | `refresh`, `preserve` | `refresh` | In `pre_compact`, `preserve` keeps an existing canonical handoff intact and creates the standard scaffold if it is missing. PostCompact accepts curated text without snapshot markers and checks for markers in the recovery file when configured. |
+| `handoff` | `refresh`, `preserve` | `refresh` | In `pre_compact`, `preserve` never creates or changes the canonical handoff: the status line says `preserved` for a file and `absent` when there is none. PostCompact accepts curated text without snapshot markers and checks for markers in the recovery file when configured. |
 | `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. A link or a path that conflicts with the hook invocation log causes a recovery write error. |
 
 Family `session_end` is read by `project-hooks session-end`.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `handoff` | `refresh`, `preserve` | `refresh` | With `preserve`, SessionEnd keeps the canonical handoff intact and creates the standard scaffold if it is missing. |
+| `handoff` | `refresh`, `preserve` | `refresh` | With `preserve`, SessionEnd never creates or changes the canonical handoff. |
 
 Direct `pre-compact` and `session-end` print policy errors as
 `[PreCompact] ERROR: harness/project-policy.json (<family>): <reason>`.

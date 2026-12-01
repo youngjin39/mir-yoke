@@ -14,17 +14,6 @@ const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
 const CURATED: &[u8] = b"# Curated handoff\r\n\r\nKeep this.\r\n";
 const BEGIN: &str = "<!-- mir:runtime-snapshot:begin -->";
 const END: &str = "<!-- mir:runtime-snapshot:end -->";
-const SCAFFOLD: &str = concat!(
-    "# Session Handoff \u{2014} Current\n\n",
-    "## Completed Work\n- Add only completed outcomes useful to the next session.\n\n",
-    "## Decisions\n- Add only durable decisions needed by the next session.\n\n",
-    "## Unresolved Issues\n- Add only unresolved work or blockers.\n\n",
-    "## Next Actions\n- Add only the next actions needed to resume.\n\n",
-    "## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n",
-    "## Verification Results\n- Add the checks run and their observed results.\n\n",
-    "## Key Risks\n- Add only risks that remain relevant to the next session.\n",
-);
-
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -147,7 +136,7 @@ fn pre_compact_preserves_existing_handoff_without_collecting() {
 }
 
 #[test]
-fn pre_compact_scaffolds_missing_handoff_in_either_form() {
+fn pre_compact_never_creates_a_missing_handoff_in_either_form() {
     for plugin in [false, true] {
         let scratch = tempfile::tempdir().unwrap();
         let root = scratch.path();
@@ -155,8 +144,19 @@ fn pre_compact_scaffolds_missing_handoff_in_either_form() {
             root,
             json!({"schema_version":1,"pre_compact":{"handoff":"preserve"}}),
         );
-        invoke(root, "pre-compact", plugin);
-        assert_eq!(fs::read_to_string(root.join(HANDOFF)).unwrap(), SCAFFOLD);
+        let absent = format!(
+            "[PreCompact] Canonical handoff absent: {}",
+            root.join(HANDOFF).display()
+        );
+        assert_eq!(
+            invoke(root, "pre-compact", plugin),
+            if plugin {
+                hook_json(&absent)
+            } else {
+                format!("{absent}\n")
+            }
+        );
+        assert!(!root.join("tasks").exists());
     }
 }
 
@@ -228,8 +228,10 @@ fn session_end_selects_its_own_family_and_keeps_closeout_and_telemetry() {
     assert_eq!(row["name"], "pre-compact");
 
     fs::remove_file(root.join(HANDOFF)).unwrap();
-    invoke(root, "session-end", false);
-    assert_eq!(fs::read_to_string(root.join(HANDOFF)).unwrap(), SCAFFOLD);
+    assert!(
+        invoke(root, "session-end", false).starts_with("[PreCompact] Canonical handoff absent: ")
+    );
+    assert!(!root.join(HANDOFF).exists());
 }
 
 fn assert_declined(root: &Path, job: &str, plugin: bool, family: &str, reason: &str) {
@@ -543,8 +545,8 @@ fn recovery_is_still_written_when_the_canonical_directory_is_blocked() {
     assert_eq!(
         invoke(root, "pre-compact", false),
         format!(
-            "[PreCompact] ERROR: Cannot create {}\n[PreCompact] Recovery state written: {}\n",
-            root.join("tasks/handoffs").display(),
+            "[PreCompact] Canonical handoff absent: {}\n[PreCompact] Recovery state written: {}\n",
+            root.join(HANDOFF).display(),
             root.join(RECOVERY).display()
         )
     );

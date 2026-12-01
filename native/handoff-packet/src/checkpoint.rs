@@ -492,39 +492,29 @@ pub fn pre_compact(project: &Path, policy: HandoffPolicy) -> (String, String) {
     result
 }
 
-// The status line of a handoff that is kept by hand: scaffold when missing, never rewrite.
+// The status line of a handoff that is kept by hand: never created, never rewritten.
 fn preserve_handoff(path: &Path) -> String {
-    // Exclusive creation leaves an existing file or link untouched, including
-    // a handoff another writer creates between directory creation and this call.
-    let scaffold = checkpoint_io!(
-        "scaffold",
-        path,
-        fs::File::create_new(path).and_then(|mut file| file.write_all(SCAFFOLD.as_bytes()))
-    );
-    if scaffold.is_err_and(|error| error.kind() != io::ErrorKind::AlreadyExists) {
-        "[PreCompact] ERROR: Failed to scaffold canonical handoff.\n".into()
-    } else if !path.is_file() {
-        format!(
-            "[PreCompact] ERROR: Canonical handoff is not a file: {}\n",
-            path.display()
-        )
-    } else {
-        format!(
-            "[PreCompact] Canonical handoff preserved: {}\n",
-            path.display()
-        )
-    }
+    let state = match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => "Canonical handoff preserved",
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            "Canonical handoff absent"
+        }
+        _ => "ERROR: Canonical handoff is not a file",
+    };
+    format!("[PreCompact] {state}: {}\n", path.display())
 }
 
 fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (String, String) {
     let dir = project.join("tasks/handoffs");
     let path = project.join(HANDOFF);
-    let blocked = checkpoint_io!("mkdir", &dir, fs::create_dir_all(&dir))
-        .is_err()
-        .then(|| format!("[PreCompact] ERROR: Cannot create {}\n", dir.display()));
     if let HandoffPolicy::Preserve { recovery_file } = policy {
-        // A handoff that cannot be kept is reported; the recovery file is written all the same.
-        let mut stdout = blocked.unwrap_or_else(|| preserve_handoff(&path));
+        // Whatever the state of the handoff, the recovery file is written all the same.
+        let mut stdout = preserve_handoff(&path);
         let Some(relative) = recovery_file else {
             return (stdout, String::new());
         };
@@ -539,8 +529,11 @@ fn checkpoint(project: &Path, deadline: Instant, policy: HandoffPolicy) -> (Stri
         }
         return (stdout, stderr);
     }
-    if let Some(error) = blocked {
-        return (error, String::new());
+    if checkpoint_io!("mkdir", &dir, fs::create_dir_all(&dir)).is_err() {
+        return (
+            format!("[PreCompact] ERROR: Cannot create {}\n", dir.display()),
+            String::new(),
+        );
     }
     if !path.is_file() {
         let _ = checkpoint_io!("scaffold", &path, fs::write(&path, SCAFFOLD));
