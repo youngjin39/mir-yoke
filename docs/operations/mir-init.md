@@ -193,6 +193,13 @@ matters only to a project that calls these subcommands itself.
 When the audit directory cannot be created, both jobs print one warning line on stderr with
 the OS error and the path, exit 0 and write no record.
 
+Family `prompt_submit` is read by `project-hooks prompt-submit`, under the same limit: neither
+the plugin nor the shipped `UserPromptSubmit` hook calls this subcommand yet.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
+
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,

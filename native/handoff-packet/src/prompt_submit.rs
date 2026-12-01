@@ -5,8 +5,9 @@
 //! Unicode word characters (except underscore) are categories L and N, not the
 //! regex crate's broader Unicode word class (which also admits combining marks).
 //! Unicode database versions beyond the frozen inputs are intentionally unpinned.
+use handoff_packet::project_policy::{Family, read_family};
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::io::Read;
 
 const INVALID: &str = "[UserPromptSubmit] WARNING: Invalid prompt payload or Python unavailable; context retrieval skipped.\n";
@@ -14,7 +15,41 @@ const UNREADABLE: &str =
     "[UserPromptSubmit] WARNING: Prompt payload unavailable; context retrieval skipped.\n";
 const STOPWORDS: &str = "a an the is it in on at to for of and or but be are was were been by with as this that these those from into how what why when where which do does did have has had not no all if its i we you he she they them their our my your can will would could should may about up out over then so than more also just some any such each both";
 
-pub fn run(mut input: impl Read) -> (String, &'static str) {
+// The first command is the default; a project policy may select another from this list.
+const COMMANDS: &[&str] = &["scripts/mir.sh", "uv run mir"];
+
+fn command(fields: Map<String, Value>) -> Result<&'static str, &'static str> {
+    match fields.get("command") {
+        None => Ok(COMMANDS[0]),
+        Some(value) => COMMANDS
+            .iter()
+            .copied()
+            .find(|command| value.as_str() == Some(command))
+            .ok_or("invalid command"),
+    }
+}
+
+pub fn run(
+    mut input: impl Read,
+    policy: Result<Option<Vec<u8>>, &'static str>,
+) -> (String, &'static str) {
+    let family = match policy {
+        Ok(bytes) => read_family(bytes.as_deref(), "prompt_submit", &["command"], command),
+        Err(reason) => Family::Invalid(reason),
+    };
+    let command = match family {
+        Family::Absent => COMMANDS[0],
+        Family::Valid(command) => command,
+        Family::Invalid(reason) => {
+            let message = Value::String(format!(
+                "harness/project-policy.json (prompt_submit): {reason}"
+            ));
+            return (
+                format!("{{\"continue\": true, \"systemMessage\": {message}}}\n"),
+                "",
+            );
+        }
+    };
     let mut bytes = Vec::new();
     if input.read_to_end(&mut bytes).is_err() {
         return (String::new(), UNREADABLE);
@@ -61,7 +96,7 @@ pub fn run(mut input: impl Read) -> (String, &'static str) {
     } else {
         (
             format!(
-                "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{}\"\n",
+                "[context-pull] Candidate retrieval: {command} context pull \"{}\"\n",
                 terms.join(" ")
             ),
             "",

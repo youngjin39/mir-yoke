@@ -219,7 +219,11 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "prompt-submit" {
-        let (stdout, stderr) = prompt_submit::run(io::stdin().lock());
+        let project = env::var_os("CLAUDE_PROJECT_DIR")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| ".".into());
+        let policy = read_harness_object(Path::new(&project), stop_audit::POLICY_FILE);
+        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy);
         if io::stdout()
             .write_all(stdout.as_bytes())
             .and_then(|()| io::stderr().write_all(stderr.as_bytes()))

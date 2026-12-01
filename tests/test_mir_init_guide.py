@@ -133,3 +133,15 @@ def test_guide_names_every_key_and_value_of_the_stop_policy_family() -> None:
         assert f"`{value}`" in section, value
     assert "`tasks/sessions`" in section
     assert "does not deliver these two jobs yet" in section
+
+
+def test_guide_names_the_commands_of_the_prompt_policy_family() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    section = guide.split("### A project's own values", 1)[1].split("\n## ", 1)[0]
+    source = (NATIVE / "prompt_submit.rs").read_text(encoding="utf-8")
+    commands = re.search(r"const COMMANDS: &\[&str\] = &\[([^\]]+)\];", source)
+    assert commands is not None
+    assert "Family `prompt_submit`" in section
+    assert "| `command` |" in section
+    for value in re.findall(r'"([^"]+)"', commands.group(1)):
+        assert f"`{value}`" in section, value
