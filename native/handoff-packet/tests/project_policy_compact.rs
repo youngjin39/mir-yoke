@@ -526,3 +526,58 @@ fn recovery_cannot_replace_the_invocation_log() {
         )
     );
 }
+
+#[test]
+fn recovery_is_still_written_when_the_canonical_directory_is_blocked() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    write(root, "tasks/handoffs", "a file where the directory belongs");
+    write(
+        root,
+        POLICY,
+        json!({"schema_version":1,"pre_compact":{
+            "handoff":"preserve","recovery_file":RECOVERY
+        }})
+        .to_string(),
+    );
+    assert_eq!(
+        invoke(root, "pre-compact", false),
+        format!(
+            "[PreCompact] ERROR: Cannot create {}\n[PreCompact] Recovery state written: {}\n",
+            root.join("tasks/handoffs").display(),
+            root.join(RECOVERY).display()
+        )
+    );
+    assert!(
+        fs::read_to_string(root.join(RECOVERY))
+            .unwrap()
+            .starts_with(BEGIN)
+    );
+}
+
+#[test]
+fn preserve_does_not_call_a_directory_a_preserved_handoff() {
+    for (job, family) in [
+        ("pre-compact", "pre_compact"),
+        ("session-end", "session_end"),
+    ] {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path();
+        fs::create_dir_all(root.join(HANDOFF)).unwrap();
+        write(
+            root,
+            POLICY,
+            json!({"schema_version":1, family:{"handoff":"preserve"}}).to_string(),
+        );
+        let output = invoke(root, job, false);
+        assert!(
+            output.starts_with(&format!(
+                "[PreCompact] ERROR: Canonical handoff is not a file: {}\n",
+                root.join(HANDOFF).display()
+            )),
+            "{output}"
+        );
+        assert!(!output.contains("preserved"), "{output}");
+        assert!(root.join(HANDOFF).is_dir());
+    }
+}

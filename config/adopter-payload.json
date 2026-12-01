@@ -2945,7 +2945,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/checkpoint.rs",
-      "sha256": "ae8388116ee2d69f8ca59a3867f011ea4e77ad8bcda009122a0217d4acd6d041"
+      "sha256": "1a928b995c4e86c9b41f848fc1569fc095d8c8ed0c07ba04d42baa536ef01ed7"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6587,7 +6587,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_policy_compact.rs",
-      "sha256": "f1585573e95162984dd8556bd9e826d2e43bc1ac516a24a85f54ed35e17d3d79"
+      "sha256": "8fc0a8807afcb3069b44b21bcf17a34587e7c8428de08ad12ac37aa9b572ac7f"
     },
     {
       "classification": "template-maintainer-tool",
