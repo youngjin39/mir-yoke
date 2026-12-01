@@ -78,21 +78,21 @@ fn record(dir: &Path) -> String {
 }
 
 #[test]
-fn both_events_use_the_configured_directory() {
+fn stop_uses_the_configured_directory_and_stop_failure_keeps_its_own() {
     for event in [STOP, FAILURE] {
         let scratch = tempfile::tempdir().unwrap();
         let root = scratch.path();
-        let declaration = r#"{"schema_version":1,"later":{"future_key":5},"stop_audit":{"directory":"audit/nested"}}"#;
+        let declaration = r#"{"schema_version":1,"later":{"future_key":5},"stop_audit":{"stop_directory":"audit/nested"}}"#;
         let padding = " ".repeat(65_536 - declaration.len());
         declare(root, &format!("{declaration}{padding}"));
         silent(root, event, "{}");
-        let body = record(&root.join("audit/nested"));
-        assert!(body.contains(if event == STOP {
-            "timestamp:"
+        if event == STOP {
+            assert!(record(&root.join("audit/nested")).contains("timestamp:"));
+            assert!(!root.join("tasks").exists());
         } else {
-            "StopFailure"
-        }));
-        assert!(!root.join("tasks").exists());
+            assert!(record(&root.join("tasks/sessions")).contains("StopFailure"));
+            assert!(!root.join("audit").exists());
+        }
     }
 }
 
@@ -228,8 +228,8 @@ fn invalid_schema_or_family_value_declines() {
             "invalid non_object",
         ),
         (
-            r#"{"schema_version":1,"stop_audit":{"directory":3}}"#,
-            "invalid directory",
+            r#"{"schema_version":1,"stop_audit":{"stop_directory":3}}"#,
+            "invalid stop_directory",
         ),
         ("{broken", "invalid JSON object"),
     ];
@@ -256,8 +256,8 @@ fn invalid_directory_is_declined_before_creating_any_component() {
     ] {
         let scratch = tempfile::tempdir().unwrap();
         let root = scratch.path();
-        policy(root, json!({"directory": dir}));
-        declined(root, STOP, None, "invalid directory");
+        policy(root, json!({"stop_directory": dir}));
+        declined(root, STOP, None, "invalid stop_directory");
         assert_eq!(fs::read_dir(root).unwrap().count(), 1, "{dir:?}");
     }
 }

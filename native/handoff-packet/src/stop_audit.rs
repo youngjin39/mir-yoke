@@ -240,7 +240,7 @@ pub(crate) fn create_log(
 }
 
 pub const POLICY_FILE: &str = "project-policy.json";
-const STOP_KEYS: &[&str] = &["directory", "assistant_record", "non_object", "review"];
+const STOP_KEYS: &[&str] = &["stop_directory", "assistant_record", "non_object", "review"];
 
 #[derive(Clone, Copy)]
 enum AssistantRecord {
@@ -283,7 +283,7 @@ impl AssistantRecord {
 }
 
 struct StopPolicy {
-    directory: String,
+    stop_directory: String,
     assistant_record: AssistantRecord,
     record_non_object: bool,
     review_from_env: bool,
@@ -294,7 +294,7 @@ const DEFAULT_DIRECTORY: &str = "tasks/sessions";
 impl Default for StopPolicy {
     fn default() -> Self {
         Self {
-            directory: DEFAULT_DIRECTORY.into(),
+            stop_directory: DEFAULT_DIRECTORY.into(),
             assistant_record: AssistantRecord::Snippet,
             record_non_object: false,
             review_from_env: true,
@@ -305,13 +305,13 @@ impl Default for StopPolicy {
 impl StopPolicy {
     fn from_object(fields: Map<String, Value>) -> Result<Self, &'static str> {
         let setting = |name, default| fields.get(name).map_or(Some(default), Value::as_str);
-        let directory = setting("directory", DEFAULT_DIRECTORY)
+        let stop_directory = setting("stop_directory", DEFAULT_DIRECTORY)
             .filter(|path| {
                 path.len() <= 255
                     && !path.contains(['\\', '\0'])
                     && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
             })
-            .ok_or("invalid directory")?;
+            .ok_or("invalid stop_directory")?;
         let assistant_record = match setting("assistant_record", "snippet") {
             Some("snippet") => AssistantRecord::Snippet,
             Some("none") => AssistantRecord::None,
@@ -330,7 +330,7 @@ impl StopPolicy {
             _ => return Err("invalid review"),
         };
         Ok(Self {
-            directory: directory.into(),
+            stop_directory: stop_directory.into(),
             assistant_record,
             record_non_object,
             review_from_env,
@@ -371,7 +371,9 @@ fn policy_directory(project: &Path, directory: &str) -> io::Result<PathBuf> {
 fn audit(project: &Path, raw: &str, failure: bool, policy: Option<&StopPolicy>) -> io::Result<()> {
     let defaults = StopPolicy::default();
     let sessions = match policy {
-        Some(policy) => policy_directory(project, &policy.directory)?,
+        // The key moves Stop records only; StopFailure records stay in the default directory.
+        Some(_) if failure => policy_directory(project, DEFAULT_DIRECTORY)?,
+        Some(policy) => policy_directory(project, &policy.stop_directory)?,
         None => {
             let sessions = project.join(DEFAULT_DIRECTORY);
             fs::create_dir_all(&sessions)?;
