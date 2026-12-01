@@ -3947,7 +3947,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/stop_audit.rs",
-      "sha256": "cafc55a3ce684574e57621058366111221f2008f059e81f836ae9c8b379aaf2e"
+      "sha256": "b73c8064b947c5a5d22c1b48efedd9a449366d2b0edb35f7bef5c4d6f4daf33d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6587,7 +6587,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_policy_stop.rs",
-      "sha256": "0d6769d658e2eb5efc0cb0071ee791a7236b027853ecf39b082dae8e25a0084b"
+      "sha256": "bbab784d2a3c360fbe53e6c9978103f27376075fbc80f8ec3a6a62bcc2b175fd"
     },
     {
       "classification": "template-maintainer-tool",

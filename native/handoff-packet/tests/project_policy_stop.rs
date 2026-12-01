@@ -23,6 +23,12 @@ fn policy(root: &Path, family: Value) {
 }
 
 fn invoke(root: &Path, event: &str, input: &str, adapter: Option<&Path>) -> Output {
+    let output = invoke_raw(root, event, input, adapter);
+    assert!(output.stderr.is_empty(), "{output:?}");
+    output
+}
+
+fn invoke_raw(root: &Path, event: &str, input: &str, adapter: Option<&Path>) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_project-hooks"));
     command
         .arg(event)
@@ -46,7 +52,6 @@ fn invoke(root: &Path, event: &str, input: &str, adapter: Option<&Path>) -> Outp
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
     output
 }
 
@@ -338,8 +343,46 @@ fn audit_directory_does_not_follow_links_below_the_root() {
             symlink(&outside, root.join("tasks")).unwrap();
         }
         policy(root, json!({}));
-        silent(root, STOP, "{}");
+        let output = invoke_raw(root, STOP, "{}", None);
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let warning = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            warning.starts_with("mir-stop: warning: could not create audit directory: "),
+            "{warning}"
+        );
+        assert_eq!(warning.lines().count(), 1, "{warning}");
         assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_blocked_audit_directory_warns_with_its_path_and_writes_no_record() {
+    for (event, prefix) in [
+        (STOP, "mir-stop: warning: could not create audit directory"),
+        (FAILURE, "[mir stop-failure-audit] cannot create dir"),
+    ] {
+        for with_policy in [false, true] {
+            let scratch = tempfile::tempdir().unwrap();
+            let root = scratch.path();
+            let blocked = root.join("tasks/sessions");
+            fs::create_dir(root.join("tasks")).unwrap();
+            fs::write(&blocked, "kept").unwrap();
+            if with_policy {
+                policy(root, json!({}));
+            }
+            let output = invoke_raw(root, event, "{}", None);
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert_eq!(
+                String::from_utf8(output.stderr).unwrap(),
+                format!(
+                    "{prefix}: [Errno 17] File exists: '{}'\n",
+                    blocked.display()
+                )
+            );
+            assert_eq!(fs::read(&blocked).unwrap(), b"kept");
+            assert_eq!(fs::read_dir(root.join("tasks")).unwrap().count(), 1);
+        }
     }
 }
 

@@ -338,6 +338,29 @@ impl StopPolicy {
     }
 }
 
+// The reference text of an OS error with the path that failed, kept in the error itself.
+fn directory_error(error: io::Error, path: &Path) -> io::Error {
+    #[cfg(windows)]
+    let text = handoff_packet::executor_brief_profile::python_file_error_message(
+        &error,
+        path,
+        handoff_packet::executor_text::IoOperation::Mkdir,
+        handoff_packet::executor_text::FilenameArgument::Path,
+    );
+    #[cfg(not(windows))]
+    let text = match error.raw_os_error() {
+        Some(errno) => format!(
+            "[Errno {errno}] {}: {}",
+            handoff_packet::executor_brief_profile::python_os_error_text(&error),
+            handoff_packet::executor_text::repr_points(&handoff_packet::executor_text::os_points(
+                path.as_os_str()
+            ))
+        ),
+        None => error.to_string(),
+    };
+    io::Error::new(error.kind(), text)
+}
+
 fn policy_directory(project: &Path, directory: &str) -> io::Result<PathBuf> {
     // On Windows, use the resolved root's verbatim path to prevent Win32
     // normalization of trailing spaces or dots in policy path components.
@@ -362,7 +385,7 @@ fn policy_directory(project: &Path, directory: &str) -> io::Result<PathBuf> {
             Err(error)
                 if error.kind() == io::ErrorKind::AlreadyExists
                     && fs::symlink_metadata(&path)?.is_dir() => {}
-            Err(error) => return Err(error),
+            Err(error) => return Err(directory_error(error, &path)),
         }
     }
     Ok(path)
@@ -376,7 +399,7 @@ fn audit(project: &Path, raw: &str, failure: bool, policy: Option<&StopPolicy>) 
         Some(policy) => policy_directory(project, &policy.stop_directory)?,
         None => {
             let sessions = project.join(DEFAULT_DIRECTORY);
-            fs::create_dir_all(&sessions)?;
+            fs::create_dir_all(&sessions).map_err(|error| directory_error(error, &sessions))?;
             sessions
         }
     };
@@ -583,9 +606,11 @@ pub fn run(
         }
     };
     if let Err(error) = audit(project, raw, failure, policy.as_ref()) {
-        // Directory-creation failures stay non-blocking. No CPython traceback.
+        // Directory-creation failures stay non-blocking: one line, no CPython traceback.
         if failure {
             eprintln!("[mir stop-failure-audit] cannot create dir: {error}");
+        } else {
+            eprintln!("mir-stop: warning: could not create audit directory: {error}");
         }
     }
     if !failure
