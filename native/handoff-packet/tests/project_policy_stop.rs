@@ -444,3 +444,13 @@ fn a_project_without_a_policy_keeps_todays_record_whatever_harness_is() {
         assert!(record(&tree.path().join("tasks/sessions")).contains("stop_hook_active"));
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_policy_link_without_a_target_is_declined_not_absent() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    fs::create_dir(root.join("harness")).unwrap();
+    std::os::unix::fs::symlink("missing.json", root.join(POLICY)).unwrap();
+    declined(root, STOP, None, "file is not a regular file");
+}

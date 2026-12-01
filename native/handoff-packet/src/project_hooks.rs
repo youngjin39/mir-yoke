@@ -60,13 +60,17 @@ fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'
     const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
 
     let harness = project.join("harness");
-    // Nothing at the path, even through links: absent, so a project without the file is untouched.
-    if fs::metadata(harness.join(name)).is_err_and(|error| {
-        matches!(
-            error.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-        )
-    }) {
+    // No entry at the path, even through a linked `harness`: absent, so a project without the
+    // file is untouched. A link at the file itself is an entry, whatever it points to.
+    let nothing = |result: io::Result<fs::Metadata>| {
+        result.is_err_and(|error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            )
+        })
+    };
+    if nothing(fs::symlink_metadata(harness.join(name))) {
         return Ok(None);
     }
     match fs::symlink_metadata(&harness) {

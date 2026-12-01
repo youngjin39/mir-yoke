@@ -169,8 +169,10 @@ default behavior byte for byte, and a key that is absent keeps its default.
   It must be a regular file with no link at `harness` or at the file, at most 65,536 bytes,
   and start with `{`.
 - A family the installed binary does not know is ignored. Inside a known family an unknown
-  key, a wrong type or a value outside the allowed set makes that family invalid; a duplicate
-  key or another `schema_version` makes the whole file invalid.
+  key, a duplicate key, a wrong type or a value outside the allowed set makes that family
+  invalid; a duplicate family name or another `schema_version` makes the whole file invalid.
+- A link at the file is refused even when it points nowhere; only a path with no entry at all
+  counts as no policy.
 - With an invalid policy the job writes nothing and prints one line of hook output,
   `{"continue": true, "systemMessage": "harness/project-policy.json (<family>): <reason>"}`.
   It declines visibly instead of running with defaults that would undo a restriction.
