@@ -158,6 +158,41 @@ chosen from `pre-compact`, `post-compact` and `compact-resume`. For an existing 
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
 conversion requires all three jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
 
+### A project's own values
+
+A project that needs a central job to write elsewhere, or to keep less, says so in
+`harness/project-policy.json`, beside the declaration. The file is a JSON object with
+`"schema_version": 1` and one object per job family. A project without the file gets the
+default behavior byte for byte, and a key that is absent keeps its default.
+
+- The file is read under the project root the job already has; it cannot choose another root.
+  It must be a regular file with no link at `harness` or at the file, at most 65,536 bytes,
+  and start with `{`.
+- A family the installed binary does not know is ignored. Inside a known family an unknown
+  key, a wrong type or a value outside the allowed set makes that family invalid; a duplicate
+  key or another `schema_version` makes the whole file invalid.
+- With an invalid policy the job writes nothing and prints one line of hook output,
+  `{"continue": true, "systemMessage": "harness/project-policy.json (<family>): <reason>"}`.
+  It declines visibly instead of running with defaults that would undo a restriction.
+
+Family `stop_audit` is read by `project-hooks stop-audit` and `project-hooks
+stop-failure-audit`. The plugin does not deliver these two jobs yet, so today the file
+matters only to a project that calls these subcommands itself.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `stop_directory` | a project-relative directory with `/` between components, at most 255 bytes, no empty, `.` or `..` component | `tasks/sessions` | Where `Stop` records go. `StopFailure` records stay in `tasks/sessions`. Missing components are created as directories; a link at a component is refused with one warning line and no record. |
+| `assistant_record` | `snippet`, `none`, `chars`, `length_sha256` | `snippet` | What a `Stop` record keeps of the last assistant message: its first 500 characters, nothing, `last_assistant_message_chars`, or `last_assistant_message_length` with `last_assistant_message_sha256`. |
+| `non_object` | `skip`, `record` | `skip` | With `record`, an input that is JSON but not an object leaves a parse-failure record with `parse_error` `not a JSON object`. |
+| `review` | `environment`, `off` | `environment` | With `off` the stop review never starts, whatever `MIR_REVIEW_GATE` says. |
+
+```json
+{"schema_version": 1, "stop_audit": {"stop_directory": "audit/stop", "assistant_record": "none"}}
+```
+
+When the audit directory cannot be created, both jobs print one warning line on stderr with
+the OS error and the path, exit 0 and write no record.
+
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,

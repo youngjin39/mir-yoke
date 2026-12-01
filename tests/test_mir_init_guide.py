@@ -116,3 +116,20 @@ def test_guide_describes_opt_in_without_a_kit_record() -> None:
     removed = "no Project Agent Kit record in"
     assert removed not in guide
     assert removed not in (NATIVE / "mir_init.rs").read_text(encoding="utf-8")
+
+
+def test_guide_names_every_key_and_value_of_the_stop_policy_family() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    source = (NATIVE / "stop_audit.rs").read_text(encoding="utf-8")
+    keys = re.search(r"const STOP_KEYS: &\[&str\] = &\[([^\]]+)\];", source)
+    assert keys is not None
+    heading = "### A project's own values"
+    assert heading in guide
+    section = guide.split(heading, 1)[1].split("\n## ", 1)[0]
+    assert "`harness/project-policy.json`" in section
+    for key in re.findall(r'"([a-z_0-9]+)"', keys.group(1)):
+        assert f"| `{key}` |" in section, key
+    for value in re.findall(r'Some\("([a-z_0-9]+)"\) =>', source):
+        assert f"`{value}`" in section, value
+    assert "`tasks/sessions`" in section
+    assert "does not deliver these two jobs yet" in section
