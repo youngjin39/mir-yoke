@@ -272,3 +272,48 @@ fn adopted_with_two_managed_paths() {
         ),
     );
 }
+
+#[test]
+fn declared_jobs_and_unknown_names_follow_managed_copies() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let target = tree.path().join("target");
+    fs::create_dir(target.join("harness")).unwrap();
+    fs::write(
+        target.join("harness/project-hooks.json"),
+        concat!(
+            r#"{"schema_version":4,"delivery":"plugin","#,
+            r#""jobs":["pre-compact","unknown-z","post-compact","unknown-a"],"#,
+            r#""except":["pre-compact","unknown-b","unknown-z"]}"#,
+            "\n",
+        ),
+    )
+    .unwrap();
+    fs::write(target.join("harness_a.toml"), "# Project configuration\n").unwrap();
+    fs::write(target.join(".gitignore"), ".mir/\n").unwrap();
+
+    check_plan(
+        &tree,
+        &["plan", "target"],
+        0,
+        concat!(
+            "case: existing\nroute: restructure\ngit: root\n",
+            "managed: harness/project-hooks.json declared\n",
+            "managed: harness_a.toml changed\n",
+            "declared: pre-compact not-served\n",
+            "declared: post-compact served\n",
+            "declared: compact-resume not-served\n",
+            "declared-unknown: unknown-z\n",
+            "declared-unknown: unknown-a\n",
+            "declared-unknown: unknown-b\n",
+            "conversion: converted\n",
+        ),
+        concat!(
+            r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":["#,
+            r#"{"path":"harness/project-hooks.json","state":"declared"},{"path":"harness_a.toml","state":"changed"}],"declared":{"jobs":["#,
+            r#"{"job":"pre-compact","served":false},{"job":"post-compact","served":true},{"job":"compact-resume","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
+            r#""attention":[],"conversion":{"state":"converted","operations":[],"refusals":[],"notes":[]}}"#,
+            "\n",
+        ),
+    );
+}

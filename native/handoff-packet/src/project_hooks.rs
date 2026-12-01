@@ -11,6 +11,9 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
+use handoff_packet::plugin_declaration::{
+    MAX_DECLARATION_BYTES, PLUGIN_JOBS, PluginDeclaration, starts_with_object,
+};
 use std::{
     env,
     ffi::OsString,
@@ -33,8 +36,6 @@ fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     (64, "", "project-hooks: unknown subcommand\n")
 }
 
-const PLUGIN_JOBS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
-
 fn find_git_root(cwd: &Path) -> Option<PathBuf> {
     for path in cwd.ancestors() {
         match fs::symlink_metadata(path.join(".git")) {
@@ -54,24 +55,8 @@ fn plugin_project() -> Option<PathBuf> {
         .or_else(|| find_git_root(&env::current_dir().ok()?))
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PluginDeclarationV4 {
-    schema_version: u64,
-    delivery: String,
-    jobs: PluginJobs,
-    except: Vec<String>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum PluginJobs {
-    Keyword(String),
-    Names(Vec<String>),
-}
-
 fn plugin_opted_in(project: &Path, job: &str) -> bool {
-    const MAX_BYTES: u64 = 65_536;
+    const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
 
     let harness = project.join("harness");
     if !fs::symlink_metadata(&harness).is_ok_and(|meta| meta.is_dir()) {
@@ -92,26 +77,11 @@ fn plugin_opted_in(project: &Path, job: &str) -> bool {
     let mut bytes = Vec::new();
     if file.take(MAX_BYTES + 1).read_to_end(&mut bytes).is_err()
         || bytes.len() as u64 > MAX_BYTES
-        // Derived struct deserialization also accepts positional arrays.
-        || bytes.trim_ascii_start().first() != Some(&b'{')
+        || !starts_with_object(&bytes)
     {
         return false;
     }
-    let Ok(declaration) = serde_json::from_slice::<PluginDeclarationV4>(&bytes) else {
-        return false;
-    };
-    let unique = |names: &[String]| {
-        let mut seen = std::collections::HashSet::new();
-        names.iter().all(|name| seen.insert(name))
-    };
-    declaration.schema_version == 4
-        && declaration.delivery == "plugin"
-        && unique(&declaration.except)
-        && !declaration.except.iter().any(|name| name == job)
-        && match declaration.jobs {
-            PluginJobs::Keyword(keyword) => keyword == "all",
-            PluginJobs::Names(names) => unique(&names) && names.iter().any(|name| name == job),
-        }
+    PluginDeclaration::parse(&bytes).is_some_and(|declaration| declaration.serves(job))
 }
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {

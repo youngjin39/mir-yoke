@@ -532,3 +532,111 @@ fn library_conversion_respects_blocked_classification() {
     assert!(plan_conversion(&target).is_none());
     assert_eq!(snapshot(tree.path()), before);
 }
+
+const EXCEPT_PRE: &str = "{\"schema_version\":4,\"delivery\":\"plugin\",\"jobs\":\"all\",\"except\":[\"pre-compact\"]}\n";
+
+#[test]
+fn declared_opt_in_only_reports_events_served_by_the_declaration() {
+    let tree = tempfile::tempdir().unwrap();
+    let target = tree.path().join("target");
+    write(&target, DECLARATION, EXCEPT_PRE);
+    write(&target, ".gitignore", ".mir/\n");
+    for (event, groups, served) in [
+        ("PreCompact", "[]", false),
+        ("PostCompact", "[]", true),
+        ("SessionStart", r#"[{"matcher":"startup|compact"}]"#, true),
+    ] {
+        write(
+            &target,
+            GENERATED[0],
+            format!(r#"{{"hooks":{{"{event}":{groups}}}}}"#),
+        );
+        let (plan, _) = inspect(&tree, &target);
+        assert_eq!(
+            plan["attention"],
+            if served {
+                json!([{"kind": "duplicate-delivery", "path": GENERATED[0], "event": event}])
+            } else {
+                json!([])
+            }
+        );
+        assert_eq!(
+            plan["conversion"],
+            json!({"state": "converted", "operations": [], "refusals": [], "notes": []})
+        );
+    }
+}
+
+#[test]
+fn kit_needs_all_jobs_until_conversion_is_complete() {
+    let (tree, target) = stock();
+    write(&target, DECLARATION, EXCEPT_PRE);
+    assert_refused(
+        &tree,
+        &target,
+        &[json!({"code": "declaration-jobs", "path": DECLARATION})],
+    );
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["attention"].as_array().unwrap().len(), 4);
+    assert!(
+        plan["attention"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["event"] != "PreCompact")
+    );
+
+    let reordered = r#"{"jobs":"all","except":[],"delivery":"plugin","schema_version":4}"#;
+    write(&target, DECLARATION, reordered);
+    let conversion = library_conversion(&tree, &target);
+    assert_eq!(conversion.state, "convertible");
+    let mut expected = operations(&target);
+    expected.remove(1);
+    assert_eq!(
+        serde_json::to_value(&conversion.operations).unwrap(),
+        json!(expected)
+    );
+    execute(&target, &conversion, expected.len());
+    assert_eq!(
+        fs::read(target.join(DECLARATION)).unwrap(),
+        reordered.as_bytes()
+    );
+
+    write(&target, DECLARATION, EXCEPT_PRE);
+    write(
+        &target,
+        ".claude/settings.local.json",
+        r#"{"hooks":{"PreCompact":[],"PostCompact":[]}}"#,
+    );
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "refused");
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([{"code": "duplicate-delivery", "path": ".claude/settings.local.json", "detail": "PostCompact"}])
+    );
+    assert_eq!(
+        plan["attention"],
+        json!([{"kind": "duplicate-delivery", "path": ".claude/settings.local.json", "event": "PostCompact"}])
+    );
+}
+
+#[test]
+fn kit_with_a_declaration_that_serves_all_jobs_refuses_a_local_registration_like_central() {
+    let (tree, target) = stock();
+    write(
+        &target,
+        ".claude/settings.local.json",
+        r#"{"hooks":{"PreCompact":[]}}"#,
+    );
+    let expected = [
+        json!({"code": "duplicate-delivery", "path": ".claude/settings.local.json", "detail": "PreCompact"}),
+    ];
+    write(&target, DECLARATION, CENTRAL);
+    assert_refused(&tree, &target, &expected);
+    write(
+        &target,
+        DECLARATION,
+        r#"{"jobs":"all","except":[],"delivery":"plugin","schema_version":4}"#,
+    );
+    assert_refused(&tree, &target, &expected);
+}

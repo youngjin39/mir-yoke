@@ -65,10 +65,13 @@ The index covers the files in the Project Agent Kit template directory
 version of their contents that Mir Yoke shipped.
 
 - `central` means `harness/project-hooks.json` matches the central declaration byte for byte.
+- `declared` means `harness/project-hooks.json` is a valid plugin declaration with different bytes.
+  The planner preserves it. Its `jobs` list selects jobs or uses `"all"`, and `except` takes
+  precedence over that selection. Unknown names are reported and have no effect on delivery.
 - `shipped` means the target file matches a shipped version byte for byte.
 - `changed` means the path contains different bytes, a directory or another non-regular file,
-  or a file the planner cannot read. A checkout with converted line endings reads as `changed`
-  because the conversion changes the bytes.
+  or a file the planner cannot read. A checkout with converted line endings reads a copy that
+  is matched by bytes as `changed`, because the conversion changes the bytes.
 
 The planner lists one entry per present path in ascending path order. Missing paths are omitted.
 The list is empty for `empty` and `blocked` targets. The planner writes nothing to the target.
@@ -98,8 +101,9 @@ comparison and digest.
 | Refusal code | Meaning |
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
-| `declaration-changed` | For opt-in, an existing declaration differs from the central asset. For a Kit project, the declaration matches neither a shipped version nor the central asset. |
-| `duplicate-delivery` | Opt-in would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` also refuses conversion. |
+| `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
+| `declaration-jobs` | Kit conversion still has operations to run, and the project declaration serves fewer than three jobs. Convert with all three jobs served before setting exceptions. |
+| `duplicate-delivery` | Installing the central declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
@@ -130,14 +134,16 @@ indirect references or cover files outside these locations. The `scan-limit` not
 2,000-file search limit.
 
 A converted project runs compaction hooks only on a host whose `project-hooks capabilities` output
-contains `mir-project-hooks-plugin-v1`. When the central declaration and a local registration are
-both present, the planner reports a `duplicate-delivery` attention entry for each affected local
-file and event. It checks for `PreCompact`, `PostCompact` and a `SessionStart` matcher containing
-`compact` in the `hooks` object of `.claude/settings.json`, `.claude/settings.local.json` or
-`.codex/hooks.json`. Before opt-in installs the central declaration, these registrations refuse
-the conversion. After the declaration is central, they are reported as attention entries. Kit
-conversion removes matching generated registrations from `.claude/settings.json` and
-`.codex/hooks.json`.
+contains `mir-project-hooks-plugin-v1`. The planner checks the `hooks` object in
+`.claude/settings.json`, `.claude/settings.local.json` and `.codex/hooks.json` for
+`PreCompact`, `PostCompact` and `SessionStart` with a matcher containing `compact`.
+Those events correspond to `pre-compact`, `post-compact` and `compact-resume`.
+For a `central` or `declared` declaration, each registration for a served job produces
+a `duplicate-delivery` attention entry. Before opt-in, the central declaration would serve
+all three jobs, so each matching registration refuses conversion. Kit conversion removes
+matching generated registrations from `.claude/settings.json` and `.codex/hooks.json`.
+In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
+conversion, with a `central` and with a `declared` declaration.
 
 ## Applying the conversion
 
@@ -199,10 +205,18 @@ refusal: generated-changed .claude/settings.json
 note: reference HARNESS.md:12
 ```
 
+In the `declared` state, text output lists `declared: <job> served` or
+`declared: <job> not-served` for each known job immediately after the `managed:` lines.
+It then prints `declared-unknown: <name>` once per unknown name, in first occurrence order
+across `jobs` and `except`. Text escapes names that contain control characters.
+
 `--json` prints one object with the keys `schema` (`mir.init-plan@1`), `case`, `reason`, `git`,
 `route`, `channels`, `managed`, `attention` and `conversion`. Each channel has `channel`, `marker`,
 `revision` and `relation`. The `managed` array is always present and contains objects with `path` and `state`
-keys, for example `{"path":"harness_a.toml","state":"shipped"}`. The `attention` array
+keys, for example `{"path":"harness_a.toml","state":"shipped"}`. Only the `declared` state
+adds a `declared` key. Its `jobs` array contains one object per job with a `job` name and
+a boolean `served` value. Its `unknown` array contains the original unknown names in text
+output order. The `attention` array
 is always present and its entries have `kind`, `path` and `event`. The `conversion` key is
 `null` only for a blocked target. Otherwise it contains `state`, `operations`, `refusals` and
 `notes`. An operation has `op`, `path` and, where applicable, `sha256`. Refusals have `code` and

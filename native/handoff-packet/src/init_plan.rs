@@ -1,3 +1,4 @@
+use crate::plugin_declaration::PluginDeclaration;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -29,6 +30,8 @@ pub struct InitPlan {
     route: Option<&'static str>,
     channels: Vec<Channel>,
     managed: Vec<ManagedCopy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    declared: Option<PluginDeclaration>,
     attention: Vec<Attention>,
     conversion: Option<Conversion>,
 }
@@ -168,6 +171,15 @@ impl InitPlan {
         for copy in &self.managed {
             let _ = writeln!(text, "managed: {} {}", copy.path, copy.state);
         }
+        if let Some(declaration) = &self.declared {
+            for entry in &declaration.jobs {
+                let state = if entry.served { "served" } else { "not-served" };
+                let _ = writeln!(text, "declared: {} {state}", entry.job);
+            }
+            for name in &declaration.unknown {
+                let _ = writeln!(text, "declared-unknown: {}", name.escape_debug());
+            }
+        }
         for attention in &self.attention {
             let _ = writeln!(
                 text,
@@ -205,6 +217,7 @@ impl InitPlan {
             route,
             channels,
             managed: Vec::new(),
+            declared: None,
             attention: Vec::new(),
             conversion: None,
         }
@@ -314,26 +327,33 @@ pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     };
     let has_project = matches!(outcome, Outcome::Existing | Outcome::Adopted);
     let mut plan = InitPlan::new(outcome, git, channels);
+    if plan.is_blocked() {
+        return plan;
+    }
+    let declaration = read_file(target, Path::new(DECLARATION));
     if has_project {
-        plan.managed = managed_copies(target);
-        if read_file(target, Path::new(DECLARATION))
-            .is_ok_and(|bytes| bytes.as_deref() == Some(CENTRAL))
-        {
-            plan.attention = duplicate_delivery(target, DELIVERY_SETTINGS);
+        let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
+        let central = bytes == Some(CENTRAL);
+        plan.declared = bytes
+            .filter(|&bytes| bytes != CENTRAL)
+            .and_then(PluginDeclaration::parse);
+        plan.managed = managed_copies(target, plan.declared.is_some());
+        if central || plan.declared.is_some() {
+            plan.attention = duplicate_delivery(target, DELIVERY_SETTINGS, plan.declared.as_ref());
         }
     }
-    if !plan.is_blocked() {
-        let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
-        plan.conversion = Some(convert::convert(
-            target,
-            read_file(target, Path::new(KIT)),
-            kit_marker_present,
-        ));
-    }
+    let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
+    plan.conversion = Some(convert::convert(
+        target,
+        read_file(target, Path::new(KIT)),
+        kit_marker_present,
+        declaration,
+        plan.declared.as_ref(),
+    ));
     plan
 }
 
-fn managed_copies(target: &Path) -> Vec<ManagedCopy> {
+fn managed_copies(target: &Path, declared: bool) -> Vec<ManagedCopy> {
     let mut index = BTreeMap::<_, Vec<_>>::new();
     for (path, digest) in KIT_DIGESTS.lines().filter_map(|line| line.split_once('\t')) {
         index.entry(path).or_default().push(digest);
@@ -341,6 +361,12 @@ fn managed_copies(target: &Path) -> Vec<ManagedCopy> {
     index
         .into_iter()
         .filter_map(|(path, digests)| {
+            if path == DECLARATION && declared {
+                return Some(ManagedCopy {
+                    path,
+                    state: "declared",
+                });
+            }
             let resolved = path
                 .split('/')
                 .fold(target.to_path_buf(), |mut path, part| {
@@ -371,7 +397,11 @@ fn managed_state(path: &str, resolved: &Path, digests: &[&str]) -> Option<&'stat
     }
 }
 
-fn duplicate_delivery(root: &Path, paths: &[&'static str]) -> Vec<Attention> {
+fn duplicate_delivery(
+    root: &Path,
+    paths: &[&'static str],
+    declaration: Option<&PluginDeclaration>,
+) -> Vec<Attention> {
     let mut attention = Vec::new();
     for &path in paths {
         let Ok(Some(bytes)) = read_file(root, Path::new(path)) else {
@@ -394,12 +424,20 @@ fn duplicate_delivery(root: &Path, paths: &[&'static str]) -> Vec<Attention> {
                         .is_some_and(|matcher| matcher.contains("compact"))
                 })
             });
-        for (event, present) in [
-            ("PreCompact", hooks.contains_key("PreCompact")),
-            ("PostCompact", hooks.contains_key("PostCompact")),
-            ("SessionStart", compact_start),
+        for (job, event, present) in [
+            (
+                "pre-compact",
+                "PreCompact",
+                hooks.contains_key("PreCompact"),
+            ),
+            (
+                "post-compact",
+                "PostCompact",
+                hooks.contains_key("PostCompact"),
+            ),
+            ("compact-resume", "SessionStart", compact_start),
         ] {
-            if present {
+            if present && declaration.is_none_or(|declaration| declaration.serves(job)) {
                 attention.push(Attention {
                     kind: "duplicate-delivery",
                     path,

@@ -667,8 +667,10 @@ fn assert_opt_in_refused(tree: &TempDir, target: &Path, refusals: &[(&str, &str,
 #[test]
 fn refuses_other_declaration_bytes() {
     let schema_one = include_bytes!("../../../templates/common-harness/harness/project-hooks.json");
-    let extra_byte = [CENTRAL, b" "].concat();
-    for bytes in [&schema_one[..], &extra_byte] {
+    let duplicate_except =
+        br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact","pre-compact"]}"#;
+    let oversized = [CENTRAL, &vec![b' '; 65_537 - CENTRAL.len()]].concat();
+    for bytes in [&schema_one[..], &duplicate_except[..], &oversized] {
         let (tree, target) = unadopted();
         write(&target, DECLARATION, bytes);
         assert_opt_in_refused(
@@ -911,4 +913,33 @@ fn stale_opt_in_mkdir_accepts_existing_directory() {
         OPT_IN.len()
     );
     assert_tree(&tree, &expected);
+}
+
+#[test]
+fn declared_opt_in_apply_preserves_the_declaration() {
+    let except_pre =
+        br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact"]}"#;
+    let trailing_space = [CENTRAL, b" "].concat();
+    for bytes in [&except_pre[..], &trailing_space] {
+        let (tree, target) = unadopted();
+        write(&target, DECLARATION, bytes);
+        let mut expected = snapshot(tree.path());
+        check(
+            apply(&tree),
+            0,
+            &(String::from("applied: write .gitignore\nconversion: converted\n") + HOST),
+            "",
+        );
+        expected.insert(
+            "target/.gitignore".into(),
+            (
+                Entry::File(IGNORE.as_bytes().to_vec()),
+                if cfg!(unix) { 0o644 } else { 0 },
+            ),
+        );
+        assert_tree(&tree, &expected);
+        opt_in_operations(&target, &[]);
+        check(apply(&tree), 0, "conversion: converted\n", "");
+        assert_tree(&tree, &expected);
+    }
 }
