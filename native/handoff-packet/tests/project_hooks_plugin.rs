@@ -10,10 +10,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const EVENTS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
+const JOBS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
 const DECLARATION: &str = "harness/project-hooks.json";
-const ALL_EVENTS: &str = r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact","PostCompact","SessionStart:compact"]}"#;
-const PRE_ONLY: &str = r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"]}"#;
+const ALL_JOBS: &str = r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#;
+const PRE_JOB_ONLY: &str =
+    r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact"],"except":[]}"#;
 const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 const TELEMETRY: &str = ".mir/runtime/hook-invocations.jsonl";
 const COMPACT_INPUT: &[u8] = br#"{"source":"compact"}"#;
@@ -43,7 +44,7 @@ fn declare(root: &Path, declaration: &str) {
 }
 
 fn padded_declaration(length: usize) -> String {
-    let mut declaration = PRE_ONLY.to_owned();
+    let mut declaration = PRE_JOB_ONLY.to_owned();
     declaration.extend(std::iter::repeat_n(' ', length - declaration.len()));
     declaration
 }
@@ -129,7 +130,7 @@ impl Fixture {
     }
 
     fn assert_all_noop(&self, case: &str) {
-        for event in EVENTS {
+        for event in JOBS {
             self.assert_noop(event, &self.root, None, case);
         }
     }
@@ -219,7 +220,8 @@ fn assert_parity(
     nested: bool,
     explicit_root: bool,
     prepare: fn(&Path),
-) -> Output {
+    declaration: &str,
+) -> (Output, Fixture) {
     let fixture = Fixture::with_project(prepare);
     let root = &fixture.root;
     let nested_cwd = root.join("nested/deeper");
@@ -230,7 +232,7 @@ fn assert_parity(
             fs::write(root.join(".git"), "gitdir: unavailable\n").unwrap();
             fs::create_dir_all(&nested_cwd).unwrap();
         }
-        declare(root, ALL_EVENTS);
+        declare(root, declaration);
     };
     if nested {
         fs::create_dir(fixture.sandbox.join(".git")).unwrap();
@@ -267,7 +269,7 @@ fn assert_parity(
     if !(event == "compact-resume" && input != COMPACT_INPUT) {
         assert!(root.join(TELEMETRY).is_file(), "{event}");
     }
-    plugin
+    (plugin, fixture)
 }
 
 #[test]
@@ -297,73 +299,39 @@ fn schema_two_native_entries_are_a_silent_noop() {
 
 #[test]
 fn malformed_declarations_are_silent_noops() {
-    let fixture = Fixture::new();
-    for (case, declaration) in [
-        ("invalid JSON", "{"),
-        ("array", r#"[3,"plugin",["PreCompact"]]"#),
-        (
-            "float version",
-            r#"{"schema_version":3.0,"delivery":"plugin","events":["PreCompact"]}"#,
-        ),
-        (
-            "string version",
-            r#"{"schema_version":"3","delivery":"plugin","events":["PreCompact"]}"#,
-        ),
-        (
-            "boolean version",
-            r#"{"schema_version":true,"delivery":"plugin","events":["PreCompact"]}"#,
-        ),
-        (
-            "unknown version",
-            r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"]}"#,
-        ),
-        (
-            "missing version",
-            r#"{"delivery":"plugin","events":["PreCompact"]}"#,
-        ),
-        (
-            "missing delivery",
-            r#"{"schema_version":3,"events":["PreCompact"]}"#,
-        ),
-        (
-            "other delivery",
-            r#"{"schema_version":3,"delivery":"native","events":["PreCompact"]}"#,
-        ),
-        (
-            "missing events",
-            r#"{"schema_version":3,"delivery":"plugin"}"#,
-        ),
-        (
-            "non-array events",
-            r#"{"schema_version":3,"delivery":"plugin","events":"PreCompact"}"#,
-        ),
-        (
-            "non-string event",
-            r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact",1]}"#,
-        ),
-        (
-            "duplicate event",
-            r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact","PreCompact"]}"#,
-        ),
-        (
-            "extra key",
-            r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"other":false}"#,
-        ),
-        (
-            "repeated key",
-            r#"{"schema_version":3,"delivery":"plugin","events":[],"events":["PreCompact"]}"#,
-        ),
-    ] {
-        declare(&fixture.root, declaration);
-        fixture.assert_all_noop(case);
-    }
+    assert_declarations_declined(&[
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact","PostCompact","SessionStart:compact"]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["FutureEvent","PreCompact"]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["pre-compact"]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"except":[]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"jobs":"all"}"#,
+        r#"{"schema_version":3,"delivery":"plugin","jobs":"all","except":[]}"#,
+        "{",
+        r#"[4,"plugin","all",[]]"#,
+        r#"{"schema_version":4.0,"delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":"4","delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":true,"delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":5,"delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"delivery":"plugin","jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"native","jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"],"jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all"}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact",1],"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact","pre-compact"],"except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"other":false}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":[],"jobs":"all","except":[]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
+        r#"{"schema_version":3,"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
+    ]);
 }
 
 #[test]
 fn oversized_declaration_is_a_silent_noop() {
-    let fixture = Fixture::new();
-    declare(&fixture.root, &padded_declaration(65_537));
-    fixture.assert_all_noop("65,537 bytes");
+    assert_declarations_declined(&[&padded_declaration(65_537)]);
 }
 
 #[test]
@@ -378,7 +346,7 @@ fn directory_at_declaration_path_is_a_silent_noop() {
 fn symlinked_declaration_is_a_silent_noop() {
     let fixture = Fixture::new();
     let target = fixture.elsewhere.join("declaration.json");
-    fs::write(&target, ALL_EVENTS).unwrap();
+    fs::write(&target, ALL_JOBS).unwrap();
     fs::create_dir(fixture.root.join("harness")).unwrap();
     std::os::unix::fs::symlink(target, fixture.root.join(DECLARATION)).unwrap();
     fixture.assert_all_noop("symlinked declaration");
@@ -388,7 +356,7 @@ fn symlinked_declaration_is_a_silent_noop() {
 #[cfg(unix)]
 fn symlinked_harness_is_a_silent_noop() {
     let fixture = Fixture::new();
-    declare(&fixture.elsewhere, ALL_EVENTS);
+    declare(&fixture.elsewhere, ALL_JOBS);
     std::os::unix::fs::symlink(
         fixture.elsewhere.join("harness"),
         fixture.root.join("harness"),
@@ -399,7 +367,7 @@ fn symlinked_harness_is_a_silent_noop() {
 
 #[test]
 #[cfg(unix)]
-fn plugin_refuses_each_linked_write_path_for_every_event() {
+fn plugin_refuses_each_linked_write_path_for_every_job() {
     for (path, kind) in [
         ("tasks", "directory"),
         ("tasks/handoffs", "directory"),
@@ -408,9 +376,9 @@ fn plugin_refuses_each_linked_write_path_for_every_event() {
         (".mir/runtime", "directory"),
         (TELEMETRY, "file"),
     ] {
-        for event in EVENTS {
+        for event in JOBS {
             let fixture = Fixture::new();
-            declare(&fixture.root, ALL_EVENTS);
+            declare(&fixture.root, ALL_JOBS);
             fs::create_dir_all(fixture.root.join(".mir/runtime")).unwrap();
             fs::write(fixture.root.join(TELEMETRY), b"preserve telemetry\n").unwrap();
             fixture.link_outside(path);
@@ -423,7 +391,7 @@ fn plugin_refuses_each_linked_write_path_for_every_event() {
 #[cfg(unix)]
 fn plugin_pre_compact_leaves_linked_empty_handoff_directory_empty() {
     let fixture = Fixture::new();
-    declare(&fixture.root, ALL_EVENTS);
+    declare(&fixture.root, ALL_JOBS);
     let outside = fixture.link_empty_handoff_directory();
     let output = invoke(
         fixture
@@ -441,13 +409,14 @@ fn plugin_pre_compact_leaves_linked_empty_handoff_directory_empty() {
 
 #[test]
 fn plugin_refuses_wrong_write_path_types() {
-    for (path, kind) in [
-        ("tasks", "directory"),
-        (TELEMETRY, "file"),
-        (HANDOFF, "file"),
+    for (path, kind, declaration) in [
+        ("tasks", "directory", ALL_JOBS),
+        ("tasks", "directory", PRE_JOB_ONLY),
+        (TELEMETRY, "file", ALL_JOBS),
+        (HANDOFF, "file", ALL_JOBS),
     ] {
         let fixture = Fixture::with_project(prepare_empty_project);
-        declare(&fixture.root, ALL_EVENTS);
+        declare(&fixture.root, declaration);
         if kind == "directory" {
             fs::write(fixture.root.join(path), b"preserve file\n").unwrap();
         } else {
@@ -461,7 +430,7 @@ fn plugin_refuses_wrong_write_path_types() {
 #[cfg(unix)]
 fn plugin_reports_first_invalid_write_path() {
     let fixture = Fixture::new();
-    declare(&fixture.root, ALL_EVENTS);
+    declare(&fixture.root, ALL_JOBS);
     fs::create_dir(fixture.root.join(".mir")).unwrap();
     fixture.link_outside("tasks");
     fixture.link_outside(".mir");
@@ -469,9 +438,10 @@ fn plugin_reports_first_invalid_write_path() {
 }
 
 #[test]
-fn opted_in_events_match_direct_handlers() {
-    let setups: [fn(&Path); 3] = [
+fn opted_in_jobs_match_direct_handlers() {
+    let setups: [fn(&Path); 4] = [
         prepare_empty_project,
+        prepare_project,
         |root| {
             prepare_project(root);
             fs::create_dir_all(root.join(".mir/runtime")).unwrap();
@@ -483,8 +453,8 @@ fn opted_in_events_match_direct_handlers() {
         },
     ];
     for prepare in setups {
-        for event in EVENTS {
-            let _ = assert_parity(event, COMPACT_INPUT, false, false, prepare);
+        for event in JOBS {
+            let _ = assert_parity(event, COMPACT_INPUT, false, false, prepare, ALL_JOBS);
         }
     }
 }
@@ -493,12 +463,12 @@ fn opted_in_events_match_direct_handlers() {
 #[cfg(unix)]
 fn plugin_accepts_links_outside_the_write_paths() {
     let fixture = Fixture::new();
-    declare(&fixture.root, ALL_EVENTS);
+    declare(&fixture.root, ALL_JOBS);
     let plan = fixture.link_outside("tasks/plan.md");
     for path in ["tasks/handoffs/other.md", "harness/extra"] {
         std::os::unix::fs::symlink(&plan, fixture.root.join(path)).unwrap();
     }
-    for event in EVENTS {
+    for event in JOBS {
         let output = invoke(
             fixture.command(&fixture.root, None).args(["plugin", event]),
             COMPACT_INPUT,
@@ -511,7 +481,7 @@ fn plugin_accepts_links_outside_the_write_paths() {
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).unwrap()["name"].clone())
         .collect();
-    assert_eq!(names, EVENTS.map(|event| json!(event)));
+    assert_eq!(names, JOBS.map(|event| json!(event)));
 }
 
 #[test]
@@ -526,7 +496,7 @@ fn missing_declaration_stays_silent_with_linked_handoff_directory() {
 #[cfg(unix)]
 fn direct_pre_compact_follows_linked_handoff_directory() {
     let fixture = Fixture::new();
-    declare(&fixture.root, ALL_EVENTS);
+    declare(&fixture.root, ALL_JOBS);
     let outside = fixture.link_empty_handoff_directory();
     let output = invoke(
         fixture
@@ -549,17 +519,20 @@ fn direct_pre_compact_follows_linked_handoff_directory() {
 }
 
 #[test]
-fn declaration_only_enables_listed_events() {
+fn declaration_only_enables_listed_jobs() {
     let fixture = Fixture::new();
-    declare(&fixture.root, &padded_declaration(65_536));
-    for event in ["post-compact", "compact-resume"] {
-        fixture.assert_noop(event, &fixture.root, None, "unlisted event");
+    let declaration = padded_declaration(65_536);
+    declare(&fixture.root, &declaration);
+    for job in ["post-compact", "compact-resume"] {
+        fixture.assert_noop(job, &fixture.root, None, "unlisted job");
     }
-    let output = invoke(
-        fixture
-            .command(&fixture.root, None)
-            .args(["plugin", "pre-compact"]),
+    let (output, fixture) = assert_parity(
+        "pre-compact",
         COMPACT_INPUT,
+        false,
+        false,
+        prepare_project,
+        &declaration,
     );
     assert!(output.status.success());
     assert_eq!(output.stderr, b"");
@@ -576,23 +549,23 @@ fn declaration_only_enables_listed_events() {
     assert!(fixture.root.join(TELEMETRY).is_file());
 }
 
-// A tracked declaration is shared by hosts whose plugin versions differ: an event name this
-// binary does not know must not switch off the events it does know.
+// A tracked declaration is shared by hosts whose plugin versions differ: job names this
+// binary does not know must not switch off the jobs it does know.
 #[test]
-fn unknown_event_name_does_not_disable_known_events() {
+fn unknown_job_names_do_not_disable_known_jobs() {
     let fixture = Fixture::new();
-    declare(
-        &fixture.root,
-        r#"{"schema_version":3,"delivery":"plugin","events":["FutureEvent","PreCompact"]}"#,
-    );
-    for event in ["post-compact", "compact-resume"] {
-        fixture.assert_noop(event, &fixture.root, None, "unlisted event");
+    let declaration = r#"{"schema_version":4,"delivery":"plugin","jobs":["future-job","pre-compact"],"except":["other-future-job"]}"#;
+    declare(&fixture.root, declaration);
+    for job in ["post-compact", "compact-resume"] {
+        fixture.assert_noop(job, &fixture.root, None, "unlisted job");
     }
-    let output = invoke(
-        fixture
-            .command(&fixture.root, None)
-            .args(["plugin", "pre-compact"]),
+    let (output, fixture) = assert_parity(
+        "pre-compact",
         COMPACT_INPUT,
+        false,
+        false,
+        prepare_project,
+        declaration,
     );
     assert!(output.status.success());
     assert_eq!(output.stderr, b"");
@@ -606,8 +579,8 @@ fn unknown_event_name_does_not_disable_known_events() {
 
 #[test]
 fn nested_working_directory_uses_nearest_git_root() {
-    for event in EVENTS {
-        let _ = assert_parity(event, COMPACT_INPUT, true, false, prepare_project);
+    for event in JOBS {
+        let _ = assert_parity(event, COMPACT_INPUT, true, false, prepare_project, ALL_JOBS);
     }
 }
 
@@ -626,20 +599,20 @@ fn no_git_ancestor_is_a_silent_noop() {
     }
     prepare_project(&fixture.elsewhere);
     fs::remove_dir(fixture.elsewhere.join(".git")).unwrap();
-    declare(&fixture.elsewhere, ALL_EVENTS);
-    for event in EVENTS {
+    declare(&fixture.elsewhere, ALL_JOBS);
+    for event in JOBS {
         fixture.assert_noop(event, &fixture.elsewhere, None, "no Git ancestor");
     }
 }
 
 #[test]
 fn explicit_root_wins_over_working_directory() {
-    for event in EVENTS {
-        let _ = assert_parity(event, COMPACT_INPUT, false, true, prepare_project);
+    for event in JOBS {
+        let _ = assert_parity(event, COMPACT_INPUT, false, true, prepare_project, ALL_JOBS);
     }
     let fixture = Fixture::new();
-    declare(&fixture.root, ALL_EVENTS);
-    for event in EVENTS {
+    declare(&fixture.root, ALL_JOBS);
+    for event in JOBS {
         fixture.assert_noop(
             event,
             &fixture.root,
@@ -651,24 +624,26 @@ fn explicit_root_wins_over_working_directory() {
 
 #[test]
 fn compact_resume_uses_stdin() {
-    let compact = assert_parity(
+    let (compact, _) = assert_parity(
         "compact-resume",
         COMPACT_INPUT,
         false,
         false,
         prepare_project,
+        ALL_JOBS,
     );
     assert!(
         String::from_utf8(compact.stdout)
             .unwrap()
             .contains("Prior snapshot.")
     );
-    let startup = assert_parity(
+    let (startup, _) = assert_parity(
         "compact-resume",
         br#"{"source":"startup"}"#,
         false,
         false,
         prepare_project,
+        ALL_JOBS,
     );
     assert_silent_success(&startup, "startup input");
 }
@@ -698,21 +673,26 @@ fn invoke_with_open_stdin(command: &mut Command, case: &str) -> Output {
 #[test]
 fn unselected_resume_does_not_wait_for_open_stdin() {
     let fixture = Fixture::new();
-    let before = snapshot(&fixture.sandbox);
-    let output = invoke_with_open_stdin(
-        fixture
-            .command(&fixture.root, None)
-            .args(["plugin", "compact-resume"]),
-        "unselected",
-    );
-    assert_silent_success(&output, "open stdin");
-    assert_eq!(snapshot(&fixture.sandbox), before);
+    for case in ["missing declaration", "unlisted job"] {
+        if case == "unlisted job" {
+            declare(&fixture.root, PRE_JOB_ONLY);
+        }
+        let before = snapshot(&fixture.sandbox);
+        let output = invoke_with_open_stdin(
+            fixture
+                .command(&fixture.root, None)
+                .args(["plugin", "compact-resume"]),
+            case,
+        );
+        assert_silent_success(&output, case);
+        assert_eq!(snapshot(&fixture.sandbox), before, "{case}");
+    }
 }
 
 #[test]
 fn refused_resume_does_not_wait_for_open_stdin() {
     let fixture = Fixture::with_project(prepare_empty_project);
-    declare(&fixture.root, ALL_EVENTS);
+    declare(&fixture.root, ALL_JOBS);
     fs::write(fixture.root.join("tasks"), b"preserve file\n").unwrap();
     let before = snapshot(&fixture.sandbox);
     let output = invoke_with_open_stdin(
@@ -759,53 +739,24 @@ fn invalid_plugin_arguments_and_capability_bytes() {
     assert_eq!(snapshot(&fixture.sandbox), before);
 }
 
-const ALL_JOBS: &str = r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#;
-const PRE_JOB_ONLY: &str =
-    r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact"],"except":[]}"#;
-
 fn assert_job_selection(declaration: &str, selected: &[&str]) {
     let fixture = Fixture::new();
     let root = &fixture.root;
     declare(root, declaration);
-    for job in EVENTS {
-        if !selected.contains(&job) {
+    for job in JOBS {
+        if selected.contains(&job) {
+            let _ = assert_parity(
+                job,
+                COMPACT_INPUT,
+                false,
+                false,
+                prepare_project,
+                declaration,
+            );
+        } else {
             fixture.assert_noop(job, root, None, declaration);
-            continue;
         }
-
-        let before = snapshot(&fixture.sandbox);
-        let plugin = invoke(
-            fixture.command(root, None).args(["plugin", job]),
-            COMPACT_INPUT,
-        );
-        let plugin_effects = stable_effects(&fixture.sandbox);
-
-        fs::remove_dir_all(root).unwrap();
-        prepare_project(root);
-        declare(root, declaration);
-        assert_eq!(snapshot(&fixture.sandbox), before, "{job}: setup");
-        let direct = invoke(fixture.command(root, Some(root)).arg(job), COMPACT_INPUT);
-
-        assert_eq!(plugin.status, direct.status, "{job}");
-        assert_eq!(plugin.stdout, direct.stdout, "{job}");
-        assert_eq!(plugin.stderr, direct.stderr, "{job}");
-        assert_eq!(plugin_effects, stable_effects(&fixture.sandbox), "{job}");
-        assert!(root.join(TELEMETRY).is_file(), "{job}");
-
-        fs::remove_dir_all(root).unwrap();
-        prepare_project(root);
-        declare(root, declaration);
     }
-}
-
-#[test]
-fn schema_four_all_jobs_match_direct_handlers() {
-    assert_job_selection(ALL_JOBS, &EVENTS);
-}
-
-#[test]
-fn schema_four_only_listed_jobs_run() {
-    assert_job_selection(PRE_JOB_ONLY, &["pre-compact"]);
 }
 
 #[test]
@@ -833,21 +784,9 @@ fn schema_four_empty_jobs_select_nothing() {
 }
 
 #[test]
-fn schema_four_ignores_unknown_names_in_both_lists() {
-    assert_job_selection(
-        r#"{"schema_version":4,"delivery":"plugin","jobs":["future-job","pre-compact"],"except":["other-future-job"]}"#,
-        &["pre-compact"],
-    );
-}
-
-#[test]
-fn schema_four_job_names_and_schema_three_event_names_are_distinct() {
+fn schema_four_event_name_does_not_select_job() {
     assert_job_selection(
         r#"{"schema_version":4,"delivery":"plugin","jobs":["PreCompact"],"except":[]}"#,
-        &[],
-    );
-    assert_job_selection(
-        r#"{"schema_version":3,"delivery":"plugin","events":["pre-compact"]}"#,
         &[],
     );
 }
@@ -863,7 +802,7 @@ fn schema_four_accepts_reordered_keys_and_whitespace() {
     "schema_version": 4
 }
 "#,
-        &EVENTS,
+        &JOBS,
     );
 }
 
@@ -872,31 +811,16 @@ fn assert_declarations_declined(declarations: &[&str]) {
     for declaration in declarations {
         declare(&fixture.root, declaration);
         let before = snapshot(&fixture.sandbox);
-        for job in EVENTS {
+        for job in JOBS {
             let output = invoke_with_open_stdin(
                 fixture.command(&fixture.root, None).args(["plugin", job]),
                 declaration,
             );
             assert_silent_success(&output, declaration);
+            assert!(!fixture.root.join(".mir").exists(), "{job}: {declaration}");
             assert_eq!(snapshot(&fixture.sandbox), before, "{job}: {declaration}");
         }
     }
-}
-
-#[test]
-fn schema_four_declines_events_key() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"]}"#,
-        r#"{"schema_version":4,"delivery":"plugin","events":["PreCompact"],"jobs":"all","except":[]}"#,
-    ]);
-}
-
-#[test]
-fn schema_four_requires_both_job_fields() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"delivery":"plugin","except":[]}"#,
-        r#"{"schema_version":4,"delivery":"plugin","jobs":"all"}"#,
-    ]);
 }
 
 #[test]
@@ -919,14 +843,6 @@ fn schema_four_declines_other_jobs_types() {
 }
 
 #[test]
-fn schema_four_declines_invalid_jobs_lists() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact",1],"except":[]}"#,
-        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact","pre-compact"],"except":[]}"#,
-    ]);
-}
-
-#[test]
 fn schema_four_declines_invalid_except_lists() {
     assert_declarations_declined(&[
         r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":"pre-compact"}"#,
@@ -934,99 +850,4 @@ fn schema_four_declines_invalid_except_lists() {
         r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[1]}"#,
         r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact","pre-compact"]}"#,
     ]);
-}
-
-#[test]
-fn schema_four_declines_unknown_key() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"other":false}"#,
-    ]);
-}
-
-#[test]
-fn schema_four_declines_duplicate_keys() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"delivery":"plugin","jobs":[],"jobs":"all","except":[]}"#,
-        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[],"except":[]}"#,
-        r#"{"schema_version":3,"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
-    ]);
-}
-
-#[test]
-fn schema_four_requires_plugin_delivery() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4,"jobs":"all","except":[]}"#,
-        r#"{"schema_version":4,"delivery":"native","jobs":"all","except":[]}"#,
-    ]);
-}
-
-#[test]
-fn schema_four_requires_integer_version_four() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":4.0,"delivery":"plugin","jobs":"all","except":[]}"#,
-        r#"{"schema_version":"4","delivery":"plugin","jobs":"all","except":[]}"#,
-        r#"{"schema_version":5,"delivery":"plugin","jobs":"all","except":[]}"#,
-    ]);
-}
-
-#[test]
-fn schema_three_declines_schema_four_keys() {
-    assert_declarations_declined(&[
-        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"except":[]}"#,
-        r#"{"schema_version":3,"delivery":"plugin","events":["PreCompact"],"jobs":"all"}"#,
-        r#"{"schema_version":3,"delivery":"plugin","jobs":"all","except":[]}"#,
-    ]);
-}
-
-#[test]
-fn schema_four_declines_positional_array() {
-    assert_declarations_declined(&[r#"[4,"plugin","all",[]]"#]);
-}
-
-#[test]
-fn schema_four_refuses_invalid_write_path_for_selected_job() {
-    let fixture = Fixture::with_project(prepare_empty_project);
-    declare(&fixture.root, PRE_JOB_ONLY);
-    fs::write(fixture.root.join("tasks"), b"preserve file\n").unwrap();
-    fixture.assert_plugin_refused("pre-compact", "tasks", "directory");
-}
-
-#[test]
-fn schema_four_unselected_resume_does_not_wait_for_open_stdin() {
-    let fixture = Fixture::new();
-    declare(&fixture.root, PRE_JOB_ONLY);
-    let before = snapshot(&fixture.sandbox);
-    let output = invoke_with_open_stdin(
-        fixture
-            .command(&fixture.root, None)
-            .args(["plugin", "compact-resume"]),
-        "schema four unselected",
-    );
-    assert_silent_success(&output, "open stdin");
-    assert_eq!(snapshot(&fixture.sandbox), before);
-}
-
-#[test]
-fn schema_four_oversized_declaration_is_a_silent_noop() {
-    let mut declaration = ALL_JOBS.to_owned();
-    declaration.extend(std::iter::repeat_n(' ', 65_537 - declaration.len()));
-    assert_declarations_declined(&[&declaration]);
-}
-
-#[test]
-#[cfg(unix)]
-fn schema_four_linked_declaration_is_a_silent_noop() {
-    let fixture = Fixture::new();
-    declare(&fixture.root, ALL_JOBS);
-    fixture.link_outside(DECLARATION);
-    fixture.assert_all_noop("schema four linked declaration");
-}
-
-#[test]
-#[cfg(unix)]
-fn schema_four_linked_harness_is_a_silent_noop() {
-    let fixture = Fixture::new();
-    declare(&fixture.root, ALL_JOBS);
-    fixture.link_outside("harness");
-    fixture.assert_all_noop("schema four linked harness");
 }

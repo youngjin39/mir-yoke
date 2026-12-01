@@ -33,11 +33,7 @@ fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     (64, "", "project-hooks: unknown subcommand\n")
 }
 
-const PLUGIN_EVENTS: [(&str, &str); 3] = [
-    ("pre-compact", "PreCompact"),
-    ("post-compact", "PostCompact"),
-    ("compact-resume", "SessionStart:compact"),
-];
+const PLUGIN_JOBS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
 
 fn find_git_root(cwd: &Path) -> Option<PathBuf> {
     for path in cwd.ancestors() {
@@ -60,14 +56,6 @@ fn plugin_project() -> Option<PathBuf> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PluginDeclarationV3 {
-    schema_version: u64,
-    delivery: String,
-    events: Vec<String>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 struct PluginDeclarationV4 {
     schema_version: u64,
     delivery: String,
@@ -82,7 +70,7 @@ enum PluginJobs {
     Names(Vec<String>),
 }
 
-fn plugin_opted_in(project: &Path, job: &str, event: &str) -> bool {
+fn plugin_opted_in(project: &Path, job: &str) -> bool {
     const MAX_BYTES: u64 = 65_536;
 
     let harness = project.join("harness");
@@ -108,18 +96,6 @@ fn plugin_opted_in(project: &Path, job: &str, event: &str) -> bool {
         || bytes.trim_ascii_start().first() != Some(&b'{')
     {
         return false;
-    }
-    // Read schema 3 until the declaration asset written by mir-init moves to schema 4.
-    if let Ok(declaration) = serde_json::from_slice::<PluginDeclarationV3>(&bytes) {
-        return declaration.schema_version == 3
-            && declaration.delivery == "plugin"
-            // An unknown name is ignored, so a declaration written for a newer plugin still works.
-            && declaration
-                .events
-                .iter()
-                .enumerate()
-                .all(|(index, event)| !declaration.events[..index].contains(event))
-            && declaration.events.iter().any(|name| name == event);
     }
     let Ok(declaration) = serde_json::from_slice::<PluginDeclarationV4>(&bytes) else {
         return false;
@@ -176,10 +152,9 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"
-        && let Some(&(job, event)) = PLUGIN_EVENTS.iter().find(|(arg, _)| command == *arg)
+        && let Some(&job) = PLUGIN_JOBS.iter().find(|&&job| command == job)
     {
-        let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, job, event))
-        else {
+        let Some(project) = plugin_project().filter(|root| plugin_opted_in(root, job)) else {
             return ExitCode::SUCCESS;
         };
         if let Some((path, kind)) = plugin_write_path_error(&project) {
