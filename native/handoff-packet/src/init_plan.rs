@@ -493,6 +493,19 @@ fn duplicate_delivery(
                 "SessionEnd",
                 names_hook_script(hooks.get("SessionEnd"), ".claude/hooks/session-end.sh"),
             ),
+            (
+                "post-edit-check",
+                "PostToolUse",
+                names_hook_script(hooks.get("PostToolUse"), ".claude/hooks/post-edit-check.sh"),
+            ),
+            (
+                "post-edit-memory-sync",
+                "PostToolUse",
+                names_hook_script(
+                    hooks.get("PostToolUse"),
+                    ".claude/hooks/post-edit-self-ingest.sh",
+                ),
+            ),
         ] {
             if present && declaration.is_none_or(|declaration| declaration.serves(job)) {
                 attention.push(Attention {

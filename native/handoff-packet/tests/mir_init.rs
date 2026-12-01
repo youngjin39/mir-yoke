@@ -307,6 +307,8 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
             "declared: stop-failure-audit not-served\n",
             "declared: prompt-submit not-served\n",
             "declared: session-end not-served\n",
+            "declared: post-edit-check not-served\n",
+            "declared: post-edit-memory-sync not-served\n",
             "declared-unknown: unknown-z\n",
             "declared-unknown: unknown-a\n",
             "declared-unknown: unknown-b\n",
@@ -316,7 +318,8 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
             r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":["#,
             r#"{"path":"harness/project-hooks.json","state":"declared"},{"path":"harness_a.toml","state":"changed"}],"declared":{"jobs":["#,
             r#"{"job":"pre-compact","served":false},{"job":"post-compact","served":true},{"job":"compact-resume","served":false},"#,
-            r#"{"job":"stop-audit","served":false},{"job":"stop-failure-audit","served":false},{"job":"prompt-submit","served":false},{"job":"session-end","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
+            r#"{"job":"stop-audit","served":false},{"job":"stop-failure-audit","served":false},{"job":"prompt-submit","served":false},{"job":"session-end","served":false},"#,
+            r#"{"job":"post-edit-check","served":false},{"job":"post-edit-memory-sync","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
             r#""attention":[],"conversion":{"state":"converted","operations":[],"refusals":[],"notes":[]}}"#,
             "\n",
         ),
@@ -357,9 +360,11 @@ fn except_rejects_a_repeated_job() {
 }
 
 #[test]
-fn except_rejects_all_seven_jobs() {
+fn except_rejects_all_nine_jobs() {
     check_except_usage(
         &[
+            "post-edit-check",
+            "post-edit-memory-sync",
             "compact-resume",
             "pre-compact",
             "post-compact",
@@ -406,7 +411,8 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
 
     let declaration = concat!(
         r#"{"schema_version":4,"delivery":"plugin","jobs":["post-compact","stop-audit","#,
-        r#""stop-failure-audit","prompt-submit","session-end"],"except":["future-job"]}"#,
+        r#""stop-failure-audit","prompt-submit","session-end","post-edit-check","#,
+        r#""post-edit-memory-sync"],"except":["future-job"]}"#,
     );
     fs::write(&path, declaration).unwrap();
     let plain = run(&tree, &["plan", "target", "--json"]);
@@ -543,5 +549,88 @@ fn new_events_report_only_shipped_local_commands_for_served_jobs() {
             json!({"kind":"duplicate-delivery","path":".claude/settings.local.json","event":event})
         }).collect();
         assert_eq!(plan["attention"], json!(expected));
+    }
+}
+
+#[test]
+fn except_accepts_both_post_edit_jobs() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let output = run(
+        &tree,
+        &[
+            "apply",
+            "target",
+            "--except",
+            "post-edit-memory-sync",
+            "--except",
+            "post-edit-check",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let path = tree.path().join("target/harness/project-hooks.json");
+    let declaration: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        declaration["except"],
+        serde_json::json!(["post-edit-check", "post-edit-memory-sync"])
+    );
+}
+
+#[test]
+fn post_tool_use_duplicates_require_the_shipped_command_for_each_served_job() {
+    use serde_json::{Value, json};
+
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let target = tree.path().join("target");
+    for directory in ["harness", ".claude", ".codex"] {
+        fs::create_dir(target.join(directory)).unwrap();
+    }
+    let declaration = target.join("harness/project-hooks.json");
+    let settings = target.join(".claude/settings.local.json");
+    let write_commands = |path, commands: &[&str]| {
+        let hooks: Vec<_> = commands
+            .iter()
+            .map(|command| json!({"type":"command","command":command}))
+            .collect();
+        fs::write(
+            path,
+            json!({"hooks":{"PostToolUse":[{"hooks":hooks}]}}).to_string(),
+        )
+        .unwrap();
+    };
+    write_commands(
+        target.join(".codex/hooks.json"),
+        &[
+            "bash scripts/own.sh",
+            "bash .claude/hooks/post-edit-check.sh.bak",
+        ],
+    );
+    let check = "bash \"$project_root/.claude/hooks/post-edit-check.sh\"";
+    let sync = "bash .claude/hooks/post-edit-self-ingest.sh";
+    for (commands, except, count) in [
+        (&[][..], &[][..], 0),
+        (&[check][..], &["post-edit-check"][..], 0),
+        (&[sync][..], &["post-edit-memory-sync"][..], 0),
+        (&[check][..], &[][..], 1),
+        (&[sync][..], &[][..], 1),
+        (&[check, sync][..], &[][..], 2),
+    ] {
+        write_commands(settings.clone(), commands);
+        fs::write(
+            &declaration,
+            json!({"schema_version":4,"delivery":"plugin","jobs":"all","except":except})
+                .to_string(),
+        )
+        .unwrap();
+        let output = run(&tree, &["plan", "target", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let duplicate = json!({"kind":"duplicate-delivery","path":".claude/settings.local.json","event":"PostToolUse"});
+        assert_eq!(
+            plan["attention"],
+            json!(vec![duplicate; count]),
+            "{commands:?} {except:?}"
+        );
     }
 }

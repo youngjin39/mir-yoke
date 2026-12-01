@@ -104,7 +104,7 @@ comparison and digest.
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
 | `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
-| `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than seven jobs. Convert with all seven jobs served before setting exceptions. |
+| `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than nine jobs. Convert with all nine jobs served before setting exceptions. |
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
@@ -144,9 +144,11 @@ Those events correspond to `pre-compact`, `post-compact` and `compact-resume`.
 For `Stop`, `StopFailure`, `UserPromptSubmit` and `SessionEnd`, the planner looks for
 commands naming `.claude/hooks/mir-stop.sh`, `.claude/hooks/stop-failure-audit.sh`,
 `.claude/hooks/user-prompt-submit.sh` and `.claude/hooks/session-end.sh`, respectively.
+For `PostToolUse`, it looks for commands naming `.claude/hooks/post-edit-check.sh`
+for `post-edit-check` and `.claude/hooks/post-edit-self-ingest.sh` for `post-edit-memory-sync`.
 For a `central` or `declared` declaration, each registration for a served job produces
 a `duplicate-delivery` attention entry. Before opt-in without `--except`, the central declaration
-would serve all seven jobs, so each matching registration refuses opt-in conversion. Kit conversion removes
+would serve all nine jobs, so each matching registration refuses opt-in conversion. Kit conversion removes
 matching generated compact registrations from `.claude/settings.json` and `.codex/hooks.json`.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
@@ -156,15 +158,18 @@ conversion, with a `central` and with a `declared` declaration.
 Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then run
 `mir-init apply <target> --except pre-compact` to write a schema 4 plugin declaration with
 `"jobs": "all"` and `"except": ["pre-compact"]` when the declaration is absent. The project
-keeps its local `PreCompact` registration. Repeat `--except <job>` for up to six distinct jobs
+keeps its local `PreCompact` registration. Repeat `--except <job>` for up to eight distinct jobs
 chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
-`stop-failure-audit`, `prompt-submit` and `session-end`. For an existing declaration,
+`stop-failure-audit`, `prompt-submit`, `session-end`, `post-edit-check` and
+`post-edit-memory-sync`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
-conversion requires all seven jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
+conversion requires all nine jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
 
 The binary also accepts `project-hooks plugin stop-audit`, `project-hooks plugin stop-failure-audit`,
-`project-hooks plugin prompt-submit` and `project-hooks plugin session-end` when the project's
-declaration serves the job. These four forms are not registered in a hooks file yet.
+`project-hooks plugin prompt-submit`, `project-hooks plugin session-end`,
+`project-hooks plugin post-edit-check` and `project-hooks plugin post-edit-memory-sync` when the
+project's declaration serves the job. These six forms are not registered in a hooks file yet.
+The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
 
 ### A project's own values
 

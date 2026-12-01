@@ -640,3 +640,17 @@ fn kit_with_a_declaration_that_serves_all_jobs_refuses_a_local_registration_like
     );
     assert_refused(&tree, &target, &expected);
 }
+
+#[test]
+fn stock_with_central_declaration_keeps_the_remaining_operations() {
+    let (tree, target) = stock();
+    let expected = operations(&target);
+    write(&target, DECLARATION, CENTRAL);
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    let remaining: Vec<_> = expected
+        .into_iter()
+        .filter(|operation| operation["path"] != DECLARATION)
+        .collect();
+    assert_eq!(plan["conversion"]["operations"], json!(remaining));
+}

@@ -1217,3 +1217,264 @@ fn plugin_session_end_checks_write_paths() {
     fixture.link_outside("tasks/handoffs");
     fixture.assert_plugin_refused("session-end", "tasks/handoffs", "directory");
 }
+
+const EDIT_CHECK: &str = "post-edit-check";
+const EDIT_SYNC: &str = "post-edit-memory-sync";
+const CHECK_INPUT: &[u8] =
+    br#"{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"caf\u00e9.py"}}"#;
+const SYNC_INPUT: &[u8] =
+    br#"{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":"docs/entry.md"}}"#;
+
+fn check_fixture(root: &Path, content: &str) {
+    fs::create_dir_all(root.join("harness")).unwrap();
+    fs::write(root.join("caf\u{e9}.py"), content).unwrap();
+    fs::write(root.join(POLICY), "malformed policy").unwrap();
+}
+
+#[test]
+fn plugin_post_edit_check_uses_the_selected_root_and_post_tool_use_schema() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    prepare_empty_project(&fixture.elsewhere);
+    for root in [&fixture.root, &fixture.elsewhere] {
+        declare(root, ALL_JOBS);
+    }
+    check_fixture(&fixture.root, "print('one')\nprint('two')\n");
+    check_fixture(
+        &fixture.elsewhere,
+        "# sample\nprint('three')\naws_secret_access_key = 'placeholder'\n",
+    );
+    let cwd = fixture.root.join("nested");
+    fs::create_dir(&cwd).unwrap();
+    let before = snapshot(&fixture.sandbox);
+    for (explicit, selected, lines) in [
+        (None, &fixture.root, "1,2"),
+        (Some(fixture.elsewhere.as_path()), &fixture.elsewhere, "2"),
+    ] {
+        let run = |input| {
+            invoke(
+                fixture.command(&cwd, explicit).args(["plugin", EDIT_CHECK]),
+                input,
+            )
+        };
+        let direct = invoke(
+            fixture.command(&cwd, Some(selected)).arg(EDIT_CHECK),
+            CHECK_INPUT,
+        );
+        let plugin = run(CHECK_INPUT);
+        assert_eq!(plugin.status.code(), direct.status.code());
+        assert_eq!(plugin.stderr, direct.stderr);
+        let stdout = std::str::from_utf8(&plugin.stdout).unwrap();
+        let advisory = std::str::from_utf8(&direct.stdout).unwrap();
+        assert!(advisory.starts_with(&format!(
+            "[WARNING] print() detected in caf\u{e9}.py at line(s) {lines}\n"
+        )));
+        if explicit.is_some() {
+            assert_eq!(advisory.lines().count(), 2);
+        }
+        assert!(stdout.ends_with('\n'));
+        assert_eq!(stdout.lines().count(), 1);
+        let object: Value = serde_json::from_str(stdout).unwrap();
+        for key in object.as_object().unwrap().keys() {
+            assert!(
+                [
+                    "continue",
+                    "decision",
+                    "hookSpecificOutput",
+                    "reason",
+                    "stopReason",
+                    "suppressOutput",
+                    "systemMessage",
+                ]
+                .contains(&key.as_str()),
+                "unexpected key: {key}",
+            );
+        }
+        let message = advisory.strip_suffix('\n').unwrap();
+        assert_eq!(object, json!({"continue":true,"systemMessage":message}));
+        assert_eq!(
+            stdout,
+            format!(
+                "{{\"continue\": true, \"systemMessage\": {}}}\n",
+                json!(message)
+            )
+        );
+        for input in [b"!".as_slice(), b"[]", b"", SYNC_INPUT] {
+            assert_silent_success(&run(input), "check without a finding");
+        }
+    }
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[test]
+fn plugin_post_edit_check_is_gated_before_input() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    for declaration in [
+        None,
+        Some(PRE_JOB_ONLY),
+        Some(
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["post-edit-check"]}"#,
+        ),
+    ] {
+        if let Some(declaration) = declaration {
+            declare(&fixture.root, declaration);
+        }
+        check_fixture(&fixture.root, "print('one')\n");
+        let before = snapshot(&fixture.sandbox);
+        let mut command = fixture.command(&fixture.root, None);
+        command.args(["plugin", EDIT_CHECK]);
+        let output = invoke(&mut command, CHECK_INPUT);
+        assert_silent_success(&output, "check without a serving declaration");
+        let output = invoke_with_open_stdin(&mut command, EDIT_CHECK);
+        assert_silent_success(&output, "check gate with open stdin");
+        assert_eq!(snapshot(&fixture.sandbox), before);
+    }
+}
+
+#[cfg(unix)]
+fn ready_sync(root: &Path, external: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::create_dir_all(root.join(".mir")).unwrap();
+    fs::write(root.join("harness_a.toml"), "").unwrap();
+    fs::write(root.join(".mir/memory.db"), "synthetic readiness marker").unwrap();
+    let cli = external.join("mir-stub");
+    fs::write(
+        &cli,
+        "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\" >> sync-calls.txt\nprintf 'child stdout\\n'\nprintf 'child stderr\\n' >&2\n",
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(&cli)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let hash = std::str::from_utf8(&output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    fs::write(
+        root.join(".mir/bootstrap-receipt.json"),
+        json!({"cli":{"executable":cli,"sha256":hash}}).to_string(),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_post_edit_sync_calls_the_stub_once_at_the_selected_root() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let other = fixture.sandbox.join("other");
+    prepare_empty_project(&other);
+    for root in [&fixture.root, &other] {
+        declare(root, ALL_JOBS);
+        fs::write(root.join(POLICY), "malformed policy").unwrap();
+        ready_sync(root, &fixture.elsewhere);
+    }
+    let cwd = fixture.root.join("nested");
+    fs::create_dir(&cwd).unwrap();
+    for (explicit, selected) in [(None, &fixture.root), (Some(other.as_path()), &other)] {
+        let before = snapshot(&fixture.sandbox);
+        let output = invoke(
+            fixture.command(&cwd, explicit).args(["plugin", EDIT_SYNC]),
+            SYNC_INPUT,
+        );
+        assert_silent_success(&output, "ready plugin sync");
+        let marker = selected.join("sync-calls.txt");
+        assert_eq!(
+            fs::read_to_string(&marker).unwrap(),
+            format!(
+                "{}\ncontext\nsync\n--db\n{}\n",
+                selected.display(),
+                selected.join(".mir/memory.db").display(),
+            )
+        );
+        fs::remove_file(marker).unwrap();
+        assert_eq!(snapshot(&fixture.sandbox), before);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_post_edit_sync_is_gated_before_input_and_child_execution() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    ready_sync(&fixture.root, &fixture.elsewhere);
+    for declaration in [
+        None,
+        Some(PRE_JOB_ONLY),
+        Some(
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["post-edit-memory-sync"]}"#,
+        ),
+    ] {
+        if let Some(declaration) = declaration {
+            declare(&fixture.root, declaration);
+        }
+        let before = snapshot(&fixture.sandbox);
+        let mut command = fixture.command(&fixture.root, None);
+        command.args(["plugin", EDIT_SYNC]);
+        let output = invoke(&mut command, SYNC_INPUT);
+        assert_silent_success(&output, "sync without a serving declaration");
+        assert_eq!(snapshot(&fixture.sandbox), before);
+        let output = invoke_with_open_stdin(&mut command, EDIT_SYNC);
+        assert_silent_success(&output, "sync gate with open stdin");
+        assert_eq!(snapshot(&fixture.sandbox), before);
+    }
+}
+
+#[test]
+fn plugin_post_edit_jobs_are_silent_without_a_project_root() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    if fixture
+        .elsewhere
+        .ancestors()
+        .any(|path| path.join(".git").exists())
+    {
+        return;
+    }
+    let before = snapshot(&fixture.sandbox);
+    for job in [EDIT_CHECK, EDIT_SYNC] {
+        let output = invoke_with_open_stdin(
+            fixture
+                .command(&fixture.elsewhere, None)
+                .args(["plugin", job]),
+            job,
+        );
+        assert_silent_success(&output, job);
+    }
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[test]
+fn declared_plugin_post_edit_sync_is_silent_without_a_harness_configuration() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    declare(&fixture.root, ALL_JOBS);
+    let run = |plugin: bool| {
+        let mut command = fixture.command(&fixture.root, Some(&fixture.root));
+        if plugin {
+            command.arg("plugin");
+        }
+        invoke(command.arg(EDIT_SYNC), SYNC_INPUT)
+    };
+    let not_ready: &[u8] =
+        b"[mir-memory] durable edit was not indexed: bootstrap memory is not ready\n";
+
+    // No harness configuration: the project has no memory, so only the direct form reports.
+    let before = snapshot(&fixture.sandbox);
+    assert_silent_success(&run(true), "plugin sync without harness_a.toml");
+    let direct = run(false);
+    assert_eq!(direct.status.code(), Some(1), "{direct:?}");
+    assert_eq!(direct.stderr, not_ready);
+    assert_eq!(snapshot(&fixture.sandbox), before);
+
+    // A configured project whose memory is not ready is told so by both forms.
+    fs::write(fixture.root.join("harness_a.toml"), "").unwrap();
+    let before = snapshot(&fixture.sandbox);
+    for output in [run(true), run(false)] {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert_eq!(output.stderr, not_ready);
+    }
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}

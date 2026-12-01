@@ -8,7 +8,7 @@ fn exceptions_win_and_unknown_names_keep_first_occurrence_order() {
     .unwrap();
     assert_eq!(
         PLUGIN_JOBS.map(|job| declaration.serves(job)).as_slice(),
-        &[false, true, false, false, false, false, false]
+        &[false, true, false, false, false, false, false, false, false]
     );
     assert!(!declaration.serves("future-a"));
     assert_eq!(declaration.unknown, ["future-z", "future-a", "future-b"]);
@@ -67,7 +67,7 @@ fn rendered_exceptions_round_trip_and_empty_matches_central() {
 }
 
 #[test]
-fn all_serves_the_seven_jobs_in_order() {
+fn all_serves_the_nine_jobs_in_order() {
     let declaration = PluginDeclaration::parse(
         br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["stop-audit"]}"#,
     )
@@ -87,6 +87,8 @@ fn all_serves_the_seven_jobs_in_order() {
             ("stop-failure-audit", true),
             ("prompt-submit", true),
             ("session-end", true),
+            ("post-edit-check", true),
+            ("post-edit-memory-sync", true),
         ]
     );
     assert!(declaration.unknown.is_empty());

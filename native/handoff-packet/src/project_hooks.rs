@@ -253,11 +253,20 @@ fn main() -> ExitCode {
         (args.as_slice(), None)
     };
     if args.len() == 1 && args[0] == "post-edit-memory-sync" {
-        let project = std::path::PathBuf::from(
+        let plugin_delivery = plugin_project.is_some();
+        let project = plugin_project.unwrap_or_else(|| {
             env::var_os("CLAUDE_PROJECT_DIR")
                 .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+                .unwrap_or_else(|| ".".into())
+                .into()
+        });
+        // A declared project without a harness configuration has no memory to index.
+        if plugin_delivery
+            && fs::symlink_metadata(project.join("harness_a.toml"))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            return ExitCode::SUCCESS;
+        }
         let mut input = Vec::new();
         let limit = handoff_packet::post_edit_memory_sync::MAX_PAYLOAD_BYTES;
         let read = io::stdin().take(limit as u64 + 1).read_to_end(&mut input);
@@ -324,14 +333,21 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "post-edit-check" {
-        let project = std::path::PathBuf::from(
+        let plugin_delivery = plugin_project.is_some();
+        let project = plugin_project.unwrap_or_else(|| {
             env::var_os("CLAUDE_PROJECT_DIR")
                 .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+                .unwrap_or_else(|| ".".into())
+                .into()
+        });
         let mut input = Vec::new();
         let _ = io::stdin().read_to_end(&mut input);
         let stdout = post_edit_check::scan(&project, &input);
+        let stdout = if plugin_delivery && !stdout.is_empty() {
+            compact_hook_json(stdout.strip_suffix('\n').unwrap_or(&stdout))
+        } else {
+            stdout
+        };
         let _ = io::stdout().write_all(stdout.as_bytes());
         return ExitCode::SUCCESS;
     }

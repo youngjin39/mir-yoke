@@ -164,6 +164,9 @@ def test_guide_names_every_key_and_value_of_the_compact_policy_families() -> Non
 
 def test_guide_names_new_plugin_forms_and_registration_status() -> None:
     guide = GUIDE.read_text(encoding="utf-8")
-    for job in ("stop-audit", "stop-failure-audit", "prompt-submit", "session-end"):
+    for job in (
+        "stop-audit", "stop-failure-audit", "prompt-submit", "session-end",
+        "post-edit-check", "post-edit-memory-sync",
+    ):
         assert f"`project-hooks plugin {job}`" in guide
-    assert "These four forms are not registered in a hooks file yet." in guide
+    assert "These six forms are not registered in a hooks file yet." in guide
