@@ -146,7 +146,8 @@ def read(relative):
                 "env-read-gate.sh",
                 "0.13.22 source",
                 "pre-tool-use.sh",
-                "No target adapter, environment configuration, state directory, state file or other write is used.",
+                "No target adapter, environment configuration, state directory, state file or "
+                "other write is used.",
             ),
         ),
         (

@@ -9359,7 +9359,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_remaining.py",
-      "sha256": "ac7705fad41e8da2afe2df09dbf610f256c1464ab94b9bac43fc7001a69f8fc7"
+      "sha256": "c17855f2e2109740e23010db44b7ff2bd73b8a5e313d975c5d80fe4af4245a88"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9917,7 +9917,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_plugin_skill_packages.py",
-      "sha256": "f71dc8d9ee76f04d1901361b3aa7b788e54ba22cf9e5d74317cf340e5ace19ed"
+      "sha256": "79b4d3e726c8c4327409dfa2e70750bd667a704cc182b2fa209709c248585a34"
     },
     {
       "classification": "template-maintainer-tool",

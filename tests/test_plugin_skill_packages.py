@@ -339,14 +339,15 @@ def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:
     marketplace = _json(ROOT / ".claude-plugin/marketplace.json")
     entry = next(item for item in marketplace["plugins"] if item["name"] == claude["name"])
     assert claude["description"] == codex["description"]
-    for description in (claude["description"], codex["interface"]["longDescription"], entry["description"]):
+    interface = codex["interface"]
+    for description in (claude["description"], interface["longDescription"], entry["description"]):
         assert "four common" in description
         assert "three opt-in compact" in description
         assert "silent without a valid" in description
         assert "harness/project-hooks.json" in description
         assert "handoff file and local log" in description
-    assert "opt-in compact" in codex["interface"]["shortDescription"]
+    assert "opt-in compact" in interface["shortDescription"]
     assert "Portable, read-only session continuity guidance" not in claude["description"]
-    assert "Shared read-only session continuity context" not in codex["interface"]["shortDescription"]
-    assert "target-independent lifecycle continuity context" not in codex["interface"]["longDescription"]
+    assert "Shared read-only session continuity context" not in interface["shortDescription"]
+    assert "target-independent lifecycle continuity context" not in interface["longDescription"]
     assert "Read-only session continuity hook and guidance" not in entry["description"]
