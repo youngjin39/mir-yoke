@@ -1,4 +1,4 @@
-//! Yoke's own audit-only Stop/StopFailure paths. Callers remain on the shell hooks.
+//! Direct and declared-plugin Stop/StopFailure audit paths.
 //! CPython exception strings are retired: invalid JSON records `invalid JSON`;
 //! without a policy, non-object JSON creates the sessions directory without a log.
 //! Review is an opt-in, separate `mir-stop-review-adapter` executable (override with
@@ -391,19 +391,29 @@ fn policy_directory(project: &Path, directory: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn audit(project: &Path, raw: &str, failure: bool, policy: Option<&StopPolicy>) -> io::Result<()> {
+fn audit(
+    project: &Path,
+    raw: &str,
+    failure: bool,
+    policy: Option<&StopPolicy>,
+    plugin_delivery: bool,
+) -> io::Result<()> {
     let defaults = StopPolicy::default();
-    let sessions = match policy {
-        // The key moves Stop records only; StopFailure records stay in the default directory.
-        Some(_) if failure => policy_directory(project, DEFAULT_DIRECTORY)?,
-        Some(policy) => policy_directory(project, &policy.stop_directory)?,
-        None => {
-            let sessions = project.join(DEFAULT_DIRECTORY);
-            fs::create_dir_all(&sessions).map_err(|error| directory_error(error, &sessions))?;
-            sessions
-        }
-    };
+    let guarded = plugin_delivery || policy.is_some();
     let policy = policy.unwrap_or(&defaults);
+    let sessions = if guarded {
+        // The key moves Stop records only; StopFailure records stay in the default directory.
+        let directory = if failure {
+            DEFAULT_DIRECTORY
+        } else {
+            &policy.stop_directory
+        };
+        policy_directory(project, directory)?
+    } else {
+        let sessions = project.join(DEFAULT_DIRECTORY);
+        fs::create_dir_all(&sessions).map_err(|error| directory_error(error, &sessions))?;
+        sessions
+    };
     let event = match Json::parse(if raw.trim().is_empty() { "{}" } else { raw }) {
         Ok(object @ Json::Object(_)) => Ok(object),
         Ok(_) if policy.record_non_object => Err("not a JSON object"),
@@ -577,16 +587,23 @@ fn review_hash(input: &[u8]) -> String {
 
 pub fn run(
     failure: bool,
+    plugin_project: Option<&Path>,
     read_policy: impl FnOnce(&Path) -> Result<Option<Vec<u8>>, &'static str>,
 ) {
     let mut raw = String::new();
     let _ = io::stdin().read_to_string(&mut raw);
     // Bash command substitution removes trailing line feeds before both consumers.
     let raw = raw.trim_end_matches('\n');
-    let project = env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| ".".into());
-    let project = Path::new(&project);
+    let direct_project;
+    let project = match plugin_project {
+        Some(project) => project,
+        None => {
+            direct_project = env::var_os("CLAUDE_PROJECT_DIR")
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| ".".into());
+            Path::new(&direct_project)
+        }
+    };
     let family = match read_policy(project) {
         Ok(bytes) => read_family(
             bytes.as_deref(),
@@ -605,7 +622,13 @@ pub fn run(
             return;
         }
     };
-    if let Err(error) = audit(project, raw, failure, policy.as_ref()) {
+    if let Err(error) = audit(
+        project,
+        raw,
+        failure,
+        policy.as_ref(),
+        plugin_project.is_some(),
+    ) {
         // Directory-creation failures stay non-blocking: one line, no CPython traceback.
         if failure {
             eprintln!("[mir stop-failure-audit] cannot create dir: {error}");
@@ -613,7 +636,8 @@ pub fn run(
             eprintln!("mir-stop: warning: could not create audit directory: {error}");
         }
     }
-    if !failure
+    if plugin_project.is_none()
+        && !failure
         && policy.is_none_or(|policy| policy.review_from_env)
         && env::var_os("MIR_REVIEW_GATE").is_some_and(|v| v == "1")
         && let Some((ts, _)) = timestamp()

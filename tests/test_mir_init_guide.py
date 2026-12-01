@@ -27,8 +27,10 @@ SAMPLE = (
 def _planner_values() -> set[str]:
     source = (NATIVE / "init_plan.rs").read_text(encoding="utf-8")
     values = set(VALUE.findall(source))
-    # Keys read from marker files and the bare Git entry name are not printed values.
-    return values - {"mode", "cli", "source", "provider", "commit", "revision", ".git"}
+    # Input keys and the bare Git entry name are not printed values.
+    return values - {
+        "mode", "cli", "source", "provider", "commit", "revision", ".git", "command", "hooks",
+    }
 
 
 def test_guide_names_every_planner_value() -> None:
@@ -132,7 +134,6 @@ def test_guide_names_every_key_and_value_of_the_stop_policy_family() -> None:
     for value in re.findall(r'Some\("([a-z_0-9]+)"\) =>', source):
         assert f"`{value}`" in section, value
     assert "`tasks/sessions`" in section
-    assert "does not deliver these two jobs yet" in section
 
 
 def test_guide_names_the_commands_of_the_prompt_policy_family() -> None:
@@ -159,3 +160,10 @@ def test_guide_names_every_key_and_value_of_the_compact_policy_families() -> Non
             assert f"| `{key}` |" in table, key
         for value in re.findall(r'Some\("([a-z_]+)"\) =>', source):
             assert f"`{value}`" in table, value
+
+
+def test_guide_names_new_plugin_forms_and_registration_status() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+    for job in ("stop-audit", "stop-failure-audit", "prompt-submit", "session-end"):
+        assert f"`project-hooks plugin {job}`" in guide
+    assert "These four forms are not registered in a hooks file yet." in guide

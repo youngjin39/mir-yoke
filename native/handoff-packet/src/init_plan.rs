@@ -407,6 +407,27 @@ fn managed_state(path: &str, resolved: &Path, digests: &[&str]) -> Option<&'stat
     }
 }
 
+fn names_hook_script(groups: Option<&Value>, script: &str) -> bool {
+    groups
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|hook| hook.get("command").and_then(Value::as_str))
+        .any(|command| {
+            // Both renderers quote paths, and Codex prefixes them with its Git root variable.
+            command
+                .split(|c: char| c.is_whitespace() || "'\";|&()<>".contains(c))
+                .any(|word| {
+                    word == script
+                        || word
+                            .strip_suffix(script)
+                            .is_some_and(|prefix| prefix.ends_with('/'))
+                })
+        })
+}
+
 fn duplicate_delivery(
     root: &Path,
     paths: &[&'static str],
@@ -446,6 +467,32 @@ fn duplicate_delivery(
                 hooks.contains_key("PostCompact"),
             ),
             ("compact-resume", "SessionStart", compact_start),
+            (
+                "stop-audit",
+                "Stop",
+                names_hook_script(hooks.get("Stop"), ".claude/hooks/mir-stop.sh"),
+            ),
+            (
+                "stop-failure-audit",
+                "StopFailure",
+                names_hook_script(
+                    hooks.get("StopFailure"),
+                    ".claude/hooks/stop-failure-audit.sh",
+                ),
+            ),
+            (
+                "prompt-submit",
+                "UserPromptSubmit",
+                names_hook_script(
+                    hooks.get("UserPromptSubmit"),
+                    ".claude/hooks/user-prompt-submit.sh",
+                ),
+            ),
+            (
+                "session-end",
+                "SessionEnd",
+                names_hook_script(hooks.get("SessionEnd"), ".claude/hooks/session-end.sh"),
+            ),
         ] {
             if present && declaration.is_none_or(|declaration| declaration.serves(job)) {
                 attention.push(Attention {

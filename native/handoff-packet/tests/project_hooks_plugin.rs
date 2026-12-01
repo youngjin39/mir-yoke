@@ -918,3 +918,302 @@ fn schema_four_declines_invalid_except_lists() {
         r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact","pre-compact"]}"#,
     ]);
 }
+
+const NEW_JOBS: [&str; 4] = [
+    "stop-audit",
+    "stop-failure-audit",
+    "prompt-submit",
+    "session-end",
+];
+const POLICY: &str = "harness/project-policy.json";
+
+#[test]
+fn new_plugin_jobs_are_silent_without_a_serving_declaration() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    for declaration in [
+        None,
+        Some(r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact"],"except":[]}"#),
+        Some(
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["stop-audit","stop-failure-audit","prompt-submit","session-end"]}"#,
+        ),
+    ] {
+        if let Some(declaration) = declaration {
+            declare(&fixture.root, declaration);
+        }
+        for job in NEW_JOBS {
+            fixture.assert_noop(job, &fixture.root, None, job);
+        }
+    }
+}
+
+#[test]
+fn new_plugin_jobs_take_policy_and_writes_from_the_git_root() {
+    let fixture = Fixture::new();
+    let nested = fixture.root.join("nested");
+    fs::create_dir(&nested).unwrap();
+    declare(&fixture.root, ALL_JOBS);
+    fs::write(
+        fixture.root.join(POLICY),
+        json!({
+            "schema_version": 1,
+            "stop_audit": {"stop_directory": "audit/nested", "non_object": "record"},
+            "prompt_submit": {"command": "uv run mir"},
+            "session_end": {"handoff": "preserve"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let stop = invoke(
+        fixture
+            .command(&nested, None)
+            .args(["plugin", "stop-audit"]),
+        b"{}",
+    );
+    assert_silent_success(&stop, "stop-audit");
+    let dir = fixture.root.join("audit/nested");
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+
+    let failure = invoke(
+        fixture
+            .command(&nested, None)
+            .args(["plugin", "stop-failure-audit"]),
+        b"[]",
+    );
+    assert_silent_success(&failure, "stop-failure-audit");
+    let mut records = fs::read_dir(fixture.root.join("tasks/sessions")).unwrap();
+    let record: Value =
+        serde_json::from_slice(&fs::read(records.next().unwrap().unwrap().path()).unwrap())
+            .unwrap();
+    assert_eq!(record["hook"], "StopFailure");
+    assert_eq!(record["parse_error"], "not a JSON object");
+    assert!(records.next().is_none());
+
+    let before = snapshot(&fixture.sandbox);
+    let prompt = invoke(
+        fixture
+            .command(&nested, None)
+            .args(["plugin", "prompt-submit"]),
+        PROMPT_INPUT,
+    );
+    assert_eq!(prompt.status.code(), Some(0), "{prompt:?}");
+    assert!(prompt.stderr.is_empty(), "{prompt:?}");
+    assert_eq!(
+        prompt_advisory(&prompt.stdout),
+        format!("[context-pull] Candidate retrieval: uv run mir context pull \"{PROMPT_TERMS}\"")
+    );
+    assert_eq!(snapshot(&fixture.sandbox), before);
+
+    let handoff = fixture.root.join(HANDOFF);
+    let before = fs::read(&handoff).unwrap();
+    let end = invoke(
+        fixture
+            .command(&nested, None)
+            .args(["plugin", "session-end"]),
+        br#"{"hook_event_name":"SessionEnd"}"#,
+    );
+    assert_eq!(end.status.code(), Some(0), "{end:?}");
+    assert!(end.stderr.is_empty(), "{end:?}");
+    assert_eq!(
+        String::from_utf8(end.stdout).unwrap(),
+        format!(
+            "[PreCompact] Canonical handoff preserved: {path}\n[SessionEnd] Closeout state: {path}\n",
+            path = handoff.display(),
+        )
+    );
+    assert_eq!(fs::read(handoff).unwrap(), before);
+    assert!(fixture.root.join(TELEMETRY).is_file());
+    assert_eq!(fs::read_dir(nested).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_stop_jobs_refuse_linked_record_directories_without_a_policy() {
+    for (job, prefix) in [
+        (
+            "stop-audit",
+            "mir-stop: warning: could not create audit directory: ",
+        ),
+        (
+            "stop-failure-audit",
+            "[mir stop-failure-audit] cannot create dir: ",
+        ),
+    ] {
+        for component in ["tasks", "tasks/sessions"] {
+            let fixture = Fixture::with_project(prepare_empty_project);
+            declare(&fixture.root, ALL_JOBS);
+            fs::create_dir_all(fixture.root.join(component).parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&fixture.elsewhere, fixture.root.join(component)).unwrap();
+            let before = snapshot(&fixture.sandbox);
+            let output = invoke(
+                fixture.command(&fixture.root, None).args(["plugin", job]),
+                b"{}",
+            );
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            let warning = String::from_utf8(output.stderr).unwrap();
+            assert!(warning.starts_with(prefix), "{warning}");
+            assert_eq!(warning.lines().count(), 1, "{warning}");
+            assert_eq!(snapshot(&fixture.sandbox), before, "{job}: {component}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_stop_jobs_never_start_the_review_adapter() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for policy in [
+        None,
+        Some(r#"{"schema_version":1,"stop_audit":{"review":"environment"}}"#),
+        Some(r#"{"schema_version":1,"stop_audit":{"review":"off"}}"#),
+    ] {
+        for job in ["stop-audit", "stop-failure-audit"] {
+            let fixture = Fixture::with_project(prepare_empty_project);
+            let root = &fixture.root;
+            declare(root, ALL_JOBS);
+            if let Some(policy) = policy {
+                fs::write(root.join(POLICY), policy).unwrap();
+            }
+            let adapter = fixture.elsewhere.join("adapter");
+            fs::write(
+                &adapter,
+                "#!/bin/sh\n: > review-started\nprintf '%s\\n' started\n",
+            )
+            .unwrap();
+            fs::set_permissions(&adapter, fs::Permissions::from_mode(0o700)).unwrap();
+            let output = invoke(
+                fixture
+                    .command(root, None)
+                    .args(["plugin", job])
+                    .env("MIR_REVIEW_GATE", "1")
+                    .env("MIR_STOP_REVIEW_ADAPTER", adapter),
+                b"{}",
+            );
+            assert!(!root.join("review-started").exists(), "{job}: {policy:?}");
+            assert_silent_success(&output, job);
+            assert_eq!(
+                fs::read_dir(root.join("tasks/sessions")).unwrap().count(),
+                1
+            );
+        }
+    }
+}
+
+const PROMPT_INPUT: &[u8] =
+    br#"{"prompt":"Review the caf\u00e9 migration ledger before the release window closes"}"#;
+const PROMPT_TERMS: &str = "review caf\u{e9} migration ledger before release";
+
+fn prompt_object(stdout: &[u8]) -> Value {
+    let stdout = std::str::from_utf8(stdout).unwrap();
+    assert!(stdout.ends_with('\n'), "{stdout:?}");
+    assert_eq!(stdout.lines().count(), 1, "{stdout:?}");
+    let value: Value = serde_json::from_str(stdout).unwrap();
+    for key in value.as_object().unwrap().keys() {
+        assert!(
+            [
+                "continue",
+                "decision",
+                "hookSpecificOutput",
+                "reason",
+                "stopReason",
+                "suppressOutput",
+                "systemMessage",
+            ]
+            .contains(&key.as_str()),
+            "unexpected key: {key}"
+        );
+    }
+    value
+}
+
+fn prompt_advisory(stdout: &[u8]) -> String {
+    let output = &prompt_object(stdout)["hookSpecificOutput"];
+    assert_eq!(output.as_object().unwrap().len(), 2);
+    assert_eq!(output["hookEventName"], "UserPromptSubmit");
+    output["additionalContext"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn plugin_prompt_stdout_uses_only_the_user_prompt_submit_schema() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let root = &fixture.root;
+    declare(root, ALL_JOBS);
+    let before = snapshot(&fixture.sandbox);
+    let run = |input| {
+        invoke(
+            fixture
+                .command(root, None)
+                .args(["plugin", "prompt-submit"]),
+            input,
+        )
+    };
+    let advisory = run(PROMPT_INPUT);
+    assert_eq!(advisory.status.code(), Some(0), "{advisory:?}");
+    assert!(advisory.stderr.is_empty(), "{advisory:?}");
+    let context = prompt_advisory(&advisory.stdout);
+    assert_eq!(
+        context,
+        format!(
+            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
+        )
+    );
+    assert_eq!(
+        String::from_utf8(advisory.stdout).unwrap(),
+        format!(
+            "{{\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {}}}}}\n",
+            Value::String(context),
+        )
+    );
+    assert_silent_success(&run(br#"{"prompt":"short"}"#), "short prompt");
+    let invalid = run(b"!");
+    let direct = invoke(fixture.command(root, Some(root)).arg("prompt-submit"), b"!");
+    assert_eq!(invalid.status.code(), direct.status.code());
+    assert!(invalid.stdout.is_empty());
+    assert!(!invalid.stderr.is_empty());
+    assert_eq!(invalid.stderr, direct.stderr);
+    assert_eq!(snapshot(&fixture.sandbox), before);
+
+    fs::write(
+        root.join(POLICY),
+        r#"{"schema_version":1,"prompt_submit":{"command":"wrong"}}"#,
+    )
+    .unwrap();
+    let invalid = run(PROMPT_INPUT);
+    let direct = invoke(
+        fixture.command(root, Some(root)).arg("prompt-submit"),
+        PROMPT_INPUT,
+    );
+    assert_eq!(invalid.status.code(), Some(0), "{invalid:?}");
+    assert_eq!(invalid.stderr, direct.stderr);
+    assert_eq!(invalid.stdout, direct.stdout);
+    assert_eq!(prompt_object(&invalid.stdout)["continue"], true);
+}
+
+#[test]
+fn plugin_stop_and_session_end_keep_the_direct_invalid_policy_output() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let root = &fixture.root;
+    declare(root, ALL_JOBS);
+    fs::write(root.join(POLICY), r#"{"schema_version":2}"#).unwrap();
+    let before = snapshot(&fixture.sandbox);
+    for job in ["stop-audit", "stop-failure-audit", "session-end"] {
+        let direct = invoke(fixture.command(root, Some(root)).arg(job), b"{}");
+        let plugin = invoke(fixture.command(root, None).args(["plugin", job]), b"{}");
+        assert_eq!(plugin.status.code(), Some(0), "{plugin:?}");
+        assert!(!plugin.stdout.is_empty(), "{plugin:?}");
+        assert_eq!(plugin.stdout, direct.stdout, "{job}");
+        assert_eq!(plugin.stderr, direct.stderr, "{job}");
+    }
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_session_end_checks_write_paths() {
+    let fixture = Fixture::new();
+    declare(&fixture.root, ALL_JOBS);
+    fixture.link_outside("tasks/handoffs");
+    fixture.assert_plugin_refused("session-end", "tasks/handoffs", "directory");
+}

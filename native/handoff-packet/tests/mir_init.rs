@@ -303,6 +303,10 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
             "declared: pre-compact not-served\n",
             "declared: post-compact served\n",
             "declared: compact-resume not-served\n",
+            "declared: stop-audit not-served\n",
+            "declared: stop-failure-audit not-served\n",
+            "declared: prompt-submit not-served\n",
+            "declared: session-end not-served\n",
             "declared-unknown: unknown-z\n",
             "declared-unknown: unknown-a\n",
             "declared-unknown: unknown-b\n",
@@ -311,7 +315,8 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
         concat!(
             r#"{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"root","route":"restructure","channels":[],"managed":["#,
             r#"{"path":"harness/project-hooks.json","state":"declared"},{"path":"harness_a.toml","state":"changed"}],"declared":{"jobs":["#,
-            r#"{"job":"pre-compact","served":false},{"job":"post-compact","served":true},{"job":"compact-resume","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
+            r#"{"job":"pre-compact","served":false},{"job":"post-compact","served":true},{"job":"compact-resume","served":false},"#,
+            r#"{"job":"stop-audit","served":false},{"job":"stop-failure-audit","served":false},{"job":"prompt-submit","served":false},{"job":"session-end","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
             r#""attention":[],"conversion":{"state":"converted","operations":[],"refusals":[],"notes":[]}}"#,
             "\n",
         ),
@@ -352,10 +357,18 @@ fn except_rejects_a_repeated_job() {
 }
 
 #[test]
-fn except_rejects_all_three_jobs() {
+fn except_rejects_all_seven_jobs() {
     check_except_usage(
-        &["compact-resume", "pre-compact", "post-compact"],
-        "cannot except all three jobs",
+        &[
+            "compact-resume",
+            "pre-compact",
+            "post-compact",
+            "stop-audit",
+            "stop-failure-audit",
+            "prompt-submit",
+            "session-end",
+        ],
+        "cannot except all jobs",
     );
 }
 
@@ -391,7 +404,10 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
         "{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"compact-resume\"]}\n",
     );
 
-    let declaration = r#"{"schema_version":4,"delivery":"plugin","jobs":["post-compact"],"except":["future-job"]}"#;
+    let declaration = concat!(
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["post-compact","stop-audit","#,
+        r#""stop-failure-audit","prompt-submit","session-end"],"except":["future-job"]}"#,
+    );
     fs::write(&path, declaration).unwrap();
     let plain = run(&tree, &["plan", "target", "--json"]);
     let excepted = run(
@@ -427,4 +443,105 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
         "",
     );
     assert_eq!(fs::read_to_string(path).unwrap(), declaration);
+}
+
+#[test]
+fn except_accepts_the_four_new_jobs() {
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let output = run(
+        &tree,
+        &[
+            "apply",
+            "target",
+            "--except",
+            "session-end",
+            "--except",
+            "prompt-submit",
+            "--except",
+            "stop-failure-audit",
+            "--except",
+            "stop-audit",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let path = tree.path().join("target/harness/project-hooks.json");
+    let declaration: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        declaration["except"],
+        serde_json::json!([
+            "stop-audit",
+            "stop-failure-audit",
+            "prompt-submit",
+            "session-end"
+        ])
+    );
+}
+
+#[test]
+fn new_events_report_only_shipped_local_commands_for_served_jobs() {
+    use serde_json::{Value, json};
+
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let target = tree.path().join("target");
+    for directory in ["harness", ".claude", ".codex"] {
+        fs::create_dir(target.join(directory)).unwrap();
+    }
+    let declaration = target.join("harness/project-hooks.json");
+    fs::write(
+        &declaration,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["stop-audit"]}"#,
+    )
+    .unwrap();
+    let mut hooks = serde_json::Map::new();
+    for (event, script) in [
+        ("Stop", "mir-stop.sh"),
+        ("StopFailure", "stop-failure-audit.sh"),
+        ("UserPromptSubmit", "user-prompt-submit.sh"),
+        ("SessionEnd", "session-end.sh"),
+    ] {
+        hooks.insert(event.to_owned(), json!([{"hooks": [
+            {"type":"command", "command":format!("bash \"$project_root/.claude/hooks/{script}\"")},
+            {"type":"command", "command":"bash scripts/extra.sh"}
+        ]}]));
+    }
+    fs::write(
+        target.join(".claude/settings.local.json"),
+        json!({"hooks":hooks}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        target.join(".codex/hooks.json"),
+        json!({"hooks":{"Stop":[{"hooks":[
+            {"type":"command","command":"bash scripts/extra.sh"},
+            {"type":"command","command":"bash .claude/hooks/mir-stop.sh.backup"}
+        ]}]}})
+        .to_string(),
+    )
+    .unwrap();
+    for (except, events) in [
+        (true, &["StopFailure", "UserPromptSubmit", "SessionEnd"][..]),
+        (
+            false,
+            &["Stop", "StopFailure", "UserPromptSubmit", "SessionEnd"][..],
+        ),
+    ] {
+        if !except {
+            fs::write(
+                &declaration,
+                include_bytes!(
+                    "../../../recipes/project-agent-kit/central/harness/project-hooks.json"
+                ),
+            )
+            .unwrap();
+        }
+        let output = run(&tree, &["plan", "target", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let expected: Vec<_> = events.iter().map(|event| {
+            json!({"kind":"duplicate-delivery","path":".claude/settings.local.json","event":event})
+        }).collect();
+        assert_eq!(plan["attention"], json!(expected));
+    }
 }

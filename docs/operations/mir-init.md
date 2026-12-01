@@ -104,7 +104,7 @@ comparison and digest.
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
 | `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
-| `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than three jobs. Convert with all three jobs served before setting exceptions. |
+| `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than seven jobs. Convert with all seven jobs served before setting exceptions. |
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
@@ -141,10 +141,13 @@ contains `mir-project-hooks-plugin-v1`. The planner checks the `hooks` object in
 `.claude/settings.json`, `.claude/settings.local.json` and `.codex/hooks.json` for
 `PreCompact`, `PostCompact` and `SessionStart` with a matcher containing `compact`.
 Those events correspond to `pre-compact`, `post-compact` and `compact-resume`.
+For `Stop`, `StopFailure`, `UserPromptSubmit` and `SessionEnd`, the planner looks for
+commands naming `.claude/hooks/mir-stop.sh`, `.claude/hooks/stop-failure-audit.sh`,
+`.claude/hooks/user-prompt-submit.sh` and `.claude/hooks/session-end.sh`, respectively.
 For a `central` or `declared` declaration, each registration for a served job produces
 a `duplicate-delivery` attention entry. Before opt-in without `--except`, the central declaration
-would serve all three jobs, so each matching registration refuses conversion. Kit conversion removes
-matching generated registrations from `.claude/settings.json` and `.codex/hooks.json`.
+would serve all seven jobs, so each matching registration refuses opt-in conversion. Kit conversion removes
+matching generated compact registrations from `.claude/settings.json` and `.codex/hooks.json`.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
 
@@ -153,10 +156,15 @@ conversion, with a `central` and with a `declared` declaration.
 Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then run
 `mir-init apply <target> --except pre-compact` to write a schema 4 plugin declaration with
 `"jobs": "all"` and `"except": ["pre-compact"]` when the declaration is absent. The project
-keeps its local `PreCompact` registration. Repeat `--except <job>` for two distinct jobs
-chosen from `pre-compact`, `post-compact` and `compact-resume`. For an existing declaration,
+keeps its local `PreCompact` registration. Repeat `--except <job>` for up to six distinct jobs
+chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
+`stop-failure-audit`, `prompt-submit` and `session-end`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
-conversion requires all three jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
+conversion requires all seven jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
+
+The binary also accepts `project-hooks plugin stop-audit`, `project-hooks plugin stop-failure-audit`,
+`project-hooks plugin prompt-submit` and `project-hooks plugin session-end` when the project's
+declaration serves the job. These four forms are not registered in a hooks file yet.
 
 ### A project's own values
 
@@ -178,8 +186,7 @@ default behavior byte for byte, and a key that is absent keeps its default.
   It declines visibly instead of running with defaults that would undo a restriction.
 
 Family `stop_audit` is read by `project-hooks stop-audit` and `project-hooks
-stop-failure-audit`. The plugin does not deliver these two jobs yet, so today the file
-matters only to a project that calls these subcommands itself.
+stop-failure-audit`, including their plugin forms.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
@@ -195,8 +202,7 @@ matters only to a project that calls these subcommands itself.
 When the audit directory cannot be created, both jobs print one warning line on stderr with
 the OS error and the path, exit 0 and write no record.
 
-Family `prompt_submit` is read by `project-hooks prompt-submit`, under the same limit: neither
-the plugin nor the shipped `UserPromptSubmit` hook calls this subcommand yet.
+Family `prompt_submit` is read by `project-hooks prompt-submit`, including its plugin form.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
@@ -210,7 +216,7 @@ including their plugin forms.
 | `handoff` | `refresh`, `preserve` | `refresh` | In `pre_compact`, `preserve` never creates or changes the canonical handoff: the status line says `preserved` for a file and `absent` when there is none. PostCompact accepts curated text without snapshot markers and checks for markers in the recovery file when configured. |
 | `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. A link or a path that conflicts with the hook invocation log causes a recovery write error. |
 
-Family `session_end` is read by `project-hooks session-end`.
+Family `session_end` is read by `project-hooks session-end`, including its plugin form.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|

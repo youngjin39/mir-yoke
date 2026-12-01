@@ -3,7 +3,15 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-pub const PLUGIN_JOBS: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
+pub const PLUGIN_JOBS: [&str; 7] = [
+    "pre-compact",
+    "post-compact",
+    "compact-resume",
+    "stop-audit",
+    "stop-failure-audit",
+    "prompt-submit",
+    "session-end",
+];
 pub const MAX_DECLARATION_BYTES: usize = 65_536;
 
 #[derive(Deserialize)]

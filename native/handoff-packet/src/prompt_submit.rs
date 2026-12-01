@@ -32,6 +32,7 @@ fn command(fields: Map<String, Value>) -> Result<&'static str, &'static str> {
 pub fn run(
     mut input: impl Read,
     policy: Result<Option<Vec<u8>>, &'static str>,
+    plugin_delivery: bool,
 ) -> (String, &'static str) {
     let family = match policy {
         Ok(bytes) => read_family(bytes.as_deref(), "prompt_submit", &["command"], command),
@@ -92,14 +93,19 @@ pub fn run(
         .take(6)
         .collect();
     if terms.is_empty() {
-        (String::new(), "")
-    } else {
-        (
-            format!(
-                "[context-pull] Candidate retrieval: {command} context pull \"{}\"\n",
-                terms.join(" ")
-            ),
-            "",
-        )
+        return (String::new(), "");
     }
+    let mut advisory = format!(
+        "[context-pull] Candidate retrieval: {command} context pull \"{}\"",
+        terms.join(" ")
+    );
+    if plugin_delivery {
+        advisory = format!(
+            "{{\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {}}}}}\n",
+            Value::String(advisory),
+        );
+    } else {
+        advisory.push('\n');
+    }
+    (advisory, "")
 }

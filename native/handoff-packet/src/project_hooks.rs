@@ -174,7 +174,7 @@ fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
     let policy = match policy {
         Ok(policy) => policy,
         Err(message) => {
-            let stdout = if plugin_delivery || job == "post-compact" {
+            let stdout = if (plugin_delivery && !session_end) || job == "post-compact" {
                 compact_hook_json(&message)
             } else {
                 format!("[PreCompact] ERROR: {message}\n")
@@ -297,17 +297,23 @@ fn main() -> ExitCode {
         };
     }
     if args.len() == 1 && (args[0] == "stop-audit" || args[0] == "stop-failure-audit") {
-        stop_audit::run(args[0] == "stop-failure-audit", |project| {
-            read_harness_object(project, stop_audit::POLICY_FILE)
-        });
+        stop_audit::run(
+            args[0] == "stop-failure-audit",
+            plugin_project.as_deref(),
+            |project| read_harness_object(project, stop_audit::POLICY_FILE),
+        );
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "prompt-submit" {
-        let project = env::var_os("CLAUDE_PROJECT_DIR")
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| ".".into());
-        let policy = read_harness_object(Path::new(&project), stop_audit::POLICY_FILE);
-        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy);
+        let plugin_delivery = plugin_project.is_some();
+        let project = plugin_project.unwrap_or_else(|| {
+            env::var_os("CLAUDE_PROJECT_DIR")
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| ".".into())
+                .into()
+        });
+        let policy = read_harness_object(&project, stop_audit::POLICY_FILE);
+        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy, plugin_delivery);
         if io::stdout()
             .write_all(stdout.as_bytes())
             .and_then(|()| io::stderr().write_all(stderr.as_bytes()))

@@ -7,8 +7,8 @@ fn exceptions_win_and_unknown_names_keep_first_occurrence_order() {
     )
     .unwrap();
     assert_eq!(
-        PLUGIN_JOBS.map(|job| declaration.serves(job)),
-        [false, true, false]
+        PLUGIN_JOBS.map(|job| declaration.serves(job)).as_slice(),
+        &[false, true, false, false, false, false, false]
     );
     assert!(!declaration.serves("future-a"));
     assert_eq!(declaration.unknown, ["future-z", "future-a", "future-b"]);
@@ -64,4 +64,30 @@ fn rendered_exceptions_round_trip_and_empty_matches_central() {
             PLUGIN_JOBS.map(|job| !except.contains(&job)),
         );
     }
+}
+
+#[test]
+fn all_serves_the_seven_jobs_in_order() {
+    let declaration = PluginDeclaration::parse(
+        br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["stop-audit"]}"#,
+    )
+    .unwrap();
+    let jobs: Vec<_> = declaration
+        .jobs
+        .iter()
+        .map(|entry| (entry.job, entry.served))
+        .collect();
+    assert_eq!(
+        jobs,
+        [
+            ("pre-compact", true),
+            ("post-compact", true),
+            ("compact-resume", true),
+            ("stop-audit", false),
+            ("stop-failure-audit", true),
+            ("prompt-submit", true),
+            ("session-end", true),
+        ]
+    );
+    assert!(declaration.unknown.is_empty());
 }

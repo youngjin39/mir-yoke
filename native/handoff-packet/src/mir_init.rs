@@ -70,7 +70,7 @@ fn run() -> io::Result<ExitCode> {
                 }
                 except.push(name);
                 if except.len() == PLUGIN_JOBS.len() {
-                    return except_usage_error("cannot except all three jobs");
+                    return except_usage_error("cannot except all jobs");
                 }
             }
             Some("--json") if !applying && !json => json = true,
