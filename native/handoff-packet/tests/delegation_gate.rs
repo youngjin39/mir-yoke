@@ -575,7 +575,166 @@ fn decision_fixtures() {
     let cases: Vec<Value> =
         serde_json::from_str(include_str!("fixtures/delegation-gate.json")).unwrap();
     assert_eq!(cases.len(), 66);
-    for case in &cases {
+    check_decision_fixtures(&cases);
+}
+
+const ADR_85_DENIAL: &str = "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n";
+const MODES: [&str; 7] = [
+    "force_codex",
+    "force_claude",
+    "select",
+    "per_project",
+    "unrestricted",
+    "user_command_priority",
+    "obey_user",
+];
+
+#[test]
+fn adr_85_launcher_denial_without_valid_policy() {
+    check_decision_fixtures(&[
+        json!({
+            "name": "ADR-85 missing policy", "code": 2, "launcher_denial": true,
+            "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+        }),
+        json!({
+            "name": "ADR-85 malformed policy", "code": 2, "launcher_denial": true,
+            "raw_policy": r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}{"#,
+            "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+        }),
+    ]);
+}
+
+#[test]
+fn adr_85_launcher_denial_in_every_mode_with_or_without_escape() {
+    for mode in MODES {
+        for escape in ["0", "1"] {
+            check_decision_fixtures(&[json!({
+                "name": format!("ADR-85 absent permission, {mode}, escape={escape}"),
+                "mode": mode, "r3": escape, "code": 2, "launcher_denial": true,
+                "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+            })]);
+        }
+    }
+}
+
+#[test]
+fn adr_85_launcher_tool_and_name_variants() {
+    for (tool, name) in [
+        ("Task", "codex:codex-rescue"),
+        ("Agent", "Codex:Codex-Rescue"),
+        ("Agent", " codex:codex-rescue "),
+        ("Agent", "codex-rescue"),
+    ] {
+        check_decision_fixtures(&[json!({
+            "name": format!("ADR-85 {tool}/{name:?}"), "mode": "select",
+            "code": 2, "launcher_denial": true,
+            "payload": {"tool_name": tool, "tool_input": {"subagent_type": name}}
+        })]);
+    }
+}
+
+#[test]
+fn adr_85_permission_is_exact_and_respects_mode() {
+    for value in [json!("Allowed"), json!(" allowed"), json!(true), json!(1)] {
+        check_decision_fixtures(&[json!({
+            "name": format!("ADR-85 inexact permission {value}"), "code": 2,
+            "launcher_denial": true,
+            "raw_policy": json!({"policy": {"delegation": {
+                "mode": "select", "claude_sub_agent_codex_launch": value
+            }}}).to_string(),
+            "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+        })]);
+    }
+    for mode in MODES {
+        for escape in ["0", "1"] {
+            let blocked = mode == "force_codex" && escape == "0";
+            check_decision_fixtures(&[json!({
+                "name": format!("ADR-85 exact permission, {mode}, escape={escape}"),
+                "r3": escape, "code": if blocked { 2 } else { 0 },
+                "expected_hint": blocked.then_some("mode=force_codex:"),
+                "advisory": mode == "force_codex" && escape == "1",
+                "raw_policy": json!({"policy": {"delegation": {
+                    "mode": mode, "claude_sub_agent_codex_launch": "allowed"
+                }}}).to_string(),
+                "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+            })]);
+        }
+    }
+}
+
+#[test]
+fn adr_85_permission_comes_from_the_selected_policy() {
+    let allow = json!({"delegation": {
+        "mode": "select", "claude_sub_agent_codex_launch": "allowed"
+    }});
+    let payload =
+        json!({"tool_name": "Agent", "tool_input": {"subagent_type": "codex:codex-rescue"}});
+    check_decision_fixtures(&[
+        json!({
+            "name": "ADR-85 lock ignores overlay permission", "mode": "select",
+            "overlay": allow, "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 lock permission must be nested",
+            "raw_policy": allow.to_string(), "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 local permission with no overlay",
+            "raw_local_policy": allow.to_string(), "payload": payload, "code": 0
+        }),
+        json!({
+            "name": "ADR-85 overlay permission wins over local policy",
+            "local_mode": "force_codex", "overlay": allow, "payload": payload, "code": 0
+        }),
+        json!({
+            "name": "ADR-85 overlay shadows local permission",
+            "raw_local_policy": allow.to_string(), "overlay": {"mode": "select"},
+            "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 malformed overlay shadows local permission",
+            "raw_local_policy": allow.to_string(), "raw_overlay": "{",
+            "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 overlay needs readable base mode", "overlay": allow,
+            "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 permission needs one document, allowed last",
+            "raw_local_policy": format!("{}{allow}", json!({"delegation": {"mode": "select"}})),
+            "payload": payload, "code": 2, "launcher_denial": true
+        }),
+        json!({
+            "name": "ADR-85 permission needs one document, allowed first",
+            "raw_local_policy": format!("{allow}{}", json!({"delegation": {"mode": "select"}})),
+            "payload": payload, "code": 2, "launcher_denial": true
+        }),
+    ]);
+}
+
+#[test]
+fn adr_85_other_agent_and_tool_behavior() {
+    for mode in MODES {
+        for escape in ["0", "1"] {
+            let blocked = mode == "force_codex" && escape == "0";
+            check_decision_fixtures(&[json!({
+                "name": format!("ADR-85 other agent, {mode}, escape={escape}"),
+                "mode": mode, "r3": escape, "code": if blocked { 2 } else { 0 },
+                "expected_hint": blocked.then_some("mode=force_codex:"),
+                "advisory": mode == "force_codex" && escape == "1",
+                "payload": {"tool_name": "Agent", "tool_input": {"subagent_type": "reviewer"}}
+            })]);
+        }
+    }
+    check_decision_fixtures(&[json!({
+        "name": "ADR-85 other tool", "mode": "force_codex", "code": 0,
+        "payload": {"tool_name": "Read", "tool_input": {"subagent_type": "codex:codex-rescue"}}
+    })]);
+}
+
+fn check_decision_fixtures(cases: &[Value]) {
+    for case in cases {
         let base = std::env::var_os("MIR_NATIVE_TEST_SCRATCH")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
@@ -620,6 +779,9 @@ fn decision_fixtures() {
                 json!({"mode":local}).to_string(),
             )
             .unwrap();
+        }
+        if let Some(raw) = case["raw_local_policy"].as_str() {
+            fs::write(root.join("config/sub-agent-policy.json"), raw).unwrap();
         }
         if let Some(raw) = case["raw_policy"].as_str() {
             fs::write(root.join("config/model-routing.lock.json"), raw).unwrap();
@@ -696,7 +858,19 @@ fn decision_fixtures() {
         if let Some(hint) = case["expected_hint"].as_str() {
             assert!(error.contains(hint), "{error}");
         }
-        if case["advisory"] == true {
+        if error.starts_with("[mir BLOCKED] sub-agent-policy mode=force_codex:") {
+            assert!(
+                error.contains("codex-companion.mjs task --background"),
+                "{error}"
+            );
+            assert!(
+                !error.contains("codex-rescue") && !error.contains("/codex:rescue"),
+                "{error}"
+            );
+        }
+        if case["launcher_denial"] == true {
+            assert_eq!(error, ADR_85_DENIAL, "{}", case["name"]);
+        } else if case["advisory"] == true {
             assert_eq!(
                 error,
                 "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n"

@@ -1715,7 +1715,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-85-global-policy-inheritance-and-agent-contracts.md",
-      "sha256": "aba59090bb28b13a47827398fb6128ad8fc3e15b12aea96d94af067788b139c2"
+      "sha256": "7183e4c2405e53fcb0779ebe595f49db29efa61f457e465be7436e51b447ee2b"
     },
     {
       "classification": "reference",
@@ -2303,7 +2303,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-executor-sync.md",
-      "sha256": "b1159f22298a79e1f6506f3ba2f03ae4ab7520c59e5575a3699c20c9805e31ab"
+      "sha256": "19232c54e528b97e6713fab6947520021d6cad2c24a3a478818793d3d6131270"
     },
     {
       "classification": "reference",
@@ -2777,13 +2777,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/AGENTS.global.md",
-      "sha256": "cb39615e10758ba6d99ecb8e42bc2cdd89f5e9f4554fda72b5799cceacb4fb9e"
+      "sha256": "ceb614130aa588bd8abe8077b35a3e2c94fddc0112126816d422a7f2ece35e3c"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/CLAUDE.global.md",
-      "sha256": "85c23aa39256c4d66b02e6520231af269edfcdf364f3ba616b6b657a3f6fa81f"
+      "sha256": "dd95a0761aa7f44bf5764f858a38b60e4b81dc27a11796447cdf8d940aa0eea0"
     },
     {
       "classification": "reference",
@@ -2975,7 +2975,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/delegation_gate.rs",
-      "sha256": "22f619182c8fe2775a3c2b8beab9a5e4c87429c4d4d6a9e232effa57373c81ff"
+      "sha256": "7c66ad0dd4e2577851a2424cf4810a6afbf2efb8de1c825e667d628e44a1ddec"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4163,7 +4163,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/delegation_gate.rs",
-      "sha256": "cdaf88dc542fe846c24a20270edf549d37045cdbba7eec2b0a1c71c5b90caba4"
+      "sha256": "52ceb05513d1b19ab5b00ba4317b25442fc8fbe18f0b6e2cae0815d68d8dad8c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4373,7 +4373,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/delegation-gate.json",
-      "sha256": "2535dbc40d9b58e7e22c31cdd4e1f88945a8b8629e25452ff5da3baa9178ba57"
+      "sha256": "a5af33d990436d0a1e650b852fa71a8d5e4525cccd17587e0deb4322cc3c2ae3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4631,7 +4631,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/g6/delegation.json",
-      "sha256": "131630f2dc11cc0445af5208f9a9d29eaa4363236bdaace338c435879a55450e"
+      "sha256": "8102360cea1b0b97ab1b08ee8cafbd763ab1003ee669f2d5d5671cb51715c528"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5303,7 +5303,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "2d99cc9b88a791933d0712c0975b0960fb1d3b054da4fbc3e59418f8ea0fb8ac"
+      "sha256": "6860e421668f6c6fbfec10f5b48fd213bf8faeb1910d5b8344c64ace0ca7bec6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9497,7 +9497,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_delegation_gate_native_parity.py",
-      "sha256": "b40bb7ae0b085fd625a8fc0430b1c5894ec8c059016234fa05bc7fe688f7044b"
+      "sha256": "cf62795d91cab140fb049ac8c4b6b0982741c2e6b51bb1bd40c2539a64af70a8"
     },
     {
       "classification": "template-maintainer-tool",

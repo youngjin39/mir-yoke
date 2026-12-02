@@ -1,4 +1,4 @@
-//! Parity port of Yoke's jq-present Bash gate; unknown hook fields are ignored.
+//! Native delegation gate with ADR-85 launcher policy and legacy mode handling.
 #![forbid(unsafe_code)]
 use serde_json::Value;
 use std::{
@@ -7,7 +7,8 @@ use std::{
     path::Path,
 };
 
-const BLOCK: &str = "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n";
+const LAUNCHER_DENIAL: &str = "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n";
+const BLOCK: &str = "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n";
 const MALFORMED: &str = "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n";
 const ADVISORY: &str = "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n";
 
@@ -29,14 +30,30 @@ fn shell_output(value: &str) -> String {
     value.replace('\0', "").trim_end_matches('\n').to_owned()
 }
 
-fn read_mode(path: &Path) -> Option<String> {
+#[derive(Default)]
+struct Policy {
+    mode: Option<String>,
+    codex_launch_allowed: bool,
+}
+
+fn read_policy(path: &Path, locked: bool) -> Option<Policy> {
     let bytes = fs::read(path).ok()?;
     let mut modes = Vec::new();
-    for data in serde_json::Deserializer::from_slice(&bytes).into_iter::<Value>() {
+    let mut codex_launch_allowed = false;
+    for (index, data) in serde_json::Deserializer::from_slice(&bytes)
+        .into_iter::<Value>()
+        .enumerate()
+    {
         let data = data.ok()?;
         let policy = field(&data, "policy")?;
-        let policy = if truthy(policy) { policy } else { &data };
-        let nested = field(field(policy, "delegation")?, "mode")?;
+        let nested_policy = truthy(policy);
+        let policy = if nested_policy { policy } else { &data };
+        let delegation = field(policy, "delegation")?;
+        // Preserve legacy stream parsing for modes. Permission requires one JSON document.
+        codex_launch_allowed = index == 0
+            && (!locked || nested_policy)
+            && field(delegation, "claude_sub_agent_codex_launch")?.as_str() == Some("allowed");
+        let nested = field(delegation, "mode")?;
         let mode = if truthy(nested) {
             nested
         } else {
@@ -46,38 +63,42 @@ fn read_mode(path: &Path) -> Option<String> {
             modes.push(mode.to_owned());
         }
     }
-    if modes.is_empty() {
-        None
-    } else {
-        Some(shell_output(&modes.join("\n")))
-    }
+    Some(Policy {
+        mode: (!modes.is_empty()).then(|| shell_output(&modes.join("\n"))),
+        codex_launch_allowed,
+    })
 }
 
-fn resolve_mode(project: &Path) -> String {
+fn selected_policy(project: &Path) -> Policy {
     let lock = project.join("config/model-routing.lock.json");
+    if lock.is_file() {
+        return read_policy(&lock, true).unwrap_or_default();
+    }
     let local = project.join("config/sub-agent-policy.json");
-    let locked = lock.is_file();
-    let Some(mut mode) = read_mode(if locked { &lock } else { &local }) else {
-        return "force_codex".into();
-    };
-    if !locked && let Some(overlay) = env::var_os("MIR_SUB_AGENT_POLICY") {
+    let base = read_policy(&local, false).unwrap_or_default();
+    if base.mode.is_some()
+        && let Some(overlay) = env::var_os("MIR_SUB_AGENT_POLICY")
+    {
         let overlay = Path::new(&overlay);
         if overlay.is_file() {
-            let Some(overlay_mode) = read_mode(overlay) else {
-                return "force_codex".into();
-            };
-            mode = overlay_mode;
+            return read_policy(overlay, false).unwrap_or_default();
         }
     }
-    match mode.as_str() {
-        "force_codex"
-        | "force_claude"
-        | "select"
-        | "per_project"
-        | "unrestricted"
-        | "user_command_priority"
-        | "obey_user" => mode,
-        _ => "force_codex".into(),
+    base
+}
+
+fn resolve_mode(policy: &Policy) -> &str {
+    match policy.mode.as_deref() {
+        Some(
+            mode @ ("force_codex"
+            | "force_claude"
+            | "select"
+            | "per_project"
+            | "unrestricted"
+            | "user_command_priority"
+            | "obey_user"),
+        ) => mode,
+        _ => "force_codex",
     }
 }
 
@@ -105,18 +126,22 @@ fn decide(input: &[u8], project: &Path) -> (i32, &'static str) {
     if !matches!(name.as_str(), "Agent" | "Task") {
         return (0, "");
     }
-    if resolve_mode(project) != "force_codex" {
-        return (0, "");
-    }
     // The reference's Python json.load requires one document, unlike jq's stream.
     let agent = serde_json::from_slice::<Value>(input)
         .ok()
         .and_then(|data| {
             data.pointer("/tool_input/subagent_type")
                 .and_then(Value::as_str)
-                .map(shell_output)
+                .map(|agent| agent.trim().to_ascii_lowercase())
         });
-    if agent.as_deref() == Some("codex:codex-rescue") {
+    let launcher = agent
+        .as_deref()
+        .is_some_and(|agent| agent == "codex-rescue" || agent.ends_with(":codex-rescue"));
+    let policy = selected_policy(project);
+    if launcher && !policy.codex_launch_allowed {
+        return (2, LAUNCHER_DENIAL);
+    }
+    if resolve_mode(&policy) != "force_codex" {
         return (0, "");
     }
     if env::var("MIR_R3_FALLBACK").as_deref() == Ok("1") {

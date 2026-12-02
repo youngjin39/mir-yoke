@@ -888,8 +888,8 @@ installed Claude Code version before enabling this optional registration.
 The native gate owns the delegation policy algorithm;
 `.claude/hooks/sub-agent-policy-gate.sh` is a thin launcher. It needs neither jq nor
 Python. Only `Agent` and `Task` are gated; `spawn_agent` and `MIR_CODEX_MAIN` have no special handling.
-Diagnostics and exit codes match the frozen G6 oracle, including malformed JSON blocking
-with exit 2 and the exact BLOCK/ADVISORY messages.
+The G6 fixture captures legacy decisions and the ADR-85 diagnostics. Malformed hook
+JSON blocks with exit 2.
 
 Policy resolution uses `CLAUDE_PROJECT_DIR` (or the current directory). A regular
 `config/model-routing.lock.json` exclusively supplies the mode; local policy and
@@ -899,10 +899,17 @@ named by `MIR_SUB_AGENT_POLICY` overrides a readable base. Both files use the
 selection rule `((.policy // .).delegation.mode // .mode // empty)` and require a string.
 Missing, unreadable, invalid, and unknown modes resolve to `force_codex` (fail closed).
 `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority`, and
-`obey_user` allow calls without a diagnostic.
+`obey_user` allow ordinary sub-agent calls without a diagnostic.
 
-Under `force_codex`, `codex:codex-rescue` is allowed first. Other spawns exit 2,
-unless `MIR_R3_FALLBACK=1` allows them with the frozen ADVISORY. The gate performs
+The gate blocks the Codex launcher agent before mode handling and the escape. It
+matches `codex-rescue` and names ending in `:codex-rescue` after trimming and ASCII
+lowercasing. Only the exact string `allowed` at
+`delegation.claude_sub_agent_codex_launch` in the selected policy document lifts
+this denial. A lock nests the key under `policy`. Claude Main starts Codex directly
+from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`.
+
+Under `force_codex`, remaining Agent/Task spawns exit 2 unless
+`MIR_R3_FALLBACK=1` allows them with the advisory. The gate performs
 no network calls or writes. The Bash wrapper executes a regular executable,
 non-symlink `.mir/bin/delegation-gate` (or `.exe`) before reading stdin; otherwise
 it blocks with exit 2 and a bounded diagnostic naming the native gate. Native

@@ -1,4 +1,4 @@
-"""Native decision bytes against the frozen pre-retirement Bash oracle."""
+"""Native decision bytes against the Bash captures and ADR-85 expectations."""
 import json
 import os
 import shutil
@@ -61,6 +61,7 @@ def test_gate_parity(gate, tmp_path, case):
         elif 'raw_overlay' in case:
             overlay.write_text(case['raw_overlay'])
     payload = case.get('raw', json.dumps(case['payload']))
+    # The raw Bash capture remains historical where ADR-85 changes the expected result.
     expected = GOLDEN['cases'][case['name']]
     assert payload == expected['stdin']
     binary = tmp_path / '.mir/bin' / gate.name

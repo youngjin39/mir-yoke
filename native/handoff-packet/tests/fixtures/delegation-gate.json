@@ -13,7 +13,8 @@
   },
   {
     "name": "rescue",
-    "code": 0,
+    "code": 2,
+    "launcher_denial": true,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -375,7 +376,8 @@
   },
   {
     "name": "rescue_before_escape",
-    "code": 0,
+    "code": 2,
+    "launcher_denial": true,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -689,7 +691,8 @@
   },
   {
     "name": "rescue_newline",
-    "code": 0,
+    "code": 2,
+    "launcher_denial": true,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -701,6 +704,7 @@
   {
     "name": "rescue_control",
     "code": 2,
+    "launcher_denial": true,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
