@@ -2,7 +2,7 @@ use super::kit_record::{RecordRefusal, rewrite_to_central};
 use super::registrations::{self, Edit, JOBS, Job};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, KIT,
-    KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, duplicate_delivery,
+    KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, WRAPPER, duplicate_delivery,
 };
 use crate::digest::sha256;
 use crate::plugin_declaration::{PluginDeclaration, render_plugin_declaration};
@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 
 pub(super) const CENTRAL: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const ACCOUNT_WRAPPER: &[u8] =
+    include_bytes!("../../../../recipes/project-agent-kit/central/scripts/mir.sh");
 const ADOPTION_DIGESTS: &str = include_str!("../../data/adoption-hook-digests.tsv");
 // The registration editor and plugin declaration use this same job order.
 pub(super) const ADOPTION_SCRIPTS: [&str; JOBS.len()] = [
@@ -329,6 +331,7 @@ fn plan_kit_conversion(
             }
         }
     }
+    let supported_record = result.refusals.is_empty();
     match declaration {
         Ok(Some(bytes)) if bytes == CENTRAL || declared.is_some() => {}
         Ok(Some(bytes)) if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => {
@@ -340,6 +343,17 @@ fn plan_kit_conversion(
         }
         Ok(bytes) => result.add_write(DECLARATION, CENTRAL.to_vec(), bytes.as_deref().map(sha256)),
         Err(refusal) => result.refuse(refusal),
+    }
+    if supported_record
+        && let Some(bytes) = result.checked(read_file(root, Path::new(WRAPPER)))
+        && bytes != ACCOUNT_WRAPPER
+    {
+        let digest = sha256(&bytes);
+        if indexed(KIT_DIGESTS, WRAPPER, &digest) {
+            result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest));
+        } else {
+            result.refuse(Refusal::at("copy-changed", Path::new(WRAPPER)));
+        }
     }
     for (paths, index, code) in [
         (COPIES, KIT_DIGESTS, "copy-changed"),
@@ -368,7 +382,10 @@ fn plan_kit_conversion(
             result.add_operation("prune", path, None);
         }
     }
-    if !result.operations.is_empty()
+    if result
+        .operations
+        .iter()
+        .any(|operation| operation.path != WRAPPER)
         && (!except.is_empty()
             || declared
                 .is_some_and(|declaration| !declaration.jobs.iter().all(|entry| entry.served)))

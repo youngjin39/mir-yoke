@@ -750,6 +750,13 @@ fn kit_digest_index_covers_current_templates() {
 }
 
 #[test]
+fn kit_digest_index_covers_the_converted_wrapper() {
+    let bytes = include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
+    let hash = digest::sha256(bytes);
+    assert!(index_entries().any(|entry| entry == ("scripts/mir.sh", hash.as_str())));
+}
+
+#[test]
 fn adopted_target_recognizes_every_current_kit_copy() {
     let (tree, target) = template_target();
     let managed = indexed_paths()

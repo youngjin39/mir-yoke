@@ -18,6 +18,7 @@ const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const LOCK: &str = ".mir/capability-lock.json";
 const DECLARATION: &str = "harness/project-hooks.json";
 const KIT: &str = "harness/project-agent-kit.json";
+const WRAPPER: &str = "scripts/mir.sh";
 const STARTER: &str = "HARNESS.md";
 const LOCAL_SETTINGS: &str = ".claude/settings.local.json";
 const DELIVERY_SETTINGS: &[&str] = &[GENERATED[0], GENERATED[1], LOCAL_SETTINGS];

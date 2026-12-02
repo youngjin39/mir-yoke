@@ -15,6 +15,9 @@ const KIT: &str = "harness/project-agent-kit.json";
 const DECLARATION: &str = "harness/project-hooks.json";
 const CENTRAL: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const WRAPPER: &str = "scripts/mir.sh";
+const ACCOUNT_WRAPPER: &[u8] =
+    include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
 const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
 const DELETE: &[&str] = &[
@@ -140,6 +143,7 @@ fn stock_result() -> Snapshot {
     let (tree, target) = stock();
     write(&target, KIT, FORM4);
     write(&target, DECLARATION, CENTRAL);
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
     for path in DELETE {
         fs::remove_file(target.join(path)).unwrap();
     }
@@ -177,7 +181,7 @@ fn lines(label: &str, operations: &[ConversionOperation]) -> String {
 #[test]
 fn stock_apply_and_second_run() {
     let (tree, target) = stock();
-    let paths = [("write", KIT), ("write", DECLARATION)]
+    let paths = [("write", KIT), ("write", DECLARATION), ("write", WRAPPER)]
         .into_iter()
         .chain(DELETE.iter().map(|&path| ("delete", path)))
         .chain(PRUNE.iter().map(|&path| ("prune", path)));
@@ -195,6 +199,71 @@ fn stock_apply_and_second_run() {
     assert_tree(&tree, &expected);
     check(apply(&tree), 0, "conversion: converted\n", "");
     assert_tree(&tree, &expected);
+}
+
+#[test]
+fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
+    let except_pre =
+        br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact"]}"#;
+    for (record, declaration) in [(FORM3, CENTRAL), (FORM4, CENTRAL), (FORM4, except_pre)] {
+        let (tree, target) = stock();
+        if record == FORM4 {
+            write(&target, KIT, FORM4);
+            write(&target, DECLARATION, declaration);
+            for path in DELETE {
+                fs::remove_file(target.join(path)).unwrap();
+            }
+            for path in PRUNE {
+                fs::remove_dir(target.join(path)).unwrap();
+            }
+        }
+        let conversion = plan_conversion(&target).unwrap();
+        let writes: Vec<_> = conversion
+            .operations
+            .iter()
+            .filter(|op| op.path == WRAPPER)
+            .collect();
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].op, "write");
+        assert_eq!(writes[0].bytes.as_deref(), Some(ACCOUNT_WRAPPER));
+        assert_eq!(writes[0].sha256, Some(digest::sha256(ACCOUNT_WRAPPER)));
+
+        let output = apply(&tree);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM4);
+        assert_eq!(fs::read(target.join(WRAPPER)).unwrap(), ACCOUNT_WRAPPER);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(target.join(WRAPPER))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o7777, 0o755);
+        }
+        let mut expected = stock_result();
+        expected
+            .get_mut(Path::new("target").join(DECLARATION).as_path())
+            .unwrap()
+            .0 = Entry::File(declaration.to_vec());
+        assert_tree(&tree, &expected);
+        check(apply(&tree), 0, "conversion: converted\n", "");
+        assert_tree(&tree, &expected);
+    }
+}
+
+#[test]
+fn changed_kit_wrapper_refuses_without_writes() {
+    let (tree, target) = stock();
+    write(&target, WRAPPER, "local wrapper\n");
+    let before = snapshot(tree.path());
+    check(
+        apply(&tree),
+        1,
+        "conversion: refused\nrefusal: copy-changed scripts/mir.sh\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
 }
 
 #[cfg(unix)]
@@ -215,7 +284,7 @@ fn target_spelled_through_a_link_or_a_parent_component_is_resolved_once() {
 fn every_prefix_resumes_with_the_remaining_suffix() {
     let (_tree, target) = stock();
     let count = plan_conversion(&target).unwrap().operations.len();
-    assert_eq!(count, 14);
+    assert_eq!(count, 15);
     let expected = stock_result();
     for prefix in 0..=count {
         let (tree, target) = stock();
@@ -242,7 +311,11 @@ fn stops_at_failed_delete_and_resumes() {
     let (tree, target) = stock();
     let (expected_tree, expected_target) = stock();
     let conversion = plan_conversion(&target).unwrap();
-    let index = 3;
+    let index = conversion
+        .operations
+        .iter()
+        .position(|op| op.path == DELETE[1])
+        .unwrap();
     let directory = target.join(".claude/hooks/_lib");
     let original = fs::metadata(&directory).unwrap().permissions();
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o555)).unwrap();
@@ -327,8 +400,8 @@ fn rechecks_delete_leaf_link() {
 #[test]
 fn rechecks_delete_parent_link() {
     stale_plan(
-        DELETE[0],
-        |tree, target| link_outside(tree, target, "scripts"),
+        DELETE[1],
+        |tree, target| link_outside(tree, target, ".claude/hooks/_lib"),
         "cannot prove operation parent",
     );
 }
@@ -347,6 +420,15 @@ fn rechecks_declaration() {
     stale_plan(
         DECLARATION,
         |_, target| write(target, DECLARATION, "{}\n"),
+        "write pre-image changed",
+    );
+}
+
+#[test]
+fn rechecks_wrapper() {
+    stale_plan(
+        WRAPPER,
+        |_, target| write(target, WRAPPER, "local wrapper\n"),
         "write pre-image changed",
     );
 }

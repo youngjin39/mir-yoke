@@ -13,6 +13,9 @@ const KIT: &str = "harness/project-agent-kit.json";
 const DECLARATION: &str = "harness/project-hooks.json";
 const CENTRAL: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const WRAPPER: &str = "scripts/mir.sh";
+const ACCOUNT_WRAPPER: &[u8] =
+    include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
 const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
 const COPIES: &[&str] = &[
@@ -130,6 +133,7 @@ fn operations(target: &Path) -> Vec<Value> {
     [
         hashed("write", KIT, FORM4),
         hashed("write", DECLARATION, CENTRAL),
+        hashed("write", WRAPPER, ACCOUNT_WRAPPER),
     ]
     .into_iter()
     .chain(
@@ -179,8 +183,12 @@ fn stock_operations_and_output() {
     );
     assert_eq!(conversion.operations[0].bytes.as_deref(), Some(FORM4));
     assert_eq!(conversion.operations[1].bytes.as_deref(), Some(CENTRAL));
+    assert_eq!(
+        conversion.operations[2].bytes.as_deref(),
+        Some(ACCOUNT_WRAPPER)
+    );
     assert!(
-        conversion.operations[2..]
+        conversion.operations[3..]
             .iter()
             .all(|op| op.bytes.is_none())
     );
@@ -225,10 +233,10 @@ fn interrupted_conversion_lists_only_remaining_operations() {
     let (tree, target) = stock();
     let conversion = library_conversion(&tree, &target);
     let expected = operations(&target);
-    execute(&target, &conversion, 2);
+    execute(&target, &conversion, 3);
     let (plan, text) = inspect(&tree, &target);
     assert_eq!(plan["conversion"]["state"], "convertible");
-    assert_eq!(plan["conversion"]["operations"], json!(expected[2..]));
+    assert_eq!(plan["conversion"]["operations"], json!(expected[3..]));
     let mut attention = Vec::new();
     for path in GENERATED {
         for event in ["PreCompact", "PostCompact", "SessionStart"] {
@@ -243,7 +251,10 @@ fn interrupted_conversion_lists_only_remaining_operations() {
     }
     let (plan, _) = inspect(&tree, &target);
     assert_eq!(plan["conversion"]["state"], "convertible");
-    assert_eq!(plan["conversion"]["operations"], json!(expected[10..]));
+    assert_eq!(
+        plan["conversion"]["operations"],
+        json!(expected[3 + COPIES.len() + GENERATED.len()..])
+    );
     assert_eq!(plan["attention"], json!([]));
 }
 
@@ -261,7 +272,8 @@ fn prune_preserves_project_files_and_their_parents() {
             .map(|path| json!({"op": "prune", "path": path}))
             .collect();
         assert_eq!(
-            plan["conversion"]["operations"].as_array().unwrap()[10..],
+            plan["conversion"]["operations"].as_array().unwrap()
+                [3 + COPIES.len() + GENERATED.len()..],
             expected
         );
     }
