@@ -14,10 +14,24 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/handoff-packet"
 FIXTURES = CRATE / "tests/fixtures/derivatives"
 GENERATOR = Path("scripts/generate_codex_derivatives.py")
+RENDERER = Path("templates/common-harness/scripts/render-hook-configs.py")
+WINDOWS_FIXTURES = ("profile-git-bash", "profile-powershell", "profile-pwsh", "profile-cmd")
+HOOK_CASES = (
+    "adopter",
+    "bad-hook-definition",
+    "bad-hook-group",
+    "bad-hook-json",
+    "bad-hook-registration",
+    "hook-v1",
+    "in-place-stale",
+    "renderer-failure",
+    "scalar-values",
+    "profile-git-bash",
+)
 USAGE = (
-    b"usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | "
-    b"--project-root <dir> --output-root <dir> (--check preserves content, modes, modification "
-    b"times and names; access times may advance)\n"
+    b"usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] "
+    b"[--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] "
+    b"(--check preserves content, modes, modification times and names; access times may advance)\n"
 )
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")
 
@@ -85,20 +99,40 @@ def binary():
 
 
 def test_fixture_inventory():
-    assert {path.name for path in FIXTURES.iterdir()} == set(CASES) | set(IN_PLACE_CASES)
+    expected = set(CASES) | set(IN_PLACE_CASES) | set(WINDOWS_FIXTURES)
+    assert {path.name for path in FIXTURES.iterdir()} == expected
 
 
 @pytest.mark.parametrize("fixture", CASES)
 def test_live_python_parity(binary, tmp_path, fixture):
-    fixture = FIXTURES / fixture
+    assert_output_parity(binary, tmp_path, FIXTURES / fixture)
+
+
+@pytest.mark.parametrize("fixture", HOOK_CASES)
+@pytest.mark.parametrize("profile", ["posix", *WINDOWS_FIXTURES])
+def test_profile_native_parity(binary, tmp_path, fixture, profile):
+    extra = ["--platform", "posix"] if profile == "posix" else [
+        "--platform", "windows", "--shell", profile.removeprefix("profile-"),
+    ]
+    assert_output_parity(binary, tmp_path, FIXTURES / fixture, extra)
+
+
+def assert_output_parity(binary, tmp_path, fixture, extra=None):
     tmp_path = tmp_path.resolve()
     project = tmp_path / "project"
     shutil.copytree(fixture / "project", project, symlinks=True)
     (project / "scripts").mkdir(exist_ok=True)
     shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
+    if fixture.name == "profile-git-bash":
+        (project / RENDERER).parent.mkdir(parents=True)
+        shutil.copy2(ROOT / RENDERER, project / RENDERER)
     readme = (fixture / "README").read_text()
-    extra = next((line.removeprefix("Python arguments: ").split() for line in readme.splitlines()
-                  if line.startswith("Python arguments: ")), [])
+    if extra is None:
+        extra = next(
+            (line.removeprefix("Python arguments: ").split() for line in readme.splitlines()
+             if line.startswith("Python arguments: ")),
+            [],
+        )
     native_out = tmp_path / "native"
     python_out = tmp_path / "python"
     reference = subprocess.run(

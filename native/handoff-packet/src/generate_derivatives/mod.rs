@@ -19,7 +19,7 @@ const PROFILE: &str = ".mir/repo-profile.toml";
 const CATALOG: &str = "config/repo-agent-management.json";
 const MCP: &str = ".mcp.json";
 const LIBRARY: &str = ".claude/hooks/lib";
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
 
 enum Mode<'a> {
     Output(&'a Path),
@@ -27,45 +27,62 @@ enum Mode<'a> {
     Check,
 }
 
+#[derive(Clone, Copy)]
+enum Profile {
+    Posix,
+    WindowsGitBash,
+    WindowsPowerShell,
+    WindowsCmd,
+}
+
 fn argument_path(value: &OsString) -> Option<&Path> {
     (!value.is_empty() && !value.as_encoded_bytes().starts_with(b"--")).then(|| Path::new(value))
 }
 
-fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>)> {
-    match args {
-        [flag, root] if flag == "--project-root" => Some((argument_path(root)?, Mode::InPlace)),
-        [flag, root, check] if flag == "--project-root" && check == "--check" => {
-            Some((argument_path(root)?, Mode::Check))
+fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile)> {
+    let mut project = None;
+    let mut output = None;
+    let mut check = false;
+    let mut platform = None;
+    let mut shell = None;
+
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        match flag.to_str()? {
+            "--project-root" if project.is_none() => project = Some(argument_path(args.next()?)?),
+            "--output-root" if output.is_none() => output = Some(argument_path(args.next()?)?),
+            "--check" if !check => check = true,
+            "--platform" if platform.is_none() => platform = Some(args.next()?.to_str()?),
+            "--shell" if shell.is_none() => shell = Some(args.next()?.to_str()?),
+            _ => return None,
         }
-        [check, flag, root] if flag == "--project-root" && check == "--check" => {
-            Some((argument_path(root)?, Mode::Check))
-        }
-        [first, first_value, second, second_value] => {
-            let first_value = argument_path(first_value)?;
-            let second_value = argument_path(second_value)?;
-            match (first.to_str()?, second.to_str()?) {
-                ("--project-root", "--output-root") => {
-                    Some((first_value, Mode::Output(second_value)))
-                }
-                ("--output-root", "--project-root") => {
-                    Some((second_value, Mode::Output(first_value)))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
     }
+
+    let mode = match (output, check) {
+        (None, false) => Mode::InPlace,
+        (None, true) => Mode::Check,
+        (Some(path), false) => Mode::Output(path),
+        (Some(_), true) => return None,
+    };
+    let profile = match (platform.unwrap_or("posix"), shell) {
+        ("posix", None) => Profile::Posix,
+        ("windows", Some("git-bash")) => Profile::WindowsGitBash,
+        ("windows", Some("powershell" | "pwsh")) => Profile::WindowsPowerShell,
+        ("windows", Some("cmd")) => Profile::WindowsCmd,
+        _ => return None,
+    };
+    Some((project?, mode, profile))
 }
 
 /// Run the native family without compatibility console or project code.
 pub fn console(args: &[OsString]) -> (i32, String) {
-    let Some((project, mode)) = arguments(args) else {
+    let Some((project, mode, profile)) = arguments(args) else {
         return (2, USAGE.into());
     };
     let result = match mode {
-        Mode::Output(output) => generate(project, output).map(|()| 0),
+        Mode::Output(output) => generate(project, output, profile).map(|()| 0),
         #[cfg(unix)]
-        Mode::InPlace | Mode::Check => in_place::run(project, matches!(mode, Mode::Check)),
+        Mode::InPlace | Mode::Check => in_place::run(project, matches!(mode, Mode::Check), profile),
         #[cfg(windows)]
         Mode::InPlace | Mode::Check => Err(Failure {
             code: 3,
@@ -78,7 +95,7 @@ pub fn console(args: &[OsString]) -> (i32, String) {
     }
 }
 
-fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
+fn generate(project: &Path, output: &Path, profile: Profile) -> Result<(), Failure> {
     let usage = || Failure {
         code: 2,
         message: USAGE.into(),
@@ -92,10 +109,10 @@ fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
     }
     let output = paths::absolute(output)?;
     let existing = paths::empty_output(&output)?;
-    render(&Inputs::new(&project))?.publish(&output, existing)
+    render(&Inputs::new(&project), profile)?.publish(&output, existing)
 }
 
-fn render(inputs: &Inputs<'_>) -> Result<Tree, Failure> {
+fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
     let mut tree = Tree::default();
 
     let root = Path::new("CLAUDE.md");
@@ -156,7 +173,7 @@ fn render(inputs: &Inputs<'_>) -> Result<Tree, Failure> {
         "config",
         "Generated project-owned Codex options and optional MCP settings",
     );
-    if hooks::registrations(inputs, &mut tree)? {
+    if hooks::registrations(inputs, &mut tree, profile)? {
         manifest.add(
             "config/project-hooks.json",
             &[".claude/settings.json", ".codex/hooks.json"],

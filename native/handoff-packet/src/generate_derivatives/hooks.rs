@@ -1,3 +1,4 @@
+use super::Profile;
 use super::paths::{Failure, Inputs, Tree, failure};
 use crate::python_json::{self, Value};
 use serde::{Serialize, Serializer, ser::SerializeMap};
@@ -6,12 +7,16 @@ use std::path::Path;
 
 const RENDERER: &str = "templates/common-harness/scripts/render-hook-configs.py";
 const DEFINITION: &str = "config/project-hooks.json";
-// This identifies the shipped renderer whose POSIX behavior is ported below.
+// This identifies the shipped renderer whose behavior is ported below.
 // A project can replace the script with arbitrary code; its output is then unknown.
 const RENDERER_SHA256: &str = "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905";
 const RUNTIMES: [&str; 2] = ["claude", "codex"];
 
-pub(super) fn registrations(inputs: &Inputs<'_>, tree: &mut Tree) -> Result<bool, Failure> {
+pub(super) fn registrations(
+    inputs: &Inputs<'_>,
+    tree: &mut Tree,
+    profile: Profile,
+) -> Result<bool, Failure> {
     let renderer = Path::new(RENDERER);
     let definition = Path::new(DEFINITION);
     if !inputs.is_file(renderer)? || !inputs.is_file(definition)? {
@@ -55,7 +60,9 @@ pub(super) fn registrations(inputs: &Inputs<'_>, tree: &mut Tree) -> Result<bool
                 .ok_or_else(|| hook_error(format!("event {event} must contain hook groups")))?;
             let groups = groups
                 .iter()
-                .filter_map(|group| render_group(group, runtime, event, version).transpose())
+                .filter_map(|group| {
+                    render_group(group, runtime, event, version, profile).transpose()
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             if !groups.is_empty() {
                 rendered.push((event, groups));
@@ -137,6 +144,7 @@ fn render_group<'a>(
     runtime: &str,
     event: &str,
     version: &str,
+    profile: Profile,
 ) -> Result<Option<Group<'a>>, Failure> {
     let runtimes = group
         .get("runtimes")
@@ -160,7 +168,7 @@ fn render_group<'a>(
     let matcher_value = group.get("matcher").filter(|value| !value.is_null());
     let rendered = hooks
         .iter()
-        .map(|hook| render_hook(hook, runtime, event, version, matcher_value))
+        .map(|hook| render_hook(hook, runtime, event, version, matcher_value, profile))
         .collect::<Result<_, _>>()?;
     let matcher = matcher_value
         .map(|matcher| {
@@ -193,6 +201,7 @@ fn render_hook<'a>(
     event: &str,
     version: &str,
     matcher: Option<&Value>,
+    profile: Profile,
 ) -> Result<Hook<'a>, Failure> {
     let shape_error = || hook_error("hook must declare exactly one of script or native");
     let fields = hook.as_object().ok_or_else(shape_error)?;
@@ -255,9 +264,11 @@ fn render_hook<'a>(
         (Some(script), None) => format!(
             "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" bash \"$project_root/{script}\""
         ),
-        (None, Some(native)) => {
-            native_command(runtime, native_subcommand(native, event, version, matcher)?)
-        }
+        (None, Some(native)) => native_command(
+            runtime,
+            native_subcommand(native, event, version, matcher)?,
+            profile,
+        ),
         _ => return Err(shape_error()),
     };
     let timeout = RawValue::from_string(timeout.into()).map_err(hook_error)?;
@@ -294,7 +305,13 @@ fn native_subcommand(
     Ok(expected)
 }
 
-fn native_command(runtime: &str, subcommand: &str) -> String {
+fn native_command(runtime: &str, subcommand: &str, profile: Profile) -> String {
+    let suffix = match profile {
+        Profile::Posix => "",
+        Profile::WindowsGitBash => ".exe",
+        Profile::WindowsPowerShell => return powershell_command(runtime, subcommand),
+        Profile::WindowsCmd => return cmd_command(runtime, subcommand),
+    };
     let root = if runtime == "claude" {
         r#"project_root="${CLAUDE_PROJECT_DIR:-}"; "#
     } else {
@@ -305,13 +322,97 @@ fn native_command(runtime: &str, subcommand: &str) -> String {
         concat!(
             "{}",
             r#"if [ -z "$project_root" ] || [ "${{MIR_NATIVE_HOOKS:-1}}" = 0 ]; then {}; fi; "#,
-            r#"native="$project_root/.mir/bin/project-hooks"; "#,
+            r#"native="$project_root/.mir/bin/project-hooks{}"; "#,
             r#"if [ -f "$native" ] && [ -x "$native" ] && [ ! -L "$native" ] && "#,
             r#"[ ! -L "$project_root/.mir" ] && [ ! -L "$project_root/.mir/bin" ] && "#,
             r#""$native" --mir-warmup </dev/null >/dev/null 2>&1; then "#,
             r#"CLAUDE_PROJECT_DIR="$project_root" "$native" {}; result=$?; "#,
             r#"case "$result" in 64|126|127) {};; *) exit "$result";; esac; else {}; fi"#,
         ),
-        root, unavailable, subcommand, unavailable, unavailable
+        root, unavailable, suffix, subcommand, unavailable, unavailable
+    )
+}
+
+fn powershell_command(runtime: &str, subcommand: &str) -> String {
+    let unavailable =
+        "[Console]::Error.WriteLine('mir-project-hooks: native hook unavailable'); exit 0";
+    let root = if runtime == "claude" {
+        "$mirRoot=$env:CLAUDE_PROJECT_DIR; ".into()
+    } else {
+        format!(
+            "$mirRoot=git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE -ne 0) {{ {unavailable} }}; "
+        )
+    };
+    format!(
+        concat!(
+            "if ($env:MIR_NATIVE_HOOKS -eq '0') {{ exit 0 }}; ",
+            "try {{ {root}if ([string]::IsNullOrWhiteSpace($mirRoot)) {{ {unavailable} }}; ",
+            "$mirDir=Join-Path $mirRoot '.mir'; ",
+            "$mirBinDir=Join-Path $mirDir 'bin'; ",
+            "$mirBinary=Join-Path $mirBinDir 'project-hooks.exe'; ",
+            "foreach ($mirPath in @($mirDir,$mirBinDir,$mirBinary)) {{ ",
+            "$mirItem=Get-Item -LiteralPath $mirPath -Force -ErrorAction Stop; ",
+            "if (($mirItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) ",
+            "{{ {unavailable} }} ",
+            "}}; ",
+            "if (!(Test-Path -LiteralPath $mirDir -PathType Container) -or ",
+            "!(Test-Path -LiteralPath $mirBinDir -PathType Container) -or ",
+            "!(Test-Path -LiteralPath $mirBinary -PathType Leaf)) ",
+            "{{ {unavailable} }}; ",
+            "$env:CLAUDE_PROJECT_DIR=$mirRoot; ",
+            "$null | & $mirBinary --mir-warmup >$null 2>&1; ",
+            "if ($LASTEXITCODE -ne 0) {{ {unavailable} }}; ",
+            "& $mirBinary {subcommand}; $mirStatus=$LASTEXITCODE; ",
+            "if ($mirStatus -in @(64,126,127)) {{ {unavailable} }}; ",
+            "exit $mirStatus ",
+            "}} catch {{ {unavailable} }}",
+        ),
+        root = root,
+        unavailable = unavailable,
+        subcommand = subcommand,
+    )
+}
+
+fn cmd_command(runtime: &str, subcommand: &str) -> String {
+    let unavailable = "(echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0)";
+    let root = if runtime == "claude" {
+        r#"set "_mir_root=%CLAUDE_PROJECT_DIR%""#
+    } else {
+        concat!(
+            r#"set "_mir_root=" & for /f "delims=" %R in "#,
+            "('git rev-parse --show-toplevel 2^>nul') do ",
+            r#"set "_mir_root=%R""#,
+        )
+    };
+    format!(
+        concat!(
+            r#"cmd /d /v:off /s /c "{root} & cmd /d /v:on /s /c ""#,
+            r#"if "!MIR_NATIVE_HOOKS!"=="0" exit /b 0 & "#,
+            "if not defined _mir_root {unavailable} & ",
+            r#"set "_mir_binary=!_mir_root!\.mir\bin\project-hooks.exe" & "#,
+            r#"for %A in ("!_mir_root!\.mir" "!_mir_root!\.mir\bin" "!_mir_binary!") do ("#,
+            r#"set "_mir_attr=%~aA" & "#,
+            "if not defined _mir_attr {unavailable} & ",
+            r#"if not "!_mir_attr:l=!"=="!_mir_attr!" {unavailable}"#,
+            ") & ",
+            r#"for %A in ("!_mir_binary!") do ("#,
+            r#"set "_mir_attr=%~aA" & "#,
+            r#"if "!_mir_attr:~0,1!"=="d" {unavailable}"#,
+            ") & ",
+            r#"if not exist "!_mir_root!\.mir\bin\." {unavailable} & "#,
+            r#"set "CLAUDE_PROJECT_DIR=!_mir_root!" & "#,
+            r#""!_mir_binary!" --mir-warmup <nul >nul 2>&1 & "#,
+            r#"set "_mir_status=!errorlevel!" & "#,
+            r#"if not "!_mir_status!"=="0" {unavailable} & "#,
+            r#""!_mir_binary!" {subcommand} & "#,
+            r#"set "_mir_status=!errorlevel!" & "#,
+            r#"if "!_mir_status!"=="64" {unavailable} & "#,
+            r#"if "!_mir_status!"=="126" {unavailable} & "#,
+            r#"if "!_mir_status!"=="127" {unavailable} & "#,
+            r#"exit /b !_mir_status!"""#,
+        ),
+        root = root,
+        unavailable = unavailable,
+        subcommand = subcommand,
     )
 }

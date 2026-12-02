@@ -1,0 +1,42 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/example.sh\"",
+            "timeout": 11,
+            "statusMessage": "Inspect example"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^compact$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "project_root=\"${CLAUDE_PROJECT_DIR:-}\"; if [ -z \"$project_root\" ] || [ \"${MIR_NATIVE_HOOKS:-1}\" = 0 ]; then printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi; native=\"$project_root/.mir/bin/project-hooks.exe\"; if [ -f \"$native\" ] && [ -x \"$native\" ] && [ ! -L \"$native\" ] && [ ! -L \"$project_root/.mir\" ] && [ ! -L \"$project_root/.mir/bin\" ] && \"$native\" --mir-warmup </dev/null >/dev/null 2>&1; then CLAUDE_PROJECT_DIR=\"$project_root\" \"$native\" compact-resume; result=$?; case \"$result\" in 64|126|127) printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0;; *) exit \"$result\";; esac; else printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi",
+            "timeout": 10,
+            "statusMessage": "Resume example"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "project_root=\"${CLAUDE_PROJECT_DIR:-}\"; if [ -z \"$project_root\" ] || [ \"${MIR_NATIVE_HOOKS:-1}\" = 0 ]; then printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi; native=\"$project_root/.mir/bin/project-hooks.exe\"; if [ -f \"$native\" ] && [ -x \"$native\" ] && [ ! -L \"$native\" ] && [ ! -L \"$project_root/.mir\" ] && [ ! -L \"$project_root/.mir/bin\" ] && \"$native\" --mir-warmup </dev/null >/dev/null 2>&1; then CLAUDE_PROJECT_DIR=\"$project_root\" \"$native\" session-end; result=$?; case \"$result\" in 64|126|127) printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0;; *) exit \"$result\";; esac; else printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi",
+            "timeout": 7,
+            "statusMessage": "Finish example"
+          }
+        ]
+      }
+    ]
+  }
+}

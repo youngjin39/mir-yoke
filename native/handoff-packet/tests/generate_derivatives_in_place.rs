@@ -14,7 +14,7 @@ use std::{
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
 const NEW_CASES: [&str; 2] = ["in-place-fresh", "in-place-stale"];
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
 const MIRRORS: [&str; 2] = [".agents/skills", ".codex-sync/staging/.agents/skills"];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -158,10 +158,13 @@ fn in_place_tree_matches_frozen() {
 fn in_place_equals_output_root_tree() {
     for case in fs::read_dir(FIXTURES).unwrap() {
         let case = case.unwrap().path();
-        if !case.join("expected").is_dir() || case.join("native-stderr.txt").exists() {
+        let name = case.file_name().unwrap().to_str().unwrap();
+        if name.starts_with("profile-")
+            || !case.join("expected").is_dir()
+            || case.join("native-stderr.txt").exists()
+        {
             continue;
         }
-        let name = case.file_name().unwrap().to_str().unwrap();
         let scratch = scratch();
         let project = fixture_copy(scratch.path(), name);
         let output = scratch.path().join("output");
@@ -391,14 +394,14 @@ fn check_is_clean_after_in_place() {
 }
 
 #[test]
-fn check_excludes_output_root_and_profiles() {
+fn check_rejects_conflicting_arguments() {
     let scratch = scratch();
     let project = fixture_copy(scratch.path(), "in-place-fresh");
     let before = snapshot(scratch.path());
     let out = scratch.path().join("output");
     for extra in [
         vec!["--output-root", out.to_str().unwrap()],
-        vec!["--platform", "posix"],
+        vec!["--platform", "windows"],
         vec!["--shell", "git-bash"],
         vec!["--check"],
         vec!["unrecognized"],

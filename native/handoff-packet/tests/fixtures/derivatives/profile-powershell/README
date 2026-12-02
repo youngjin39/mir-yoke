@@ -1,0 +1,4 @@
+From a scratch copy of profile-git-bash/project with the portable generator and shipped renderer installed at their repository paths:
+(umask 022; unset CODEX_DERIVATION_OUTPUT_ROOT; python3 "$scratch/project/scripts/generate_codex_derivatives.py" --platform windows --shell powershell)
+Python exit status: 0
+The expected tree contains the generated paths from the scratch project.

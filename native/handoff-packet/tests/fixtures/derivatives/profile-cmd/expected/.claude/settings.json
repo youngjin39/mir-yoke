@@ -1,0 +1,42 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/example.sh\"",
+            "timeout": 11,
+            "statusMessage": "Inspect example"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^compact$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd /d /v:off /s /c \"set \"_mir_root=%CLAUDE_PROJECT_DIR%\" & cmd /d /v:on /s /c \"if \"!MIR_NATIVE_HOOKS!\"==\"0\" exit /b 0 & if not defined _mir_root (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & set \"_mir_binary=!_mir_root!\\.mir\\bin\\project-hooks.exe\" & for %A in (\"!_mir_root!\\.mir\" \"!_mir_root!\\.mir\\bin\" \"!_mir_binary!\") do (set \"_mir_attr=%~aA\" & if not defined _mir_attr (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if not \"!_mir_attr:l=!\"==\"!_mir_attr!\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0)) & for %A in (\"!_mir_binary!\") do (set \"_mir_attr=%~aA\" & if \"!_mir_attr:~0,1!\"==\"d\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0)) & if not exist \"!_mir_root!\\.mir\\bin\\.\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & set \"CLAUDE_PROJECT_DIR=!_mir_root!\" & \"!_mir_binary!\" --mir-warmup <nul >nul 2>&1 & set \"_mir_status=!errorlevel!\" & if not \"!_mir_status!\"==\"0\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & \"!_mir_binary!\" compact-resume & set \"_mir_status=!errorlevel!\" & if \"!_mir_status!\"==\"64\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if \"!_mir_status!\"==\"126\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if \"!_mir_status!\"==\"127\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & exit /b !_mir_status!\"\"",
+            "timeout": 10,
+            "statusMessage": "Resume example"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd /d /v:off /s /c \"set \"_mir_root=%CLAUDE_PROJECT_DIR%\" & cmd /d /v:on /s /c \"if \"!MIR_NATIVE_HOOKS!\"==\"0\" exit /b 0 & if not defined _mir_root (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & set \"_mir_binary=!_mir_root!\\.mir\\bin\\project-hooks.exe\" & for %A in (\"!_mir_root!\\.mir\" \"!_mir_root!\\.mir\\bin\" \"!_mir_binary!\") do (set \"_mir_attr=%~aA\" & if not defined _mir_attr (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if not \"!_mir_attr:l=!\"==\"!_mir_attr!\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0)) & for %A in (\"!_mir_binary!\") do (set \"_mir_attr=%~aA\" & if \"!_mir_attr:~0,1!\"==\"d\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0)) & if not exist \"!_mir_root!\\.mir\\bin\\.\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & set \"CLAUDE_PROJECT_DIR=!_mir_root!\" & \"!_mir_binary!\" --mir-warmup <nul >nul 2>&1 & set \"_mir_status=!errorlevel!\" & if not \"!_mir_status!\"==\"0\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & \"!_mir_binary!\" session-end & set \"_mir_status=!errorlevel!\" & if \"!_mir_status!\"==\"64\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if \"!_mir_status!\"==\"126\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & if \"!_mir_status!\"==\"127\" (echo mir-project-hooks: native hook unavailable 1>&2 & exit /b 0) & exit /b !_mir_status!\"\"",
+            "timeout": 7,
+            "statusMessage": "Finish example"
+          }
+        ]
+      }
+    ]
+  }
+}

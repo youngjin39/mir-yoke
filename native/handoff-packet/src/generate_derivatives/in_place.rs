@@ -1,5 +1,5 @@
 use super::{
-    missing_contract,
+    Profile, missing_contract,
     paths::{self, Failure, InputFiles, Inputs, failure},
     publish::{self, TreeStage},
     render,
@@ -21,7 +21,7 @@ const TREES: [&str; 4] = [
     ".codex-sync/staging/.agents/skills",
 ];
 
-pub(super) fn run(project: &Path, check: bool) -> Result<i32, Failure> {
+pub(super) fn run(project: &Path, check: bool, profile: Profile) -> Result<i32, Failure> {
     let project = paths::absolute(project)?;
     let device = paths::metadata(&project, 3)?
         .ok_or_else(missing_contract)?
@@ -46,7 +46,7 @@ pub(super) fn run(project: &Path, check: bool) -> Result<i32, Failure> {
         root: &project,
         files: Some(&files),
     };
-    let plan = Plan::build(&destinations, render(&inputs)?.0)?;
+    let plan = Plan::build(&destinations, render(&inputs, profile)?.0)?;
     if check {
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.

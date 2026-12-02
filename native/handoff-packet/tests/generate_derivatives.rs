@@ -13,7 +13,7 @@ use std::{
 };
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Entry {
@@ -138,7 +138,14 @@ fn fixture_inventory_is_complete() {
     let expected = SUCCESS_CASES
         .iter()
         .chain(FAILURE_CASES)
-        .chain(&["in-place-fresh", "in-place-stale"])
+        .chain(&[
+            "in-place-fresh",
+            "in-place-stale",
+            "profile-cmd",
+            "profile-git-bash",
+            "profile-powershell",
+            "profile-pwsh",
+        ])
         .map(|&name| name.to_string())
         .collect();
     assert_eq!(actual, expected);

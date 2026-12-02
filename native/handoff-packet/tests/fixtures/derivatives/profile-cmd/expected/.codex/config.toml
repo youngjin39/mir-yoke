@@ -1,0 +1,11 @@
+# GENERATED FILE: edit scripts/generate_codex_derivatives.sh or .mcp.json and rerun the generator
+
+web_search = "cached"
+personality = "pragmatic"
+project_doc_max_bytes = 32768
+
+[features]
+hooks = true
+shell_snapshot = true
+personality = true
+
