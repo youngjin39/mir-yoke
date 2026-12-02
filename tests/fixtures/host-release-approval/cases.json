@@ -1,0 +1,1227 @@
+{
+  "bad_bytes": [
+    {
+      "file": "mac-approved.json",
+      "member": "schema_version",
+      "name": "deepest accepted JSON nesting",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"[[{{\"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "excess JSON nesting",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"[[{{\"]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "literal DEL in provider",
+      "reason": "invalid",
+      "replace": [
+        "\"provider\":\"https://github.com/fixture-org/fixture-repo.git\"",
+        "\"provider\":\"\u007f\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "schema_version",
+      "name": "missing member",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1,",
+        ""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "unknown member",
+      "reason": "invalid",
+      "replace": [
+        "\"target\":",
+        "\"surprise\":null,\"target\":"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "duplicate member",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1,",
+        "\"schema_version\":1,\"schema_version\":1,"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "duplicate tree",
+      "reason": "invalid",
+      "replace": [
+        "\"project-hooks\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",",
+        "\"project-hooks\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"project-hooks\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\","
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "schema_version",
+      "name": "wrong type",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":\"1\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.size",
+      "name": "wrong asset member type",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":\"123\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "noncanonical whitespace",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\": 1"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "missing LF",
+      "reason": "invalid",
+      "replace": [
+        "}\n",
+        "}"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "escaped ASCII",
+      "reason": "invalid",
+      "replace": [
+        "\"stable\"",
+        "\"st\\u0061ble\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "approved_at",
+      "name": "invalid date",
+      "reason": "invalid",
+      "replace": [
+        "2024-02-29",
+        "2025-02-29"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "approved_at",
+      "name": "leap second",
+      "reason": "invalid",
+      "replace": [
+        "12:34:56Z",
+        "12:34:60Z"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "account_id",
+      "name": "noncanonical UID",
+      "reason": "invalid",
+      "replace": [
+        "uid:42420",
+        "uid:042420"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "account_id",
+      "name": "noncanonical SID",
+      "reason": "invalid",
+      "replace": [
+        "S-1-5-21-100",
+        "S-1-05-21-100"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "target",
+      "name": "target incompatible with host",
+      "reason": "invalid",
+      "replace": [
+        "\"target\":\"aarch64-apple-darwin\"",
+        "\"target\":\"x86_64-pc-windows-msvc\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "host_id",
+      "name": "invalid host UUID",
+      "reason": "invalid",
+      "replace": [
+        "000000000001",
+        "00000000000A"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "owner_decision_ref",
+      "name": "decision reference",
+      "reason": "invalid",
+      "replace": [
+        "fixture/decision#approval",
+        "-fixture"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "provider port",
+      "reason": "invalid",
+      "replace": [
+        "github.com/",
+        "github.com:443/"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "provider credentials",
+      "reason": "invalid",
+      "replace": [
+        "github.com/",
+        "fixture@github.com/"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "provider escape",
+      "reason": "invalid",
+      "replace": [
+        "fixture-org",
+        "%66ixture-org"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "provider fragment",
+      "reason": "invalid",
+      "replace": [
+        ".git\"",
+        ".git#fixture\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "release_tag",
+      "name": "bad Git ref",
+      "reason": "invalid",
+      "replace": [
+        "\"v1.2.3\"",
+        "\"v1..2\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "release_tag",
+      "name": "reserved stable ref",
+      "reason": "invalid",
+      "replace": [
+        "\"v1.2.3\"",
+        "\"native-123\""
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "release_tag",
+      "name": "wrong native tag prefix",
+      "reason": "invalid",
+      "replace": [
+        "\"release_tag\":\"native-bbbbbbbbbbbb\"",
+        "\"release_tag\":\"native-aaaaaaaaaaaa\""
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets.project-hooks.install_path",
+      "name": "bad Windows suffix",
+      "reason": "invalid",
+      "replace": [
+        "bin/project-hooks.exe",
+        "bin/project-hooks"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets.project-hooks.install_path",
+      "name": "Windows device basename",
+      "reason": "invalid",
+      "replace": [
+        "bin/project-hooks.exe",
+        "bin/con.exe"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.install_path",
+      "name": "parent path segment",
+      "reason": "invalid",
+      "replace": [
+        "bin/project-hooks",
+        "../project-hooks"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.native_tag",
+      "name": "wrong native build tag",
+      "reason": "invalid",
+      "replace": [
+        "\"native_tag\":\"native-bbbbbbbbbbbb\"",
+        "\"native_tag\":\"native-aaaaaaaaaaaa\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.plugin",
+      "name": "asset names a missing plugin tree",
+      "reason": "invalid",
+      "replace": [
+        "\"plugin\":\"project-hooks\"",
+        "\"plugin\":\"unknown-plugin\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "registration_union",
+      "name": "unknown union plugin",
+      "reason": "invalid",
+      "replace": [
+        "\"registration_union\":[\"project-hooks\"]",
+        "\"registration_union\":[\"other-plugin\"]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.size",
+      "name": "unsafe JSON integer",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":9007199254740992"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "oversize",
+      "reason": "invalid",
+      "repeat": 65537
+    },
+    {
+      "candidate_provider": "https://github.com/fixture-org/other.git",
+      "file": "mac-approved.json",
+      "id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "member": "approval_id",
+      "name": "bad identifier before tuple",
+      "reason": "invalid"
+    },
+    {
+      "file": "mac-approved.json",
+      "id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "member": "approval_id",
+      "name": "bad identifier before schema",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":2"
+      ]
+    },
+    {
+      "candidate_provider": "https://github.com/fixture-org/other.git",
+      "file": "mac-approved.json",
+      "member": "schema_version",
+      "name": "schema before tuple",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":2"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets.support-plugin.install_path",
+      "name": "duplicate placement",
+      "reason": "invalid",
+      "replace": [
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}",
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/project-hooks.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"project-hooks\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets.support-plugin.install_path",
+      "name": "overlapping placement",
+      "reason": "invalid",
+      "replace": [
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}",
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/project-hooks.exe/older.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"project-hooks\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets",
+      "name": "duplicate native row",
+      "reason": "invalid",
+      "replace": [
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}",
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456},{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "record",
+      "name": "unknown asset member",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":456",
+        "\"size\":456,\"surprise\":true"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "BOM",
+      "reason": "invalid",
+      "replace": [
+        "{\"account_id\"",
+        "\ufeff{\"account_id\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "record provider trailing slash",
+      "reason": "invalid",
+      "replace": [
+        "https://github.com/fixture-org/fixture-repo.git",
+        "https://github.com/fixture-org/fixture-repo.git/"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "record provider upper-case host",
+      "reason": "invalid",
+      "replace": [
+        "https://github.com/fixture-org/fixture-repo.git",
+        "https://GitHub.com/fixture-org/fixture-repo.git"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "record provider extra path",
+      "reason": "invalid",
+      "replace": [
+        "https://github.com/fixture-org/fixture-repo.git",
+        "https://github.com/fixture-org/fixture-repo.git/fixture"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "provider",
+      "name": "record provider missing git suffix",
+      "reason": "invalid",
+      "replace": [
+        "https://github.com/fixture-org/fixture-repo.git",
+        "https://github.com/fixture-org/fixture-repo"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "assets",
+      "name": "unsorted asset rows",
+      "reason": "invalid",
+      "replace": [
+        "{\"asset_name\":\"project-hooks-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/project-hooks.exe\",\"name\":\"project-hooks\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123},{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456}",
+        "{\"asset_name\":\"support-plugin-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"cccccccccccccccccccccccccccccccccccccccc\",\"install_path\":\"bin/support-plugin.exe\",\"name\":\"support-plugin\",\"native_tag\":\"native-cccccccccccc\",\"plugin\":\"support-plugin\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":456},{\"asset_name\":\"project-hooks-x86_64-pc-windows-msvc.exe\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/project-hooks.exe\",\"name\":\"project-hooks\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123}"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "registration_union",
+      "name": "unsorted union rows",
+      "reason": "invalid",
+      "replace": [
+        "[\"project-hooks\",\"support-plugin\"]",
+        "[\"support-plugin\",\"project-hooks\"]"
+      ]
+    },
+    {
+      "file": "windows-approved.json",
+      "member": "registration_union",
+      "name": "duplicate union rows",
+      "reason": "invalid",
+      "replace": [
+        "[\"project-hooks\",\"support-plugin\"]",
+        "[\"project-hooks\",\"project-hooks\"]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets",
+      "name": "empty assets",
+      "reason": "invalid",
+      "replace": [
+        "\"assets\":[{\"asset_name\":\"project-hooks-aarch64-apple-darwin\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/project-hooks\",\"name\":\"project-hooks\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123}]",
+        "\"assets\":[]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "plugin_trees",
+      "name": "empty plugin_trees",
+      "reason": "invalid",
+      "replace": [
+        "\"plugin_trees\":{\"project-hooks\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"support-plugin\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}",
+        "\"plugin_trees\":{}"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "registration_union",
+      "name": "empty registration_union",
+      "reason": "invalid",
+      "replace": [
+        "\"registration_union\":[\"project-hooks\"]",
+        "\"registration_union\":[]"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "integer with fraction",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":123.0"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "integer with exponent",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":1e0"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "integer with leading zero",
+      "reason": "invalid",
+      "replace": [
+        "\"schema_version\":1",
+        "\"schema_version\":01"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "export_commit",
+      "name": "malformed export commit",
+      "reason": "invalid",
+      "replace": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "source_commit",
+      "name": "malformed source commit",
+      "reason": "invalid",
+      "replace": [
+        "\"source_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"",
+        "\"source_commit\":\"bad\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.build_commit",
+      "name": "malformed build commit",
+      "reason": "invalid",
+      "replace": [
+        "\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"",
+        "\"build_commit\":\"bad\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.sha256",
+      "name": "malformed asset digest",
+      "reason": "invalid",
+      "replace": [
+        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "plugin_trees.support-plugin",
+      "name": "malformed tree digest",
+      "reason": "invalid",
+      "replace": [
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets.project-hooks.install_path",
+      "name": "invalid Mac placement suffix",
+      "reason": "invalid",
+      "replace": [
+        "bin/project-hooks",
+        "bin/project-hooks.exe"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "duplicate asset member",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":123,\"size\":123"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "assets",
+      "name": "unvalidated asset name",
+      "reason": "invalid",
+      "replace": [
+        "\"name\":\"project-hooks\"",
+        "\"name\":\"fixture.bad\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "unvalidated tree key",
+      "reason": "invalid",
+      "replace": [
+        "\"support-plugin\":",
+        "\"z.fixture\":"
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "escaped string with invalid type",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":\"\\u0031\""
+      ]
+    },
+    {
+      "file": "mac-approved.json",
+      "member": "record",
+      "name": "unknown nested key in wrong field type",
+      "reason": "invalid",
+      "replace": [
+        "\"size\":123",
+        "\"size\":{\"fixture\":1}"
+      ]
+    }
+  ],
+  "candidate_mutations": [
+    {
+      "member": "host_id",
+      "path": "account.host_id",
+      "reason": "mismatch",
+      "value": "mac-00000000-0000-4000-8000-000000000003"
+    },
+    {
+      "member": "account_id",
+      "path": "account.account_id",
+      "reason": "mismatch",
+      "value": "uid:42421"
+    },
+    {
+      "member": "target",
+      "path": "account.target",
+      "reason": "mismatch",
+      "value": "x86_64-apple-darwin"
+    },
+    {
+      "member": "provider",
+      "path": "candidate.provider",
+      "reason": "mismatch",
+      "value": "https://github.com/fixture-org/other.git"
+    },
+    {
+      "member": "release_kind",
+      "path": "candidate.release_kind",
+      "reason": "mismatch",
+      "value": "native-prerelease"
+    },
+    {
+      "member": "release_tag",
+      "path": "candidate.release_tag",
+      "reason": "mismatch",
+      "value": "v1.2.4"
+    },
+    {
+      "member": "export_commit",
+      "path": "candidate.export_commit",
+      "reason": "mismatch",
+      "value": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "member": "source_commit",
+      "path": "candidate.source_commit",
+      "reason": "mismatch",
+      "value": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "member": "assets.other-binary",
+      "path": "candidate.assets.0.name",
+      "reason": "mismatch",
+      "value": "other-binary"
+    },
+    {
+      "member": "assets.project-hooks.plugin",
+      "path": "candidate.assets.0.plugin",
+      "reason": "mismatch",
+      "value": "support-plugin"
+    },
+    {
+      "member": "assets.project-hooks.install_path",
+      "path": "candidate.assets.0.install_path",
+      "reason": "mismatch",
+      "value": "other/project-hooks"
+    },
+    {
+      "member": "assets.project-hooks.asset_name",
+      "path": "candidate.assets.0.asset_name",
+      "reason": "mismatch",
+      "value": "project-hooks-aarch64-apple-darwin-other"
+    },
+    {
+      "member": "assets.project-hooks.native_tag",
+      "path": "candidate.assets.0.native_tag",
+      "reason": "mismatch",
+      "value": "native-cccccccccccc"
+    },
+    {
+      "member": "assets.project-hooks.build_commit",
+      "path": "candidate.assets.0.build_commit",
+      "reason": "mismatch",
+      "value": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "member": "assets.project-hooks.sha256",
+      "path": "candidate.assets.0.sha256",
+      "reason": "mismatch",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "member": "assets.project-hooks.size",
+      "path": "candidate.assets.0.size",
+      "reason": "mismatch",
+      "value": 124
+    },
+    {
+      "member": "plugin_trees.project-hooks",
+      "path": "candidate.plugin_trees.project-hooks",
+      "reason": "mismatch",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "member": "registration_union",
+      "path": "candidate.registration_union",
+      "reason": "mismatch",
+      "value": [
+        "support-plugin"
+      ]
+    },
+    {
+      "member": "export_commit",
+      "path": "candidate.export_commit",
+      "reason": "missing",
+      "value": ""
+    },
+    {
+      "also": {
+        "path": "candidate.export_commit",
+        "value": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      "member": "assets.project-hooks.sha256",
+      "path": "candidate.assets.0.sha256",
+      "reason": "mismatch",
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "member": "registration_union",
+      "path": "candidate.registration_union",
+      "reason": "missing",
+      "value": []
+    },
+    {
+      "member": "provider",
+      "name": "candidate provider default port",
+      "path": "candidate.provider",
+      "reason": "invalid",
+      "value": "https://github.com:443/fixture-org/fixture-repo.git"
+    },
+    {
+      "member": "provider",
+      "name": "candidate provider trailing slash",
+      "path": "candidate.provider",
+      "reason": "invalid",
+      "value": "https://github.com/fixture-org/fixture-repo.git/"
+    },
+    {
+      "member": "provider",
+      "name": "candidate provider upper-case host",
+      "path": "candidate.provider",
+      "reason": "invalid",
+      "value": "https://GitHub.com/fixture-org/fixture-repo.git"
+    },
+    {
+      "member": "provider",
+      "name": "candidate provider extra path",
+      "path": "candidate.provider",
+      "reason": "invalid",
+      "value": "https://github.com/fixture-org/fixture-repo.git/fixture"
+    },
+    {
+      "member": "provider",
+      "name": "candidate provider missing git suffix",
+      "path": "candidate.provider",
+      "reason": "invalid",
+      "value": "https://github.com/fixture-org/fixture-repo"
+    },
+    {
+      "member": "assets",
+      "name": "unvalidated candidate asset name",
+      "path": "candidate.assets.0.name",
+      "reason": "invalid",
+      "value": "fixture.bad"
+    },
+    {
+      "member": "plugin_trees",
+      "name": "unvalidated candidate tree name",
+      "path": "candidate.plugin_trees",
+      "reason": "invalid",
+      "value": {
+        "fixture.bad": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+    },
+    {
+      "member": "assets.project-hooks.size",
+      "name": "zero candidate size",
+      "path": "candidate.assets.0.size",
+      "reason": "missing",
+      "value": 0
+    },
+    {
+      "member": "assets.project-hooks.size",
+      "name": "candidate size above the record range",
+      "path": "candidate.assets.0.size",
+      "reason": "mismatch",
+      "value": 9007199254740992
+    }
+  ],
+  "ledger": [
+    {
+      "member": "record",
+      "name": "file symlink",
+      "reason": "invalid",
+      "setup": {
+        "entry": "record",
+        "kind": "symlink"
+      }
+    },
+    {
+      "member": "record",
+      "name": "parent symlink",
+      "reason": "invalid",
+      "setup": {
+        "entry": "host",
+        "kind": "symlink"
+      }
+    },
+    {
+      "member": "record",
+      "name": "state symlink",
+      "reason": "invalid",
+      "setup": {
+        "entry": "state",
+        "kind": "symlink"
+      }
+    },
+    {
+      "member": "record",
+      "name": "hard link",
+      "reason": "invalid",
+      "setup": {
+        "entry": "record",
+        "kind": "hard_link"
+      }
+    },
+    {
+      "member": "record",
+      "name": "broad state mode",
+      "reason": "invalid",
+      "setup": {
+        "entry": "state",
+        "kind": "mode",
+        "mode": 493
+      }
+    },
+    {
+      "member": "record",
+      "name": "broad host mode",
+      "reason": "invalid",
+      "setup": {
+        "entry": "host",
+        "kind": "mode",
+        "mode": 493
+      }
+    },
+    {
+      "member": "record",
+      "name": "broad record mode",
+      "reason": "invalid",
+      "setup": {
+        "entry": "record",
+        "kind": "mode",
+        "mode": 420
+      }
+    },
+    {
+      "member": "record",
+      "name": "wrong owner",
+      "reason": "invalid",
+      "setup": {
+        "different_uid": "uid:4294967294",
+        "kind": "context_owner"
+      }
+    },
+    {
+      "member": "approval_id",
+      "name": "alias identifier",
+      "reason": "invalid",
+      "setup": {
+        "id": "C21E40D82B0913B3F6E2C363B2AC1118DC7322E904F1BAAD2EA6022959C7BDD7",
+        "kind": "uppercase_input_id"
+      }
+    },
+    {
+      "member": "record",
+      "name": "alias filename",
+      "reason": "invalid",
+      "setup": {
+        "filename": "C21E40D82B0913B3F6E2C363B2AC1118DC7322E904F1BAAD2EA6022959C7BDD7.JSON",
+        "kind": "uppercase_filename"
+      }
+    },
+    {
+      "member": "approval_id",
+      "name": "misnamed record",
+      "reason": "invalid",
+      "setup": {
+        "id": "0000000000000000000000000000000000000000000000000000000000000000",
+        "kind": "wrong_content_id"
+      }
+    },
+    {
+      "member": "record",
+      "name": "oversize file",
+      "reason": "invalid",
+      "setup": {
+        "byte": "x",
+        "kind": "repeated_byte",
+        "size": 65537
+      }
+    },
+    {
+      "member": "record",
+      "name": "synthetic Windows I/O",
+      "reason": "invalid",
+      "setup": {
+        "file": "windows-approved.json",
+        "kind": "synthetic_windows",
+        "state_root_unix": "/fixture/windows-state",
+        "state_root_windows": "C:\\fixture\\windows-state"
+      }
+    },
+    {
+      "member": "record",
+      "name": "project-local flat decoy",
+      "reason": "missing",
+      "setup": {
+        "full_suffix": false,
+        "kind": "decoy",
+        "root": "project"
+      }
+    },
+    {
+      "member": "record",
+      "name": "alternate root full ledger decoy",
+      "reason": "missing",
+      "setup": {
+        "full_suffix": true,
+        "kind": "decoy",
+        "root": "alternate-capability-home"
+      }
+    },
+    {
+      "member": "record",
+      "name": "named pipe at record name",
+      "reason": "invalid",
+      "setup": {
+        "entry": "record",
+        "kind": "fifo",
+        "mode": 384
+      }
+    },
+    {
+      "member": "approval_id",
+      "name": "other bytes at record name",
+      "reason": "invalid",
+      "setup": {
+        "contents": "different record bytes",
+        "kind": "destination_collision",
+        "mode": 384
+      }
+    },
+    {
+      "name": "restrictive and permissive umask",
+      "setup": {
+        "directory_mode": 448,
+        "kind": "creation_umask",
+        "masks": [
+          511,
+          0
+        ],
+        "record_mode": 384
+      }
+    },
+    {
+      "member": "release_tag",
+      "name": "exact retry and conflicting release",
+      "reason": "mismatch",
+      "setup": {
+        "conflicting_approved_at": "2024-02-29T12:34:57Z",
+        "kind": "retry_and_conflict",
+        "pending_contents": "interrupted write"
+      }
+    },
+    {
+      "member": "record",
+      "name": "Windows I/O before argument checks",
+      "reason": "invalid",
+      "setup": {
+        "host_id": "bad-host",
+        "id": "bad-id",
+        "kind": "windows_invalid_inputs",
+        "schema_version": 0,
+        "state_root": "relative"
+      }
+    }
+  ],
+  "nested_precedence": {
+    "candidate_assets": [
+      {
+        "asset_name": "a-aarch64-apple-darwin",
+        "build_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "install_path": "bin/a",
+        "name": "a",
+        "native_tag": "native-bbbbbbbbbbbb",
+        "plugin": "project-hooks",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 123
+      },
+      {
+        "asset_name": "a-b-aarch64-apple-darwin",
+        "build_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "install_path": "bin/a-b",
+        "name": "a-b",
+        "native_tag": "native-bbbbbbbbbbbb",
+        "plugin": "project-hooks",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 123
+      },
+      {
+        "asset_name": "project-hooks-aarch64-apple-darwin",
+        "build_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "install_path": "bin/project-hooks",
+        "name": "project-hooks",
+        "native_tag": "native-bbbbbbbbbbbb",
+        "plugin": "project-hooks",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "size": 123
+      }
+    ],
+    "file": "mac-approved.json",
+    "member": "assets.a-b.sha256",
+    "reason": "mismatch",
+    "replace": [
+      "[{\"asset_name\":\"project-hooks-aarch64-apple-darwin\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/project-hooks\",\"name\":\"project-hooks\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123}]",
+      "[{\"asset_name\":\"a-aarch64-apple-darwin\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/a\",\"name\":\"a\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123},{\"asset_name\":\"a-b-aarch64-apple-darwin\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/a-b\",\"name\":\"a-b\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123},{\"asset_name\":\"project-hooks-aarch64-apple-darwin\",\"build_commit\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"install_path\":\"bin/project-hooks\",\"name\":\"project-hooks\",\"native_tag\":\"native-bbbbbbbbbbbb\",\"plugin\":\"project-hooks\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":123}]"
+    ]
+  },
+  "records": [
+    {
+      "account": {
+        "account_id": "uid:42420",
+        "host_id": "mac-00000000-0000-4000-8000-000000000001",
+        "target": "aarch64-apple-darwin"
+      },
+      "candidate": {
+        "assets": [
+          {
+            "asset_name": "project-hooks-aarch64-apple-darwin",
+            "build_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "install_path": "bin/project-hooks",
+            "name": "project-hooks",
+            "native_tag": "native-bbbbbbbbbbbb",
+            "plugin": "project-hooks",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "size": 123
+          }
+        ],
+        "export_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "plugin_trees": {
+          "project-hooks": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "support-plugin": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "provider": "https://github.com/fixture-org/fixture-repo.git",
+        "registration_union": [
+          "project-hooks"
+        ],
+        "release_kind": "stable",
+        "release_tag": "v1.2.3",
+        "source_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "file": "mac-approved.json",
+      "id": "c21e40d82b0913b3f6e2c363b2ac1118dc7322e904f1baad2ea6022959c7bdd7"
+    },
+    {
+      "account": {
+        "account_id": "sid:S-1-5-21-100-200-300-400",
+        "host_id": "win-00000000-0000-4000-8000-000000000002",
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "candidate": {
+        "assets": [
+          {
+            "asset_name": "project-hooks-x86_64-pc-windows-msvc.exe",
+            "build_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "install_path": "bin/project-hooks.exe",
+            "name": "project-hooks",
+            "native_tag": "native-bbbbbbbbbbbb",
+            "plugin": "project-hooks",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "size": 123
+          },
+          {
+            "asset_name": "support-plugin-x86_64-pc-windows-msvc.exe",
+            "build_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "install_path": "bin/support-plugin.exe",
+            "name": "support-plugin",
+            "native_tag": "native-cccccccccccc",
+            "plugin": "support-plugin",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "size": 456
+          }
+        ],
+        "export_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "plugin_trees": {
+          "project-hooks": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "support-plugin": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "provider": "https://github.com/fixture-org/fixture-repo.git",
+        "registration_union": [
+          "project-hooks",
+          "support-plugin"
+        ],
+        "release_kind": "native-prerelease",
+        "release_tag": "native-bbbbbbbbbbbb",
+        "source_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "file": "windows-approved.json",
+      "id": "9f9da19538d34b038a107fc7b89f9ce3e38c0fa465842248ec44f74b9e8b882a"
+    }
+  ],
+  "state_roots": [
+    {
+      "member": "state_root",
+      "name": "embedded NUL",
+      "reason": "invalid",
+      "unix": "/fixture\u0000state",
+      "windows": "C:\\fixture\u0000state"
+    },
+    {
+      "member": "state_root",
+      "name": "relative",
+      "reason": "invalid",
+      "unix": "fixture/state",
+      "windows": "fixture\\state"
+    },
+    {
+      "member": "state_root",
+      "name": "empty component",
+      "reason": "invalid",
+      "unix": "/fixture//state",
+      "windows": "C:\\fixture\\\\state"
+    },
+    {
+      "member": "state_root",
+      "name": "dot component",
+      "reason": "invalid",
+      "unix": "/fixture/./state",
+      "windows": "C:\\fixture\\.\\state"
+    },
+    {
+      "member": "state_root",
+      "name": "dot-dot component",
+      "reason": "invalid",
+      "unix": "/fixture/../state",
+      "windows": "C:\\fixture\\..\\state"
+    },
+    {
+      "member": "state_root",
+      "name": "trailing separator",
+      "reason": "invalid",
+      "unix": "/fixture/state/",
+      "windows": "C:\\fixture\\state\\"
+    }
+  ]
+}

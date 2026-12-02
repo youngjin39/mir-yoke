@@ -635,7 +635,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/python-allowlist.json",
-      "sha256": "c947057dd51fae2c523282531e3d3b99a9c511cac47cc9373690be519f7fef11"
+      "sha256": "b71cdd5e8f5af1621841d21ebd4fca678d18691e0493db4e574ccd8f5295bc7e"
     },
     {
       "classification": "reference",
@@ -10084,6 +10084,12 @@
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
+      "path": "src/mir/core/capabilities/host_approval.py",
+      "sha256": "5615480af6bf62e3245d9d94a887c15de43b4f5a189f1846f5e412a947008c79"
+    },
+    {
+      "classification": "optional-consumer-tool",
+      "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
       "sha256": "ab4006698db6fbf0ce56d507a8282bc8546b929cb008d8f32761bc24375eac82"
     },
@@ -10804,6 +10810,30 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/README.md",
+      "sha256": "0e045f6f7cd7c15b15d9f311624f5fe4cfc5281ed16c4320d1005eea3c0f31cd"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/cases.json",
+      "sha256": "943ad3f9a9e00d520d65e36aa965302d46a257b955c3a733ba26126175360b20"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/mac-approved.json",
+      "sha256": "c21e40d82b0913b3f6e2c363b2ac1118dc7322e904f1baad2ea6022959c7bdd7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/windows-approved.json",
+      "sha256": "9f9da19538d34b038a107fc7b89f9ce3e38c0fa465842248ec44f74b9e8b882a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/fixtures/mcp_native_relations/graph.yaml",
       "sha256": "0f52a2a152cd276b19402c0ad33cc081016431534055a38191f4905d7b7aa45d"
     },
@@ -11508,6 +11538,12 @@
       "disposition": "remove",
       "path": "tests/test_hook_state_contract.py",
       "sha256": "a31532af9266ae5c0ccf739f30690d9782a6661826f71ca6b835f38ef9716c2e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_host_release_approval.py",
+      "sha256": "b0f8cc96e19e7f5ae03542ea89a85b7982bc3623b8cae8e95685510bc4457df6"
     },
     {
       "classification": "template-maintainer-tool",
