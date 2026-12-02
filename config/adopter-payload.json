@@ -9365,7 +9365,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_gaploop.py",
-      "sha256": "06f3a5e371161dabb8cff42e7d44998799abee08c4d13629a65cbe6620ecbccb"
+      "sha256": "6f4648555223362e9b42b019dc7f5da400929a32281f90beb2d65fb7fc9d93fa"
     },
     {
       "classification": "template-maintainer-tool",

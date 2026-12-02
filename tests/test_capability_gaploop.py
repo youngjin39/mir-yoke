@@ -737,7 +737,8 @@ def test_should_describe_native_lifecycle_reminder_and_pretooluse_handoff_guard(
     assert "UserPromptSubmit/Stop hooks" not in text
     assert "four common handlers" in text
     assert "silent without a valid plugin-form declaration" in text
-    assert "read and write the repository's handoff file and local log" in text
+    assert "nine opt-in project entries" in text
+    assert "read and write its handoff file, logs and memory index" in text
     assert "it does not discover state, grant authority, or mutate files" not in text
     hooks = json.loads(
         (ROOT / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text(encoding="utf-8")
