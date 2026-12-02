@@ -1,4 +1,404 @@
 {
+  "escapes": [
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": " "
+        },
+        {
+          "hex": "09",
+          "matches": true
+        },
+        {
+          "hex": "0b",
+          "matches": true
+        },
+        {
+          "hex": "0c",
+          "matches": true
+        },
+        {
+          "hex": "0d",
+          "matches": true
+        },
+        {
+          "hex": "20090d0a",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "x."
+        },
+        {
+          "matches": false,
+          "text": "_"
+        },
+        {
+          "matches": false,
+          "text": "7"
+        },
+        {
+          "hex": "7809",
+          "matches": false
+        },
+        {
+          "hex": "780d",
+          "matches": false
+        },
+        {
+          "hex": "78ff",
+          "matches": false
+        },
+        {
+          "hex": "ff",
+          "matches": false
+        }
+      ],
+      "name": "space class",
+      "pattern": "^\\s+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x."
+        },
+        {
+          "matches": true,
+          "text": "x_"
+        },
+        {
+          "matches": true,
+          "text": "x7"
+        },
+        {
+          "hex": "78ff",
+          "matches": true
+        },
+        {
+          "hex": "782e370a",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "x"
+        },
+        {
+          "matches": false,
+          "text": "x "
+        },
+        {
+          "hex": "7809",
+          "matches": false
+        },
+        {
+          "hex": "780b",
+          "matches": false
+        },
+        {
+          "hex": "780c",
+          "matches": false
+        },
+        {
+          "hex": "780d0a",
+          "matches": false
+        },
+        {
+          "hex": "782e09",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": ".x"
+        }
+      ],
+      "name": "complement of space class",
+      "pattern": "^x\\S+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x"
+        },
+        {
+          "matches": true,
+          "text": "_"
+        },
+        {
+          "matches": true,
+          "text": "7"
+        },
+        {
+          "hex": "5a5f370a",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "x."
+        },
+        {
+          "matches": false,
+          "text": ".x"
+        },
+        {
+          "hex": "7809",
+          "matches": false
+        },
+        {
+          "hex": "780d0a",
+          "matches": false
+        },
+        {
+          "hex": "78ff",
+          "matches": false
+        },
+        {
+          "hex": "ff78",
+          "matches": false
+        }
+      ],
+      "name": "word class",
+      "pattern": "^\\w+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x."
+        },
+        {
+          "hex": "7809",
+          "matches": true
+        },
+        {
+          "hex": "780d0a",
+          "matches": true
+        },
+        {
+          "hex": "78ff",
+          "matches": true
+        },
+        {
+          "hex": "782e090d",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "x"
+        },
+        {
+          "matches": false,
+          "text": "x_"
+        },
+        {
+          "matches": false,
+          "text": "x7"
+        },
+        {
+          "matches": false,
+          "text": "xy"
+        },
+        {
+          "matches": false,
+          "text": "x.7"
+        },
+        {
+          "matches": false,
+          "text": ".x"
+        }
+      ],
+      "name": "complement of word class",
+      "pattern": "^x\\W+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x"
+        },
+        {
+          "hex": "780a",
+          "matches": true
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "hex": "0978",
+          "matches": true
+        },
+        {
+          "hex": "0d78",
+          "matches": true
+        },
+        {
+          "hex": "ff78",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "."
+        },
+        {
+          "matches": false,
+          "text": "x."
+        },
+        {
+          "matches": false,
+          "text": "_x"
+        },
+        {
+          "matches": false,
+          "text": "7x"
+        },
+        {
+          "matches": false,
+          "text": "xx"
+        }
+      ],
+      "name": "ASCII word start",
+      "pattern": "^.?\\<[x.]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x"
+        },
+        {
+          "hex": "780a",
+          "matches": true
+        },
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "hex": "7809",
+          "matches": true
+        },
+        {
+          "hex": "780d0a",
+          "matches": true
+        },
+        {
+          "hex": "78ff",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "."
+        },
+        {
+          "matches": false,
+          "text": ".x"
+        },
+        {
+          "matches": false,
+          "text": "x_"
+        },
+        {
+          "matches": false,
+          "text": "x7"
+        },
+        {
+          "matches": false,
+          "text": "xx"
+        }
+      ],
+      "name": "ASCII word end",
+      "pattern": "^[x.]\\>.?$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "\\"
+        },
+        {
+          "matches": true,
+          "text": "s"
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": " "
+        },
+        {
+          "hex": "09",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "a"
+        },
+        {
+          "matches": false,
+          "text": "\\s"
+        }
+      ],
+      "name": "backslash before a letter in brackets is literal",
+      "pattern": "^[\\s]$"
+    }
+  ],
   "inventory": [
     {
       "cases": [
@@ -1117,28 +1517,7 @@
       }
     },
     {
-      "pattern": "\\w+",
-      "reason": "Extension",
-      "subject": {
-        "text": ""
-      }
-    },
-    {
-      "pattern": "\\s+",
-      "reason": "Extension",
-      "subject": {
-        "text": ""
-      }
-    },
-    {
       "pattern": "\\d+",
-      "reason": "Extension",
-      "subject": {
-        "text": ""
-      }
-    },
-    {
-      "pattern": "\\<word\\>",
       "reason": "Extension",
       "subject": {
         "text": ""
@@ -1310,6 +1689,104 @@
       "reason": "SizeLimit",
       "subject": {
         "text": ""
+      }
+    },
+    {
+      "pattern": "\\B",
+      "reason": "Extension",
+      "subject": {
+        "hex": "0a"
+      }
+    },
+    {
+      "pattern": "\\D",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\A",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\Z",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\z",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\G",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\p",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\P",
+      "reason": "Extension",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\0",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "0"
+      }
+    },
+    {
+      "pattern": "\\b+",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\<{2}",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\>?",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\b",
+      "reason": "Extension",
+      "subject": {
+        "hex": "0a"
+      }
+    },
+    {
+      "pattern": "\\B*",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": "x"
       }
     }
   ]

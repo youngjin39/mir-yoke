@@ -145,10 +145,7 @@ impl<'a> Translator<'a> {
                     self.bracket()?;
                     Atom
                 }
-                b'\\' => {
-                    self.escape()?;
-                    Atom
-                }
+                b'\\' => self.escape()?,
                 literal => {
                     self.literal(literal);
                     Atom
@@ -181,18 +178,33 @@ impl<'a> Translator<'a> {
         let _ = write!(self.output, "\\x{byte:02x}");
     }
 
-    fn escape(&mut self) -> Result<(), Unsupported> {
+    fn escape(&mut self) -> Result<Position, Unsupported> {
+        use Position::{Anchor, Atom};
+
         let byte = self.next().ok_or(Unsupported::InvalidGrammar)?;
-        match byte {
+        let (translated, position) = match byte {
             b'.' | b'[' | b'\\' | b'*' | b'^' | b'$' | b'+' | b'?' | b'(' | b')' | b'|' | b'{' => {
                 self.literal(byte);
-                Ok(())
+                return Ok(Atom);
             }
-            b'1'..=b'9' => Err(Unsupported::Backreference),
-            b'b' | b'B' | b'd' | b'D' | b's' | b'S' | b'w' | b'W' | b'<' | b'>' | b'A' | b'G'
-            | b'p' | b'P' | b'Z' | b'z' => Err(Unsupported::Extension),
-            _ => Err(Unsupported::AmbiguousEscape),
-        }
+            b's' => ("[[:space:]]", Atom),
+            b'S' => ("[^[:space:]]", Atom),
+            b'w' => ("[[:alnum:]_]", Atom),
+            b'W' => ("[^[:alnum:]_]", Atom),
+            b'<' => (r"\b{start}", Anchor),
+            b'>' => (r"\b{end}", Anchor),
+            // BSD grep's \b matches even at non-word record edges.
+            b'b' | b'B' if matches!(self.input.first(), Some(b'*' | b'+' | b'?' | b'{')) => {
+                return Err(Unsupported::InvalidGrammar);
+            }
+            b'1'..=b'9' => return Err(Unsupported::Backreference),
+            b'b' | b'B' | b'd' | b'D' | b'A' | b'G' | b'p' | b'P' | b'Z' | b'z' => {
+                return Err(Unsupported::Extension);
+            }
+            _ => return Err(Unsupported::AmbiguousEscape),
+        };
+        self.output.push_str(translated);
+        Ok(position)
     }
 
     fn interval(&mut self) -> Result<(), Unsupported> {
