@@ -49,12 +49,16 @@ fn invoke(root: &Path, job: &str, plugin: bool) -> String {
         command.arg("plugin");
     }
     let mut child = command.arg(job).spawn().unwrap();
-    child
+    // A job that declines before it reads stdin may exit first; the write then fails with
+    // a broken pipe (seen on the hosted Linux lane).
+    if let Err(error) = child
         .stdin
         .take()
         .unwrap()
         .write_all(event.to_string().as_bytes())
-        .unwrap();
+    {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");

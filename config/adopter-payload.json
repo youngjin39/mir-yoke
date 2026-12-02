@@ -6587,7 +6587,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_policy_compact.rs",
-      "sha256": "c93f20c6e989ef98998120479d14cd1254cb746de207d854c37ee808e42dfc2f"
+      "sha256": "c58e3c71f56f3174053fc916ed01c86c83bcf8305d24102c399ac4f11ffc3628"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6599,13 +6599,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_policy_prompt.rs",
-      "sha256": "65f60710e8398b2abccef2b6d29dd22c518edfa5df29579baa1181f4758f5ddb"
+      "sha256": "457e6a2fcd11fe4ea81d8b9f35fa5ff573c1a914b4ae629aa09e962952d751eb"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_policy_stop.rs",
-      "sha256": "ffd73bd29945e8132ab202a23e0ad055b452f47e6c6ce5f96f163b7345dedea9"
+      "sha256": "2408e78446ee618580e524aadc198671de0cf56593516873d1ee2d68912c635d"
     },
     {
       "classification": "template-maintainer-tool",

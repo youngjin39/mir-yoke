@@ -44,12 +44,11 @@ fn invoke_raw(root: &Path, event: &str, input: &str, adapter: Option<&Path>) -> 
             .env("MIR_STOP_REVIEW_ADAPTER", adapter);
     }
     let mut child = command.spawn().unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    // A job that declines before it reads stdin may exit first; the write then fails with
+    // a broken pipe (seen on the hosted Linux lane).
+    if let Err(error) = child.stdin.take().unwrap().write_all(input.as_bytes()) {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     output
