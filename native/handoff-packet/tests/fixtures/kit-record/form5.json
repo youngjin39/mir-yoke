@@ -1,0 +1,97 @@
+{
+  "schema_version": 5,
+  "project_slug": "cedar-fixture",
+  "intent": {
+    "purpose": "Catalog invented trail markers for a fixture.",
+    "context_probe": "trail-markers",
+    "purpose_sha256": "2fef71ba50749603c9d4666006a8bba705004124b20d2974ef3c20c24b612c74",
+    "rendered_prompt_sha256": "4d0e0b657f762ec22a0ed866c7e2efbeab8755ec005dba35cd8498ff08b416a3"
+  },
+  "provider": {
+    "url": "https://github.com/youngjin39/mir-yoke",
+    "console_delivery": "account"
+  },
+  "common_harness": {
+    "delivery": "plugin",
+    "paths": {
+      "config": "harness_a.toml",
+      "database": ".mir/memory.db",
+      "handoff": "tasks/handoffs/session-handoff-LATEST.md",
+      "mir_wrapper": "scripts/mir.sh",
+      "memory_sync_wrapper": "scripts/memory-sync.sh",
+      "memory_sync_hook": ".githooks/pre-commit",
+      "lifecycle_sources": [
+        "harness/project-hooks.json"
+      ]
+    },
+    "commands": {
+      "memory_init": [
+        "scripts/mir.sh",
+        "migrate",
+        "up",
+        "--db",
+        ".mir/memory.db"
+      ],
+      "memory_sync": [
+        "scripts/memory-sync.sh"
+      ],
+      "memory_doctor": [
+        "scripts/mir.sh",
+        "memory",
+        "doctor",
+        "--project-root",
+        ".",
+        "--json"
+      ],
+      "context_pull": [
+        "scripts/mir.sh",
+        "context",
+        "pull",
+        "trail-markers",
+        "--db",
+        ".mir/memory.db",
+        "--project-root",
+        "."
+      ]
+    }
+  },
+  "foundation": {
+    "manifest": "pyproject.toml",
+    "lockfile": "uv.lock",
+    "compile_targets": [
+      "src/trail_probe.py"
+    ],
+    "smoke_tests": [
+      "tests/test_trail_probe.py"
+    ]
+  },
+  "generation": {
+    "canonical": [
+      ".claude/skills/trail-review/SKILL.md",
+      ".claude/agents/trail-reviewer.md"
+    ],
+    "generated": [
+      ".agents/skills/trail-review/SKILL.md",
+      ".codex/agents/trail-reviewer.toml"
+    ]
+  },
+  "commands": {
+    "generated_parity": [
+      "python3",
+      "scripts/generate_agent_derivatives.py",
+      "--check"
+    ],
+    "lint": [
+      "scripts/verify.sh",
+      "lint"
+    ],
+    "build": [
+      "scripts/verify.sh",
+      "build"
+    ],
+    "test": [
+      "scripts/verify.sh",
+      "test"
+    ]
+  }
+}

@@ -18,8 +18,11 @@ const CENTRAL: &[u8] =
 const WRAPPER: &str = "scripts/mir.sh";
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
+const STOCK_WRAPPER: &str = include_str!("../../../templates/common-harness/scripts/mir.sh");
+const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
 const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
+const FORM5: &[u8] = include_bytes!("fixtures/kit-record/form5.json");
 const DELETE: &[&str] = &[
     "scripts/render-hook-configs.py",
     ".claude/hooks/_lib/invocation_log.sh",
@@ -149,7 +152,7 @@ fn execute_prefix(target: &Path, operations: &[ConversionOperation]) {
 
 fn stock_result() -> Snapshot {
     let (tree, target) = stock();
-    write(&target, KIT, FORM4);
+    write(&target, KIT, FORM5);
     write(&target, DECLARATION, CENTRAL);
     write(&target, WRAPPER, ACCOUNT_WRAPPER);
     for path in DELETE {
@@ -199,7 +202,7 @@ fn lines(label: &str, operations: &[ConversionOperation]) -> String {
 #[test]
 fn stock_apply_and_second_run() {
     let (tree, target) = stock();
-    let paths = [("write", KIT), ("write", DECLARATION), ("write", WRAPPER)]
+    let paths = [("write", WRAPPER), ("write", KIT), ("write", DECLARATION)]
         .into_iter()
         .chain(DELETE.iter().map(|&path| ("delete", path)))
         .chain(PRUNE.iter().map(|&path| ("prune", path)));
@@ -211,7 +214,7 @@ fn stock_apply_and_second_run() {
     );
     stdout.push_str(HOST);
     check(apply(&tree), 0, &stdout, "");
-    assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM4);
+    assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM5);
     assert_eq!(fs::read(target.join(DECLARATION)).unwrap(), CENTRAL);
     let expected = stock_result();
     assert_tree(&tree, &expected);
@@ -221,7 +224,7 @@ fn stock_apply_and_second_run() {
 
 #[cfg(unix)]
 #[test]
-fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
+fn kit_forms_plan_wrapper_and_record_writes_and_repeat_cleanly() {
     let except_pre =
         br#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["pre-compact"]}"#;
     for (record, declaration) in [(FORM3, CENTRAL), (FORM4, CENTRAL), (FORM4, except_pre)] {
@@ -246,10 +249,16 @@ fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
         assert_eq!(writes[0].op, "write");
         assert_eq!(writes[0].bytes.as_deref(), Some(ACCOUNT_WRAPPER));
         assert_eq!(writes[0].sha256, Some(digest::sha256(ACCOUNT_WRAPPER)));
+        assert_eq!(conversion.operations[0].path, WRAPPER);
+        assert_eq!(conversion.operations[1].path, KIT);
+        assert_eq!(conversion.operations[1].bytes.as_deref(), Some(FORM5));
+        if record == FORM4 {
+            assert_eq!(conversion.operations.len(), 2);
+        }
 
         let output = apply(&tree);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
-        assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM4);
+        assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM5);
         assert_eq!(fs::read(target.join(WRAPPER)).unwrap(), ACCOUNT_WRAPPER);
         use std::os::unix::fs::PermissionsExt;
         let mode = fs::metadata(target.join(WRAPPER))
@@ -308,31 +317,174 @@ fn kit_without_console_refuses_plan_and_leaves_tree_unchanged() {
     assert_tree(&tree, &before);
 }
 
+#[cfg(unix)]
 #[test]
-fn kit_with_account_wrapper_is_converted_without_console() {
-    let (tree, target) = stock();
-    write(&target, KIT, FORM4);
-    write(&target, DECLARATION, CENTRAL);
-    write(&target, WRAPPER, ACCOUNT_WRAPPER);
-    for path in DELETE {
-        fs::remove_file(target.join(path)).unwrap();
+fn interrupted_kit_conversion_completes_the_missing_write() {
+    for (existing, pending, unavailable) in
+        [(FORM4, KIT, "convertible"), (FORM5, WRAPPER, "refused")]
+    {
+        let (tree, target) = stock();
+        write(&target, KIT, existing);
+        write(&target, DECLARATION, CENTRAL);
+        if pending == KIT {
+            write(&target, WRAPPER, ACCOUNT_WRAPPER);
+        }
+        for path in DELETE {
+            fs::remove_file(target.join(path)).unwrap();
+        }
+        for path in PRUNE {
+            fs::remove_dir(target.join(path)).unwrap();
+        }
+        let before = snapshot(tree.path());
+        let without_console = plan_conversion_for_host(&target, false).unwrap();
+        assert_eq!(without_console.state, unavailable);
+        if pending == WRAPPER {
+            assert!(without_console.operations.is_empty());
+            assert_eq!(without_console.refusals[0].path.as_deref(), Some(WRAPPER));
+            let missing_home = tree.path().join("missing-capabilities");
+            check(
+                run_with_home(&tree, &["apply", "target"], &missing_home),
+                1,
+                "conversion: refused\nrefusal: console-unavailable scripts/mir.sh\n",
+                "mir-init: apply: conversion refused\n",
+            );
+        } else {
+            assert_eq!(without_console.operations.len(), 1);
+            assert_eq!(without_console.operations[0].path, KIT);
+        }
+        assert_tree(&tree, &before);
+
+        let conversion = kit_conversion(&target);
+        assert_eq!(conversion.state, "convertible");
+        assert_eq!(conversion.operations.len(), 1);
+        assert_eq!(conversion.operations[0].path, pending);
+        let missing_home = tree.path().join("missing-capabilities");
+        let output = if pending == KIT {
+            run_with_home(&tree, &["apply", "target"], &missing_home)
+        } else {
+            apply(&tree)
+        };
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_tree(&tree, &stock_result());
+        for available in [false, true] {
+            let repeat = plan_conversion_for_host(&target, available).unwrap();
+            assert_eq!(repeat.state, "converted");
+            assert!(repeat.operations.is_empty());
+        }
+        check(
+            run_with_home(&tree, &["apply", "target"], &missing_home),
+            0,
+            "conversion: converted\n",
+            "",
+        );
     }
-    for path in PRUNE {
-        fs::remove_dir(target.join(path)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn rendered_kit_wrappers_apply_with_the_present_bytes_as_preimage() {
+    for (revision, record, edit_comments) in [
+        (REVISION.to_owned(), FORM3, false),
+        (format!("{REVISION}{}", "a".repeat(24)), FORM4, true),
+    ] {
+        let (tree, target) = stock();
+        write(
+            &target,
+            KIT,
+            std::str::from_utf8(record)
+                .unwrap()
+                .replace(REVISION, &revision),
+        );
+        let mut wrapper = STOCK_WRAPPER.replace("{{MIR_YOKE_REVISION}}", &revision);
+        if edit_comments {
+            let (shebang, rest) = wrapper.split_once('\n').unwrap();
+            let (_, body) = rest.split_once('\n').unwrap();
+            wrapper = format!("{shebang}\n# Rendered wrapper.\n{body}");
+            wrapper = wrapper.replace("\nexport HOME=", "\n \t# Extra comment.\n\nexport HOME=");
+        }
+        write(&target, WRAPPER, &wrapper);
+
+        let before = snapshot(tree.path());
+        let conversion = kit_conversion(&target);
+        assert_eq!(conversion.state, "convertible", "{:?}", conversion.refusals);
+        assert_eq!(conversion.operations[0].path, WRAPPER);
+        assert_eq!(
+            conversion.operations[0].bytes.as_deref(),
+            Some(ACCOUNT_WRAPPER)
+        );
+        assert_eq!(conversion.operations[1].path, KIT);
+        assert_tree(&tree, &before);
+
+        write(&target, WRAPPER, format!("{wrapper}# After planning.\n"));
+        let changed = snapshot(tree.path());
+        let error = apply_conversion(&target, &conversion).unwrap_err();
+        assert_eq!(error.applied, 0);
+        assert!(error.cause.to_string().contains("write pre-image changed"));
+        assert_tree(&tree, &changed);
+
+        let output = apply(&tree);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(fs::read(target.join(WRAPPER)).unwrap(), ACCOUNT_WRAPPER);
+        assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM5);
     }
-    let home = tree.path().join("missing-capabilities");
-    let before = snapshot(tree.path());
-    let plan = run_with_home(&tree, &["plan", "target", "--json"], &home);
-    assert_eq!(plan.status.code(), Some(0), "{plan:?}");
-    let json: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
-    assert_eq!(json["conversion"]["state"], "converted");
-    check(
-        run_with_home(&tree, &["apply", "target"], &home),
-        0,
-        "conversion: converted\n",
-        "",
-    );
-    assert_tree(&tree, &before);
+}
+
+#[test]
+fn rejects_changed_rendered_kit_wrappers_without_writes() {
+    let rendered = STOCK_WRAPPER.replace("{{MIR_YOKE_REVISION}}", REVISION);
+    let (_, body) = STOCK_WRAPPER.split_once("\nset -eu\n").unwrap();
+    for (case, wrapper) in [
+        (
+            "other revision",
+            rendered.replace(REVISION, &"a".repeat(40)),
+        ),
+        (
+            "changed command",
+            rendered.replacen("set -eu", "set -ex", 1),
+        ),
+        (
+            "extra command",
+            rendered.replacen("set -eu\n", "set -eu\n:\n", 1),
+        ),
+        ("CRLF", rendered.replace('\n', "\r\n")),
+        (
+            "no final LF",
+            rendered.strip_suffix('\n').unwrap().to_owned(),
+        ),
+        (
+            "changed shebang",
+            rendered.replacen("#!/bin/sh", "#!/bin/ash", 1),
+        ),
+        (
+            "continued comment",
+            rendered.replacen("\nset -eu", "\n# continued \\\nset -eu", 1),
+        ),
+        (
+            "placeholder",
+            format!("#!/bin/sh\n# Unindexed placeholder.\nset -eu\n{body}"),
+        ),
+    ] {
+        let (tree, target) = stock();
+        write(&target, WRAPPER, wrapper);
+        let before = snapshot(tree.path());
+        let conversion = kit_conversion(&target);
+        assert_eq!(conversion.state, "refused", "{case}");
+        assert!(conversion.operations.is_empty(), "{case}");
+        assert_eq!(conversion.refusals.len(), 1, "{case}");
+        assert_eq!(conversion.refusals[0].code, "copy-changed", "{case}");
+        assert_eq!(
+            conversion.refusals[0].path.as_deref(),
+            Some(WRAPPER),
+            "{case}"
+        );
+        check(
+            apply(&tree),
+            1,
+            "conversion: refused\nrefusal: copy-changed scripts/mir.sh\n",
+            "mir-init: apply: conversion refused\n",
+        );
+        assert_tree(&tree, &before);
+    }
 }
 
 #[test]
@@ -347,6 +499,7 @@ fn changed_kit_wrapper_refuses_without_writes() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM3);
 }
 
 #[cfg(unix)]
@@ -586,8 +739,12 @@ fn preserves_existing_mode_and_creates_declaration_at_0644() {
     fs::set_permissions(target.join(KIT), fs::Permissions::from_mode(0o600)).unwrap();
     fs::remove_file(target.join(DECLARATION)).unwrap();
     let conversion = kit_conversion(&target);
-    assert_eq!(conversion.operations[1].path, DECLARATION);
-    assert_eq!(conversion.operations[1].op, "write");
+    assert!(
+        conversion
+            .operations
+            .iter()
+            .any(|operation| { operation.path == DECLARATION && operation.op == "write" })
+    );
     let output = apply(&tree);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty());

@@ -17,7 +17,7 @@ const WRAPPER: &str = "scripts/mir.sh";
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../recipes/project-agent-kit/central/scripts/mir.sh");
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
-const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
+const FORM5: &[u8] = include_bytes!("fixtures/kit-record/form5.json");
 const COPIES: &[&str] = &[
     "scripts/render-hook-configs.py",
     ".claude/hooks/_lib/invocation_log.sh",
@@ -147,9 +147,9 @@ fn operations(target: &Path) -> Vec<Value> {
     let hashed =
         |op, path, bytes: &[u8]| json!({"op": op, "path": path, "sha256": digest::sha256(bytes)});
     [
-        hashed("write", KIT, FORM4),
-        hashed("write", DECLARATION, CENTRAL),
         hashed("write", WRAPPER, ACCOUNT_WRAPPER),
+        hashed("write", KIT, FORM5),
+        hashed("write", DECLARATION, CENTRAL),
     ]
     .into_iter()
     .chain(
@@ -197,12 +197,12 @@ fn stock_operations_and_output() {
         plan["conversion"],
         serde_json::to_value(&conversion).unwrap()
     );
-    assert_eq!(conversion.operations[0].bytes.as_deref(), Some(FORM4));
-    assert_eq!(conversion.operations[1].bytes.as_deref(), Some(CENTRAL));
     assert_eq!(
-        conversion.operations[2].bytes.as_deref(),
+        conversion.operations[0].bytes.as_deref(),
         Some(ACCOUNT_WRAPPER)
     );
+    assert_eq!(conversion.operations[1].bytes.as_deref(), Some(FORM5));
+    assert_eq!(conversion.operations[2].bytes.as_deref(), Some(CENTRAL));
     assert!(
         conversion.operations[3..]
             .iter()
@@ -596,6 +596,35 @@ fn declared_opt_in_only_reports_events_served_by_the_declaration() {
 }
 
 #[test]
+fn local_kit_with_only_wrapper_and_record_writes_still_needs_all_jobs() {
+    let (tree, target) = stock();
+    for path in COPIES.iter().chain(GENERATED) {
+        fs::remove_file(target.join(path)).unwrap();
+    }
+    for path in PRUNES {
+        fs::remove_dir(target.join(path)).unwrap();
+    }
+    write(&target, DECLARATION, CENTRAL);
+    let conversion = library_conversion(&tree, &target);
+    assert_eq!(conversion.state, "convertible");
+    assert_eq!(
+        conversion
+            .operations
+            .iter()
+            .map(|op| (op.op, op.path))
+            .collect::<Vec<_>>(),
+        [("write", WRAPPER), ("write", KIT)]
+    );
+
+    write(&target, DECLARATION, EXCEPT_PRE);
+    assert_refused(
+        &tree,
+        &target,
+        &[json!({"code": "declaration-jobs", "path": DECLARATION})],
+    );
+}
+
+#[test]
 fn kit_needs_all_jobs_until_conversion_is_complete() {
     let (tree, target) = stock();
     write(&target, DECLARATION, EXCEPT_PRE);
@@ -619,7 +648,7 @@ fn kit_needs_all_jobs_until_conversion_is_complete() {
     let conversion = library_conversion(&tree, &target);
     assert_eq!(conversion.state, "convertible");
     let mut expected = operations(&target);
-    expected.remove(1);
+    expected.remove(2);
     assert_eq!(
         serde_json::to_value(&conversion.operations).unwrap(),
         json!(expected)

@@ -84,6 +84,10 @@ prove it runs again during the initial commit. The final marker contains exactly
   are absent;
 - no tracked project file instructs the reader to run `hook_render`.
 
+The checkout verifier also accepts converted form 5 records. In form 5, `provider.console_delivery`
+is `account`, the wrapper matches the account wrapper byte for byte, and bootstrap provenance
+requires the source URL. Forms 3 and 4 require the source URL and revision.
+
 ## Maintainer observation for both forms
 
 Maintainer clean-room observation uses only bounded, non-secret outside directories. Before running

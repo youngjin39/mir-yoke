@@ -23,6 +23,7 @@ RENDERED_PROMPT_PATH = Path(
     "release-evidence/project-agent-kit/fixture/rendered-prompt.txt"
 )
 LIFECYCLE_DECLARATION = "harness/project-hooks.json"
+ACCOUNT_WRAPPER_ASSET = Path("recipes/project-agent-kit/central/scripts/mir.sh")
 CENTRAL_DECLARATION_ASSET = Path("recipes/project-agent-kit/central") / LIFECYCLE_DECLARATION
 RECIPE_PATHS = (
     Path("recipes/project-agent-kit/README.md"),
@@ -233,14 +234,14 @@ def _relative_file(value: object, label: str) -> str:
 
 def _target_files(contract: dict[str, Any], *additional_files: str) -> set[str]:
     files = BASE_TARGET_FILES.union(additional_files)
-    if contract["schema_version"] == 4:
+    if contract["schema_version"] in (4, 5):
         return files - FIRST_FORM_ONLY_FILES
     return files
 
 
 def _common_harness_command_names(contract: dict[str, Any]) -> tuple[str, ...]:
     memory_commands = ("memory_init", "memory_sync", "memory_doctor", "context_pull")
-    if contract["schema_version"] == 4:
+    if contract["schema_version"] in (4, 5):
         return memory_commands
     return ("hook_render", "hook_parity", *memory_commands)
 
@@ -287,7 +288,7 @@ def _target_contract(target: Path, source_root: Path = ROOT) -> dict[str, Any]:
     common_paths = _mapping(common_harness, "paths")
     common_commands = _mapping(common_harness, "commands")
     expected_paths = EXPECTED_COMMON_HARNESS_PATHS
-    if payload["schema_version"] == 4:
+    if payload["schema_version"] in (4, 5):
         expected_paths = {**expected_paths, "lifecycle_sources": [LIFECYCLE_DECLARATION]}
         del expected_paths["generated_hooks"]
     for name, expected in expected_paths.items():
@@ -520,25 +521,30 @@ def _verify_common_harness(
     if not durable_sources <= tracked:
         raise ValueError("common harness lacks the tracked sources needed for rehydration")
 
-    wrapper = (target / paths["mir_wrapper"]).read_text(encoding="utf-8")
-    exact_source = f"git+{provider['url']}@{provider['revision']}"
-    required_wrapper_markers = (
-        f'uvx --from "{exact_source}" mir "$@"',
-        '.mir/runtime',
-        "export HOME=",
-        "export XDG_CACHE_HOME=",
-        "export XDG_CONFIG_HOME=",
-        "export XDG_DATA_HOME=",
-        "export TMPDIR=",
-        "export UV_CACHE_DIR=",
-        "export UV_TOOL_DIR=",
-        "export UV_PYTHON_INSTALL_DIR=",
-    )
-    if not all(marker in wrapper for marker in required_wrapper_markers):
-        raise ValueError("Mir wrapper must pin the provider and confine all runtime state")
-    forbidden_wrapper_markers = ("file://", "--project", "src/mir", "tools/", "plugins/")
-    if any(marker in wrapper for marker in forbidden_wrapper_markers):
-        raise ValueError("Mir wrapper must use only the pinned external provider")
+    wrapper_path = target / paths["mir_wrapper"]
+    if contract["schema_version"] == 5:
+        if wrapper_path.read_bytes() != (source_root / ACCOUNT_WRAPPER_ASSET).read_bytes():
+            raise ValueError("Mir wrapper must match the account console wrapper")
+    else:
+        wrapper = wrapper_path.read_text(encoding="utf-8")
+        exact_source = f"git+{provider['url']}@{provider['revision']}"
+        required_wrapper_markers = (
+            f'uvx --from "{exact_source}" mir "$@"',
+            '.mir/runtime',
+            "export HOME=",
+            "export XDG_CACHE_HOME=",
+            "export XDG_CONFIG_HOME=",
+            "export XDG_DATA_HOME=",
+            "export TMPDIR=",
+            "export UV_CACHE_DIR=",
+            "export UV_TOOL_DIR=",
+            "export UV_PYTHON_INSTALL_DIR=",
+        )
+        if not all(marker in wrapper for marker in required_wrapper_markers):
+            raise ValueError("Mir wrapper must pin the provider and confine all runtime state")
+        forbidden_wrapper_markers = ("file://", "--project", "src/mir", "tools/", "plugins/")
+        if any(marker in wrapper for marker in forbidden_wrapper_markers):
+            raise ValueError("Mir wrapper must use only the pinned external provider")
 
     sync_wrapper = (target / paths["memory_sync_wrapper"]).read_text(encoding="utf-8")
     for marker in (
@@ -565,7 +571,7 @@ def _verify_common_harness(
     if re.search(r"(?s)if\s+.*memory\.db.*memory-sync", hook):
         raise ValueError("pre-commit hook must not skip memory sync when the database is absent")
 
-    if contract["schema_version"] == 4:
+    if contract["schema_version"] in (4, 5):
         for relative in sorted(FIRST_FORM_ONLY_FILES):
             path = target / relative
             if relative in tracked or path.exists() or path.is_symlink():
@@ -614,7 +620,8 @@ def _verify_target_checkout(
     binding = _mapping(payload, "binding")
     _require_exact(intent, "purpose_sha256", binding["purpose_sha256"])
     _require_exact(intent, "rendered_prompt_sha256", binding["rendered_prompt_sha256"])
-    _require_exact(provider, "revision", binding["provider_revision"])
+    if contract["schema_version"] != 5:
+        _require_exact(provider, "revision", binding["provider_revision"])
     base_files = _target_files(contract)
     missing = [relative for relative in base_files if not (target / relative).is_file()]
     if missing:
@@ -623,7 +630,7 @@ def _verify_target_checkout(
         raise ValueError("bundled pre-commit hook is not executable")
     if not (target / "scripts/verify.sh").stat().st_mode & 0o111:
         raise ValueError("bundled verification entrypoint is not executable")
-    if contract["schema_version"] == 4:
+    if contract["schema_version"] in (4, 5):
         tracked = set(_run_git(target, "ls-files", "-z").split("\0")) - {""}
     else:
         tracked = set(_run_git(target, "ls-files").splitlines())
@@ -675,7 +682,10 @@ def _verify_target_checkout(
     if not readme.startswith("# "):
         raise ValueError("README.md must identify the project")
     provenance = (target / "docs/harness-bootstrap.md").read_text(encoding="utf-8")
-    if provider["url"] not in provenance or f"Revision: {provider['revision']}" not in provenance:
+    if contract["schema_version"] == 5:
+        if provider["url"] not in provenance:
+            raise ValueError("bootstrap provenance lacks the exact source")
+    elif provider["url"] not in provenance or f"Revision: {provider['revision']}" not in provenance:
         raise ValueError("bootstrap provenance lacks the exact source and revision")
 
     generator = (target / "scripts/generate_agent_derivatives.py").read_text(

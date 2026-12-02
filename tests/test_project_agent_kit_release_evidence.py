@@ -351,13 +351,16 @@ def _build_valid_target(
             "test": ["scripts/verify.sh", "test"],
         },
     }
-    if version == 4:
+    if version in (4, 5):
         common = contract["common_harness"]
         common["delivery"] = "plugin"
         common["paths"]["lifecycle_sources"] = [DECLARATION_PATH]
         del common["paths"]["generated_hooks"]
         for name in RENDER_COMMANDS:
             del common["commands"][name]
+    if version == 5:
+        del contract["provider"]["revision"]
+        contract["provider"]["console_delivery"] = "account"
     project = (
         "# Sample project\n\n"
         f"{purpose}\n\n"
@@ -603,9 +606,17 @@ def _build_valid_target(
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")
-    if version == 4:
+    if version in (4, 5):
         (target / DECLARATION_PATH).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / CENTRAL_ASSET, target / DECLARATION_PATH)
+    if version == 5:
+        account_wrapper = ROOT / "recipes/project-agent-kit/central/scripts/mir.sh"
+        shutil.copyfile(account_wrapper, target / "scripts/mir.sh")
+        provenance = target / "docs/harness-bootstrap.md"
+        provenance.write_text(
+            "# Bootstrap provenance\n\nSource: https://github.com/youngjin39/mir-yoke\n",
+            encoding="utf-8",
+        )
     for relative, body in (file_overrides or {}).items():
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -625,30 +636,31 @@ def _build_valid_target(
     for relative in executable_paths:
         (target / relative).chmod(0o755)
     _git(target, "config", "core.hooksPath", ".githooks")
-    direct_environment = os.environ.copy()
-    runtime_bin = _write_test_uvx(target)
-    direct_environment["PATH"] = f"{runtime_bin}{os.pathsep}{direct_environment['PATH']}"
-    common_commands = contract["common_harness"]["commands"]
-    assert isinstance(common_commands, dict)
-    for name in (RENDER_COMMANDS + MEMORY_COMMANDS if version == 3 else MEMORY_COMMANDS):
-        command = common_commands[name]
-        assert isinstance(command, list)
-        completed = subprocess.run(
-            command,
+    if version != 5:
+        direct_environment = os.environ.copy()
+        runtime_bin = _write_test_uvx(target)
+        direct_environment["PATH"] = f"{runtime_bin}{os.pathsep}{direct_environment['PATH']}"
+        common_commands = contract["common_harness"]["commands"]
+        assert isinstance(common_commands, dict)
+        for name in (RENDER_COMMANDS + MEMORY_COMMANDS if version == 3 else MEMORY_COMMANDS):
+            command = common_commands[name]
+            assert isinstance(command, list)
+            completed = subprocess.run(
+                command,
+                cwd=target,
+                env=direct_environment,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            assert completed.returncode == 0, (name, completed.stdout, completed.stderr)
+        direct_environment["PROJECT_AGENT_KIT_HOOK_PHASE"] = "direct"
+        subprocess.run(
+            [".githooks/pre-commit"],
             cwd=target,
             env=direct_environment,
-            check=False,
-            capture_output=True,
-            text=True,
+            check=True,
         )
-        assert completed.returncode == 0, (name, completed.stdout, completed.stderr)
-    direct_environment["PROJECT_AGENT_KIT_HOOK_PHASE"] = "direct"
-    subprocess.run(
-        [".githooks/pre-commit"],
-        cwd=target,
-        env=direct_environment,
-        check=True,
-    )
     _git(target, "add", "-A")
     environment = os.environ.copy()
     environment.update(
@@ -659,9 +671,13 @@ def _build_valid_target(
             "GIT_COMMITTER_EMAIL": "evidence@invalid",
         }
     )
-    environment["PATH"] = f"{runtime_bin}{os.pathsep}{environment['PATH']}"
+    git = ["git"]
+    if version == 5:
+        git += ["-c", "core.hooksPath=/dev/null"]
+    else:
+        environment["PATH"] = f"{runtime_bin}{os.pathsep}{environment['PATH']}"
     subprocess.run(
-        ["git", "commit", "-q", "-m", "chore(harness): bootstrap project agent kit"],
+        [*git, "commit", "-q", "-m", "chore(harness): bootstrap project agent kit"],
         cwd=target,
         env=environment,
         check=True,
@@ -879,6 +895,65 @@ def _checkout_payload(target: Path) -> dict:
     payload["result"]["initial_commit"] = _git(target, "rev-parse", "HEAD")
     payload["observation"]["target_tree_sha256"] = tracked_tree_sha256(target)
     return payload
+
+
+def test_account_checkout_accepts_revision_free_record_and_provenance(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _build_valid_target(target, version=5)
+    contract = _verify_target_checkout(target, _checkout_payload(target))
+    assert contract["provider"]["console_delivery"] == "account"
+    assert "revision" not in contract["provider"]
+
+
+@pytest.mark.parametrize(
+    ("mutation", "reason"),
+    (
+        ("revision", "False schema does not allow"),
+        ("revision-wrapper", "Mir wrapper must match the account console wrapper"),
+        ("added-byte", "Mir wrapper must match the account console wrapper"),
+    ),
+)
+def test_account_checkout_rejects_revision_or_nonmatching_wrapper(
+    tmp_path: Path, mutation: str, reason: str
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    overrides = {}
+    wrapper = "scripts/mir.sh"
+    if mutation == "revision-wrapper":
+        overrides[wrapper] = (ROOT / "templates/common-harness" / wrapper).read_bytes()
+    elif mutation == "added-byte":
+        overrides[wrapper] = (
+            (ROOT / "recipes/project-agent-kit/central" / wrapper).read_bytes() + b"\n"
+        )
+    _build_valid_target(target, version=5, file_overrides=overrides)
+    if mutation == "revision":
+        path = target / "harness/project-agent-kit.json"
+        contract = json.loads(path.read_bytes())
+        contract["provider"]["revision"] = "f" * 40
+        path.write_text(json.dumps(contract), encoding="utf-8")
+        with pytest.raises(ValueError, match=reason):
+            _target_contract(target)
+    else:
+        with pytest.raises(ValueError, match=reason):
+            _verify_target_checkout(target, _checkout_payload(target))
+
+
+def test_form4_checkout_still_requires_provenance_revision(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    _build_valid_target(
+        target,
+        version=4,
+        file_overrides={
+            "docs/harness-bootstrap.md": b"Source: https://github.com/youngjin39/mir-yoke\n"
+        },
+    )
+    with pytest.raises(
+        ValueError, match="bootstrap provenance lacks the exact source and revision"
+    ):
+        _verify_target_checkout(target, _checkout_payload(target))
 
 
 @pytest.mark.parametrize("relative", FIRST_FORM_ONLY_FILES)

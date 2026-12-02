@@ -52,7 +52,7 @@ needs a directory of its own.
 | `adoption-receipt` | `.mir/bootstrap-receipt.json` (local, usually ignored by Git) | `source.mir_yoke_commit` | The same; the receipt is rewritten by a passing adoption. |
 | `greenfield-receipt` | `.mir/bootstrap-receipt.json` | `cli.source_commit` | [Explicit automation](../../BOOTSTRAP.md#explicit-automation-optional-installed-cli). |
 | `capability-lock` | `.mir/capability-lock.json` | `source.commit` | `mir capability status`, then the capability sections of the [Migration Guide](../../MIGRATION.md). |
-| `project-agent-kit` | `harness/project-agent-kit.json` | `provider.revision` | The record keeps this provenance pin when conversion switches the wrapper to the account console. |
+| `project-agent-kit` | `harness/project-agent-kit.json` | `provider.revision` in forms 3 and 4 | Form 5 records `provider.console_delivery` as `account` and omits the revision. |
 | `starter` | `HARNESS.md` | none | Compare with [`starter/`](../../starter/) and merge only what is missing. |
 
 `relation` compares each recorded revision with `--provider-revision`: `same`, `different`, or
@@ -80,6 +80,9 @@ The list is empty for `empty` and `blocked` targets. The planner writes nothing 
 
 ## Conversion to the central form
 
+A repeat run finishes the missing write if the account wrapper or form 5 record is already
+present. Replacing a revision wrapper requires a resolvable account console.
+
 For each target that can be classified, the planner computes the ordered list of file operations
 that `apply` executes at a Git root. A target with a Project Agent Kit record at
 `harness/project-agent-kit.json` uses the Kit conversion. Other targets use the account-delivery
@@ -96,7 +99,7 @@ comparison and digest.
 | Operation | What it would do |
 |---|---|
 | `mkdir` | For opt-in, create `harness` if it is missing. This operation has no digest. |
-| `write` | For opt-in, write any edited hook documents first, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing, and replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the Darwin or Linux account home. It returns status 127 when the console is unavailable. The digest covers the new bytes. |
+| `write` | For opt-in, write any edited hook documents first, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode, then write the form 5 Kit record and place the central declaration where the stock declaration is present or the path is missing. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the Darwin or Linux account home. It returns status 127 when the console is unavailable. The digest covers the new bytes. |
 | `delete` | For opt-in, remove shipped scripts for served jobs. For a Kit project, remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
 | `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
 
@@ -107,7 +110,7 @@ comparison and digest.
 | `declaration-jobs` | Kit lifecycle conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than nine jobs. Convert with all nine jobs served before setting exceptions. |
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
-| `copy-changed` | The indicated lifecycle copy or Kit wrapper differs from every shipped version for that path. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
+| `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path, or the Kit wrapper is missing or unrecognized. Forms 3 and 4 also accept the stock wrapper rendered with the record's revision, matching the shebang and executable lines. Blank lines and comments may vary. The rendered file must be UTF-8 with LF endings and a final LF, and no line may end with a backslash. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
 | `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Sync Mir capabilities for this account, then run `mir-init plan` again. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |

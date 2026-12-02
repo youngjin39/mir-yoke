@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "project_slug", "intent", "provider", "common_harness", "foundation", "generation", "commands"],
   "properties": {
-    "schema_version": {"enum": [3, 4]},
+    "schema_version": {"enum": [3, 4, 5]},
     "project_slug": {
       "type": "string",
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -29,10 +29,11 @@
     "provider": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "revision"],
+      "required": ["url"],
       "properties": {
         "url": {"const": "https://github.com/youngjin39/mir-yoke"},
-        "revision": {"type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"}
+        "revision": {"type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"},
+        "console_delivery": {"const": "account"}
       }
     },
     "common_harness": {
@@ -208,6 +209,27 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {"properties": {"schema_version": {"const": 5}}},
+      "then": {
+        "properties": {
+          "provider": {
+            "required": ["console_delivery"],
+            "properties": {"revision": false}
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "provider": {
+            "required": ["revision"],
+            "properties": {"console_delivery": false}
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "relativePath": {
       "type": "string",

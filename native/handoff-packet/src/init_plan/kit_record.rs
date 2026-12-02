@@ -1,5 +1,3 @@
-// The planner will call this private module when it gains a Kit rewrite operation.
-
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use std::collections::HashSet;
@@ -38,38 +36,105 @@ pub(crate) enum RecordRefusal {
     DuplicateKey(&'static str),
     Format,
     Content(&'static str),
-    AlreadyCentral,
     Version,
 }
 
-pub(crate) fn rewrite_to_central(bytes: &[u8]) -> Result<Vec<u8>, RecordRefusal> {
-    if bytes.len() > MAX_RECORD_BYTES {
-        return Err(RecordRefusal::Size);
-    }
-    let source = std::str::from_utf8(bytes).map_err(|_| RecordRefusal::Utf8)?;
-    let mut record = Object::parse(source, "record")?;
-    // Reproduce the original wrapper bytes before editing any member.
-    if record.emit_record()? != source {
-        return Err(RecordRefusal::Format);
-    }
+const CONSOLE_DELIVERY: &str = "console_delivery";
+const ACCOUNT_DELIVERY: &str = "\"account\"";
 
-    let version = record
-        .raw("schema_version")
-        .ok_or(RecordRefusal::Content("schema_version"))?;
-    match serde_json::from_str::<i128>(version) {
-        Ok(3) => {}
-        Ok(4) => return Err(RecordRefusal::AlreadyCentral),
-        Ok(_) => return Err(RecordRefusal::Version),
-        Err(_) => {
-            // RawValue preserves integer tokens even if they overflow i128.
-            let digits = version.strip_prefix('-').unwrap_or(version);
-            if digits.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Err(RecordRefusal::Version);
-            }
-            return Err(RecordRefusal::Content("schema_version"));
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    Local,
+    Central,
+    Account,
+}
+
+pub(super) struct KitRecord<'a> {
+    record: Object<'a>,
+    provider: Object<'a>,
+    pub(super) form: Form,
+}
+
+impl<'a> KitRecord<'a> {
+    pub(super) fn read(bytes: &'a [u8]) -> Result<Self, RecordRefusal> {
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(RecordRefusal::Size);
         }
+        let source = std::str::from_utf8(bytes).map_err(|_| RecordRefusal::Utf8)?;
+        let record = Object::parse(source, "record")?;
+        // Reproduce the original wrapper bytes before editing any member.
+        if record.emit_record()? != source {
+            return Err(RecordRefusal::Format);
+        }
+
+        let version = record
+            .raw("schema_version")
+            .ok_or(RecordRefusal::Content("schema_version"))?;
+        let form = match serde_json::from_str::<i128>(version) {
+            Ok(3) => Form::Local,
+            Ok(4) => Form::Central,
+            Ok(5) => Form::Account,
+            Ok(_) => return Err(RecordRefusal::Version),
+            Err(_) => {
+                // RawValue preserves integer tokens even if they overflow i128.
+                let digits = version.strip_prefix('-').unwrap_or(version);
+                if digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(RecordRefusal::Version);
+                }
+                return Err(RecordRefusal::Content("schema_version"));
+            }
+        };
+        let provider = record
+            .raw("provider")
+            .filter(|text| text.starts_with('{'))
+            .ok_or(RecordRefusal::Content("provider"))?;
+        let provider = Object::parse(provider, "provider")?;
+        let revision = provider.raw("revision");
+        let delivery = provider.raw(CONSOLE_DELIVERY);
+        if form == Form::Account {
+            if revision.is_some() {
+                return Err(RecordRefusal::Content("revision"));
+            }
+            let delivery = delivery.and_then(|text| serde_json::from_str::<String>(text).ok());
+            if delivery.as_deref() != Some("account") {
+                return Err(RecordRefusal::Content(CONSOLE_DELIVERY));
+            }
+        } else {
+            if !revision.is_some_and(|text| text.starts_with('"')) {
+                return Err(RecordRefusal::Content("revision"));
+            }
+            if delivery.is_some() {
+                return Err(RecordRefusal::Content(CONSOLE_DELIVERY));
+            }
+        }
+        Ok(Self {
+            record,
+            provider,
+            form,
+        })
     }
 
+    pub(super) fn into_account(mut self) -> Result<Option<Vec<u8>>, RecordRefusal> {
+        if self.form == Form::Account {
+            return Ok(None);
+        }
+        if self.form == Form::Local {
+            rewrite_hooks(&mut self.record)?;
+        }
+        let member = self
+            .provider
+            .0
+            .iter_mut()
+            .find(|(key, _)| key == "revision")
+            .ok_or(RecordRefusal::Content("revision"))?;
+        *member = (CONSOLE_DELIVERY.into(), Field::Source(ACCOUNT_DELIVERY));
+        *self.record.field_mut("provider")? = Field::Object(self.provider);
+        *self.record.field_mut("schema_version")? = Field::Source("5");
+        Ok(Some(self.record.emit_record()?.into_bytes()))
+    }
+}
+
+fn rewrite_hooks(record: &mut Object<'_>) -> Result<(), RecordRefusal> {
     let common = record.object_mut("common_harness")?;
     if common.raw("delivery").is_some() {
         return Err(RecordRefusal::Content("delivery"));
@@ -89,8 +154,7 @@ pub(crate) fn rewrite_to_central(bytes: &[u8]) -> Result<Vec<u8>, RecordRefusal>
     common
         .0
         .insert(0, ("delivery".into(), Field::Source(CENTRAL_DELIVERY)));
-    *record.field_mut("schema_version")? = Field::Source("4");
-    Ok(record.emit_record()?.into_bytes())
+    Ok(())
 }
 
 struct Object<'a>(Vec<(String, Field<'a>)>);
@@ -227,12 +291,48 @@ mod tests {
     const GENERATED_MEMBER: &str = ",\n      \"generated_hooks\": [\n        \".claude/settings.json\",\n        \".codex/hooks.json\"\n      ]";
     const PARITY_MEMBER: &str = ",\n      \"hook_parity\": [\n        \"scripts/mir.sh\",\n        \"run-python\",\n        \"--project-root\",\n        \".\",\n        \"--\",\n        \"scripts/render-hook-configs.py\",\n        \"--check\"\n      ]";
 
+    fn rewrite_to_central(bytes: &[u8]) -> Result<Vec<u8>, RecordRefusal> {
+        let mut record = KitRecord::read(bytes)?.record;
+        rewrite_hooks(&mut record)?;
+        *record.field_mut("schema_version")? = Field::Source("4");
+        Ok(record.emit_record()?.into_bytes())
+    }
+
     #[test]
     fn rewrites_form3_to_exact_form4() {
         assert_eq!(
             rewrite_to_central(FORM3.as_bytes()).unwrap(),
             FORM4.as_bytes()
         );
+    }
+
+    const FORM5: &str = include_str!("../../tests/fixtures/kit-record/form5.json");
+
+    #[test]
+    fn all_forms_round_trip_byte_for_byte() {
+        for source in [FORM3, FORM4, FORM5] {
+            let kit = KitRecord::read(source.as_bytes()).unwrap();
+            assert_eq!(kit.record.emit_record().unwrap(), source);
+        }
+    }
+
+    #[test]
+    fn rejects_records_with_revision_on_the_wrong_form() {
+        const REVISION: &str = ",\n    \"revision\": \"0123456789abcdef0123456789abcdef01234567\"";
+        let legacy_without_revision = [FORM3.replace(REVISION, ""), FORM4.replace(REVISION, "")];
+        let account_with_revision = FORM5.replace(
+            "\n  },\n  \"common_harness\"",
+            &format!("{REVISION}\n  }},\n  \"common_harness\""),
+        );
+        for source in legacy_without_revision
+            .into_iter()
+            .chain([account_with_revision])
+        {
+            assert_eq!(
+                KitRecord::read(source.as_bytes()).err(),
+                Some(RecordRefusal::Content("revision"))
+            );
+        }
     }
 
     #[test]
@@ -377,8 +477,10 @@ mod tests {
         content_common_harness_not_object: omit_common_harness().replacen("  \"foundation\": ", "  \"common_harness\": [],\n  \"foundation\": ", 1)
             => RecordRefusal::Content("common_harness"),
         version_two: FORM3.replacen(": 3,", ": 2,", 1) => RecordRefusal::Version,
-        version_five: FORM3.replacen(": 3,", ": 5,", 1) => RecordRefusal::Version,
-        version_already_central: FORM4 => RecordRefusal::AlreadyCentral,
+        version_six: FORM3.replacen(": 3,", ": 6,", 1) => RecordRefusal::Version,
+        missing_console_delivery: FORM5.replace(",\n    \"console_delivery\": \"account\"", "") => RecordRefusal::Content(CONSOLE_DELIVERY),
+        wrong_console_delivery: FORM5.replace("\"account\"", "\"local\"") => RecordRefusal::Content(CONSOLE_DELIVERY),
+        legacy_console_delivery: FORM5.replacen(": 5,", ": 4,", 1) => RecordRefusal::Content("revision"),
         json_array: "[\n  3\n]\n" => RecordRefusal::Json,
         duplicate_top_level: FORM3.replacen("  \"schema_version\": 3,", "  \"schema_version\": 3,\n  \"schema_versio\\u006e\": 3,", 1)
             => RecordRefusal::DuplicateKey("record"),
@@ -398,13 +500,15 @@ mod tests {
     }
 
     #[test]
-    fn checks_original_emission_and_refuses_to_rewrite_twice() {
-        let record = Object::parse(FORM3, "record").unwrap();
-        assert_eq!(record.emit_record().unwrap(), FORM3);
-        let first = rewrite_to_central(FORM3.as_bytes()).unwrap();
-        assert_eq!(
-            rewrite_to_central(&first),
-            Err(RecordRefusal::AlreadyCentral)
-        );
+    fn rewrites_both_legacy_forms_to_exact_form5_and_leaves_form5_alone() {
+        for source in [FORM3, FORM4] {
+            let record = KitRecord::read(source.as_bytes()).unwrap();
+            assert_eq!(
+                record.into_account().unwrap().as_deref(),
+                Some(FORM5.as_bytes())
+            );
+        }
+        let record = KitRecord::read(FORM5.as_bytes()).unwrap();
+        assert_eq!(record.into_account().unwrap(), None);
     }
 }

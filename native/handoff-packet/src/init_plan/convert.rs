@@ -1,4 +1,4 @@
-use super::kit_record::{RecordRefusal, rewrite_to_central};
+use super::kit_record::{Form, KitRecord, RecordRefusal};
 use super::registrations::{self, Edit, JOBS, Job};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
@@ -15,6 +15,7 @@ pub(super) const CENTRAL: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
 const ACCOUNT_WRAPPER: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/scripts/mir.sh");
+const STOCK_WRAPPER: &[u8] = include_bytes!("../../../../templates/common-harness/scripts/mir.sh");
 const ADOPTION_DIGESTS: &str = include_str!("../../data/adoption-hook-digests.tsv");
 // The registration editor and plugin declaration use this same job order.
 pub(super) const ADOPTION_SCRIPTS: [&str; JOBS.len()] = [
@@ -328,21 +329,36 @@ fn plan_kit_conversion(
     console_available: bool,
     result: &mut Conversion,
 ) {
+    let mut local_record = false;
     if let Some(bytes) = result.checked(record) {
-        match rewrite_to_central(&bytes) {
-            Ok(rewritten) => result.add_write(KIT, rewritten, Some(sha256(&bytes))),
-            Err(reason) => {
-                if let Some(detail) = record_detail(reason) {
-                    result.refusals.push(Refusal {
-                        code: "record",
-                        path: None,
-                        detail: Some(detail),
-                    });
+        match KitRecord::read(&bytes).and_then(|record| {
+            local_record = record.form == Form::Local;
+            let revision_record = (record.form != Form::Account).then_some(bytes.as_slice());
+            record
+                .into_account()
+                .map(|rewritten| (revision_record, rewritten))
+        }) {
+            Ok((revision_record, rewritten)) => {
+                // Write the wrapper first so a failed wrapper write preserves the record.
+                match kit_wrapper_preimage(root, revision_record, console_available) {
+                    Ok(preimage) => {
+                        if let Some(digest) = preimage {
+                            result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest));
+                        }
+                        if let Some(rewritten) = rewritten {
+                            result.add_write(KIT, rewritten, Some(sha256(&bytes)));
+                        }
+                    }
+                    Err(refusal) => result.refuse(refusal),
                 }
             }
+            Err(reason) => result.refuse(Refusal {
+                code: "record",
+                path: None,
+                detail: Some(record_detail(reason)),
+            }),
         }
     }
-    let supported_record = result.refusals.is_empty();
     match declaration {
         Ok(Some(bytes)) if bytes == CENTRAL || declared.is_some() => {}
         Ok(Some(bytes)) if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => {
@@ -354,19 +370,6 @@ fn plan_kit_conversion(
         }
         Ok(bytes) => result.add_write(DECLARATION, CENTRAL.to_vec(), bytes.as_deref().map(sha256)),
         Err(refusal) => result.refuse(refusal),
-    }
-    if supported_record
-        && let Some(bytes) = result.checked(read_file(root, Path::new(WRAPPER)))
-        && bytes != ACCOUNT_WRAPPER
-    {
-        let digest = sha256(&bytes);
-        if !indexed(KIT_DIGESTS, WRAPPER, &digest) {
-            result.refuse(Refusal::at("copy-changed", Path::new(WRAPPER)));
-        } else if console_available {
-            result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest));
-        } else {
-            result.refuse(Refusal::at("console-unavailable", Path::new(WRAPPER)));
-        }
     }
     for (paths, index, code) in [
         (COPIES, KIT_DIGESTS, "copy-changed"),
@@ -395,10 +398,11 @@ fn plan_kit_conversion(
             result.add_operation("prune", path, None);
         }
     }
-    if result
-        .operations
-        .iter()
-        .any(|operation| operation.path != WRAPPER)
+    if (local_record
+        || result
+            .operations
+            .iter()
+            .any(|operation| !matches!(operation.path, WRAPPER | KIT)))
         && (!except.is_empty()
             || declared
                 .is_some_and(|declaration| !declaration.jobs.iter().all(|entry| entry.served)))
@@ -409,8 +413,79 @@ fn plan_kit_conversion(
     scan_references(root, result, &[]);
 }
 
-fn record_detail(reason: RecordRefusal) -> Option<String> {
-    Some(match reason {
+fn kit_wrapper_preimage(
+    root: &Path,
+    revision_record: Option<&[u8]>,
+    console_available: bool,
+) -> Result<Option<String>, Refusal> {
+    let path = Path::new(WRAPPER);
+    let bytes = read_file(root, path)?.ok_or_else(|| Refusal::at("copy-changed", path))?;
+    if bytes == ACCOUNT_WRAPPER {
+        return Ok(None);
+    }
+    let digest = sha256(&bytes);
+    if !indexed(KIT_DIGESTS, WRAPPER, &digest)
+        && !revision_record.is_some_and(|record| matches_rendered_wrapper(&bytes, record))
+    {
+        return Err(Refusal::at("copy-changed", path));
+    }
+    if !console_available {
+        return Err(Refusal::at("console-unavailable", path));
+    }
+    Ok(Some(digest))
+}
+
+fn matches_rendered_wrapper(bytes: &[u8], record: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct RevisionRecord {
+        provider: RevisionProvider,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct RevisionProvider {
+        revision: String,
+    }
+
+    let Ok(wrapper) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    if !wrapper.ends_with('\n') || wrapper.contains('\r') {
+        return false;
+    }
+    let Ok(record) = serde_json::from_slice::<RevisionRecord>(record) else {
+        return false;
+    };
+    let revision = record.provider.revision;
+    if !matches!(revision.len(), 40 | 64)
+        || !revision
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return false;
+    }
+    let Ok(template) = std::str::from_utf8(STOCK_WRAPPER) else {
+        return false;
+    };
+    let template = template.replace("{{MIR_YOKE_REVISION}}", &revision);
+    let mut actual = wrapper.lines();
+    let mut expected = template.lines();
+    if actual.next() != expected.next() {
+        return false;
+    }
+    // Matching stock commands close their quotes on each line. Rejecting trailing
+    // backslashes prevents line continuations, so skipped comments are outside commands.
+    if actual.clone().any(|line| line.ends_with('\\')) {
+        return false;
+    }
+    let executable = |line: &&str| {
+        let content = line.trim_start_matches([' ', '\t']);
+        !content.is_empty() && !content.starts_with('#')
+    };
+    actual.filter(executable).eq(expected.filter(executable))
+}
+
+fn record_detail(reason: RecordRefusal) -> String {
+    match reason {
         RecordRefusal::Size => "size".into(),
         RecordRefusal::Utf8 => "utf8".into(),
         RecordRefusal::Json => "json".into(),
@@ -418,8 +493,7 @@ fn record_detail(reason: RecordRefusal) -> Option<String> {
         RecordRefusal::Format => "format".into(),
         RecordRefusal::Content(member) => format!("content {member}"),
         RecordRefusal::Version => "version".into(),
-        RecordRefusal::AlreadyCentral => return None,
-    })
+    }
 }
 
 impl Conversion {

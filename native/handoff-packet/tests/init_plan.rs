@@ -694,6 +694,26 @@ fn kit_wrapper_write_requires_explicit_host_availability() {
     assert_eq!(snapshot(tree.path()), before);
 }
 
+#[test]
+fn missing_kit_wrapper_refuses_without_operations() {
+    let (tree, target) = fixture();
+    write(
+        &target,
+        KIT,
+        include_bytes!("fixtures/kit-record/form3.json"),
+    );
+    let before = snapshot(tree.path());
+    let plan = plan_for_host(&target, None, &[], true);
+    let conversion = plan.conversion().unwrap();
+    assert_eq!(conversion.state, "refused");
+    assert!(conversion.operations.is_empty());
+    assert_eq!(
+        serde_json::to_value(&conversion.refusals).unwrap(),
+        json!([{"code": "copy-changed", "path": "scripts/mir.sh"}])
+    );
+    assert_eq!(snapshot(tree.path()), before);
+}
+
 fn template_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/common-harness")
 }
