@@ -2,7 +2,7 @@
 mod digest;
 
 use handoff_packet::init_plan::{
-    Conversion, ConversionOperation, apply_conversion, plan_conversion,
+    Conversion, ConversionOperation, apply_conversion, plan_conversion, plan_conversion_for_host,
 };
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -59,6 +59,14 @@ fn copy_tree(source: &Path, target: &Path) {
 fn stock() -> (TempDir, PathBuf) {
     let tree = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let target = tree.path().join("target");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let console = "capabilities/active/plugins/mir-lifecycle-hooks/bin/mir";
+        write(tree.path(), console, "#!/bin/sh\nexit 0\n");
+        fs::set_permissions(tree.path().join(console), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
     copy_tree(&crate_root.join("../../templates/common-harness"), &target);
     copy_tree(&crate_root.join("tests/fixtures/kit-stock"), &target);
@@ -154,11 +162,20 @@ fn stock_result() -> Snapshot {
 }
 
 fn run(tree: &TempDir, args: &[impl AsRef<OsStr>]) -> Output {
+    run_with_home(tree, args, &tree.path().join("capabilities"))
+}
+
+fn run_with_home(tree: &TempDir, args: &[impl AsRef<OsStr>], home: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mir-init"))
         .current_dir(tree.path())
+        .env("MIR_CAPABILITY_HOME", home)
         .args(args)
         .output()
         .unwrap()
+}
+
+fn kit_conversion(target: &Path) -> Conversion {
+    plan_conversion_for_host(target, true).unwrap()
 }
 
 fn apply(tree: &TempDir) -> Output {
@@ -178,6 +195,7 @@ fn lines(label: &str, operations: &[ConversionOperation]) -> String {
         .collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn stock_apply_and_second_run() {
     let (tree, target) = stock();
@@ -201,6 +219,7 @@ fn stock_apply_and_second_run() {
     assert_tree(&tree, &expected);
 }
 
+#[cfg(unix)]
 #[test]
 fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
     let except_pre =
@@ -217,7 +236,7 @@ fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
                 fs::remove_dir(target.join(path)).unwrap();
             }
         }
-        let conversion = plan_conversion(&target).unwrap();
+        let conversion = kit_conversion(&target);
         let writes: Vec<_> = conversion
             .operations
             .iter()
@@ -232,15 +251,12 @@ fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM4);
         assert_eq!(fs::read(target.join(WRAPPER)).unwrap(), ACCOUNT_WRAPPER);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(target.join(WRAPPER))
-                .unwrap()
-                .permissions()
-                .mode();
-            assert_eq!(mode & 0o7777, 0o755);
-        }
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(target.join(WRAPPER))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o755);
         let mut expected = stock_result();
         expected
             .get_mut(Path::new("target").join(DECLARATION).as_path())
@@ -250,6 +266,73 @@ fn kit_forms_plan_one_wrapper_write_and_repeat_cleanly() {
         check(apply(&tree), 0, "conversion: converted\n", "");
         assert_tree(&tree, &expected);
     }
+}
+
+#[test]
+fn kit_without_console_refuses_plan_and_leaves_tree_unchanged() {
+    let (tree, target) = stock();
+    fs::remove_file(target.join(DECLARATION)).unwrap();
+    let home = tree.path().join("missing-capabilities");
+    let before = snapshot(tree.path());
+    let text = run_with_home(&tree, &["plan", "target"], &home);
+    assert_eq!(text.status.code(), Some(0), "{text:?}");
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line == "refusal: console-unavailable scripts/mir.sh"),
+        "{text}"
+    );
+    assert!(
+        !text.lines().any(|line| line.starts_with("operation: ")),
+        "{text}"
+    );
+
+    let json = run_with_home(&tree, &["plan", "target", "--json"], &home);
+    assert_eq!(json.status.code(), Some(0), "{json:?}");
+    let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json["conversion"]["operations"], serde_json::json!([]));
+    assert_eq!(
+        json["conversion"]["refusals"],
+        serde_json::json!([
+            {"code": "console-unavailable", "path": WRAPPER}
+        ])
+    );
+    assert_tree(&tree, &before);
+
+    check(
+        run_with_home(&tree, &["apply", "target"], &home),
+        1,
+        "conversion: refused\nrefusal: console-unavailable scripts/mir.sh\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
+}
+
+#[test]
+fn kit_with_account_wrapper_is_converted_without_console() {
+    let (tree, target) = stock();
+    write(&target, KIT, FORM4);
+    write(&target, DECLARATION, CENTRAL);
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
+    for path in DELETE {
+        fs::remove_file(target.join(path)).unwrap();
+    }
+    for path in PRUNE {
+        fs::remove_dir(target.join(path)).unwrap();
+    }
+    let home = tree.path().join("missing-capabilities");
+    let before = snapshot(tree.path());
+    let plan = run_with_home(&tree, &["plan", "target", "--json"], &home);
+    assert_eq!(plan.status.code(), Some(0), "{plan:?}");
+    let json: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(json["conversion"]["state"], "converted");
+    check(
+        run_with_home(&tree, &["apply", "target"], &home),
+        0,
+        "conversion: converted\n",
+        "",
+    );
+    assert_tree(&tree, &before);
 }
 
 #[test]
@@ -280,17 +363,18 @@ fn target_spelled_through_a_link_or_a_parent_component_is_resolved_once() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn every_prefix_resumes_with_the_remaining_suffix() {
     let (_tree, target) = stock();
-    let count = plan_conversion(&target).unwrap().operations.len();
+    let count = kit_conversion(&target).operations.len();
     assert_eq!(count, 15);
     let expected = stock_result();
     for prefix in 0..=count {
         let (tree, target) = stock();
-        let conversion = plan_conversion(&target).unwrap();
+        let conversion = kit_conversion(&target);
         execute_prefix(&target, &conversion.operations[..prefix]);
-        let after = plan_conversion(&target).unwrap();
+        let after = kit_conversion(&target);
         assert_eq!(
             after.operations,
             conversion.operations[prefix..],
@@ -310,7 +394,7 @@ fn stops_at_failed_delete_and_resumes() {
 
     let (tree, target) = stock();
     let (expected_tree, expected_target) = stock();
-    let conversion = plan_conversion(&target).unwrap();
+    let conversion = kit_conversion(&target);
     let index = conversion
         .operations
         .iter()
@@ -343,7 +427,7 @@ fn stops_at_failed_delete_and_resumes() {
 fn stale_plan(path: &str, change: impl Fn(&TempDir, &Path), cause: &str) {
     let (tree, target) = stock();
     let (expected_tree, expected_target) = stock();
-    let conversion = plan_conversion(&target).unwrap();
+    let conversion = kit_conversion(&target);
     let index = conversion
         .operations
         .iter()
@@ -472,6 +556,7 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
     }
 
     let (tree, target) = stock();
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
     write(&target, DELETE[0], "local copy\n");
     write(&target, ".claude/settings.json", "{}\n");
     let before = snapshot(tree.path());
@@ -500,7 +585,7 @@ fn preserves_existing_mode_and_creates_declaration_at_0644() {
     let (tree, target) = stock();
     fs::set_permissions(target.join(KIT), fs::Permissions::from_mode(0o600)).unwrap();
     fs::remove_file(target.join(DECLARATION)).unwrap();
-    let conversion = plan_conversion(&target).unwrap();
+    let conversion = kit_conversion(&target);
     assert_eq!(conversion.operations[1].path, DECLARATION);
     assert_eq!(conversion.operations[1].op, "write");
     let output = apply(&tree);
@@ -518,7 +603,7 @@ fn preserves_existing_mode_and_creates_declaration_at_0644() {
 #[test]
 fn earlier_plan_accepts_operations_already_done() {
     let (tree, target) = stock();
-    let conversion: Conversion = plan_conversion(&target).unwrap();
+    let conversion: Conversion = kit_conversion(&target);
     let expected = stock_result();
     execute_prefix(&target, &conversion.operations);
     assert_tree(&tree, &expected);
@@ -532,7 +617,7 @@ fn earlier_plan_accepts_operations_already_done() {
 #[test]
 fn reports_when_fresh_plan_is_not_converted() {
     let (tree, target) = stock();
-    let conversion = plan_conversion(&target).unwrap();
+    let conversion = kit_conversion(&target);
     execute_prefix(&target, &conversion.operations);
     write(&target, "scripts/verify.sh", "hook_render\n");
     let before = snapshot(tree.path());
@@ -880,6 +965,7 @@ fn accepts_startup_registration_and_keeps_local_settings() {
 #[test]
 fn kit_refuses_duplicate_delivery_in_local_settings() {
     let (tree, target) = stock();
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
     let path = ".claude/settings.local.json";
     write(&target, path, r#"{"hooks":{"PreCompact":[]}}"#);
     assert_opt_in_refused(
@@ -1112,6 +1198,7 @@ fn except_differs_adds_to_refusals_and_preserves_present_declarations() {
 #[test]
 fn kit_with_pending_operations_refuses_except() {
     let (tree, target) = stock();
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
     fs::remove_file(target.join(DECLARATION)).unwrap();
     let before = snapshot(tree.path());
     let output = run(

@@ -74,6 +74,7 @@ def test_guide_names_conversion_states_and_refusals() -> None:
         "record",
         "declaration-changed",
         "copy-changed",
+        "console-unavailable",
         "generated-changed",
         "registration-unproved",
         "registration-unreadable",

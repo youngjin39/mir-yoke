@@ -7,6 +7,7 @@
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
+pub mod account_console;
 #[cfg(unix)]
 #[allow(unsafe_code)]
 mod account_home;

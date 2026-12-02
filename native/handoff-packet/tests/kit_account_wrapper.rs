@@ -183,6 +183,19 @@ fn rejects_malformed_record_bytes() {
 }
 
 #[test]
+fn rejects_existing_homes_with_control_bytes() {
+    let fixture = Fixture::new();
+    for name in ["control\nlf", "control\x01soh"] {
+        let home = fixture.external.join(name);
+        executable(&home.join(CONSOLE), DECOY);
+        pointer(&fixture.record(), &home);
+
+        fixture.refuses(fixture.run(Some(home.as_os_str()), false));
+        fixture.refuses(fixture.run(None, false));
+    }
+}
+
+#[test]
 fn rejects_missing_or_linked_record_parents_and_homes() {
     let fixture = Fixture::new();
     pointer(&fixture.record(), &fixture.external.join("missing"));

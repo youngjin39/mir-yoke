@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use handoff_packet::init_plan::{apply_conversion, plan_with_exceptions};
+use handoff_packet::account_console;
+use handoff_packet::init_plan::{apply_conversion, plan_for_host};
 use handoff_packet::plugin_declaration::PLUGIN_JOBS;
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -101,7 +102,12 @@ fn run() -> io::Result<ExitCode> {
         return apply(Path::new(target), &except);
     }
     let target = target.as_deref().unwrap_or_else(|| OsStr::new("."));
-    let result = plan_with_exceptions(Path::new(target), provider_revision.as_deref(), &except);
+    let result = plan_for_host(
+        Path::new(target),
+        provider_revision.as_deref(),
+        &except,
+        account_console::resolve().is_some(),
+    );
     let mut stdout = io::stdout().lock();
     if json {
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
@@ -120,7 +126,7 @@ fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode
 }
 
 fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
-    let result = plan_with_exceptions(target, None, except);
+    let result = plan_for_host(target, None, except, account_console::resolve().is_some());
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);

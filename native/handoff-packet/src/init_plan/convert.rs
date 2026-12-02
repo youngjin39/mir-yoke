@@ -1,7 +1,7 @@
 use super::kit_record::{RecordRefusal, rewrite_to_central};
 use super::registrations::{self, Edit, JOBS, Job};
 use super::{
-    Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, KIT,
+    Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
     KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, WRAPPER, duplicate_delivery,
 };
 use crate::digest::sha256;
@@ -61,10 +61,12 @@ pub(super) fn convert(
     record: Checked<Vec<u8>>,
     kit_marker_present: bool,
     declaration: Checked<Vec<u8>>,
-    declared: Option<&PluginDeclaration>,
     except: &[&str],
-    managed: &mut Vec<ManagedCopy>,
+    console_available: bool,
+    plan: &mut InitPlan,
 ) -> Conversion {
+    let declared = plan.declared.as_ref();
+    let managed = &mut plan.managed;
     let mut result = Conversion {
         state: "convertible",
         operations: Vec::new(),
@@ -85,7 +87,15 @@ pub(super) fn convert(
             result.refuse(refusal);
             plan_opt_in(root, declaration, declared, except, &mut result, managed);
         }
-        record => plan_kit_conversion(root, record, declaration, declared, except, &mut result),
+        record => plan_kit_conversion(
+            root,
+            record,
+            declaration,
+            declared,
+            except,
+            console_available,
+            &mut result,
+        ),
     }
     if except_differs {
         result.refuse(Refusal::at("except-differs", Path::new(DECLARATION)));
@@ -315,6 +325,7 @@ fn plan_kit_conversion(
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
     except: &[&str],
+    console_available: bool,
     result: &mut Conversion,
 ) {
     if let Some(bytes) = result.checked(record) {
@@ -349,10 +360,12 @@ fn plan_kit_conversion(
         && bytes != ACCOUNT_WRAPPER
     {
         let digest = sha256(&bytes);
-        if indexed(KIT_DIGESTS, WRAPPER, &digest) {
+        if !indexed(KIT_DIGESTS, WRAPPER, &digest) {
+            result.refuse(Refusal::at("copy-changed", Path::new(WRAPPER)));
+        } else if console_available {
             result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest));
         } else {
-            result.refuse(Refusal::at("copy-changed", Path::new(WRAPPER)));
+            result.refuse(Refusal::at("console-unavailable", Path::new(WRAPPER)));
         }
     }
     for (paths, index, code) in [

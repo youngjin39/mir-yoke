@@ -108,6 +108,7 @@ comparison and digest.
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
 | `copy-changed` | The indicated lifecycle copy or Kit wrapper differs from every shipped version for that path. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
+| `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Sync Mir capabilities for this account, then run `mir-init plan` again. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
 | `registration-unreadable` | The indicated hook document is not a regular readable file, or cannot be validated for editing and names a script of a served job. A document that cannot be parsed and names no such script is left alone. |

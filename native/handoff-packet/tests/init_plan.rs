@@ -1,7 +1,7 @@
 #[path = "../src/digest.rs"]
 mod digest;
 
-use handoff_packet::init_plan::plan;
+use handoff_packet::init_plan::{plan, plan_for_host};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -653,6 +653,45 @@ fn linked_kit_record_is_classified_and_its_conversion_refused() {
             ], "notes": []}
         }),
     );
+}
+
+#[test]
+fn kit_wrapper_write_requires_explicit_host_availability() {
+    let (tree, target) = fixture();
+    let wrapper = "scripts/mir.sh";
+    write(
+        &target,
+        KIT,
+        include_bytes!("fixtures/kit-record/form3.json"),
+    );
+    write(
+        &target,
+        wrapper,
+        fs::read(template_root().join(wrapper)).unwrap(),
+    );
+    let before = snapshot(tree.path());
+
+    let available = plan_for_host(&target, None, &[], true);
+    assert!(
+        available
+            .conversion()
+            .unwrap()
+            .operations
+            .iter()
+            .any(|operation| { operation.op == "write" && operation.path == wrapper })
+    );
+
+    let unavailable = plan_for_host(&target, None, &[], false);
+    let conversion = unavailable.conversion().unwrap();
+    assert_eq!(conversion.state, "refused");
+    assert!(conversion.operations.is_empty());
+    assert_eq!(
+        serde_json::to_value(&conversion.refusals).unwrap(),
+        json!([
+            {"code": "console-unavailable", "path": wrapper}
+        ])
+    );
+    assert_eq!(snapshot(tree.path()), before);
 }
 
 fn template_root() -> PathBuf {

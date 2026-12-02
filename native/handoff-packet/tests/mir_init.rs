@@ -28,6 +28,7 @@ const MISSING_TEXT: &str = "case: blocked\nreason: missing\ngit: none\n";
 fn run(tree: &TempDir, args: &[impl AsRef<OsStr>]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mir-init"))
         .current_dir(tree.path())
+        .env("MIR_CAPABILITY_HOME", tree.path().join("capabilities"))
         .args(args)
         .output()
         .unwrap()

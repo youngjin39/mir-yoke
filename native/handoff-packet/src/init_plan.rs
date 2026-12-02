@@ -231,16 +231,31 @@ pub fn plan_conversion(target: &Path) -> Option<Conversion> {
     plan(target, None).conversion
 }
 
+/// Returns conversion operations for the caller's observed console availability.
+pub fn plan_conversion_for_host(target: &Path, console_available: bool) -> Option<Conversion> {
+    plan_for_host(target, None, &[], console_available).conversion
+}
+
 /// Classifies a target and identifies copies of shipped Kit files.
 pub fn plan(target: &Path, provider_revision: Option<&str>) -> InitPlan {
     plan_with_exceptions(target, provider_revision, &[])
 }
 
-/// Plans opt-in with the given known jobs reserved for the project.
+/// Plans with known jobs reserved for the project and no host console assumed.
 pub fn plan_with_exceptions(
     target: &Path,
     provider_revision: Option<&str>,
     except: &[&str],
+) -> InitPlan {
+    plan_for_host(target, provider_revision, except, false)
+}
+
+/// Plans with the caller's observation of account console availability.
+pub fn plan_for_host(
+    target: &Path,
+    provider_revision: Option<&str>,
+    except: &[&str],
+    console_available: bool,
 ) -> InitPlan {
     let unreadable = || {
         let git = git_state(target, target.join(".git").symlink_metadata().is_ok());
@@ -362,9 +377,9 @@ pub fn plan_with_exceptions(
         record,
         kit_marker_present,
         declaration,
-        plan.declared.as_ref(),
         except,
-        &mut plan.managed,
+        console_available,
+        &mut plan,
     ));
     plan.managed.sort_by_key(|copy| copy.path);
     plan

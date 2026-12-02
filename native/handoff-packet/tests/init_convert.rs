@@ -1,7 +1,7 @@
 #[path = "../src/digest.rs"]
 mod digest;
 
-use handoff_packet::init_plan::{Conversion, plan, plan_conversion};
+use handoff_packet::init_plan::{Conversion, plan_conversion_for_host, plan_for_host};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -99,17 +99,33 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, u32)> {
 
 fn inspect(tree: &TempDir, target: &Path) -> (Value, String) {
     let before = snapshot(tree.path());
-    let library = plan(target, None);
+    let library = plan_for_host(target, None, &[], true);
     let text = library.render_text();
-    let json_text = serde_json::to_string(&library).unwrap();
-    let result = serde_json::to_value(library).unwrap();
+    let result = serde_json::to_value(&library).unwrap();
     assert_eq!(
         snapshot(tree.path()),
         before,
         "library plan changed the tree"
     );
-    for (flag, expected) in [(None, text.clone()), (Some("--json"), json_text + "\n")] {
+    let capabilities = tempfile::tempdir().unwrap();
+    let home = capabilities.path().canonicalize().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let console = "active/plugins/mir-lifecycle-hooks/bin/mir";
+        write(&home, console, "#!/bin/sh\nexit 0\n");
+        fs::set_permissions(home.join(console), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let library = plan_for_host(target, None, &[], false);
+    let json_text = serde_json::to_string(&library).unwrap();
+    for (flag, expected) in [
+        (None, library.render_text()),
+        (Some("--json"), json_text + "\n"),
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_mir-init"))
+            .env("MIR_CAPABILITY_HOME", &home)
             .arg("plan")
             .arg(target)
             .args(flag)
@@ -152,7 +168,7 @@ fn operations(target: &Path) -> Vec<Value> {
 
 fn library_conversion(tree: &TempDir, target: &Path) -> Conversion {
     let before = snapshot(tree.path());
-    let conversion = plan_conversion(target).unwrap();
+    let conversion = plan_conversion_for_host(target, true).unwrap();
     assert_eq!(snapshot(tree.path()), before);
     conversion
 }
@@ -193,7 +209,7 @@ fn stock_operations_and_output() {
             .all(|op| op.bytes.is_none())
     );
 
-    let raw = serde_json::to_string(&handoff_packet::init_plan::plan(&target, None)).unwrap();
+    let raw = serde_json::to_string(&plan_for_host(&target, None, &[], true)).unwrap();
     assert!(raw.contains(r#"],"attention":[],"conversion":{"state":"convertible","operations":["#));
     let operation_lines: Vec<_> = text
         .lines()
@@ -540,8 +556,8 @@ fn library_conversion_respects_blocked_classification() {
     let (tree, target) = stock();
     write(&target, ".mir/bootstrap-receipt.json", "{");
     let before = snapshot(tree.path());
-    assert!(plan(&target, None).is_blocked());
-    assert!(plan_conversion(&target).is_none());
+    assert!(plan_for_host(&target, None, &[], true).is_blocked());
+    assert!(plan_conversion_for_host(&target, true).is_none());
     assert_eq!(snapshot(tree.path()), before);
 }
 
