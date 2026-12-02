@@ -728,12 +728,14 @@ fn policy(root: &Path, input: &[u8], output: &mut String) -> Gate {
                         Value::String(s) => s.clone(),
                         v => python_repr(v),
                     };
-                    warn(
-                        output,
-                        format!(
-                            "[bluebrick] read docs/bluebricks/{brick}.md before changing {path}"
-                        ),
-                    );
+                    if !brick.is_empty() {
+                        warn(
+                            output,
+                            format!(
+                                "[bluebrick] read docs/bluebricks/{brick}.md before changing {path}"
+                            ),
+                        );
+                    }
                 }
             }
             _ => warn(output, "bluebrick advisory inspection failed"),

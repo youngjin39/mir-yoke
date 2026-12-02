@@ -3917,7 +3917,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "441ef38677c383a19aea163d494b26acf601339e122eb2288c4149cfbea023e0"
+      "sha256": "b05ae5f69fbee1ee016ef3bfc9375420c019dff0475528f9e2bd60b4e8358db0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7174,6 +7174,18 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/README.md",
+      "sha256": "e1ff3a2f53f8abfc7256c1a922156c5c7ad42b37483ef2e65746acf7657af8a8"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/cases.json",
+      "sha256": "350a2371da177a25013c09887210ceec77e8e7a3d1f703216da83aa31c285c06"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/provider_teardown.py",
       "sha256": "df35e8b06692da3f16563da5fbaa4fed29a5e54c386d83f1e8efae55c3209d3b"
     },
@@ -8634,6 +8646,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_pre_commit.rs",
       "sha256": "d6c1d17305378612ea56f7339fc65d878d1f1ad9a8c4a4963de3bf53af0946a2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/project_hooks_pre_tool_use.rs",
+      "sha256": "07324ce6843b7427654ccc9ef6874070b6ed4336cffda2e7476c67f579561208"
     },
     {
       "classification": "template-maintainer-tool",
