@@ -101,6 +101,11 @@ in a bridge session with a temporary `HOME`, the manager may recover the externa
 from a local `mir-yoke` Codex marketplace whose source and active receipt agree on the configured
 Git source and materialized root. Persist the storage environment on hosts without that receipt.
 
+On successful apply, the manager publishes the capability home to the account's
+`.local/state/mir/capability-home` when the effective user home matches the account home and
+the active tree contains the executable console. Apply reports `account_pointer.status` as
+`published`, `unchanged`, or `skipped` with a `reason` token.
+
 ## 4. Restart and prove activation
 
 Start new Claude and Codex sessions. Review the hook trust prompt, inspect each runtime-provided

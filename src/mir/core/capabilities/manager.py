@@ -41,6 +41,8 @@ from .private_file import is_private, make_private, make_tree_inherit_parent
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+_ACCOUNT_POINTER = Path(".local/state/mir/capability-home")
+_MAX_POINTER_PATH_BYTES = 2047
 _SKILL_PLUGIN_ROOT_ENTRIES = {".claude-plugin", ".codex-plugin", "skills"}
 _HOOK_PLUGIN_ROOT_ENTRIES = {
     ".claude-plugin",
@@ -447,6 +449,88 @@ def sys_platform() -> str:
     return sys.platform
 
 
+def _resolved_account_home(account_home: Path | None) -> Path | None:
+    if os.name != "posix":
+        return None
+    import pwd
+
+    try:
+        if account_home is None:
+            account_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        return account_home.resolve()
+    except (KeyError, OSError, RuntimeError):
+        return None
+
+
+def _validate_account_pointer(payload: bytes) -> Path:
+    path = payload[:-1]
+    if (
+        not payload.endswith(b"\n")
+        or len(path) > _MAX_POINTER_PATH_BYTES
+        or not path.startswith(b"/")
+        or any(byte < 32 or byte == 127 for byte in path)
+        or any(part in {b"", b".", b".."} for part in path[1:].split(b"/"))
+    ):
+        raise ValueError("invalid account pointer path")
+    return Path(os.fsdecode(path))
+
+
+@contextmanager
+def _account_pointer_parent(account_home: Path, *, create: bool = False) -> Iterator[int]:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(account_home, flags)
+    try:
+        for component in _ACCOUNT_POINTER.parts[:-1]:
+            if create:
+                try:
+                    os.mkdir(component, mode=0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+            child = os.open(component, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+        if os.fstat(parent).st_uid != os.getuid():
+            raise PermissionError("pointer parent belongs to another user")
+        yield parent
+    finally:
+        os.close(parent)
+
+
+def _read_pointer_bytes(parent: int) -> bytes | None:
+    try:
+        descriptor = os.open(
+            _ACCOUNT_POINTER.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+        )
+    except FileNotFoundError:
+        return None
+    with os.fdopen(descriptor, "rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid():
+            raise PermissionError("pointer is not an account-owned regular file")
+        return stream.read(_MAX_POINTER_PATH_BYTES + 2)
+
+
+def _replace_account_pointer(parent: int, payload: bytes) -> None:
+    name = _ACCOUNT_POINTER.name
+    temporary = f".{name}.{secrets.token_hex(8)}"
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        try:
+            os.unlink(temporary, dir_fd=parent)
+        except OSError:
+            pass
+        raise
+
+
 def _read_json(path: Path) -> dict[str, object] | None:
     if not path.is_file():
         return None
@@ -835,6 +919,7 @@ class CapabilityManager:
         config_path: Path | None = None,
         capability_home: Path | None = None,
         user_home: Path | None = None,
+        account_home: Path | None = None,
         codex_home: Path | None = None,
         git: GitClient | None = None,
         command_runner: Run = _run_process,
@@ -850,6 +935,7 @@ class CapabilityManager:
                 "Mir does not run there. Move the repository to a local folder."
             )
         self.user_home = (user_home or Path.home()).resolve()
+        self._account_home = _resolved_account_home(account_home)
         raw_codex_home = os.environ.get("CODEX_HOME")
         configured_codex_home = codex_home or (
             Path(raw_codex_home) if raw_codex_home else self.user_home / ".codex"
@@ -3019,6 +3105,7 @@ class CapabilityManager:
             result["applied"] = True
             result["materialized_root"] = str(self.active_path)
             result["registration_status"] = registration["status"]
+            result["account_pointer"] = registration["account_pointer"]
             if "previous_capability_cleanup" in registration:
                 result["previous_capability_cleanup"] = registration["previous_capability_cleanup"]
             if registration["status"] != "restart-required":
@@ -3710,7 +3797,38 @@ class CapabilityManager:
                                 registration["previous_capability_cleanup"] = "blocked"
                             else:
                                 registration["previous_capability_cleanup"] = "deferred"
-                    return registration
+            registration["account_pointer"] = self._publish_account_pointer()
+            return registration
+
+    def _publish_account_pointer(self) -> dict[str, str]:
+        if self._account_home is None:
+            return {"status": "skipped", "reason": "account-home-unavailable"}
+        if self.user_home != self._account_home:
+            return {"status": "skipped", "reason": "different-user-home"}
+        console = self.active_path / "plugins/mir-lifecycle-hooks/bin/mir"
+        try:
+            executable = (
+                stat.S_ISREG(console.lstat().st_mode)
+                and console.resolve(strict=True) == console
+                and os.access(console, os.X_OK)
+            )
+        except (OSError, RuntimeError):
+            executable = False
+        if not executable:
+            return {"status": "skipped", "reason": "console-unavailable"}
+        payload = os.fsencode(self.capability_home) + b"\n"
+        try:
+            _validate_account_pointer(payload)
+        except ValueError:
+            return {"status": "skipped", "reason": "invalid-capability-home"}
+        try:
+            with _account_pointer_parent(self._account_home, create=True) as parent:
+                if _read_pointer_bytes(parent) == payload:
+                    return {"status": "unchanged"}
+                _replace_account_pointer(parent, payload)
+        except OSError:
+            return {"status": "skipped", "reason": "pointer-unwritable"}
+        return {"status": "published"}
 
     def _regenerate_agent_derivatives(self, *, raise_on_error: bool = True) -> bool:
         import sys
