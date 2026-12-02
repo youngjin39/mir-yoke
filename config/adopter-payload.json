@@ -10139,7 +10139,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_release_readiness.py",
-      "sha256": "959b8e4d4a16243d0a592b77c9ff43e0171f1ebf6e6a6d93af43ecf2343ddc1f"
+      "sha256": "0ba32a49fe76788d0f1cd75b00d28ae6149b5a576d56ef5662283387835c1f06"
     },
     {
       "classification": "template-maintainer-tool",

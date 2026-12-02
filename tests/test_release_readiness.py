@@ -43,12 +43,12 @@ def consumer_candidate(tmp_path, monkeypatch):
     lock["source"]["commit"] = cli["source_commit"]
     for pin in lock["plugins"].values():
         shutil.copytree(ROOT / pin["path"], candidate / pin["path"])
-    pins = {"mir": cli["targets"][TARGET]}
-    pins.update(
+    pins = [("mir", cli["targets"][TARGET])]
+    pins.extend(
         (name, artifact["targets"][TARGET])
         for name, artifact in lock["native_artifacts"].items()
     )
-    for name, pin in pins.items():
+    for name, pin in pins:
         artifact = assets / pin["url"].rsplit("/", 1)[-1]
         probe = "--mir-warmup" if name in {"handoff-packet", "runtime-continuity"} else "--help"
         blob = f'#!/bin/sh\n[ "$1" = "{probe}" ]\n'.encode()
@@ -167,7 +167,10 @@ def test_consumer_contract_blocks_bad_candidate(
 
     assert readiness.main(["--current-clean-tree"]) == 1
     output = capsys.readouterr()
-    assert len(output.err.splitlines()) == 1
+    # The mir asset is pinned for two destinations (the CLI and the plugin): its diagnostic repeats.
+    lines = output.err.splitlines()
+    assert len(lines) == (2 if case in {"mode", "digest", "missing"} else 1)
+    assert len(set(lines)) == 1
     assert output.err.startswith(diagnostic)
     if case in {"probe-exit", "contract"}:
         assert "exited 42" in output.err
