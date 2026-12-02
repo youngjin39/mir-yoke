@@ -19,7 +19,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     if argv[0] == "memory" {
         let (args, replacements) = scalar_args(&argv[1..], "");
         let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-        // Doctor resolves the database from the project configuration.
+        // Each native memory action resolves its own default database.
         return match mir_cli::memory::main(&refs, std::path::Path::new("")) {
             Ok((code, out, err)) => (
                 code,
@@ -506,7 +506,11 @@ fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_some_and(|family| {
         family == "executor"
-            || (family == "memory" && !args.get(1).is_some_and(|action| action == "doctor"))
+            || (family == "memory"
+                && !matches!(
+                    args.get(1).and_then(|action| action.to_str()),
+                    Some("doctor" | "ingest-md")
+                ))
     }) {
         python::compatibility_console(&args);
     }

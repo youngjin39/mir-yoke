@@ -575,9 +575,8 @@ fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
     })
 }
 
-/// Mirrors memory.main(["query", ...]) with a required caller-supplied DB fallback.
-/// Parsing (including help/errors) precedes DB access; no discovery or live caller.
-/// Optional vector import is unavailable, matching the frozen reference context.
+/// An empty DB fallback lets live actions resolve their own defaults.
+/// Parsing (including help/errors) precedes DB access.
 pub fn main(argv: &[&str], explicit_db: &Path) -> Result<Output, Error> {
     if matches!(
         argv.first(),
@@ -773,10 +772,12 @@ pub fn main_with_clock(
         )));
     }
     if !unknown.is_empty() {
-        return Ok(fail(format!(
-            "unrecognized arguments: {}",
-            unknown.join(" ")
-        )));
+        let message = format!("unrecognized arguments: {}", unknown.join(" "));
+        return Ok(if insert {
+            fail(message)
+        } else {
+            diagnostic(&message, true)
+        });
     }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
     if !matches!(consent, "ephemeral" | "persistent") {
@@ -786,7 +787,14 @@ pub fn main_with_clock(
             crate::executor_execute::repr(consent)
         )));
     }
-    let db = fields.get("--db").map_or(explicit_db, Path::new);
+    let default_db;
+    let fallback = if !insert && explicit_db.as_os_str().is_empty() {
+        default_db = root.join(".mir/memory.db");
+        &default_db
+    } else {
+        explicit_db
+    };
+    let db = fields.get("--db").map_or(fallback, Path::new);
     if !db.is_file() {
         return Ok((
             2,

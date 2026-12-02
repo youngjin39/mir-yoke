@@ -3311,7 +3311,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir.rs",
-      "sha256": "14bd22f332a229ab1bff3fc15fdfeae56ffbb7e6dc23409f7b12aa2d39d9b7b8"
+      "sha256": "21bf945be1820ed00b547285d19393dbc16a783152f4fdece24209c80edd18bc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3491,7 +3491,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/memory.rs",
-      "sha256": "afb6cbefa9152e8270386d1a02ade505916b717a78344ee358fb6f7f3fc3b77a"
+      "sha256": "b47e76e807e1c0f44f7a8b37ed5e13abfc9eaf32bd2718cece5c9e27fd33b08f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6510,6 +6510,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_entry_memory_doctor.rs",
       "sha256": "79617933a28d653c76c71a633ad29ae4a0f5c048bfef768d9499c23b20a6afa7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/mir_entry_memory_ingest.rs",
+      "sha256": "c72d2e8134bf59ba213db33d64c647b083ce55662cee20341289785f2831837b"
     },
     {
       "classification": "template-maintainer-tool",
