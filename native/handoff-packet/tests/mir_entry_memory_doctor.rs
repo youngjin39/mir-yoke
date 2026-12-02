@@ -1,0 +1,239 @@
+#[path = "support/executable.rs"]
+mod executable;
+
+use handoff_packet::mir_core::memory::store;
+use rusqlite::Connection;
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+struct Project {
+    _temp: tempfile::TempDir,
+    root: PathBuf,
+    mir: PathBuf,
+}
+
+impl Project {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let base = handoff_packet::supply::plain(temp.path().canonicalize().unwrap());
+        let root = base.join("sample project");
+        let bin = base.join("bin");
+        fs::create_dir_all(root.join(".mir")).unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::create_dir(&bin).unwrap();
+        let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
+        executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+        fs::write(
+            root.join("harness_a.toml"),
+            "[memory]\nenabled=true\nrequired=true\nbackend=\"sqlite_fts5\"\n\
+             db_path=\".mir/db\"\nvector_mode=\"off\"\n[memory.embedding]\n\
+             enabled=false\nrequired=false\n[[memory.external_archives]]\n\
+             slug=\"docs\"\nroot=\"docs\"\n",
+        )
+        .unwrap();
+        Self {
+            _temp: temp,
+            root,
+            mir,
+        }
+    }
+
+    fn db(&self) -> PathBuf {
+        self.root.join(".mir/db")
+    }
+
+    fn run(&self, args: &[&str], cwd: &Path) -> Output {
+        Command::new(&self.mir)
+            .args(args)
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("PATH", self.mir.parent().unwrap())
+            .current_dir(cwd)
+            .output()
+            .unwrap()
+    }
+}
+
+fn b14_command(case: &str) -> Value {
+    let records: Value =
+        serde_json::from_str(include_str!("fixtures/w2/b14-gc-doctor.json")).unwrap();
+    records[case]["value"]["command"].clone()
+}
+
+fn assert_output(out: &Output, code: i32, stdout: &str, stderr: &str) {
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
+    assert_eq!(out.stdout, stdout.as_bytes(), "{out:?}");
+    assert_eq!(out.stderr, stderr.as_bytes(), "{out:?}");
+}
+
+fn assert_b14(project: &Project, out: &Output, case: &str) {
+    let expected = b14_command(case);
+    let stdout = expected["stdout"].as_str().unwrap();
+    let stdout = if case == "doctor.missing.False" {
+        stdout.replace("<tmp>/.mir/db", &project.db().to_string_lossy())
+    } else if matches!(case, "doctor.missing.True" | "doctor.relative_root.True") {
+        let path = if case == "doctor.missing.True" {
+            project.db()
+        } else {
+            project.root.join("nowhere")
+        };
+        let fixture_path = if case == "doctor.missing.True" {
+            "<tmp>/.mir/db"
+        } else {
+            "<tmp>/nowhere"
+        };
+        let encoded =
+            handoff_packet::python_json::Value::from(&serde_json::json!(path)).json_sorted(false);
+        stdout.replace(fixture_path, &encoded[1..encoded.len() - 1])
+    } else {
+        stdout.to_owned()
+    };
+    assert_output(
+        out,
+        expected["exit"].as_i64().unwrap() as i32,
+        &stdout,
+        expected["stderr"].as_str().unwrap(),
+    );
+}
+
+#[test]
+fn healthy_store_matches_b14_and_rolls_back() {
+    let project = Project::new();
+    let db = project.db();
+    let conn = Connection::open(&db).unwrap();
+    store::apply_migrations(&conn).unwrap();
+    let text = "alpha betagamma\n";
+    fs::write(project.root.join("docs/note.md"), text).unwrap();
+    conn.execute(
+        "INSERT INTO external_archives(id,slug,root_path,mode,owner,created_at,last_scanned_at)
+         VALUES (1,'docs',?,'indexed','family:docs','2030-01-01','2030-01-01'),
+                (2,'other',?,'indexed','family:other','2030-01-01',NULL)",
+        [
+            project.root.join("docs").to_str().unwrap(),
+            project.root.join("other").to_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO external_store_meta VALUES ('schema_metadata_version:archive:1','5');
+         INSERT INTO external_documents(id,archive_id,relative_path,file_hash)
+         VALUES (1,1,'note.md','h');",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO external_chunks VALUES (1,1,0,0,?,'h')",
+        [text.len() as i64],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO external_chunks_fts(rowid,content) VALUES (1,?)",
+        [text],
+    )
+    .unwrap();
+    drop(conn);
+
+    for (args, cwd, case) in [
+        (
+            vec!["memory", "doctor", "--project-root", "sample project"],
+            project.root.parent().unwrap(),
+            "doctor.ready.False",
+        ),
+        (
+            vec!["memory", "doctor", "--json"],
+            project.root.as_path(),
+            "doctor.ready.True",
+        ),
+    ] {
+        let out = project.run(&args, cwd);
+        assert_b14(&project, &out, case);
+        let conn =
+            Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        for table in ["facts", "entities", "facts_fts"] {
+            let count: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(count, 0, "probe rows persisted in {table}");
+        }
+    }
+}
+
+#[test]
+fn missing_database_matches_b14_without_creation() {
+    let project = Project::new();
+    for (args, case) in [
+        (vec!["memory", "doctor"], "doctor.missing.False"),
+        (vec!["memory", "doctor", "--json"], "doctor.missing.True"),
+    ] {
+        let out = project.run(&args, &project.root);
+        assert!(
+            !project.db().exists(),
+            "doctor created the missing database"
+        );
+        assert_b14(&project, &out, case);
+    }
+}
+
+#[test]
+fn failed_fts_check_matches_b14() {
+    let project = Project::new();
+    let conn = Connection::open(project.db()).unwrap();
+    store::apply_migrations(&conn).unwrap();
+    conn.execute_batch("DROP TRIGGER facts_fts_ai").unwrap();
+    drop(conn);
+    for (args, case) in [
+        (vec!["memory", "doctor"], "doctor.fts_broken.False"),
+        (vec!["memory", "doctor", "--json"], "doctor.fts_broken.True"),
+    ] {
+        assert_b14(&project, &project.run(&args, &project.root), case);
+    }
+}
+
+#[test]
+fn invalid_root_matches_b14() {
+    let project = Project::new();
+    let out = project.run(
+        &["memory", "doctor", "--project-root", "nowhere", "--json"],
+        &project.root,
+    );
+    assert_b14(&project, &out, "doctor.relative_root.True");
+}
+
+#[test]
+fn argument_errors_match_python_argparse() {
+    let project = Project::new();
+    let out = project.run(&["memory", "doctor", "--db", "absent.db"], &project.root);
+    let expected = b14_command("doctor.db_option.False")["stderr"]
+        .as_str()
+        .unwrap()
+        .replace("<tmp>/.mir/db", "absent.db");
+    assert_output(&out, 2, "", &expected);
+
+    let out = project.run(&["memory", "doctor", "--project-root"], &project.root);
+    assert_output(
+        &out,
+        2,
+        "",
+        concat!(
+            "usage: mir memory doctor [-h] [--project-root PROJECT_ROOT] [--json]\n",
+            "mir memory doctor: error: argument --project-root: expected one argument\n"
+        ),
+    );
+}
+
+#[test]
+fn other_memory_subcommand_still_requires_bound_python() {
+    let project = Project::new();
+    let out = project.run(&["memory", "query", "sample"], &project.root);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("bound Python interpreter"),
+        "{out:?}"
+    );
+}

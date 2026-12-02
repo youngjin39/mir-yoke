@@ -16,6 +16,26 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
             String::from_utf8_lossy(&err).into(),
         );
     }
+    if argv[0] == "memory" {
+        let (args, replacements) = scalar_args(&argv[1..], "");
+        let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+        // Doctor resolves the database from the project configuration.
+        return match mir_cli::memory::main(&refs, std::path::Path::new("")) {
+            Ok((code, out, err)) => (
+                code,
+                restore(String::from_utf8_lossy(&out).into(), &replacements),
+                restore(String::from_utf8_lossy(&err).into(), &replacements),
+            ),
+            Err(error) => (
+                1,
+                String::new(),
+                restore(
+                    format!("{}{}: {error}\n", error.stderr(), error.python_class()),
+                    &replacements,
+                ),
+            ),
+        };
+    }
     if argv[0] == "context" {
         let (args, replacements) = scalar_args(&argv[1..], "");
         let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
@@ -484,10 +504,10 @@ mod tests {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args
-        .first()
-        .is_some_and(|family| family == "executor" || family == "memory")
-    {
+    if args.first().is_some_and(|family| {
+        family == "executor"
+            || (family == "memory" && !args.get(1).is_some_and(|action| action == "doctor"))
+    }) {
         python::compatibility_console(&args);
     }
     if let Err(message) = executor_text::console_encoding() {
