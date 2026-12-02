@@ -1,0 +1,1316 @@
+{
+  "inventory": [
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "update tasks/plan.md"
+        },
+        {
+          "matches": false,
+          "text": "update tasks/plan.md5"
+        }
+      ],
+      "pattern": "(^|[^[:alnum:]_./-])tasks/plan\\.md([^[:alnum:]_]|$)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "tasks/plan.md"
+        },
+        {
+          "matches": false,
+          "text": "tasks/planXmd"
+        }
+      ],
+      "pattern": "tasks/plan\\.md",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "echo alpha >> notes.txt"
+        },
+        {
+          "matches": false,
+          "text": "echo alpha - notes.txt"
+        }
+      ],
+      "pattern": "(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "726d092d7266092f",
+          "matches": true
+        },
+        {
+          "hex": "726d092d7209646f63756d656e742e747874",
+          "matches": false
+        }
+      ],
+      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6769740970757368096f726967696e096d61696e092d2d666f726365",
+          "matches": true
+        },
+        {
+          "hex": "6769740970757368096f726967696e096d61696e092d2d666f72636566756c",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6769740970757368096f726967696e092b6f726967696e2f6d61696e",
+          "matches": true
+        },
+        {
+          "hex": "6769740970757368096f726967696e096d61696e74656e616e6365",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409636f6d6d6974092d2d6e6f2d766572696679",
+          "matches": true
+        },
+        {
+          "hex": "67697409636f6d6d6974092d2d766572696679",
+          "matches": false
+        }
+      ],
+      "pattern": "(--no-verify|--no-gpg-sign|-c[[:space:]]+commit\\.gpgsign=false)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409726562617365096f726967696e2f6d61696e",
+          "matches": true
+        },
+        {
+          "hex": "67697409726562617365096f726967696e2f746f706963",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6375726c206578616d706c652e696e76616c6964097c097368",
+          "matches": true
+        },
+        {
+          "hex": "6375726c206578616d706c652e696e76616c6964097c09636174",
+          "matches": false
+        }
+      ],
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "7375646f096578616d706c65",
+          "matches": true
+        },
+        {
+          "hex": "7375646f6b75096578616d706c65",
+          "matches": false
+        }
+      ],
+      "pattern": "(^|[[:space:];&|(`]|/)sudo([[:space:]]|$)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409636f6d6d6974202d6d206578616d706c65",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": "git commitment -m example"
+        }
+      ],
+      "pattern": "(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/.git/config"
+        },
+        {
+          "matches": false,
+          "text": "sample/.gitignore/config"
+        }
+      ],
+      "pattern": "(^|/)\\.git/(config|hooks/|refs/|objects/)",
+      "source": ".claude/hooks/pre-tool-use.sh"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/.git/config"
+        },
+        {
+          "matches": false,
+          "text": "sample/.gitignore/config"
+        }
+      ],
+      "pattern": "(^|/)\\.git/(config|hooks/|refs/|objects/)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "update tasks/plan.md"
+        },
+        {
+          "matches": false,
+          "text": "update tasks/plan.md5"
+        }
+      ],
+      "pattern": "(^|[^[:alnum:]_./-])tasks/plan\\.md([^[:alnum:]_]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "tasks/plan.md"
+        },
+        {
+          "matches": false,
+          "text": "tasks/planXmd"
+        }
+      ],
+      "pattern": "tasks/plan\\.md",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "echo alpha >> notes.txt"
+        },
+        {
+          "matches": false,
+          "text": "echo alpha - notes.txt"
+        }
+      ],
+      "pattern": "(>>?|[[:space:]]tee([[:space:]]|$)|sed[[:space:]]+-i|[[:space:]]truncate([[:space:]]|$)|[[:space:]]dd([[:space:]]|$)|[[:space:]]cp([[:space:]]|$)|[[:space:]]mv([[:space:]]|$))",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "726d092d7266092f",
+          "matches": true
+        },
+        {
+          "hex": "726d092d7209646f63756d656e742e747874",
+          "matches": false
+        }
+      ],
+      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\\$HOME|\\*|\\.|\\.\\./)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6769740970757368096f726967696e096d61696e092d2d666f726365",
+          "matches": true
+        },
+        {
+          "hex": "6769740970757368096f726967696e096d61696e092d2d666f72636566756c",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+((-f|--force|--force-with-lease)([[:space:]]|[;&|]|$)|[+])",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6769740970757368096f726967696e092b6f726967696e2f6d61696e",
+          "matches": true
+        },
+        {
+          "hex": "6769740970757368096f726967696e096d61696e74656e616e6365",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409636f6d6d6974202d6d206578616d706c65",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": "git commitment -m example"
+        }
+      ],
+      "pattern": "(^|[[:space:]])git[[:space:]]+commit([[:space:]]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409636f6d6d6974092d2d6e6f2d766572696679",
+          "matches": true
+        },
+        {
+          "hex": "67697409636f6d6d6974092d2d766572696679",
+          "matches": false
+        }
+      ],
+      "pattern": "(--no-verify|--no-gpg-sign|-c[[:space:]]+commit\\.gpgsign=false)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409726562617365096f726967696e2f6d61696e",
+          "matches": true
+        },
+        {
+          "hex": "67697409726562617365096f726967696e2f746f706963",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6375726c206578616d706c652e696e76616c6964097c097368",
+          "matches": true
+        },
+        {
+          "hex": "6375726c206578616d706c652e696e76616c6964097c09636174",
+          "matches": false
+        }
+      ],
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "7375646f096578616d706c65",
+          "matches": true
+        },
+        {
+          "hex": "7375646f6b75096578616d706c65",
+          "matches": false
+        }
+      ],
+      "pattern": "(^|[[:space:];&|(`]|/)sudo([[:space:]]|$)",
+      "source": "native/handoff-packet/src/pre_tool_use.rs"
+    },
+    {
+      "cases": [
+        {
+          "hex": "726d092d72092f",
+          "matches": true
+        },
+        {
+          "hex": "726d092d72092f6578616d706c65",
+          "matches": false
+        }
+      ],
+      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+/([[:space:]]|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "726d092d72660924484f4d452f6578616d706c65",
+          "matches": true
+        },
+        {
+          "hex": "726d092d72660924484f4d454c59",
+          "matches": false
+        }
+      ],
+      "pattern": "rm[[:space:]]+(-[rRfF]+[[:space:]]+)+\\$HOME([[:space:]]|/|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "6769740970757368096f726967696e09746f706963092d2d666f726365",
+          "matches": true
+        },
+        {
+          "hex": "6769740970757368096f726967696e09746f706963092d2d666f72636566756c",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+push([[:space:]]+[^[:space:]]+)*[[:space:]]+(--force|--force-with-lease|-f)([[:space:]]|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "676974097265736574092d2d68617264096f726967696e2f6d61696e",
+          "matches": true
+        },
+        {
+          "hex": "676974097265736574092d2d68617264096f726967696e2f6d61696e74",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+reset[[:space:]]+--hard[[:space:]]+(origin|upstream)/(main|master)([[:space:]]|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "63686d6f64092d765209373737206578616d706c65",
+          "matches": true
+        },
+        {
+          "hex": "63686d6f64092d7609373737206578616d706c65",
+          "matches": false
+        }
+      ],
+      "pattern": "chmod[[:space:]]+(-[a-zA-Z]*R[a-zA-Z]*[[:space:]]+)+777",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "77676574206578616d706c652e696e76616c6964097c09707974686f6e332e32",
+          "matches": true
+        },
+        {
+          "hex": "77676574206578616d706c652e696e76616c6964097c09707974686f6e697a65",
+          "matches": false
+        }
+      ],
+      "pattern": "(curl|wget)[^|]*\\|[[:space:]]*(bash|sh|zsh|python[0-9.]*)([[:space:]]|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "64640973616d706c65096f663d2f6465762f736461",
+          "matches": true
+        },
+        {
+          "hex": "64640973616d706c65096f663d2f6578616d706c652f646576696365",
+          "matches": false
+        }
+      ],
+      "pattern": "dd[[:space:]]+.*of=/dev/(sd[a-z]|nvme[0-9]+n[0-9]+|disk[0-9]+|vd[a-z]|hd[a-z])",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/.env.local"
+        },
+        {
+          "matches": false,
+          "text": "sample/.env.local/notes.txt"
+        }
+      ],
+      "pattern": "(^|/)\\.env(\\.[a-zA-Z0-9_-]+)?$",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/credentials.json"
+        },
+        {
+          "matches": false,
+          "text": "sample/credentials.json.bak"
+        }
+      ],
+      "pattern": "(^|/)credentials(/|\\.json|\\.yml|\\.yaml)?$",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/secrets/example.txt"
+        },
+        {
+          "matches": false,
+          "text": "sample/secrets.txt"
+        }
+      ],
+      "pattern": "(^|/)secrets/",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "sample/.aws/example.txt"
+        },
+        {
+          "matches": false,
+          "text": "sample/.aws.txt"
+        }
+      ],
+      "pattern": "(^|/)\\.aws/",
+      "source": ".ai-harness/deny-list.yaml"
+    },
+    {
+      "cases": [
+        {
+          "hex": "67697409636f6d6d6974202d6d206578616d706c65092d2d6e6f2d766572696679",
+          "matches": true
+        },
+        {
+          "hex": "67697409636f6d6d6974202d6d206578616d706c65092d2d6770672d7369676e",
+          "matches": false
+        }
+      ],
+      "pattern": "git[[:space:]]+commit.*(--no-verify|--no-gpg-sign)([[:space:]]|$)",
+      "source": ".ai-harness/deny-list.yaml"
+    }
+  ],
+  "semantics": [
+    {
+      "cases": [
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "matches": true,
+          "text": "x"
+        },
+        {
+          "hex": "0a",
+          "matches": true
+        }
+      ],
+      "name": "empty pattern",
+      "pattern": ""
+    },
+    {
+      "cases": [
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "matches": false,
+          "text": "x"
+        },
+        {
+          "hex": "780a",
+          "matches": false
+        },
+        {
+          "hex": "0a",
+          "matches": true
+        },
+        {
+          "hex": "0a0a",
+          "matches": true
+        },
+        {
+          "hex": "780a0a79",
+          "matches": true
+        },
+        {
+          "hex": "780a790a",
+          "matches": false
+        },
+        {
+          "hex": "0d0a",
+          "matches": false
+        }
+      ],
+      "name": "empty subject and LF records",
+      "pattern": "^$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "second"
+        },
+        {
+          "matches": false,
+          "text": "secondhand"
+        },
+        {
+          "hex": "66697273740a7365636f6e64",
+          "matches": true
+        },
+        {
+          "hex": "66697273740a7365636f6e640a7468697264",
+          "matches": true
+        },
+        {
+          "hex": "66697273740a7365636f6e640d0a",
+          "matches": false
+        }
+      ],
+      "name": "anchors apply to each record",
+      "pattern": "^second$"
+    },
+    {
+      "cases": [
+        {
+          "matches": false,
+          "text": "last"
+        },
+        {
+          "hex": "6c6173740d0a",
+          "matches": true
+        },
+        {
+          "hex": "66697273740d0a6c6173740d",
+          "matches": true
+        }
+      ],
+      "name": "CR remains part of the record",
+      "pattern": "^last\r$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "redwood"
+        },
+        {
+          "matches": true,
+          "text": "darkblue"
+        },
+        {
+          "matches": false,
+          "text": "xredwood"
+        },
+        {
+          "matches": false,
+          "text": "darkbluex"
+        }
+      ],
+      "name": "alternation precedence",
+      "pattern": "^red|blue$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "red"
+        },
+        {
+          "matches": true,
+          "text": "blue"
+        },
+        {
+          "matches": false,
+          "text": "redblue"
+        }
+      ],
+      "name": "grouped alternation",
+      "pattern": "^(red|blue)$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "ab"
+        },
+        {
+          "matches": false,
+          "text": "acb"
+        }
+      ],
+      "name": "empty group",
+      "pattern": "^a()b$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "]"
+        },
+        {
+          "matches": true,
+          "text": "a"
+        },
+        {
+          "matches": false,
+          "text": "["
+        },
+        {
+          "matches": false,
+          "text": "]]"
+        }
+      ],
+      "name": "first closing bracket is literal",
+      "pattern": "^[]a]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a"
+        },
+        {
+          "matches": false,
+          "text": "]"
+        },
+        {
+          "hex": "ff",
+          "matches": true
+        }
+      ],
+      "name": "first closing bracket after negation",
+      "pattern": "^[^]]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "-"
+        },
+        {
+          "matches": true,
+          "text": "a"
+        },
+        {
+          "matches": true,
+          "text": "^"
+        },
+        {
+          "matches": false,
+          "text": "b"
+        }
+      ],
+      "name": "caret and hyphen literals",
+      "pattern": "^[-a^]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "-"
+        },
+        {
+          "matches": true,
+          "text": "m"
+        },
+        {
+          "matches": false,
+          "text": "M"
+        },
+        {
+          "matches": false,
+          "text": "0"
+        }
+      ],
+      "name": "closing hyphen is literal",
+      "pattern": "^[a-z-]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a"
+        },
+        {
+          "matches": true,
+          "text": "b"
+        },
+        {
+          "matches": true,
+          "text": "&"
+        },
+        {
+          "matches": true,
+          "text": "~"
+        },
+        {
+          "matches": true,
+          "text": "|"
+        },
+        {
+          "matches": false,
+          "text": "x"
+        }
+      ],
+      "name": "bracket operators are ordinary members",
+      "pattern": "^[a&&b~~c||d]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "\\"
+        },
+        {
+          "matches": true,
+          "text": "/"
+        },
+        {
+          "matches": false,
+          "text": "a"
+        }
+      ],
+      "name": "bracket backslash is an ordinary member",
+      "pattern": "^[\\/]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "["
+        },
+        {
+          "matches": false,
+          "text": "]"
+        }
+      ],
+      "name": "bracket nested opener as a literal",
+      "pattern": "^[[]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a]}"
+        },
+        {
+          "matches": false,
+          "text": "a"
+        }
+      ],
+      "name": "closing punctuation as literals",
+      "pattern": "^a]}$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a_Z 1"
+        },
+        {
+          "hex": "610932",
+          "matches": true
+        },
+        {
+          "hex": "610b32",
+          "matches": true
+        },
+        {
+          "hex": "610c32",
+          "matches": true
+        },
+        {
+          "hex": "610d32",
+          "matches": true
+        },
+        {
+          "hex": "610a32",
+          "matches": false
+        },
+        {
+          "hex": "e92032",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "a x"
+        }
+      ],
+      "name": "POSIX classes",
+      "pattern": "^[[:alnum:]_]+[[:space:]][[:digit:]]$"
+    },
+    {
+      "cases": [
+        {
+          "hex": "7f09",
+          "matches": true
+        },
+        {
+          "hex": "1f20",
+          "matches": true
+        },
+        {
+          "hex": "1f0b",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "a "
+        }
+      ],
+      "name": "control and blank classes",
+      "pattern": "^[[:cntrl:]][[:blank:]]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "ZaBF# ."
+        },
+        {
+          "matches": false,
+          "text": "ZaBX# ."
+        },
+        {
+          "matches": false,
+          "text": "ZaBF .#"
+        }
+      ],
+      "name": "remaining POSIX classes",
+      "pattern": "^[[:alpha:]][[:lower:]][[:upper:]][[:xdigit:]][[:graph:]][[:print:]][[:punct:]]$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "aabcc"
+        },
+        {
+          "matches": true,
+          "text": "aabbbcccc"
+        },
+        {
+          "matches": false,
+          "text": "abcc"
+        },
+        {
+          "matches": false,
+          "text": "aabbbbcc"
+        },
+        {
+          "matches": false,
+          "text": "aabbc"
+        }
+      ],
+      "name": "exact bounded and open intervals",
+      "pattern": "^a{2}b{1,3}c{2,}$"
+    },
+    {
+      "cases": [
+        {
+          "hex": "0a",
+          "matches": true
+        },
+        {
+          "matches": false,
+          "text": "x"
+        }
+      ],
+      "name": "zero interval",
+      "pattern": "^x{0}$"
+    },
+    {
+      "cases": [
+        {
+          "matches": false,
+          "repeat": {
+            "count": 254,
+            "text": "x"
+          }
+        },
+        {
+          "matches": true,
+          "repeat": {
+            "count": 255,
+            "text": "x"
+          }
+        },
+        {
+          "matches": false,
+          "repeat": {
+            "count": 256,
+            "text": "x"
+          }
+        }
+      ],
+      "name": "maximum interval",
+      "pattern": "^x{255}$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a+|.\\"
+        },
+        {
+          "matches": false,
+          "text": "a+|.x"
+        },
+        {
+          "matches": false,
+          "text": "ab|.\\"
+        }
+      ],
+      "name": "literal escapes",
+      "pattern": "^a\\+\\|\\.\\\\$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "^$()[{*?+"
+        },
+        {
+          "matches": false,
+          "text": "^$()[{*?"
+        }
+      ],
+      "name": "escaped ERE punctuation",
+      "pattern": "^\\^\\$\\(\\)\\[\\{\\*\\?\\+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a"
+        },
+        {
+          "hex": "ff",
+          "matches": true
+        },
+        {
+          "hex": "c3a9",
+          "matches": false
+        },
+        {
+          "hex": "0d0a",
+          "matches": true
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        }
+      ],
+      "name": "dot consumes one raw byte",
+      "pattern": "^.$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "a+b"
+        },
+        {
+          "hex": "610d62",
+          "matches": true
+        },
+        {
+          "hex": "610a62",
+          "matches": false
+        }
+      ],
+      "name": "dot does not span LF",
+      "pattern": "^a.b$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "abc"
+        },
+        {
+          "hex": "616263e9",
+          "matches": false
+        },
+        {
+          "hex": "c3a9",
+          "matches": false
+        }
+      ],
+      "name": "ASCII ranges exclude non-ASCII bytes",
+      "pattern": "^[a-z]+$"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "repeat": {
+            "count": 1048576,
+            "text": "a"
+          }
+        },
+        {
+          "matches": false,
+          "repeat": {
+            "count": 1048576,
+            "text": "b"
+          }
+        }
+      ],
+      "name": "one MiB record",
+      "pattern": "^a+$"
+    }
+  ],
+  "unsupported": [
+    {
+      "pattern": "caf\u00e9",
+      "reason": "NonAscii",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[[.a.]]",
+      "reason": "CollatingClass",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[[=a=]]",
+      "reason": "EquivalenceClass",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "(a)\\1",
+      "reason": "Backreference",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\bword\\b",
+      "reason": "Extension",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\w+",
+      "reason": "Extension",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\s+",
+      "reason": "Extension",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\d+",
+      "reason": "Extension",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\<word\\>",
+      "reason": "Extension",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\q",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\/",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "\\",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "(a",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a)",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a||b",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "*a",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a+?",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "^*",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "(?i:a)",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[a",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[]",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[z-a]",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[a-b-c]",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[a-[:digit:]]",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "[[:unknown:]]",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a{,2}",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a{2,1}",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a{3",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a\nb",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "a\u0000b",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "x{256}",
+      "reason": "IntervalTooLarge",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "x{1,256}",
+      "reason": "IntervalTooLarge",
+      "subject": {
+        "text": ""
+      }
+    },
+    {
+      "pattern": "((x{255}){255}){255}",
+      "reason": "SizeLimit",
+      "subject": {
+        "text": ""
+      }
+    }
+  ]
+}
