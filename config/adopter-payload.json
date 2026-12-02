@@ -3311,7 +3311,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir.rs",
-      "sha256": "9ade96fb97f2a03d23e2b71d348e386a1a195a2ee2e5cd36d3990f3a05c45abd"
+      "sha256": "14bd22f332a229ab1bff3fc15fdfeae56ffbb7e6dc23409f7b12aa2d39d9b7b8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6504,6 +6504,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_entry_fix.rs",
       "sha256": "53cce2f8ec0b279f78c7bc4e2ec1ffaed58ffd072a4e7dfcf46e7450f106ef97"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/mir_entry_memory_doctor.rs",
+      "sha256": "79617933a28d653c76c71a633ad29ae4a0f5c048bfef768d9499c23b20a6afa7"
     },
     {
       "classification": "template-maintainer-tool",
