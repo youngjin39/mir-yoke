@@ -5,8 +5,8 @@ and `scripts/mir.sh project-hooks check --project-root .`. The target is explici
 these operations do not activate hooks or change registrations.
 
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the three compact events through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
 
 Release metadata lives in `config/project-hooks-provider.json` and is packaged as
 `mir/resources/project-hooks-provider.json`. Pins require an immutable provider

@@ -168,7 +168,13 @@ conversion requires all nine jobs until its operations are done. To change the e
 The binary also accepts `project-hooks plugin stop-audit`, `project-hooks plugin stop-failure-audit`,
 `project-hooks plugin prompt-submit`, `project-hooks plugin session-end`,
 `project-hooks plugin post-edit-check` and `project-hooks plugin post-edit-memory-sync` when the
-project's declaration serves the job. These six forms are not registered in a hooks file yet.
+project's declaration serves the job.
+The plugin's hooks file registers `stop-audit` on `Stop`, `stop-failure-audit` on `StopFailure`
+(Claude Code only), `prompt-submit` on `UserPromptSubmit`, `session-end` on `SessionEnd`, and
+`post-edit-check` and `post-edit-memory-sync` on `PostToolUse` with matcher
+`^(Bash|apply_patch|Edit|Write)$`. Codex 0.172.0 has no `StopFailure` event, and the configured
+3-second `SessionEnd` timeout is Codex's maximum, while Claude Code allows 1.5 seconds total for
+a plugin's `SessionEnd` hooks.
 The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
 
 ### A project's own values

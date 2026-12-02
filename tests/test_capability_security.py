@@ -621,26 +621,38 @@ def test_r19_active_package_rejects_unreviewed_windows_launcher(tmp_path, mutati
         _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
 
 
-@pytest.mark.parametrize("event", ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"])
+@pytest.mark.parametrize(("event", "hook_index"), [
+    ("SessionStart", 0),
+    ("UserPromptSubmit", 0),
+    ("UserPromptSubmit", 1),
+    ("PreToolUse", 0),
+    ("Stop", 0),
+    ("Stop", 1),
+    ("SessionEnd", 0),
+    ("StopFailure", 0),
+    ("PostToolUse", 0),
+    ("PostToolUse", 1),
+])
 @pytest.mark.parametrize("mutation", [
     "command", "commandWindows", "timeout", "matcher", "extra-event",
 ])
 def test_r19_active_package_rejects_shared_handoff_registration_drift(
-    tmp_path: Path, event: str, mutation: str
+    tmp_path: Path, event: str, hook_index: int, mutation: str
 ) -> None:
     plugin = tmp_path / "mir-lifecycle-hooks"
     shutil.copytree(ROOT / "plugins/mir-lifecycle-hooks", plugin)
     hooks_path = plugin / "hooks/hooks.json"
     payload = json.loads(hooks_path.read_text())
     registration = payload["hooks"][event][0]
+    hook = registration["hooks"][hook_index]
     if mutation in {"command", "commandWindows"}:
-        registration["hooks"][0][mutation] += " --unreviewed"
+        hook[mutation] += " --unreviewed"
     elif mutation == "timeout":
-        registration["hooks"][0]["timeout"] = 9
+        hook["timeout"] = 9
     elif mutation == "matcher":
         registration["matcher"] = "*"
     else:
-        payload["hooks"]["PostToolUse"] = payload["hooks"][event]
+        payload["hooks"]["UnknownEvent"] = payload["hooks"][event]
     hooks_path.write_text(json.dumps(payload))
     with pytest.raises(CapabilityError, match="shared hook schema drift"):
         _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")

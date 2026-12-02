@@ -145,9 +145,10 @@ the two helpers (`invocation_log.sh` and `run-python.sh`), the renderer
 (`scripts/render-hook-configs.py`), and both generated hook files
 (`.claude/settings.json` and `.codex/hooks.json`).
 
-The account plugin `mir-lifecycle-hooks` serves `PreCompact`, `PostCompact`, and
-`SessionStart:compact` on a host whose `project-hooks capabilities` output contains
-`mir-project-hooks-plugin-v1`. Without that capability the three events do not run.
+The account plugin `mir-lifecycle-hooks` registers nine project jobs, including the three
+compaction jobs. The plugin serves each job only if a valid plugin-form declaration in
+`harness/project-hooks.json` enables it and the host's `project-hooks capabilities` output
+contains `mir-project-hooks-plugin-v2`.
 `mir-init apply` converts a stock project. See the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).
 The release observer and verifier accept a target created in this form. They do not observe a
 converted target (a second commit after `mir-init apply`) or the delivery of the compact events

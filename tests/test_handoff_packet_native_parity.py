@@ -26,7 +26,9 @@ from tests.test_mechanical_handoff import HANDLER_PYTHON
 def test_frozen_event_inventory():
     registered = json.loads((ROOT / 'plugins/mir-lifecycle-hooks/hooks/hooks.json').read_text())
     original_events = {'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'}
-    assert set(registered['hooks']) == original_events | {'PreCompact', 'PostCompact'}
+    assert set(registered['hooks']) == original_events | {
+        'PreCompact', 'PostCompact', 'SessionEnd', 'StopFailure', 'PostToolUse',
+    }
     counts = GOLDEN['provenance']['event_counts']
     assert all(counts[event] > 0 for event in original_events)
 

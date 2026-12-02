@@ -38,10 +38,10 @@ plugin, write an agent home, trust a hook, select a project Profile, or authoriz
 | MCP | `.mcp.json.example` | Reference only. Yoke currently owns and registers no MCP server. |
 
 For the account plugin's launch-only Windows path, see the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the three compact events through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
 The pinned builds predate plugin delivery. A release must rebind them, and native Windows CI
-and live delivery and trust checks are pending.
+and live delivery and trust checks for the nine project jobs are pending.
 
 ## Known non-portable assumptions
 

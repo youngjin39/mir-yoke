@@ -198,8 +198,8 @@ instructions or skills for judgment.
 - Test the real runtime payload, including Codex `apply_patch` in `tool_input.command`.
 
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the three compact events through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
 
 Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke keeps
 `config/project-hooks.json` canonical, renders Claude settings and Codex hooks separately, and

@@ -18,7 +18,8 @@ PAIRS = [
     ('handoff-packet', 'Stop'),
 ]
 PROJECT_PAIRS = [('project-hooks', event) for event in (
-    'pre-compact', 'post-compact', 'compact-resume',
+    'pre-compact', 'post-compact', 'compact-resume', 'stop-audit', 'stop-failure-audit',
+    'prompt-submit', 'session-end', 'post-edit-check', 'post-edit-memory-sync',
 )]
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']
 PAYLOAD = '\u00e9 \ud55c\n'.encode('utf-8')
@@ -167,6 +168,12 @@ def test_launcher_real_child_preserves_or_discards_bytes(plugin, name, event, st
                             input=PAYLOAD, capture_output=True, timeout=15)
     expected = (PAYLOAD, b'fixture stderr\n', status) if status in (2, 37) else unavailable(event)
     assert (result.stdout, result.stderr, result.returncode) == expected
+
+
+def test_project_hook_launcher_admits_exact_job_inventory(plugin):
+    assert load_launcher(plugin).EVENTS['project-hooks'] == tuple(
+        job for _, job in PROJECT_PAIRS
+    )
 
 
 @pytest.mark.parametrize('args', [

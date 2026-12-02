@@ -8,10 +8,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
-- Add account-plugin delivery of three compact events for repositories with a plugin-form
-  `harness/project-hooks.json` and a host with `mir-project-hooks-plugin-v1`. Add the central Kit form
-  and `mir-init apply` for opt-in and stock Kit conversion. The lifecycle plugin tree digest changed.
-  A release must rebind the older native pins before delivery. Live event delivery and both CLIs'
+- Register nine account-plugin project jobs gated by a valid plugin-form
+  `harness/project-hooks.json` and requiring a host with `mir-project-hooks-plugin-v2`.
+  The `StopFailure` event is Claude Code only. A job registered both locally and through
+  the declaration runs twice. Remove its local registration or list the job under `except`.
+  Add the central Kit form and `mir-init apply` for opt-in and stock Kit conversion.
+  The changed lifecycle plugin tree digest requires fresh acknowledgement. Codex requires
+  fresh trust for each plugin hook after the hooks file changed. A release must rebind the
+  older native pins before delivery. Live delivery of the nine jobs and both CLIs'
   hook-trust behavior remain unobserved. Windows verification remains for CI.
 
 ## [v0.14.5] - 2026-11-30 - A committed capability apply survives a busy previous binary

@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "mir-lifecycle-hooks",
   "version": "0.14.5",
-  "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus three opt-in compact events. Compact handlers are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file and local log.",
+  "description": "Supplies four common continuity and handoff handlers with a supporting skill, plus nine opt-in project jobs for compaction, stop audit, prompt advisory, session end, post-edit check and memory sync. The opt-in jobs are silent without a valid plugin-form declaration in harness/project-hooks.json and read and write the opted-in repository's handoff file, logs and memory index as their jobs require.",
   "author": {
     "name": "Harness Contributors",
     "url": "https://github.com/youngjin39"

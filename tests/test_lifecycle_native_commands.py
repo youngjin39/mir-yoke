@@ -201,15 +201,21 @@ def test_missing_native_event_contract(tmp_path, event, mode):
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX hook shell contract')
-@pytest.mark.parametrize('event,index,argument', [
-    ('SessionStart', 1, 'compact-resume'),
-    ('PreCompact', 0, 'pre-compact'),
-    ('PostCompact', 0, 'post-compact'),
+@pytest.mark.parametrize('event,group_index,hook_index,argument', [
+    ('SessionStart', 1, 0, 'compact-resume'),
+    ('UserPromptSubmit', 0, 1, 'prompt-submit'),
+    ('Stop', 0, 1, 'stop-audit'),
+    ('PreCompact', 0, 0, 'pre-compact'),
+    ('PostCompact', 0, 0, 'post-compact'),
+    ('SessionEnd', 0, 0, 'session-end'),
+    ('StopFailure', 0, 0, 'stop-failure-audit'),
+    ('PostToolUse', 0, 0, 'post-edit-check'),
+    ('PostToolUse', 0, 1, 'post-edit-memory-sync'),
 ])
 @pytest.mark.parametrize('mode', [
     0, 2, 64, 126, 127, 'absent', 'nonexec', 'symlink', 'disabled', 'warmup-failure',
 ])
-def test_project_hook_posix_command(tmp_path, event, index, argument, mode):
+def test_project_hook_posix_command(tmp_path, event, group_index, hook_index, argument, mode):
     plugin = tmp_path / 'plugin with spaces'
     binary = plugin / 'bin' / 'project-hooks'
     binary.parent.mkdir(parents=True)
@@ -235,7 +241,7 @@ def test_project_hook_posix_command(tmp_path, event, index, argument, mode):
             binary.symlink_to(stub)
 
     manifest = json.loads((PLUGIN / 'hooks/hooks.json').read_text())
-    command = manifest['hooks'][event][index]['hooks'][0]['command']
+    command = manifest['hooks'][event][group_index]['hooks'][hook_index]['command']
     payload = json.dumps({'hook_event_name': event}).encode() + b'\n'
     result = subprocess.run(
         ['/bin/sh', '-c', command], input=payload, capture_output=True, timeout=15,

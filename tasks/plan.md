@@ -26,7 +26,7 @@ The previous cursor (release v0.14.4) is in `tasks/change_log.md` under
 
 Intent authority: the owner's order of 2026-11-30, given through the managing
 Mir Harness session (ADR-86), whose cursor and design record hold the full text.
-Scope: the account plugin serves three compact events for repositories that
+Scope: the account plugin serves nine project jobs for repositories that
 opt in through `harness/project-hooks.json`. The central Kit form and proposed ADR-92
 are in this branch. The standalone `mir-init plan` and `mir-init apply` cover empty,
 existing and adopted targets. The guide is `docs/operations/mir-init.md`.

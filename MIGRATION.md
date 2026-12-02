@@ -22,14 +22,18 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
-## Unreleased account delivery for compact events
+## Unreleased account delivery for project jobs
 
-The three opt-in compact entries use `harness/project-hooks.json` and require
-`mir-project-hooks-plugin-v1`. `mir-init apply` opts empty and existing Git roots in or converts
+The account plugin registers nine project jobs gated by a valid plugin-form
+`harness/project-hooks.json` and requiring a host with `mir-project-hooks-plugin-v2`.
+The `StopFailure` event is Claude Code only. A job registered both locally and through
+the declaration runs twice. Remove its local registration or list the job under `except`.
+`mir-init apply` opts empty and existing Git roots in or converts
 a stock project to the central Kit form. See the [`mir-init` guide](docs/operations/mir-init.md)
 for the exact scope and refusals. The lifecycle plugin tree digest changed and requires fresh
-acknowledgement. A release must rebind the older native pins before the entries can deliver
-events. Live event delivery and both CLIs' hook-trust behavior remain unobserved. Windows
+acknowledgement. Codex requires fresh trust for each plugin hook after the hooks file changed.
+A release must rebind the older native pins before the entries can deliver events. Live delivery
+of the nine jobs and both CLIs' hook-trust behavior remain unobserved. Windows
 verification remains for CI. The release observer accepts a target created in the central form
 and does not observe a converted target (a second commit after `mir-init apply`).
 

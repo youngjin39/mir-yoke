@@ -95,11 +95,11 @@ The lifecycle package registers the four common handlers. Keep those registratio
 plugin and do not paste them into settings; other repository-coupled hooks remain local
 ([ADR-90](../decisions/adr-90-role-plugins-and-common-hooks.md)).
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the three compact events through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
-The published pins predate plugin delivery. A release must rebind them before the compact
-events can run through the plugin. Live delivery and hook-trust behavior in either CLI remain
-unobserved for this change.
+for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
+The published pins predate plugin delivery. A release must rebind them before the nine
+jobs can run through the plugin. Live delivery of the nine project jobs and hook-trust behavior
+in either CLI remain unobserved.
 
 Optional host-wide agents and Claude commands use the separate dry-run installer:
 
@@ -145,7 +145,7 @@ activation ([ADR-89 §2.1](../decisions/adr-89-dual-runtime-capability-managemen
 | `global-rules/AGENTS.global.md` | Merge the equivalent rules into Codex global instructions. Keep both runtimes' intent consistent. |
 | Claude `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Let the user-scope installation own these records. Do not redeclare them in a settings template, project/local settings or generated global settings merge. Preserve installer-owned state. |
 | Codex `[features] hooks = true` | Yoke's current generator enables hooks. If needed by the selected runtime, merge this one key into the existing table; also review/trust the exact plugin hook in a fresh session. Enablement alone is not execution evidence. |
-| Claude `hooks`; Codex hook files | Do not duplicate the plugin hook. Keep target enforcement and other stateful hooks in the target's canonical generation path. For the three compact events, choose one delivery route. |
+| Claude `hooks`; Codex hook files | Do not duplicate the plugin hook. Keep target enforcement and other stateful hooks in the target's canonical generation path. Choose one delivery route per project job. |
 | MCP bindings | Optional owner-selected entries only; see §5. No server is required by Yoke. |
 | Model, reasoning effort, approvals, permissions/sandbox, collaboration limits, language, UI and storage preferences | Operator policy or personal choice; leave to the user. Do not transplant Yoke maintainer defaults or weaken policy to pass setup. |
 

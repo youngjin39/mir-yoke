@@ -70,12 +70,12 @@ read-only `SessionStart` continuity reminder, handoff hooks, and supporting skil
 Codex. Schema 4+ requires acknowledgement of its admitted active-package digest.
 Projects keep their own adapters for project-coupled hooks under
 [ADR-90](docs/decisions/adr-90-role-plugins-and-common-hooks.md). A project can opt in to
-account-plugin delivery of the three compact events through a `project-hooks.json` declaration
-in its `harness` directory, as described in the
+account-plugin delivery of the nine project jobs through a `project-hooks.json` declaration
+in its `harness` directory on a host with `mir-project-hooks-plugin-v2`, as described in the
 [central Kit form](recipes/project-agent-kit/README.md#central-delivery-second-form).
 The published `project-hooks` pins predate plugin delivery and must be rebound in a release
-before these registrations can deliver events. Live delivery and hook-trust behavior in either
-CLI remain unobserved for this change. The separate `mir-mcp` package supplies five read-only
+before these registrations can deliver events. Live delivery of the nine project jobs and
+hook-trust behavior in either CLI remain unobserved. The separate `mir-mcp` package supplies five read-only
 stdio tools under [ADR-91](docs/decisions/adr-91-stdio-mcp-package-admission.md).
 Schema 5 admits its exact package shape; no default Profile selects it, and marketplace presence
 does not select it. Registration requires an explicit `mir capability sync --mcp --apply` and an

@@ -192,7 +192,7 @@ def test_should_route_centralization_decisions_to_history_when_reading_current_a
         assert adr in history
 
 
-def test_operations_guides_route_compact_events_to_account_delivery() -> None:
+def test_operations_guides_route_project_jobs_to_account_delivery() -> None:
     for filename in (
         "global-plugin-migration.md",
         "new-machine-setup.md",
@@ -203,10 +203,13 @@ def test_operations_guides_route_compact_events_to_account_delivery() -> None:
     ):
         guide = " ".join((ROOT / "docs/operations" / filename).read_text(encoding="utf-8").split())
         assert "README.md#central-delivery-second-form" in guide, filename
-        assert "same compact event locally and through the declaration" in guide, filename
+        assert (
+            "for account delivery of the nine project jobs through `harness/project-hooks.json` "
+            "on a host with `mir-project-hooks-plugin-v2`. Do not register the same job locally "
+            "and through the declaration."
+        ) in guide, filename
         assert "Repository-coupled hooks remain local." not in guide, filename
         if filename == "mir-executor-sync.md":
-            assert "mir-project-hooks-plugin-v1" in guide
             assert "reserved for later slices" not in guide
 
 

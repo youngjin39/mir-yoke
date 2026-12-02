@@ -137,7 +137,8 @@ def read(relative):
                 "The source prepares",
                 "four common handlers",
                 "silent without a valid plugin-form declaration",
-                "read and write the repository's handoff file and local log",
+                "nine opt-in project entries",
+                "read and write its handoff file, logs and memory index",
             ),
             (
                 "Harness active cursor",

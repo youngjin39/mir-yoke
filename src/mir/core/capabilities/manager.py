@@ -146,7 +146,8 @@ _HOOKS_SCHEMA = {
                             "handoff-packet", "UserPromptSubmit"
                         ),
                         "timeout": 8,
-                    }
+                    },
+                    _project_hook("prompt-submit", 30),
                 ]
             }
         ],
@@ -178,16 +179,28 @@ _HOOKS_SCHEMA = {
                             "handoff-packet", "Stop"
                         ),
                         "timeout": 8,
-                    }
+                    },
+                    _project_hook("stop-audit", 30),
                 ]
             }
         ],
         "PreCompact": [{"hooks": [_project_hook("pre-compact", 60)]}],
         "PostCompact": [{"hooks": [_project_hook("post-compact", 60)]}],
+        "SessionEnd": [{"hooks": [_project_hook("session-end", 3)]}],
+        "StopFailure": [{"hooks": [_project_hook("stop-failure-audit", 30)]}],
+        "PostToolUse": [
+            {
+                "matcher": "^(Bash|apply_patch|Edit|Write)$",
+                "hooks": [
+                    _project_hook("post-edit-check", 30),
+                    _project_hook("post-edit-memory-sync", 30),
+                ],
+            }
+        ],
     }
 }
 # ADR-90: exact reviewed launch-only Windows glue; native artifacts have lock pins.
-_WINDOWS_LAUNCHER_SHA256 = "c800934b3cafe6f63827b857eaa6dce5c19d3a19e619a00345032b28424a7bb0"
+_WINDOWS_LAUNCHER_SHA256 = "0cb3d7f8e798958464ca45b62a8164fd87a6e96e98181be847d1c4b064a27021"
 _ACTIVE_PACKAGE_CREDENTIAL_PATTERNS = (
     re.compile(rb"https?://[^\s/@]+@", re.IGNORECASE),
     re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

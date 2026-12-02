@@ -58,7 +58,7 @@ def test_guide_and_readme_carry_the_usage() -> None:
     assert all(f"`{case}`" in readme for case in ("empty", "existing", "adopted", "blocked"))
     assert "there is no command that applies a change" not in readme
     assert "keeps all project-coupled" not in readme
-    assert "account-plugin delivery of the three compact events" in readme
+    assert "account-plugin delivery of the nine project jobs" in readme
 
 
 def test_guide_names_conversion_states_and_refusals() -> None:
@@ -169,7 +169,18 @@ def test_guide_names_new_plugin_forms_and_registration_status() -> None:
         "post-edit-check", "post-edit-memory-sync",
     ):
         assert f"`project-hooks plugin {job}`" in guide
-    assert "These six forms are not registered in a hooks file yet." in guide
+    registration = " ".join(guide.split())
+    for expected in (
+        "The plugin's hooks file registers `stop-audit` on `Stop`",
+        "`stop-failure-audit` on `StopFailure` (Claude Code only)",
+        "`prompt-submit` on `UserPromptSubmit`",
+        "`session-end` on `SessionEnd`",
+        "`post-edit-check` and `post-edit-memory-sync` on `PostToolUse`",
+        "Codex 0.172.0 has no `StopFailure` event",
+        "3-second `SessionEnd` timeout is Codex's maximum",
+        "Claude Code allows 1.5 seconds total for a plugin's `SessionEnd` hooks",
+    ):
+        assert expected in registration, expected
 
 
 def test_guide_names_every_key_and_value_of_the_post_edit_policy_families() -> None:

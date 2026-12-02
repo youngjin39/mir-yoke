@@ -67,6 +67,11 @@ def consumer_candidate(tmp_path, monkeypatch):
                 b'  compact-resume) event=SessionStart ;;\n'
                 b'  pre-compact) event=PreCompact ;;\n'
                 b'  post-compact) event=PostCompact ;;\n'
+                b'  prompt-submit) event=UserPromptSubmit ;;\n'
+                b'  stop-audit) event=Stop ;;\n'
+                b'  session-end) event=SessionEnd ;;\n'
+                b'  stop-failure-audit) event=StopFailure ;;\n'
+                b'  post-edit-check|post-edit-memory-sync) event=PostToolUse ;;\n'
                 b'  *) exit 42 ;;\n'
                 b'esac\n'
                 b'grep -q \'"hook_event_name": "\'"$event"\'"\' || exit 42\n'
@@ -96,6 +101,7 @@ def consumer_candidate(tmp_path, monkeypatch):
         ("probe-exit", "consumer-hook:"),
         ("disabled-hook", "consumer-hook:"),
         ("discarded-event", "consumer-hook:"),
+        ("unsupported-project-job", "consumer-hook:"),
         ("mismatched-source", "consumer-digest:"),
     ],
 )
@@ -142,6 +148,17 @@ def test_consumer_contract_blocks_bad_candidate(
         pin = lock["native_artifacts"]["runtime-continuity"]["targets"][TARGET]
         pin.update(sha256=hashlib.sha256(probe.read_bytes()).hexdigest(), size=probe.stat().st_size)
         lock_path.write_text(json.dumps(lock))
+    elif case == "unsupported-project-job":
+        lock_path = candidate / ".mir/capability-lock.json"
+        lock = json.loads(lock_path.read_text())
+        pin = lock["native_artifacts"]["project-hooks"]["targets"][TARGET]
+        probe = assets / pin["url"].rsplit("/", 1)[-1]
+        blob = probe.read_bytes().replace(
+            b"session-end) event=SessionEnd ;;", b"session-end) exit 64 ;;",
+        )
+        probe.write_bytes(blob)
+        pin.update(sha256=hashlib.sha256(blob).hexdigest(), size=len(blob))
+        lock_path.write_text(json.dumps(lock))
     else:
         runner = assets / "consumer runner"
         runner.write_text("#!/bin/sh\nexit 42\n")
@@ -156,6 +173,8 @@ def test_consumer_contract_blocks_bad_candidate(
         assert "exited 42" in output.err
     if case in {"disabled-hook", "discarded-event"}:
         assert "SessionStart" in output.err
+    if case == "unsupported-project-job":
+        assert "SessionEnd group 1 hook 1: project-hooks exited 64" in output.err
     if case == "mismatched-source":
         assert "no valid native Mir CLI pin" in output.err
     assert json.loads(output.out)["checks"][0]["name"] == "consumer-contract"
@@ -172,7 +191,9 @@ def test_consumer_contract_passes_candidate_manifests(consumer_candidate, monkey
         '[ -x "$1/bin/mir" ] &&\n'
         '[ -x "$1/plugins/mir-lifecycle-hooks/bin/handoff-packet" ] &&\n'
         '[ -x "$1/plugins/mir-mcp/bin/mir-mcp" ] &&\n'
-        'printf "compact-resume\\npre-compact\\npost-compact\\n" | cmp - project-events &&\n'
+        'printf "compact-resume\\nprompt-submit\\nstop-audit\\npre-compact\\npost-compact\\n'
+        'session-end\\nstop-failure-audit\\npost-edit-check\\npost-edit-memory-sync\\n"'
+        ' | cmp - project-events &&\n'
         'touch "$1/consumer-check-ran"\n'
     )
     runner.chmod(0o700)

@@ -8,7 +8,17 @@ from pathlib import Path
 EVENTS = {
     "runtime-continuity": ("SessionStart",),
     "handoff-packet": ("UserPromptSubmit", "PreToolUse", "Stop"),
-    "project-hooks": ("pre-compact", "post-compact", "compact-resume"),
+    "project-hooks": (
+        "pre-compact",
+        "post-compact",
+        "compact-resume",
+        "stop-audit",
+        "stop-failure-audit",
+        "prompt-submit",
+        "session-end",
+        "post-edit-check",
+        "post-edit-memory-sync",
+    ),
 }
 
 

@@ -523,6 +523,7 @@ def test_should_register_common_events_without_changing_session_start():
     active = json.loads((ROOT / 'plugins/mir-lifecycle-hooks/hooks/hooks.json').read_text())
     assert set(active['hooks']) == {
         'SessionStart', 'UserPromptSubmit', 'Stop', 'PreToolUse', 'PreCompact', 'PostCompact',
+        'SessionEnd', 'StopFailure', 'PostToolUse',
     }
     for name in ('UserPromptSubmit', 'Stop', 'PreToolUse'):
         command = active['hooks'][name][0]['hooks'][0]

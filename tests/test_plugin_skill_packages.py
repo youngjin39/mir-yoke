@@ -76,11 +76,13 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
     assert "hooks" not in codex
     assert codex["skills"] == "./skills/"
     original_events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"]
-    assert list(hooks["hooks"]) == [*original_events, "PreCompact", "PostCompact"]
+    assert list(hooks["hooks"]) == [
+        *original_events, "PreCompact", "PostCompact", "SessionEnd", "StopFailure", "PostToolUse",
+    ]
     for event in original_events:
         groups = hooks["hooks"][event]
         assert len(groups) == (2 if event == "SessionStart" else 1)
-        assert len(groups[0]["hooks"]) == 1
+        assert len(groups[0]["hooks"]) == (2 if event in {"UserPromptSubmit", "Stop"} else 1)
         hook = groups[0]["hooks"][0]
         assert hook["type"] == "command"
         assert hook["timeout"] == (2 if event == "SessionStart" else 8)
@@ -102,33 +104,42 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
             f'{unavailable}'
         )
         assert set(hook) == {"type", "command", "commandWindows", "timeout"}
-        assert groups[0] == {"hooks": [hook]}
+        assert list(groups[0]) == ["hooks"]
         assert "python3" not in hook["command"]
         assert ".exe" not in hook["command"]
         assert hook["commandWindows"] == (
             'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
             f'{name} {event} ; exit $LASTEXITCODE'
         )
-    for event, index, argument, timeout in (
-        ("SessionStart", 1, "compact-resume", 30),
-        ("PreCompact", 0, "pre-compact", 60),
-        ("PostCompact", 0, "post-compact", 60),
+    project_command = hooks["hooks"]["SessionStart"][1]["hooks"][0]["command"]
+    for event, index, matcher, registrations in (
+        ("SessionStart", 1, "^compact$", [("compact-resume", 30)]),
+        ("UserPromptSubmit", 0, None, [(None, 8), ("prompt-submit", 30)]),
+        ("Stop", 0, None, [(None, 8), ("stop-audit", 30)]),
+        ("PreCompact", 0, None, [("pre-compact", 60)]),
+        ("PostCompact", 0, None, [("post-compact", 60)]),
+        ("SessionEnd", 0, None, [("session-end", 3)]),
+        ("StopFailure", 0, None, [("stop-failure-audit", 30)]),
+        ("PostToolUse", 0, "^(Bash|apply_patch|Edit|Write)$", [
+            ("post-edit-check", 30), ("post-edit-memory-sync", 30),
+        ]),
     ):
         groups = hooks["hooks"][event]
         assert len(groups) == index + 1
         group = groups[index]
-        assert list(group) == (["matcher", "hooks"] if index else ["hooks"])
-        if index:
-            assert group["matcher"] == "^compact$"
-        assert len(group["hooks"]) == 1
-        hook = group["hooks"][0]
-        assert list(hook) == ["type", "command", "commandWindows", "timeout"]
-        assert hook["type"] == "command"
-        assert hook["timeout"] == timeout
-        assert hook["commandWindows"] == (
-            'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
-            f'project-hooks {argument} ; exit $LASTEXITCODE'
-        )
+        assert list(group) == (["matcher", "hooks"] if matcher else ["hooks"])
+        assert group.get("matcher") == matcher
+        for hook, (argument, timeout) in zip(group["hooks"], registrations, strict=True):
+            if argument is None:
+                continue
+            assert list(hook) == ["type", "command", "commandWindows", "timeout"]
+            assert hook["type"] == "command"
+            assert hook["timeout"] == timeout
+            assert hook["command"] == project_command.replace("compact-resume", argument)
+            assert hook["commandWindows"] == (
+                'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
+                f'project-hooks {argument} ; exit $LASTEXITCODE'
+            )
     from mir.core.capabilities.manager import _HOOKS_SCHEMA
     assert hooks == _HOOKS_SCHEMA
     assert not (plugin_root / "hooks" / "runtime_continuity.py").exists()
@@ -342,11 +353,11 @@ def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:
     interface = codex["interface"]
     for description in (claude["description"], interface["longDescription"], entry["description"]):
         assert "four common" in description
-        assert "three opt-in compact" in description
+        assert "nine opt-in project jobs" in description
         assert "silent without a valid" in description
         assert "harness/project-hooks.json" in description
-        assert "handoff file and local log" in description
-    assert "opt-in compact" in interface["shortDescription"]
+        assert "handoff file, logs and memory index" in description
+    assert "opt-in project jobs" in interface["shortDescription"]
     assert "Portable, read-only session continuity guidance" not in claude["description"]
     assert "Shared read-only session continuity context" not in interface["shortDescription"]
     assert "target-independent lifecycle continuity context" not in interface["longDescription"]

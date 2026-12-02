@@ -945,10 +945,9 @@ skips installation and removes a stale receipt; dry-run never installs it.
 Existing binaries are preserved when no replacement is available.
 
 The pinned source advertises the project-local handler capabilities and returns
-64 for an unknown subcommand. The branch source also advertises
-`mir-project-hooks-plugin-v1` and gates `project-hooks plugin <job>` on the
+64 for an unknown subcommand. The branch source gates `project-hooks plugin <job>` on the
 project declaration. `--mir-warmup` returns silently without reading stdin in both
 revisions. Executor sync places its copy of the binary and receipt in the repository.
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
-for account delivery of the three compact events through `harness/project-hooks.json` on a host
-with `mir-project-hooks-plugin-v1`. Do not register the same compact event locally and through the declaration.
+for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
+with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.

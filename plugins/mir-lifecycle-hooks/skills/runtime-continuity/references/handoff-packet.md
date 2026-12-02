@@ -70,9 +70,10 @@ without either event has no corresponding supply/check; without the explicit
 transcript or retry flag, checking warns and skips. Do not claim runtime parity
 from fixtures. This preparation does not change runtime bindings or receipts.
 
-The three opt-in compact entries (`PreCompact`, `PostCompact` and `SessionStart` with
-`^compact$`) are silent without a valid plugin-form declaration in `harness/project-hooks.json`.
-For an opted-in repository, they read and write the repository's handoff file and local log.
+The nine opt-in project entries (`PreCompact`, `PostCompact`, `SessionStart` with `^compact$`,
+`Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd` and two on `PostToolUse`) are silent
+without a valid plugin-form declaration in `harness/project-hooks.json`. For an opted-in
+repository, they read and write its handoff file, logs and memory index as their jobs require.
 The published binary pins predate plugin delivery. A release must rebind them before these
 entries can deliver events. Live delivery and hook-trust behavior in either CLI remain unobserved.
 
