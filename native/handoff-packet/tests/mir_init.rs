@@ -400,7 +400,7 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
             "applied: write harness/project-hooks.json\n",
             "applied: write .gitignore\n",
             "conversion: converted\n",
-            "host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1\n",
+            "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2\n",
         ),
         "",
     );

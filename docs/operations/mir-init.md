@@ -136,8 +136,8 @@ locations and skips links, oversized files and files that are not UTF-8. It does
 indirect references or cover files outside these locations. The `scan-limit` note marks the
 2,000-file search limit.
 
-A converted project runs compaction hooks only on a host whose `project-hooks capabilities` output
-contains `mir-project-hooks-plugin-v1`. The planner checks the `hooks` object in
+A converted project runs its declared plugin jobs only on a host whose `project-hooks capabilities`
+output contains `mir-project-hooks-plugin-v2`. The planner checks the `hooks` object in
 `.claude/settings.json`, `.claude/settings.local.json` and `.codex/hooks.json` for
 `PreCompact`, `PostCompact` and `SessionStart` with a matcher containing `compact`.
 Those events correspond to `pre-compact`, `post-compact` and `compact-resume`.
@@ -288,7 +288,7 @@ prints `mir-init: apply: final plan is not converted` on standard error and exit
 prints `conversion: converted`, the plan's `note:` lines, and the following host line, then exits 0.
 
 ```text
-host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1
+host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2
 ```
 
 ## Output

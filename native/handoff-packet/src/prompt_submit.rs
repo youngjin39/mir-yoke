@@ -8,7 +8,11 @@
 use handoff_packet::project_policy::{Family, read_family};
 use regex::Regex;
 use serde_json::{Map, Value};
-use std::io::Read;
+use std::{
+    fs,
+    io::{self, Read},
+    path::Path,
+};
 
 const INVALID: &str = "[UserPromptSubmit] WARNING: Invalid prompt payload or Python unavailable; context retrieval skipped.\n";
 const UNREADABLE: &str =
@@ -32,7 +36,7 @@ fn command(fields: Map<String, Value>) -> Result<&'static str, &'static str> {
 pub fn run(
     mut input: impl Read,
     policy: Result<Option<Vec<u8>>, &'static str>,
-    plugin_delivery: bool,
+    plugin_project: Option<&Path>,
 ) -> (String, &'static str) {
     let family = match policy {
         Ok(bytes) => read_family(bytes.as_deref(), "prompt_submit", &["command"], command),
@@ -51,6 +55,14 @@ pub fn run(
             );
         }
     };
+    if command == COMMANDS[0]
+        && plugin_project.is_some_and(|project| {
+            fs::symlink_metadata(project.join(command))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        })
+    {
+        return (String::new(), "");
+    }
     let mut bytes = Vec::new();
     if input.read_to_end(&mut bytes).is_err() {
         return (String::new(), UNREADABLE);
@@ -99,7 +111,7 @@ pub fn run(
         "[context-pull] Candidate retrieval: {command} context pull \"{}\"",
         terms.join(" ")
     );
-    if plugin_delivery {
+    if plugin_project.is_some() {
         advisory = format!(
             "{{\"hookSpecificOutput\": {{\"hookEventName\": \"UserPromptSubmit\", \"additionalContext\": {}}}}}\n",
             Value::String(advisory),

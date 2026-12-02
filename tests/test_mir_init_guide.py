@@ -97,8 +97,8 @@ def test_guide_describes_applying_the_conversion() -> None:
         "applied: <op> <path>",
         "failed: <op> <path>",
         "remaining: <op> <path>",
-        "host: compaction hooks of this project now run only where "
-        "`project-hooks capabilities` prints mir-project-hooks-plugin-v1",
+        "host: plugin jobs of this project run only where "
+        "`project-hooks capabilities` prints mir-project-hooks-plugin-v2",
         "synthetic repositories only",
     ):
         assert text in section, text

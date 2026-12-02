@@ -802,7 +802,7 @@ fn invalid_plugin_arguments_and_capability_bytes() {
     );
     assert_eq!(capabilities.status.code(), Some(0));
     assert_eq!(capabilities.stderr, b"");
-    assert_eq!(capabilities.stdout, b"mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n");
+    assert_eq!(capabilities.stdout, b"mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\n");
     assert_eq!(snapshot(&fixture.sandbox), before);
 }
 
@@ -1136,10 +1136,56 @@ fn prompt_advisory(stdout: &[u8]) -> String {
 }
 
 #[test]
+fn plugin_prompt_is_silent_without_the_default_script_at_the_git_root() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let nested = fixture.root.join("nested");
+    declare(&fixture.root, ALL_JOBS);
+    fs::create_dir_all(nested.join("scripts")).unwrap();
+    fs::write(nested.join("scripts/mir.sh"), "").unwrap();
+    let before = snapshot(&fixture.sandbox);
+    for input in [PROMPT_INPUT, &b"!"[..], &b""[..], br#"{"prompt":"short"}"#] {
+        let output = invoke(
+            fixture
+                .command(&nested, None)
+                .args(["plugin", "prompt-submit"]),
+            input,
+        );
+        assert_silent_success(&output, "default script missing at the Git root");
+    }
+    assert_eq!(snapshot(&fixture.sandbox), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_prompt_accepts_a_dangling_default_script_link() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let root = &fixture.root;
+    declare(root, ALL_JOBS);
+    fs::create_dir(root.join("scripts")).unwrap();
+    std::os::unix::fs::symlink("absent", root.join("scripts/mir.sh")).unwrap();
+    let output = invoke(
+        fixture
+            .command(root, None)
+            .args(["plugin", "prompt-submit"]),
+        PROMPT_INPUT,
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        prompt_advisory(&output.stdout),
+        format!(
+            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
+        )
+    );
+}
+
+#[test]
 fn plugin_prompt_stdout_uses_only_the_user_prompt_submit_schema() {
     let fixture = Fixture::with_project(prepare_empty_project);
     let root = &fixture.root;
     declare(root, ALL_JOBS);
+    fs::create_dir(root.join("scripts")).unwrap();
+    fs::write(root.join("scripts/mir.sh"), "").unwrap();
     let before = snapshot(&fixture.sandbox);
     let run = |input| {
         invoke(
@@ -1174,13 +1220,24 @@ fn plugin_prompt_stdout_uses_only_the_user_prompt_submit_schema() {
     assert!(!invalid.stderr.is_empty());
     assert_eq!(invalid.stderr, direct.stderr);
     assert_eq!(snapshot(&fixture.sandbox), before);
+}
 
+#[test]
+fn plugin_prompt_reports_invalid_policy_without_the_default_script() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let root = &fixture.root;
+    declare(root, ALL_JOBS);
     fs::write(
         root.join(POLICY),
         r#"{"schema_version":1,"prompt_submit":{"command":"wrong"}}"#,
     )
     .unwrap();
-    let invalid = run(PROMPT_INPUT);
+    let invalid = invoke(
+        fixture
+            .command(root, None)
+            .args(["plugin", "prompt-submit"]),
+        PROMPT_INPUT,
+    );
     let direct = invoke(
         fixture.command(root, Some(root)).arg("prompt-submit"),
         PROMPT_INPUT,

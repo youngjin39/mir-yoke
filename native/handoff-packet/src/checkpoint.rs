@@ -289,7 +289,9 @@ fn persist_windows(
 }
 
 // One shared budget for both Git commands and recursive runner/dispatch discovery.
-const COLLECTION_BUDGET: Duration = Duration::from_secs(2);
+pub(crate) const COLLECTION_BUDGET: Duration = Duration::from_secs(2);
+// Claude Code gives all SessionEnd hooks 1.5 seconds in total.
+pub(crate) const PLUGIN_SESSION_END_COLLECTION_BUDGET: Duration = Duration::from_secs(1);
 
 fn git(project: &Path, args: &[&str], deadline: Instant) -> io::Result<Output> {
     if Instant::now() >= deadline {
@@ -485,9 +487,9 @@ fn python_value(value: &serde_json::Value) -> String {
     }
 }
 
-pub fn pre_compact(project: &Path, policy: HandoffPolicy) -> (String, String) {
+pub fn pre_compact(project: &Path, policy: HandoffPolicy, budget: Duration) -> (String, String) {
     let start = Instant::now();
-    let result = checkpoint(project, start + COLLECTION_BUDGET, policy);
+    let result = checkpoint(project, start + budget, policy);
     telemetry(project, "pre-compact", 0, start);
     result
 }
@@ -853,7 +855,7 @@ mod tests {
             for _ in 0..16 {
                 let project = dir.path();
                 scope.spawn(move || {
-                    let result = pre_compact(project, HandoffPolicy::Refresh);
+                    let result = pre_compact(project, HandoffPolicy::Refresh, COLLECTION_BUDGET);
                     assert!(result.0.contains("Canonical handoff updated"), "{result:?}");
                 });
             }

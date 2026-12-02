@@ -175,7 +175,7 @@ fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
     }
     writeln!(
         stdout,
-        "host: compaction hooks of this project now run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v1"
+        "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2"
     )?;
     stdout.flush()?;
     Ok(ExitCode::SUCCESS)

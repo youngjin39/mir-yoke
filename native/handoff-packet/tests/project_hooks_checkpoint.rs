@@ -1,6 +1,7 @@
 //! Exact immutable full-effect replay, implemented entirely in Rust.
 #![cfg(unix)]
 use frozen::executable;
+use std::time::Duration;
 #[path = "support/replay.rs"]
 mod frozen;
 
@@ -54,11 +55,33 @@ fn git_status_and_checkpoint_permissions() {
 
 #[test]
 fn slow_git_is_killed_and_reaped_within_collection_budget() {
-    use std::{
-        fs,
-        process::Command,
-        time::{Duration, Instant},
-    };
+    assert_slow_git_budget(
+        &["session-end"],
+        Duration::from_millis(1500),
+        Duration::from_secs(3),
+    );
+}
+
+#[test]
+fn plugin_session_end_kills_and_reaps_slow_git_within_its_shorter_budget() {
+    assert_slow_git_budget(
+        &["plugin", "session-end"],
+        Duration::ZERO,
+        Duration::from_millis(1800),
+    );
+}
+
+#[test]
+fn plugin_pre_compact_keeps_the_longer_collection_budget() {
+    assert_slow_git_budget(
+        &["plugin", "pre-compact"],
+        Duration::from_millis(1500),
+        Duration::from_secs(3),
+    );
+}
+
+fn assert_slow_git_budget(args: &[&str], min: Duration, max: Duration) {
+    use std::{fs, process::Command, time::Instant};
     // Exercise expiry in either Git command. exec keeps the recorded PID as the
     // sleeping Git child itself; a surviving process would fail kill -0.
     for phase in ["rev-parse", "status"] {
@@ -66,10 +89,18 @@ fn slow_git_is_killed_and_reaped_within_collection_budget() {
         let root = dir.path();
         let mut command = frozen::prepare(root);
         executable::write(root.join("tools/git"), format!("#!/bin/sh\nif [ \"$3\" = {phase} ]; then\n echo $$ > \"$HOME/git-pid\"\n exec /bin/sleep 10\nfi\nexit 0\n")).unwrap();
+        if args[0] == "plugin" {
+            fs::create_dir(root.join("project/harness")).unwrap();
+            fs::write(
+                root.join("project/harness/project-hooks.json"),
+                r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
+            )
+            .unwrap();
+        }
         let start = Instant::now();
-        let result = command.arg("session-end").output().unwrap();
+        let result = command.args(args).output().unwrap();
         let elapsed = start.elapsed();
-        println!("slow Git {phase}: {elapsed:?}");
+        println!("{args:?} slow Git {phase}: {elapsed:?}");
         let pid = fs::read_to_string(root.join("home/git-pid")).unwrap();
         let alive = Command::new("/bin/kill")
             .args(["-0", pid.trim()])
@@ -85,8 +116,8 @@ fn slow_git_is_killed_and_reaped_within_collection_budget() {
         }
         assert!(!alive, "Git child survived: {pid}");
         assert!(
-            elapsed < Duration::from_secs(3),
-            "collection exceeded budget + 1 s: {elapsed:?}"
+            (min..max).contains(&elapsed),
+            "{args:?} slow Git {phase}: expected {min:?}..{max:?}, got {elapsed:?}"
         );
         assert!(result.status.success());
         assert!(

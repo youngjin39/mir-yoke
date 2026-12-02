@@ -25,7 +25,8 @@ use std::{
 };
 
 // The release smoke reads this literal to check the full capabilities output.
-const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n";
+// Plugin v2 serves `plugin <job>` for the nine names in PLUGIN_JOBS.
+const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\n";
 
 fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     if args.iter().any(|arg| arg == "--mir-warmup") {
@@ -194,7 +195,12 @@ fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if job == "pre-compact" || session_end {
-        let (mut stdout, stderr) = checkpoint::pre_compact(&project, policy);
+        let budget = if plugin_delivery && session_end {
+            checkpoint::PLUGIN_SESSION_END_COLLECTION_BUDGET
+        } else {
+            checkpoint::COLLECTION_BUDGET
+        };
+        let (mut stdout, stderr) = checkpoint::pre_compact(&project, policy, budget);
         if session_end {
             stdout.push_str(&format!(
                 "[SessionEnd] Closeout state: {}\n",
@@ -329,15 +335,19 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == "prompt-submit" {
-        let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| ".".into())
-                .into()
-        });
-        let policy = read_harness_object(&project, stop_audit::POLICY_FILE);
-        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy, plugin_delivery);
+        let plugin_root = plugin_project.as_deref();
+        let direct_project;
+        let project = match plugin_root {
+            Some(project) => project,
+            None => {
+                direct_project = env::var_os("CLAUDE_PROJECT_DIR")
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| ".".into());
+                Path::new(&direct_project)
+            }
+        };
+        let policy = read_harness_object(project, stop_audit::POLICY_FILE);
+        let (stdout, stderr) = prompt_submit::run(io::stdin().lock(), policy, plugin_root);
         if io::stdout()
             .write_all(stdout.as_bytes())
             .and_then(|()| io::stderr().write_all(stderr.as_bytes()))
@@ -466,7 +476,7 @@ mod tests {
             response(&["capabilities".into()]),
             (
                 0,
-                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\n",
+                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\n",
                 ""
             )
         );
