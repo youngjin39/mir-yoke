@@ -11,7 +11,7 @@ mod convert;
 mod kit_record;
 mod registrations;
 pub use apply::{ApplyError, apply_conversion};
-use convert::{CENTRAL, GENERATED, read_bounded, read_file};
+use convert::{ADOPTION_SCRIPTS, CENTRAL, GENERATED, read_bounded, read_file};
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
@@ -341,33 +341,40 @@ pub fn plan_with_exceptions(
         return plan;
     }
     let declaration = read_file(target, Path::new(DECLARATION));
+    let record = read_file(target, Path::new(KIT));
+    let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
+    let opt_in = matches!(record, Ok(None)) || (record.is_err() && !kit_marker_present);
     if has_project {
         let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
         let central = bytes == Some(CENTRAL);
         plan.declared = bytes
             .filter(|&bytes| bytes != CENTRAL)
             .and_then(PluginDeclaration::parse);
-        plan.managed = managed_copies(target, plan.declared.is_some());
+        plan.managed = managed_copies(target, plan.declared.is_some(), opt_in);
         if central || plan.declared.is_some() {
-            plan.attention = duplicate_delivery(target, DELIVERY_SETTINGS, plan.declared.as_ref());
+            plan.attention =
+                duplicate_delivery(target, DELIVERY_SETTINGS, plan.declared.as_ref(), &[]);
         }
     }
-    let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
     plan.conversion = Some(convert::convert(
         target,
-        read_file(target, Path::new(KIT)),
+        record,
         kit_marker_present,
         declaration,
         plan.declared.as_ref(),
         except,
+        &mut plan.managed,
     ));
+    plan.managed.sort_by_key(|copy| copy.path);
     plan
 }
 
-fn managed_copies(target: &Path, declared: bool) -> Vec<ManagedCopy> {
+fn managed_copies(target: &Path, declared: bool, opt_in: bool) -> Vec<ManagedCopy> {
     let mut index = BTreeMap::<_, Vec<_>>::new();
     for (path, digest) in KIT_DIGESTS.lines().filter_map(|line| line.split_once('\t')) {
-        index.entry(path).or_default().push(digest);
+        if !opt_in || !ADOPTION_SCRIPTS.contains(&path) {
+            index.entry(path).or_default().push(digest);
+        }
     }
     index
         .into_iter()
@@ -433,10 +440,19 @@ fn duplicate_delivery(
     root: &Path,
     paths: &[&'static str],
     declaration: Option<&PluginDeclaration>,
+    operations: &[ConversionOperation],
 ) -> Vec<Attention> {
     let mut attention = Vec::new();
     for &path in paths {
-        let Ok(Some(bytes)) = read_file(root, Path::new(path)) else {
+        let bytes = if let Some(edited) = operations
+            .iter()
+            .find(|operation| operation.path == path)
+            .and_then(|operation| operation.bytes.as_deref())
+        {
+            std::borrow::Cow::Borrowed(edited)
+        } else if let Ok(Some(bytes)) = read_file(root, Path::new(path)) {
+            std::borrow::Cow::Owned(bytes)
+        } else {
             continue;
         };
         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {

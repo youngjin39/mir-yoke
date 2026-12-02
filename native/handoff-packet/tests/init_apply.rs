@@ -1,3 +1,6 @@
+#[path = "../src/digest.rs"]
+mod digest;
+
 use handoff_packet::init_plan::{
     Conversion, ConversionOperation, apply_conversion, plan_conversion,
 };
@@ -773,14 +776,14 @@ fn refuses_opt_in_duplicate_delivery() {
 }
 
 #[test]
-fn accepts_startup_registration_and_non_json() {
+fn accepts_startup_registration_and_keeps_local_settings() {
     let (tree, target) = unadopted();
     write(
         &target,
         ".claude/settings.json",
         r#"{"hooks":{"SessionStart":[{"matcher":"startup"}]}}"#,
     );
-    write(&target, ".codex/hooks.json", "not JSON\n");
+    write(&target, ".claude/settings.local.json", "not JSON\n");
     let expected = expected_opt_in(snapshot(tree.path()), true, true);
     let conversion = opt_in_operations(&target, OPT_IN);
     check(
@@ -1054,4 +1057,547 @@ fn kit_with_pending_operations_refuses_except() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+}
+
+const ADOPTION_JOBS: &[(&str, &str)] = &[
+    ("PreCompact", "pre-compact.sh"),
+    ("PostCompact", "post-compact.sh"),
+    ("SessionStart", "compact-resume.sh"),
+    ("Stop", "mir-stop.sh"),
+    ("StopFailure", "stop-failure-audit.sh"),
+    ("UserPromptSubmit", "user-prompt-submit.sh"),
+    ("SessionEnd", "session-end.sh"),
+    ("PostToolUse", "post-edit-check.sh"),
+    ("PostToolUse", "post-edit-self-ingest.sh"),
+];
+const ADOPTION_SETTINGS: [&str; 2] = [".claude/settings.json", ".codex/hooks.json"];
+
+fn adoption_path(script: &str) -> String {
+    format!(".claude/hooks/{script}")
+}
+
+fn adoption_settings(codex: bool, copies: &[&str]) -> serde_json::Value {
+    use serde_json::json;
+    let mut hooks = json!({
+        "SessionStart": [{"matcher":"startup", "hooks":[
+            {"type":"command", "command":"bash .claude/hooks/session-start.sh"}
+        ]}],
+        "PreToolUse": [{"hooks":[
+            {"type":"command", "command":"bash .claude/hooks/pre-tool-use.sh"}
+        ]}]
+    });
+    for &(event, script) in ADOPTION_JOBS {
+        if !copies.contains(&script) || (codex && event == "StopFailure") {
+            continue;
+        }
+        let command = if codex {
+            format!(
+                r#"project_root="$(git rev-parse --show-toplevel)" && CLAUDE_PROJECT_DIR="$project_root" bash "$project_root/.claude/hooks/{script}""#
+            )
+        } else {
+            format!(r#"bash "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{script}""#)
+        };
+        let timeout = match (event, codex) {
+            ("PreCompact" | "PostCompact" | "SessionEnd", false)
+            | ("PreCompact" | "PostCompact", true) => 60,
+            ("SessionEnd", true) => 3,
+            _ => 30,
+        };
+        let action = json!({"type":"command", "command":command, "timeout":timeout});
+        if event == "PostToolUse"
+            && let Some(groups) = hooks
+                .get_mut(event)
+                .and_then(serde_json::Value::as_array_mut)
+        {
+            groups[0]["hooks"].as_array_mut().unwrap().push(action);
+            continue;
+        }
+        let mut group = json!({"hooks":[action]});
+        match event {
+            "SessionStart" => {
+                group["matcher"] = json!("^compact$");
+                hooks[event].as_array_mut().unwrap().push(group);
+            }
+            "PostToolUse" => {
+                group["matcher"] = json!("^(Bash|apply_patch|Edit|Write)$");
+                hooks[event] = json!([group]);
+            }
+            _ => hooks[event] = json!([group]),
+        }
+    }
+    json!({"hooks":hooks,"projectSetting":"keep"})
+}
+
+fn write_shipped(root: &Path, script: &str) {
+    let path = adoption_path(script);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(&path);
+    write(root, &path, fs::read(source).unwrap());
+}
+
+fn adoption_fixture() -> (TempDir, PathBuf) {
+    let (tree, target) = unadopted();
+    let scripts: Vec<_> = ADOPTION_JOBS.iter().map(|&(_, script)| script).collect();
+    for script in &scripts {
+        write_shipped(&target, script);
+    }
+    for (index, path) in ADOPTION_SETTINGS.iter().enumerate() {
+        write(
+            &target,
+            path,
+            adoption_settings(index == 1, &scripts).to_string(),
+        );
+    }
+    for script in ["session-start.sh", "pre-tool-use.sh", "_lib/helper.sh"] {
+        write(&target, &adoption_path(script), "#!/bin/sh\nexit 0\n");
+    }
+    (tree, target)
+}
+
+fn expected_adoption(tree: &TempDir, target: &Path, declaration: &[u8], kept: &[&str]) -> Snapshot {
+    let mut expected = expected_opt_in(snapshot(tree.path()), true, true);
+    expected
+        .get_mut(&PathBuf::from("target").join(DECLARATION))
+        .unwrap()
+        .0 = Entry::File(declaration.to_vec());
+    for (index, path) in ADOPTION_SETTINGS.iter().enumerate() {
+        expected
+            .get_mut(&PathBuf::from("target").join(path))
+            .unwrap()
+            .0 = Entry::File(adoption_settings(index == 1, kept).to_string().into_bytes());
+    }
+    for &(_, script) in ADOPTION_JOBS {
+        if !kept.contains(&script) {
+            let relative = PathBuf::from("target").join(adoption_path(script));
+            assert!(target.join(adoption_path(script)).is_file());
+            expected.remove(&relative).unwrap();
+        }
+    }
+    expected
+}
+
+fn adoption_operations() -> Vec<(&'static str, String)> {
+    ADOPTION_SETTINGS
+        .iter()
+        .map(|path| ("write", (*path).to_owned()))
+        .chain(OPT_IN.iter().map(|&(op, path)| (op, path.to_owned())))
+        .chain(
+            ADOPTION_JOBS
+                .iter()
+                .map(|&(_, script)| ("delete", adoption_path(script))),
+        )
+        .collect()
+}
+
+#[test]
+fn adoption_converts_both_documents_and_only_shipped_copies() {
+    let (tree, target) = adoption_fixture();
+    let operations = adoption_operations();
+    let pairs: Vec<_> = operations
+        .iter()
+        .map(|(op, path)| (*op, path.as_str()))
+        .collect();
+    let conversion = opt_in_operations(&target, &pairs);
+    let output = run(&tree, &["plan", "target", "--json"]);
+    assert!(output.status.success());
+    let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        plan["conversion"],
+        serde_json::to_value(&conversion).unwrap()
+    );
+    for &(_, script) in ADOPTION_JOBS {
+        let path = adoption_path(script);
+        assert!(
+            plan["managed"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!({"path":path,"state":"shipped"}))
+        );
+    }
+    let expected = expected_adoption(&tree, &target, CENTRAL, &[]);
+    check(
+        apply(&tree),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        "",
+    );
+    assert_tree(&tree, &expected);
+    opt_in_operations(&target, &[]);
+}
+
+#[test]
+fn adoption_resumes_after_every_operation_prefix() {
+    let operations = adoption_operations();
+    let pairs: Vec<_> = operations
+        .iter()
+        .map(|(op, path)| (*op, path.as_str()))
+        .collect();
+    for count in 0..=pairs.len() {
+        let (tree, target) = adoption_fixture();
+        let expected = expected_adoption(&tree, &target, CENTRAL, &[]);
+        let first = opt_in_operations(&target, &pairs);
+        execute_prefix(&target, &first.operations[..count]);
+        opt_in_operations(&target, &pairs[count..]);
+        assert!(apply(&tree).status.success(), "prefix {count}");
+        assert_tree(&tree, &expected);
+        opt_in_operations(&target, &[]);
+    }
+}
+
+#[test]
+fn adoption_checks_dependencies_of_kept_hooks() {
+    let (tree, target) = adoption_fixture();
+    let before = snapshot(tree.path());
+    check(
+        run(&tree, &["apply", "target", "--except", "session-end"]),
+        1,
+        "conversion: refused\nrefusal: reference .claude/hooks/session-end.sh:9\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
+
+    let except = ["--except", "session-end", "--except", "pre-compact"];
+    let declaration = b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"session-end\"]}\n";
+    let expected = expected_adoption(
+        &tree,
+        &target,
+        declaration,
+        &["session-end.sh", "pre-compact.sh"],
+    );
+    let output = run(&tree, &[&["apply", "target"][..], &except].concat());
+    assert!(output.status.success(), "{output:?}");
+    assert_tree(&tree, &expected);
+    opt_in_operations(&target, &[]);
+}
+
+#[test]
+fn adoption_changed_copy_refuses_apply_and_names_job_in_json() {
+    let (tree, target) = adoption_fixture();
+    let path = ".claude/hooks/mir-stop.sh";
+    let mut bytes = fs::read(target.join(path)).unwrap();
+    bytes[0] ^= 1;
+    write(&target, path, bytes);
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[("copy-changed", path, Some("stop-audit"))],
+    );
+    let plan = run(&tree, &["plan", "target", "--json"]);
+    assert!(plan.status.success());
+    let plan: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(
+        plan["conversion"],
+        serde_json::json!({
+            "state":"refused", "operations":[], "notes":[],
+            "refusals":[{"code":"copy-changed","path":path,"detail":"stop-audit"}]
+        })
+    );
+    assert!(
+        plan["managed"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!({"path":path,"state":"changed"}))
+    );
+}
+
+#[test]
+fn adoption_refuses_unproved_registrations_and_leaves_scripts() {
+    let (tree, target) = unadopted();
+    let path = ADOPTION_SETTINGS[0];
+    write_shipped(&target, "mir-stop.sh");
+    write_shipped(&target, "user-prompt-submit.sh");
+    let compound = r#"{"type":"command","command":"echo sample && bash ./user-prompt-submit.sh && bash ./mir-stop.sh"}"#;
+    write(
+        &target,
+        path,
+        format!(r#"{{"hooks":{{"Stop":[{{"hooks":[{compound},{compound}]}}]}}}}"#),
+    );
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[
+            ("registration-unproved", path, Some("prompt-submit")),
+            ("registration-unproved", path, Some("stop-audit")),
+        ],
+    );
+}
+
+#[test]
+fn adoption_refuses_to_edit_generated_documents() {
+    for (key, mark) in [
+        ("generated_by", "scripts/generate_codex_derivatives.sh"),
+        (
+            "description",
+            "GENERATED FILE: edit config/project-hooks.json and run scripts/generate_codex_derivatives.sh. Extra notes.",
+        ),
+        (
+            "description",
+            "GENERATED FILE: edit harness/project-hooks.json and run the declared hook_render command.",
+        ),
+        (
+            "//",
+            "GENERATED FILE: edit harness/project-hooks.json and run the declared hook_render command.",
+        ),
+    ] {
+        let (tree, target) = unadopted();
+        let path = ADOPTION_SETTINGS[1];
+        write_shipped(&target, "mir-stop.sh");
+        let mut settings = adoption_settings(true, &["mir-stop.sh"]);
+        settings[key] = if key == "//" {
+            serde_json::json!([mark])
+        } else {
+            mark.into()
+        };
+        write(&target, path, settings.to_string());
+        assert_opt_in_refused(
+            &tree,
+            &target,
+            &[
+                ("registration-generated", path, None),
+                ("duplicate-delivery", path, Some("Stop")),
+            ],
+        );
+        settings["hooks"].as_object_mut().unwrap().remove("Stop");
+        write(&target, path, settings.to_string());
+        let mut expected = OPT_IN.to_vec();
+        expected.push(("delete", ".claude/hooks/mir-stop.sh"));
+        opt_in_operations(&target, &expected);
+    }
+}
+
+#[test]
+fn adoption_handles_script_and_registration_independently() {
+    let (tree, target) = unadopted();
+    write(
+        &target,
+        ADOPTION_SETTINGS[0],
+        adoption_settings(false, &["mir-stop.sh"]).to_string(),
+    );
+    let mut expected = vec![("write", ADOPTION_SETTINGS[0])];
+    expected.extend(OPT_IN);
+    opt_in_operations(&target, &expected);
+    assert!(apply(&tree).status.success());
+    assert_eq!(
+        fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap(),
+        adoption_settings(false, &[]).to_string()
+    );
+
+    let (tree, target) = unadopted();
+    write_shipped(&target, "mir-stop.sh");
+    let mut expected = OPT_IN.to_vec();
+    expected.push(("delete", ".claude/hooks/mir-stop.sh"));
+    opt_in_operations(&target, &expected);
+    assert!(apply(&tree).status.success());
+    assert!(!target.join(".claude/hooks/mir-stop.sh").exists());
+}
+
+#[test]
+fn adoption_catalogue_is_sorted_unique_and_covers_the_current_scripts() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let table = fs::read_to_string(root.join("data/adoption-hook-digests.tsv")).unwrap();
+    let rows: Vec<_> = table
+        .lines()
+        .map(|line| line.split_once('\t').unwrap())
+        .collect();
+    assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
+    for &(path, digest) in &rows {
+        assert_eq!(digest.len(), 64);
+        assert!(
+            digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert!(
+            ADOPTION_JOBS
+                .iter()
+                .any(|&(_, script)| adoption_path(script) == path)
+        );
+    }
+    for &(_, script) in ADOPTION_JOBS {
+        let path = adoption_path(script);
+        let bytes = fs::read(root.join("../..").join(&path)).unwrap();
+        let digest = digest::sha256(&bytes);
+        assert!(rows.contains(&(path.as_str(), digest.as_str())), "{path}");
+    }
+}
+
+#[test]
+fn adoption_keeps_a_script_that_local_settings_still_call() {
+    // The route never edits the local settings file, so a script it names must stay.
+    let registration = adoption_settings(false, &["pre-compact.sh"]).to_string();
+    for declared in [false, true] {
+        let (tree, target) = unadopted();
+        if declared {
+            write(&target, DECLARATION, CENTRAL);
+            write(&target, ".gitignore", ".mir/\n");
+        }
+        write_shipped(&target, "pre-compact.sh");
+        write(&target, ".claude/settings.local.json", &registration);
+        let mut refusals = vec![("reference", ".claude/settings.local.json", Some("1"))];
+        if !declared {
+            refusals.insert(
+                0,
+                (
+                    "duplicate-delivery",
+                    ".claude/settings.local.json",
+                    Some("PreCompact"),
+                ),
+            );
+        }
+        assert_opt_in_refused(&tree, &target, &refusals);
+    }
+}
+
+#[test]
+fn adoption_edits_a_declared_project_and_leaves_local_only_registrations_as_attention() {
+    let (tree, target) = unadopted();
+    write(&target, DECLARATION, CENTRAL);
+    write(&target, ".gitignore", ".mir/\n");
+    let registration = adoption_settings(false, &["pre-compact.sh"]).to_string();
+    write(&target, ".claude/settings.local.json", &registration);
+    // No script to delete: the local registration is reported, as before this route edited anything.
+    let conversion = plan_conversion(&target).unwrap();
+    assert_eq!(conversion.state, "converted");
+    assert!(conversion.refusals.is_empty() && conversion.operations.is_empty());
+
+    // The same registration in the tracked document is removed.
+    write(&target, ".claude/settings.json", &registration);
+    let conversion = plan_conversion(&target).unwrap();
+    assert_eq!(conversion.state, "convertible");
+    let operations: Vec<_> = conversion
+        .operations
+        .iter()
+        .map(|operation| (operation.op, operation.path))
+        .collect();
+    assert_eq!(operations, [("write", ".claude/settings.json")]);
+    check(
+        apply(&tree),
+        0,
+        &(String::from("applied: write .claude/settings.json\nconversion: converted\n") + HOST),
+        "",
+    );
+    assert_eq!(plan_conversion(&target).unwrap().state, "converted");
+}
+
+#[test]
+fn adoption_refuses_unreadable_hook_documents_that_name_a_served_script() {
+    for path in ADOPTION_SETTINGS {
+        let (tree, target) = unadopted();
+        // Unparsable text delivers nothing: opt-in proceeds as it did before this route.
+        write(&target, path, "not JSON\n");
+        assert_eq!(plan_conversion(&target).unwrap().state, "convertible");
+        write(
+            &target,
+            path,
+            "not JSON: bash .claude/hooks/pre-compact.sh\n",
+        );
+        // A script of an excepted job stays local, so its name blocks nothing.
+        let output = run(
+            &tree,
+            &["plan", "target", "--except", "pre-compact", "--json"],
+        );
+        let plan: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(plan["conversion"]["state"], "convertible");
+        assert_opt_in_refused(&tree, &target, &[("registration-unreadable", path, None)]);
+        fs::remove_file(target.join(path)).unwrap();
+        fs::create_dir(target.join(path)).unwrap();
+        assert_opt_in_refused(&tree, &target, &[("registration-unreadable", path, None)]);
+    }
+}
+
+#[test]
+fn adoption_refuses_non_regular_script_copies() {
+    let (tree, target) = unadopted();
+    let path = ".claude/hooks/mir-stop.sh";
+    fs::create_dir_all(target.join(path)).unwrap();
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[("copy-changed", path, Some("stop-audit"))],
+    );
+    #[cfg(unix)]
+    {
+        fs::remove_dir(target.join(path)).unwrap();
+        write_shipped(tree.path(), "mir-stop.sh");
+        std::os::unix::fs::symlink(tree.path().join(path), target.join(path)).unwrap();
+        assert_opt_in_refused(
+            &tree,
+            &target,
+            &[("copy-changed", path, Some("stop-audit"))],
+        );
+    }
+}
+
+#[test]
+fn adoption_checks_libraries_and_executables_and_reports_prose() {
+    let (tree, target) = unadopted();
+    write_shipped(&target, "mir-stop.sh");
+    write(
+        &target,
+        "README.md",
+        "my-mir-stop.sh\nUse mir-stop.sh.\nUse `mir-stop.sh`.\n",
+    );
+    for path in [
+        ".claude/hooks/_lib/helper.sh",
+        "scripts/verify.sh",
+        ".githooks/pre-commit",
+    ] {
+        write(
+            &target,
+            path,
+            "my-mir-stop.sh\nrun 'mir-stop.sh'\nrun 'mir-stop.sh'\n",
+        );
+        assert_opt_in_refused(&tree, &target, &[("reference", path, Some("2"))]);
+        fs::remove_file(target.join(path)).unwrap();
+    }
+    let output = run(&tree, &["plan", "target"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.ends_with(
+            "operation: delete .claude/hooks/mir-stop.sh\nnote: reference README.md:3\n"
+        )
+    );
+}
+
+#[test]
+fn adoption_with_existing_subset_only_converts_served_jobs() {
+    let (tree, target) = unadopted();
+    let declaration =
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["stop-audit"],"except":[]}"#;
+    write(&target, DECLARATION, declaration);
+    write_shipped(&target, "mir-stop.sh");
+    let kept = ".claude/hooks/pre-compact.sh";
+    write(&target, kept, "# project-owned hook\n");
+    write(
+        &target,
+        ADOPTION_SETTINGS[0],
+        adoption_settings(false, &["mir-stop.sh", "pre-compact.sh"]).to_string(),
+    );
+    let conversion = opt_in_operations(
+        &target,
+        &[
+            ("write", ADOPTION_SETTINGS[0]),
+            ("write", ".gitignore"),
+            ("delete", ".claude/hooks/mir-stop.sh"),
+        ],
+    );
+    check(
+        apply(&tree),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        "",
+    );
+    assert_eq!(
+        fs::read_to_string(target.join(DECLARATION)).unwrap(),
+        declaration
+    );
+    assert_eq!(
+        fs::read_to_string(target.join(kept)).unwrap(),
+        "# project-owned hook\n"
+    );
+    assert_eq!(
+        fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap(),
+        adoption_settings(false, &["pre-compact.sh"]).to_string()
+    );
 }

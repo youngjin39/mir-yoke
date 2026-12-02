@@ -61,10 +61,10 @@ older or newer.
 
 ## Managed copies
 
-For an `existing` or `adopted` target, the planner checks the files named in its embedded index.
-The index covers the files in the Project Agent Kit template directory
-[`templates/common-harness/`](../../templates/common-harness/) and includes a digest for every
-version of their contents that Mir Yoke shipped.
+For an `existing` or `adopted` target, the planner checks the files named in its embedded Kit
+index. The index covers files in the Project Agent Kit template directory
+[`templates/common-harness/`](../../templates/common-harness/). Opt-in uses the separate release
+digest index for scripts belonging to served jobs.
 
 - `central` means `harness/project-hooks.json` matches the central declaration byte for byte.
 - `declared` means `harness/project-hooks.json` is a valid plugin declaration with different bytes.
@@ -75,7 +75,7 @@ version of their contents that Mir Yoke shipped.
   or a file the planner cannot read. A checkout with converted line endings reads a copy that
   is matched by bytes as `changed`, because the conversion changes the bytes.
 
-The planner lists one entry per present path in ascending path order. Missing paths are omitted.
+The planner lists one entry per present path it checks, in ascending path order. Missing paths are omitted.
 The list is empty for `empty` and `blocked` targets. The planner writes nothing to the target.
 
 ## Conversion to the central form
@@ -96,8 +96,8 @@ comparison and digest.
 | Operation | What it would do |
 |---|---|
 | `mkdir` | For opt-in, create `harness` if it is missing. This operation has no digest. |
-| `write` | For opt-in, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing. The digest covers the new bytes. |
-| `delete` | Remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
+| `write` | For opt-in, write any edited hook documents first, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, rewrite the Kit record to the central form, then place the central declaration where the stock declaration is present or the path is missing. The digest covers the new bytes. |
+| `delete` | For opt-in, remove shipped scripts for served jobs. For a Kit project, remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
 | `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
 
 | Refusal code | Meaning |
@@ -106,15 +106,18 @@ comparison and digest.
 | `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
 | `declaration-jobs` | Kit conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than nine jobs. Convert with all nine jobs served before setting exceptions. |
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
-| `duplicate-delivery` | The planned declaration would activate a second registration for the reported event. For a Kit project, a registration in `.claude/settings.local.json` for a job the declaration serves also refuses conversion. |
-| `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. |
+| `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
+| `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
+| `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
+| `registration-unreadable` | The indicated hook document is not a regular readable file, or cannot be validated for editing and names a script of a served job. A document that cannot be parsed and names no such script is left alone. |
+| `registration-generated` | Removing a registration would require editing a marked generator output. |
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
-| `reference` | A regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. The first matching line is reported. The renderer itself is excluded. |
+| `reference` | A retained regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. Opt-in also checks regular files directly in `.claude/hooks/` and `.claude/hooks/_lib/`, and `.claude/settings.local.json`, for the names of scripts being removed. The first matching line is reported. The Kit renderer itself is excluded. |
 
-Opt-in reports two notes when applicable:
+Opt-in reports the following path notes when applicable.
 
 - `handoff-snapshot` means an existing handoff file lacks at least one runtime snapshot marker.
   If both markers are missing, the first compaction appends a generated block to the existing
@@ -125,15 +128,22 @@ Opt-in reports two notes when applicable:
   log may show as untracked.
 
 Opt-in checks the declaration, `.gitignore`, and the file and directory paths the handlers use
-under `tasks/handoffs`. An existing handoff must be readable as UTF-8. The reference scan applies
-only to the Kit conversion.
+under `tasks/handoffs`. An existing handoff must be readable as UTF-8.
+
+Without a Kit record, opt-in removes proven registrations for served jobs from
+`.claude/settings.json` and `.codex/hooks.json`, preserving the other entries. It then writes
+the plugin declaration if needed and deletes served scripts whose exact bytes match a shipped
+version for that path. Opt-in preserves excepted jobs and shared helpers. The reference scan
+checks that retained scripts do not name a script scheduled for deletion.
+`.claude/settings.local.json` remains a local delivery check and is never edited.
 
 A prose `reference` note records a matching line in root Markdown, Markdown within two
 subdirectories of `docs/`, `SKILL.md` within two subdirectories of `.claude/skills/` or
 `.agents/skills/`, or Markdown directly in `.claude/agents/`. It lists up to 20 lines per file.
-Notes leave the operation list eligible to run. The search matches literal strings in these
+Notes leave the operation list eligible to run. The Kit search matches literal strings in these
 locations and skips links, oversized files and files that are not UTF-8. It does not resolve
-indirect references or cover files outside these locations. The `scan-limit` note marks the
+indirect references or cover files outside these locations. Opt-in matches the deleted script's
+basename at filename boundaries. The `scan-limit` note marks the
 2,000-file search limit.
 
 A converted project runs its declared plugin jobs only on a host whose `project-hooks capabilities`
@@ -147,8 +157,8 @@ commands naming `.claude/hooks/mir-stop.sh`, `.claude/hooks/stop-failure-audit.s
 For `PostToolUse`, it looks for commands naming `.claude/hooks/post-edit-check.sh`
 for `post-edit-check` and `.claude/hooks/post-edit-self-ingest.sh` for `post-edit-memory-sync`.
 For a `central` or `declared` declaration, each registration for a served job produces
-a `duplicate-delivery` attention entry. Before opt-in without `--except`, the central declaration
-would serve all nine jobs, so each matching registration refuses opt-in conversion. Kit conversion removes
+a `duplicate-delivery` attention entry for the current files. Before it writes a declaration, the opt-in plan
+refuses duplicate delivery that would remain after its registration edits. Kit conversion removes
 matching generated compact registrations from `.claude/settings.json` and `.codex/hooks.json`.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
@@ -353,7 +363,8 @@ Write payloads are available through the library.
 The planner lists the target directory, checks for Git entries in the target and its ancestors,
 and reads the marker files named above, following symbolic links. For `existing` and `adopted`
 targets it also reads the paths in the embedded Kit digest index. That informational inventory
-follows symbolic links and reads up to 1,048,576 bytes per file.
+follows symbolic links and reads up to 1,048,576 bytes per file. Opt-in checks served scripts
+for its managed entries during conversion, with the no-follow checks below.
 For the conversion the Kit record is read a second time. That read, the conversion paths and the
 duplicate-delivery candidates are checked from the target root with no-follow metadata checks and
 a 1,048,576-byte limit per file, so a linked Kit record is classified and then refused as `linked`. Kit conversion also lists

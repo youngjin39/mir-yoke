@@ -75,6 +75,9 @@ def test_guide_names_conversion_states_and_refusals() -> None:
         "declaration-changed",
         "copy-changed",
         "generated-changed",
+        "registration-unproved",
+        "registration-unreadable",
+        "registration-generated",
         "reference",
         "scan-limit",
     ):
@@ -113,6 +116,9 @@ def test_guide_describes_opt_in_without_a_kit_record() -> None:
         "| `duplicate-delivery` |",
         "`.claude/settings.local.json`",
         "writes no instruction file",
+        "Without a Kit record, opt-in removes proven registrations for served jobs",
+        "deletes served scripts whose exact bytes match a shipped",
+        "Opt-in preserves excepted jobs and shared helpers.",
     ):
         assert text in guide, text
     removed = "no Project Agent Kit record in"

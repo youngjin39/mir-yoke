@@ -1,16 +1,31 @@
 use super::kit_record::{RecordRefusal, rewrite_to_central};
+use super::registrations::{self, Edit, JOBS, Job};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, KIT,
-    KIT_DIGESTS, LOCAL_SETTINGS, Refusal, duplicate_delivery,
+    KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, duplicate_delivery,
 };
 use crate::digest::sha256;
 use crate::plugin_declaration::{PluginDeclaration, render_plugin_declaration};
+use serde_json::Value;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 pub(super) const CENTRAL: &[u8] =
     include_bytes!("../../../../recipes/project-agent-kit/central/harness/project-hooks.json");
+const ADOPTION_DIGESTS: &str = include_str!("../../data/adoption-hook-digests.tsv");
+// The registration editor and plugin declaration use this same job order.
+pub(super) const ADOPTION_SCRIPTS: [&str; JOBS.len()] = [
+    ".claude/hooks/pre-compact.sh",
+    ".claude/hooks/post-compact.sh",
+    ".claude/hooks/compact-resume.sh",
+    ".claude/hooks/mir-stop.sh",
+    ".claude/hooks/stop-failure-audit.sh",
+    ".claude/hooks/user-prompt-submit.sh",
+    ".claude/hooks/session-end.sh",
+    ".claude/hooks/post-edit-check.sh",
+    ".claude/hooks/post-edit-self-ingest.sh",
+];
 const RENDERINGS: &str = include_str!("../../data/kit-renderings.tsv");
 pub(super) const MAX_BYTES: u64 = 1_048_576;
 const MAX_FILES: usize = 2_000;
@@ -46,6 +61,7 @@ pub(super) fn convert(
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
     except: &[&str],
+    managed: &mut Vec<ManagedCopy>,
 ) -> Conversion {
     let mut result = Conversion {
         state: "convertible",
@@ -62,10 +78,10 @@ pub(super) fn convert(
                 .all(|entry| entry.served != except.contains(&entry.job))
         });
     match record {
-        Ok(None) => plan_opt_in(root, declaration, declared, except, &mut result),
+        Ok(None) => plan_opt_in(root, declaration, declared, except, &mut result, managed),
         Err(refusal) if !kit_marker_present => {
             result.refuse(refusal);
-            plan_opt_in(root, declaration, declared, except, &mut result);
+            plan_opt_in(root, declaration, declared, except, &mut result, managed);
         }
         record => plan_kit_conversion(root, record, declaration, declared, except, &mut result),
     }
@@ -87,17 +103,25 @@ fn plan_opt_in(
     declared: Option<&PluginDeclaration>,
     except: &[&str],
     result: &mut Conversion,
+    managed: &mut Vec<ManagedCopy>,
 ) {
+    let proposed_bytes = (!except.is_empty() && matches!(declaration, Ok(None)))
+        .then(|| render_plugin_declaration(except));
+    let proposed = proposed_bytes.as_deref().and_then(PluginDeclaration::parse);
+    let served = declared.or(proposed.as_ref());
+    // A project that already holds its declaration keeps the earlier rule: a local registration
+    // this route cannot remove is attention in the plan, not a refusal.
+    let declares =
+        declared.is_none() && !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL);
+    let (deletes, deleted_jobs) = plan_adoption_scripts(root, served, result, managed);
+    plan_adoption_registrations(root, served, declares, result);
+
     match opt_in_directory(root, "harness") {
         Ok(None) => result.add_operation("mkdir", "harness", None),
         Ok(Some(())) => {}
         Err(refusal) => result.refuse(refusal),
     }
-    if declared.is_none() && !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL) {
-        let proposed_bytes = (!except.is_empty() && matches!(declaration, Ok(None)))
-            .then(|| render_plugin_declaration(except));
-        let proposed = proposed_bytes.as_deref().and_then(PluginDeclaration::parse);
-        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, proposed.as_ref());
+    if declares {
         match declaration {
             Ok(None) => result.add_write(
                 DECLARATION,
@@ -144,6 +168,132 @@ fn plan_opt_in(
             Err(_) => result.refuse(Refusal::at("unreadable", Path::new(HANDOFF))),
         }
     }
+    result.operations.extend(deletes);
+    if !deleted_jobs.is_empty() {
+        scan_references(root, result, &deleted_jobs);
+    }
+}
+
+fn plan_adoption_scripts(
+    root: &Path,
+    declaration: Option<&PluginDeclaration>,
+    result: &mut Conversion,
+    managed: &mut Vec<ManagedCopy>,
+) -> (Vec<ConversionOperation>, Vec<&'static Job>) {
+    let mut deletes = Vec::new();
+    let mut deleted_jobs = Vec::new();
+    for (job, path) in JOBS.iter().zip(ADOPTION_SCRIPTS) {
+        if declaration.is_some_and(|declaration| !declaration.serves(job.name)) {
+            continue;
+        }
+        let digest = match read_file(root, Path::new(path)) {
+            Ok(None) => continue,
+            Ok(Some(bytes)) => Some(sha256(&bytes)),
+            Err(_) => None,
+        };
+        let state = if let Some(digest) = digest
+            && indexed(ADOPTION_DIGESTS, path, &digest)
+        {
+            deletes.push(ConversionOperation {
+                op: "delete",
+                path,
+                sha256: Some(digest),
+                bytes: None,
+                preimage: None,
+            });
+            deleted_jobs.push(job);
+            "shipped"
+        } else {
+            let mut refusal = Refusal::at("copy-changed", Path::new(path));
+            refusal.detail = Some(job.name.into());
+            result.refuse(refusal);
+            "changed"
+        };
+        managed.push(ManagedCopy { path, state });
+    }
+    (deletes, deleted_jobs)
+}
+
+fn plan_adoption_registrations(
+    root: &Path,
+    declaration: Option<&PluginDeclaration>,
+    declares: bool,
+    result: &mut Conversion,
+) {
+    let jobs: Vec<_> = JOBS
+        .iter()
+        .filter(|job| declaration.is_none_or(|declaration| declaration.serves(job.name)))
+        .map(|job| job.name)
+        .collect();
+    if jobs.is_empty() {
+        return;
+    }
+    for &path in GENERATED {
+        let unreadable = || Refusal::at("registration-unreadable", Path::new(path));
+        let bytes = match read_file(root, Path::new(path)) {
+            Ok(None) => continue,
+            Ok(Some(bytes)) => bytes,
+            Err(_) => {
+                result.refuse(unreadable());
+                continue;
+            }
+        };
+        let edit = match jobs.as_slice() {
+            [job] => registrations::remove(&bytes, job),
+            _ => registrations::remove_many(&bytes, &jobs),
+        };
+        match edit {
+            Edit::None(_) => {}
+            Edit::Removed { .. } if is_generated(&bytes) => {
+                result.refuse(Refusal::at("registration-generated", Path::new(path)));
+            }
+            Edit::Removed { bytes: edited, .. } => {
+                result.add_write(path, edited, Some(sha256(&bytes)));
+            }
+            Edit::Unproved(unproved) => {
+                let unproved: std::collections::BTreeSet<_> =
+                    unproved.into_iter().map(|item| item.position.job).collect();
+                for job in unproved {
+                    let mut refusal = Refusal::at("registration-unproved", Path::new(path));
+                    refusal.detail = Some(job.into());
+                    result.refuse(refusal);
+                }
+            }
+            // A document no editor can read delivers nothing, as before this route edited
+            // documents; it blocks only when its text names a script of a served job.
+            Edit::Refused(_) => {
+                let text = String::from_utf8_lossy(&bytes);
+                let named = |job: &&Job| text.lines().any(|line| job.named_by(line));
+                if JOBS
+                    .iter()
+                    .filter(|job| jobs.contains(&job.name))
+                    .any(|job| named(&job))
+                {
+                    result.refuse(unreadable());
+                }
+            }
+        }
+    }
+    if declares {
+        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, declaration);
+    }
+}
+
+fn is_generated(bytes: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return false;
+    };
+    let banner = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|text| text.starts_with("GENERATED FILE: edit "))
+    };
+    value.get("generated_by").is_some()
+        || value.get("description").is_some_and(banner)
+        || value
+            .get("//")
+            .and_then(Value::as_array)
+            .is_some_and(|notes| notes.iter().any(banner))
 }
 
 fn opt_in_directory(root: &Path, relative: &str) -> Checked<()> {
@@ -226,7 +376,7 @@ fn plan_kit_conversion(
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }
     result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS], declared);
-    scan_references(root, result);
+    scan_references(root, result, &[]);
 }
 
 fn record_detail(reason: RecordRefusal) -> Option<String> {
@@ -255,7 +405,7 @@ impl Conversion {
         paths: &[&'static str],
         declaration: Option<&PluginDeclaration>,
     ) {
-        for attention in duplicate_delivery(root, paths, declaration) {
+        for attention in duplicate_delivery(root, paths, declaration, &self.operations) {
             self.refuse(Refusal {
                 code: attention.kind,
                 path: Some(attention.path.into()),
@@ -388,12 +538,20 @@ fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
     Ok(Some(entries))
 }
 
-fn scan_references(root: &Path, result: &mut Conversion) {
+fn scan_references(root: &Path, result: &mut Conversion, deleted_jobs: &[&Job]) {
     let mut scan = ReferenceScan {
         root,
         result,
         opened: 0,
+        deleted_jobs,
     };
+    if !deleted_jobs.is_empty() {
+        for path in [".claude/hooks", ".claude/hooks/_lib"] {
+            scan.visit(Path::new(path), 0, "executable");
+        }
+        // Never edited by this route, so a registration there would outlive the script.
+        scan.read(Path::new(LOCAL_SETTINGS), true);
+    }
     for (path, depth, names) in [
         (".githooks", 0, "executable"),
         ("scripts", 0, "executable"),
@@ -418,6 +576,7 @@ struct ReferenceScan<'a> {
     root: &'a Path,
     result: &'a mut Conversion,
     opened: usize,
+    deleted_jobs: &'a [&'a Job],
 }
 
 impl ReferenceScan<'_> {
@@ -446,7 +605,14 @@ impl ReferenceScan<'_> {
                     if metadata.is_file()
                         && metadata.len() <= MAX_BYTES
                         && match names {
-                            "executable" => path != Path::new(COPIES[0]),
+                            "executable" => {
+                                path != Path::new(COPIES[0])
+                                    && (self.deleted_jobs.is_empty()
+                                        || !self.result.operations.iter().any(|operation| {
+                                            operation.op == "delete"
+                                                && Path::new(operation.path) == path
+                                        }))
+                            }
                             "skill" => path.file_name().is_some_and(|name| name == "SKILL.md"),
                             _ => path.extension().is_some_and(|extension| extension == "md"),
                         } =>
@@ -473,12 +639,16 @@ impl ReferenceScan<'_> {
             return;
         };
         let matches = text.lines().enumerate().filter_map(|(index, line)| {
-            ["render-hook-configs", "hook_render", "hook_parity"]
-                .into_iter()
-                .chain(COPIES[1..].iter().copied())
-                .chain(GENERATED.iter().copied())
-                .any(|needle| line.contains(needle))
-                .then_some(index + 1)
+            let found = if self.deleted_jobs.is_empty() {
+                ["render-hook-configs", "hook_render", "hook_parity"]
+                    .into_iter()
+                    .chain(COPIES[1..].iter().copied())
+                    .chain(GENERATED.iter().copied())
+                    .any(|needle| line.contains(needle))
+            } else {
+                self.deleted_jobs.iter().any(|job| job.named_by(line))
+            };
+            found.then_some(index + 1)
         });
         for line in matches.take(if executable { 1 } else { 20 }) {
             if executable {

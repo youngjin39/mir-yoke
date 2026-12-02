@@ -62,8 +62,8 @@ enum Legacy {
     RelativeAndUnbraced,
 }
 
-struct Job {
-    name: &'static str,
+pub(super) struct Job {
+    pub(super) name: &'static str,
     event: &'static str,
     script: &'static str,
     legacy: Legacy,
@@ -107,7 +107,7 @@ impl Job {
                 && exact(r#"bash "$CLAUDE_PROJECT_DIR/.claude/hooks/"#, "\""))
     }
 
-    fn named_by(&self, command: &str) -> bool {
+    pub(super) fn named_by(&self, command: &str) -> bool {
         fn filename_char(c: char) -> bool {
             c.is_alphanumeric() || matches!(c, '_' | '-' | '.')
         }
@@ -118,7 +118,7 @@ impl Job {
     }
 }
 
-const JOBS: [Job; crate::plugin_declaration::PLUGIN_JOBS.len()] = [
+pub(super) const JOBS: [Job; crate::plugin_declaration::PLUGIN_JOBS.len()] = [
     Job::new(
         "pre-compact",
         "PreCompact",
@@ -170,12 +170,10 @@ const JOBS: [Job; crate::plugin_declaration::PLUGIN_JOBS.len()] = [
     ),
 ];
 
-#[allow(dead_code)] // The conversion planner will call this in the next slice.
 pub(super) fn remove<'a>(bytes: &'a [u8], job: &str) -> Edit<'a> {
     remove_many(bytes, &[job])
 }
 
-#[allow(dead_code)] // The conversion planner will call this in the next slice.
 pub(super) fn remove_many<'a>(bytes: &'a [u8], jobs: &[&str]) -> Edit<'a> {
     edit(bytes, jobs).unwrap_or_else(Edit::Refused)
 }
@@ -544,7 +542,7 @@ mod tests {
     use serde_json::{Value, json};
 
     // Public script names, paired with synthetic settings documents below.
-    const JOBS: [(&str, &str, &str); 9] = [
+    pub(super) const JOBS: [(&str, &str, &str); 9] = [
         ("pre-compact", "PreCompact", "pre-compact.sh"),
         ("post-compact", "PostCompact", "post-compact.sh"),
         ("compact-resume", "SessionStart", "compact-resume.sh"),
