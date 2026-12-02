@@ -1,0 +1,391 @@
+//! Output-root port of the portable Codex derivative generator.
+mod documents;
+mod hooks;
+mod paths;
+mod staging;
+
+use crate::python_json::{self, Value};
+use paths::{Failure, Inputs, Tree, failure};
+use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+const GENERATOR: &str = "scripts/generate_codex_derivatives.sh";
+const PROFILE: &str = ".mir/repo-profile.toml";
+const CATALOG: &str = "config/repo-agent-management.json";
+const MCP: &str = ".mcp.json";
+const LIBRARY: &str = ".claude/hooks/lib";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> --output-root <dir> (stages beside the output root)\n";
+
+fn arguments(args: &[OsString]) -> Option<(&Path, &Path)> {
+    let [first, first_value, second, second_value] = args else {
+        return None;
+    };
+    for value in [first_value, second_value] {
+        if value.is_empty() || value.as_encoded_bytes().starts_with(b"--") {
+            return None;
+        }
+    }
+    match (first.to_str()?, second.to_str()?) {
+        ("--project-root", "--output-root") => {
+            Some((Path::new(first_value), Path::new(second_value)))
+        }
+        ("--output-root", "--project-root") => {
+            Some((Path::new(second_value), Path::new(first_value)))
+        }
+        _ => None,
+    }
+}
+
+/// Run the native family without compatibility console or project code.
+pub fn console(args: &[OsString]) -> (i32, String) {
+    let Some((project, output)) = arguments(args) else {
+        return (2, USAGE.into());
+    };
+    match generate(project, output) {
+        Ok(()) => (0, String::new()),
+        Err(Failure { code, message }) => (code, message),
+    }
+}
+
+fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
+    let usage = || Failure {
+        code: 2,
+        message: USAGE.into(),
+    };
+    if paths::lexical_absolute(output)?.starts_with(paths::lexical_absolute(project)?) {
+        return Err(usage());
+    }
+    let project = paths::absolute(project)?;
+    if paths::inside(output, &project)? {
+        return Err(usage());
+    }
+    let output = paths::absolute(output)?;
+    let existing = paths::empty_output(&output)?;
+    let inputs = Inputs(&project);
+    let mut tree = Tree::default();
+
+    let root = Path::new("CLAUDE.md");
+    if !inputs.is_file(root)? {
+        return Err(Failure {
+            code: 1,
+            message: "ERROR: CLAUDE.md not found in repository root.\n".into(),
+        });
+    }
+    let agents = agent_sources(&inputs)?;
+    let nested = nested_sources(&inputs)?;
+    tree.directory(".codex/agents")?;
+    tree.directory(".codex/hooks")?;
+    tree.directory(".codex-sync")?;
+    let library = Path::new(LIBRARY);
+    let has_library = inputs.is_dir(library)?;
+    if has_library {
+        inputs.copy_library(library, Path::new(".codex/hooks/lib"), &mut tree)?;
+    }
+
+    let mut manifest = Manifest::default();
+    manifest.add(
+        "CLAUDE.md",
+        &["AGENTS.md"],
+        "content",
+        "Main Codex instructions",
+    );
+    tree.text(
+        "AGENTS.md",
+        documents::contract("CLAUDE.md", &inputs.text(root)?, false),
+    )?;
+    for path in nested {
+        let source = paths::posix(&path)?;
+        let target_path = path.with_file_name("AGENTS.md");
+        let target = paths::posix(&target_path)?;
+        tree.text(
+            target_path,
+            documents::contract(&source, &inputs.text(&path)?, true),
+        )?;
+        manifest.add(
+            &source,
+            &[&target],
+            "content",
+            "Path-scoped Codex instructions",
+        );
+    }
+    for path in agents {
+        let source = paths::posix(&path)?;
+        if let Some((name, text)) = documents::agent(&source, &inputs.text(&path)?)? {
+            let target = format!(".codex/agents/{name}.toml");
+            manifest.add(&source, &[&target], "content", "Generated custom agent");
+            tree.text(target, text)?;
+        }
+    }
+    let (has_mcp, config) = mcp_config(&inputs)?;
+    tree.text(".codex/config.toml", config)?;
+    manifest.add(
+        &format!("{GENERATOR}{}", if has_mcp { " + .mcp.json" } else { "" }),
+        &[".codex/config.toml"],
+        "config",
+        "Generated project-owned Codex options and optional MCP settings",
+    );
+    if hooks::registrations(&inputs, &mut tree)? {
+        manifest.add(
+            "config/project-hooks.json",
+            &[".claude/settings.json", ".codex/hooks.json"],
+            "config",
+            "Generated dual-runtime hook registrations",
+        );
+    }
+    tree.text(".codex/README.md", documents::CODEX_README)?;
+    manifest.add(
+        GENERATOR,
+        &[".codex/README.md"],
+        "content",
+        "Generated Codex runtime and hook-trust guide",
+    );
+    if has_library {
+        manifest.add(
+            LIBRARY,
+            &[".codex/hooks/lib"],
+            "directory",
+            "Portable Codex hook library copy",
+        );
+    }
+    tree.text(".codex-sync/manifest.json", manifest.render())?;
+    tree.publish(&output, existing)
+}
+
+fn catalog_sources(text: &str) -> Result<Option<Vec<PathBuf>>, Failure> {
+    let Some(json) = python_json::parse(text).ok() else {
+        return Ok(None);
+    };
+    let Some(agents) = json
+        .get("catalog")
+        .and_then(|catalog| catalog.get("agents"))
+        .and_then(Value::as_object)
+    else {
+        return Ok(None);
+    };
+    let mut sources = Vec::new();
+    for (_, item) in agents.iter() {
+        let item = item
+            .as_object()
+            .ok_or_else(|| failure(1, Path::new(CATALOG), "agent catalog item is not an object"))?;
+        if let Some(path) = item.get("source_path").filter(|p| p.truthy()) {
+            if path.as_text().is_some_and(|text| text.has_surrogates()) {
+                return Err(failure(
+                    1,
+                    Path::new(CATALOG),
+                    "agent catalog source path is not UTF-8",
+                ));
+            }
+            let Some(path) = path.as_str().and_then(paths::catalog_path) else {
+                return Ok(None);
+            };
+            sources.push(path);
+        }
+    }
+    Ok(Some(sources))
+}
+
+fn agent_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
+    let profile = Path::new(PROFILE);
+    let catalog = Path::new(CATALOG);
+    if inputs.is_file(profile)?
+        && python_json::python_splitlines(&inputs.text(profile)?)
+            .contains(&"overlay_archetype = \"product_adopter\"")
+        && inputs.is_file(catalog)?
+    {
+        match inputs.text(catalog) {
+            Ok(text) => {
+                if let Some(paths) = catalog_sources(&text)? {
+                    return paths::sort_sources(paths);
+                }
+            }
+            Err(error) if error.code == 1 => {} // Python treats catalog read/decode errors as fallback.
+            Err(error) => return Err(error),
+        }
+    }
+    let directory = Path::new(".claude/agents");
+    let mut sources = Vec::new();
+    if inputs.is_dir(directory)? {
+        for child in inputs.children(directory)? {
+            // pathlib's *.md also matches dotfiles and the basename ".md".
+            // Windows pathlib folds case; this filter keeps the literal .md suffix.
+            if child
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().ends_with(b".md"))
+            {
+                sources.push(child);
+            }
+        }
+    }
+    paths::sort_sources(sources)
+}
+
+fn nested_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
+    let mut sources = Vec::new();
+    let mut pending: Vec<_> = ["scripts", "src", "starter", "tests", "tools"]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    while let Some(directory) = pending.pop() {
+        if !inputs.is_dir(&directory)? {
+            continue;
+        }
+        for child in inputs.children(&directory)? {
+            if inputs.child_is_dir(&child)? {
+                // os.walk does not descend into directory links.
+                pending.push(child);
+            } else if child.file_name().is_some_and(|name| name == "CLAUDE.md")
+                && inputs.is_file(&child)?
+            {
+                sources.push(child);
+            }
+        }
+    }
+    paths::sort_sources(sources)
+}
+
+fn quoted_args(args: Option<&Value>) -> Option<Vec<String>> {
+    match args.filter(|args| args.truthy()) {
+        None => Some(vec![]),
+        Some(Value::Array(args)) => args
+            .iter()
+            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .collect(),
+        Some(Value::Object(args)) => args
+            .keys()
+            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .collect(),
+        Some(Value::String(args)) => Some(
+            args.as_str()?
+                .chars()
+                .map(|arg| format!("\"{arg}\""))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn decimal_parts(decimal: &str) -> (bool, String, i32) {
+    let (negative, unsigned) = match decimal.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, decimal),
+    };
+    let (mantissa, exponent) = unsigned
+        .split_once('e')
+        .map_or((unsigned, 0), |(m, e)| (m, e.parse().unwrap_or(0)));
+    let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
+    let digits = mantissa.replace('.', "");
+    let digits = digits.trim_start_matches('0');
+    let significant = digits.trim_end_matches('0');
+    let scale = if significant.is_empty() {
+        0
+    } else {
+        exponent - fraction as i32 + (digits.len() - significant.len()) as i32
+    };
+    (negative, significant.into(), scale)
+}
+
+fn check_command_floats(command: &Value, path: &Path) -> Result<(), Failure> {
+    let mut pending = vec![command];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Array(items) => pending.extend(items),
+            Value::Object(items) => pending.extend(items.iter().map(|(_, value)| value)),
+            Value::Number(number) if !number.is_integer() => {
+                if let Ok(float) = number.token.parse::<f64>()
+                    && float.is_finite()
+                {
+                    // Compare shortest decimals by value. The JSON formatter and
+                    // Rust debug formatter can choose different digits at a tie.
+                    let json = serde_json::to_string(&float).map_err(|e| failure(3, path, e))?;
+                    if decimal_parts(&json) != decimal_parts(&number.py_str()) {
+                        return Err(failure(
+                            3,
+                            path,
+                            "server command contains a float with unsupported Python formatting",
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn mcp_config(inputs: &Inputs<'_>) -> Result<(bool, String), Failure> {
+    let mut text = format!(
+        "# GENERATED FILE: edit {GENERATOR} or .mcp.json and rerun the generator\n\n\
+         web_search = \"cached\"\npersonality = \"pragmatic\"\nproject_doc_max_bytes = 32768\n\n\
+         [features]\nhooks = true\nshell_snapshot = true\npersonality = true\n\n"
+    );
+    let path = Path::new(MCP);
+    if !inputs.is_file(path)? {
+        return Ok((false, text));
+    }
+    let json = python_json::parse(&inputs.text(path)?).map_err(|e| failure(1, path, e))?;
+    let servers = json
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .ok_or_else(|| failure(1, path, "expected mcpServers object"))?;
+    for (name, server) in servers.iter() {
+        let name = name
+            .as_str()
+            .ok_or_else(|| failure(1, path, "non-UTF-8 server name"))?;
+        let args = quoted_args(server.get("args"))
+            .ok_or_else(|| failure(1, path, "invalid server args"))?;
+        let command = server
+            .get("command")
+            .ok_or_else(|| failure(1, path, "missing server command"))?;
+        if command.as_text().is_some_and(|text| text.has_surrogates()) {
+            return Err(failure(1, path, "non-UTF-8 server command"));
+        }
+        check_command_floats(command, path)?;
+        let _ = write!(
+            text,
+            "\n[mcp_servers.\"{name}\"]\ncommand = \"{}\"\nargs = [{}]\n",
+            command.py_str(),
+            args.join(", ")
+        );
+    }
+    Ok((true, text))
+}
+
+#[derive(Default)]
+struct Manifest(Vec<String>);
+
+impl Manifest {
+    fn add(&mut self, source: &str, targets: &[&str], scope: &str, notes: &str) {
+        let targets = targets
+            .iter()
+            .map(|target| format!("\"{target}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.0.push(format!(
+            concat!(
+                "    {{\n",
+                "      \"source\": \"{}\",\n",
+                "      \"targets\": [{}],\n",
+                "      \"change_scope\": \"{}\",\n",
+                "      \"sync_policy\": \"regenerate\",\n",
+                "      \"owner\": \"project-maintainer\",\n",
+                "      \"notes\": \"{}\"\n",
+                "    }}"
+            ),
+            source, targets, scope, notes
+        ));
+    }
+
+    fn render(self) -> String {
+        format!(
+            concat!(
+                "{{\n  \"version\": 1,\n  \"strategy\": \"one-way-claude-to-codex\",\n",
+                "  \"generated_by\": \"{}\",\n",
+                "  \"notes\": \"Common skills are provided once through namespaced plugins; ",
+                "no repo-local skill derivatives.\",\n  \"mappings\": [\n{}\n  ]\n}}\n"
+            ),
+            GENERATOR,
+            self.0.join(",\n")
+        )
+    }
+}

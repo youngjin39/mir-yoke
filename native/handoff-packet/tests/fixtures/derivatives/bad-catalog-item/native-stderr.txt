@@ -1,0 +1,1 @@
+ERROR: config/repo-agent-management.json: agent catalog item is not an object

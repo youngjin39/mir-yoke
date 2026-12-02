@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "codex_notes": ["Example \u00e9\nquote\"slash\\", "\ud83d\ude00"],
+  "example_values": [42, 1.25, 1e-7, -0.0, {"nested": ["\u00e9"]}],
+  "events": {
+    "PreCompact": [{
+      "matcher": "example\u00e9",
+      "runtimes": ["claude", "codex"],
+      "hooks": [{
+        "native": {"executable": ".mir/bin/project-hooks", "args": ["pre-compact"]},
+        "timeout": 123456789012345678901234567890,
+        "timeout_overrides": {"codex": 4},
+        "statusMessage": "Example \ud83d\ude00\t\"slash\\"
+      }]
+    }]
+  }
+}

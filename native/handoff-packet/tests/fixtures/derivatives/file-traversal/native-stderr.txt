@@ -1,0 +1,1 @@
+ERROR: barrier/../example.md: Not a directory

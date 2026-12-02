@@ -1,0 +1,1 @@
+ERROR: templates/common-harness/scripts/render-hook-configs.py: unrecognized project hook renderer

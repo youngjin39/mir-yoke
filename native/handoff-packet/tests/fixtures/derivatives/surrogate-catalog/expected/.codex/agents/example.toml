@@ -1,0 +1,9 @@
+# GENERATED FILE: edit .claude/agents/example.md and rerun scripts/generate_codex_derivatives.sh
+name = "example"
+description = ""
+developer_instructions = """
+Use `AGENTS.md` as the shared repository contract.
+Apply only the agent-specific behavior below; do not restate the root contract.
+
+Body
+"""

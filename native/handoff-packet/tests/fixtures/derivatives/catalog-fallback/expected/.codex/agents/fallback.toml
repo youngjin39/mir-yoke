@@ -1,0 +1,10 @@
+# GENERATED FILE: edit .claude/agents/fallback.md and rerun scripts/generate_codex_derivatives.sh
+name = "fallback"
+description = ""
+developer_instructions = """
+Use `AGENTS.md` as the shared repository contract.
+Apply only the agent-specific behavior below; do not restate the root contract.
+
+
+Sample instructions.
+"""

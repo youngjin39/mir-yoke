@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "<project>/scripts/generate_codex_derivatives.py", line 464, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 378, in main
+    write_config(output)
+  File "<project>/scripts/generate_codex_derivatives.py", line 242, in write_config
+    text += f'\n[mcp_servers."{name}"]\ncommand = "{server["command"]}"\nargs = [{args}]\n'
+                                                    ~~~~~~^^^^^^^^^^^
+KeyError: 'command'

@@ -1,0 +1,1 @@
+usage: mir generate-derivatives --project-root <dir> --output-root <dir> (stages beside the output root)

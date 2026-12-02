@@ -504,6 +504,14 @@ mod tests {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|family| family == "generate-derivatives")
+    {
+        let (code, stderr) = handoff_packet::generate_derivatives::console(&args[1..]);
+        let _ = std::io::stderr().write_all(stderr.as_bytes());
+        std::process::exit(code);
+    }
     #[cfg(unix)]
     if args.first().is_some_and(|family| family == "executor") {
         handoff_packet::account_executor::launch(&args[1..]);

@@ -1,0 +1,63 @@
+{
+  "schema_version": 2,
+  "codex_notes": [
+    "Generated sample.",
+    "Synthetic hooks."
+  ],
+  "events": {
+    "SessionEnd": [
+      {
+        "runtimes": [
+          "claude",
+          "codex"
+        ],
+        "hooks": [
+          {
+            "script": ".claude/hooks/example.sh",
+            "timeout": 60,
+            "timeout_overrides": {
+              "codex": 3
+            },
+            "statusMessage": "Sample closeout"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "^compact$",
+        "runtimes": [
+          "claude",
+          "codex"
+        ],
+        "hooks": [
+          {
+            "native": {
+              "executable": ".mir/bin/project-hooks",
+              "args": [
+                "compact-resume"
+              ]
+            },
+            "timeout": 30,
+            "statusMessage": "Sample resume"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^Example$",
+        "runtimes": [
+          "claude"
+        ],
+        "hooks": [
+          {
+            "script": ".claude/hooks/example.sh",
+            "timeout": 30,
+            "statusMessage": "Sample"
+          }
+        ]
+      }
+    ]
+  }
+}

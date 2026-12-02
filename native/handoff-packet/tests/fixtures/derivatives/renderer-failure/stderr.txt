@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "<project>/scripts/generate_codex_derivatives.py", line 464, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 380, in main
+    hooks = write_hooks(output, platform=args.platform, shell=args.shell)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 252, in write_hooks
+    module = runpy.run_path(str(renderer))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "templates/common-harness/scripts/render-hook-configs.py", line 1, in <module>
+    raise RuntimeError("Synthetic renderer error")
+RuntimeError: Synthetic renderer error

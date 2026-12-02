@@ -1,0 +1,1 @@
+ERROR: .mcp.json: invalid server args

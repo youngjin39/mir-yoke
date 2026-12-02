@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" bash \"$project_root/.claude/hooks/example.sh\"",
+            "timeout": 1,
+            "statusMessage": "Sample"
+          }
+        ]
+      }
+    ]
+  }
+}

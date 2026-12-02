@@ -1,0 +1,1 @@
+ERROR: config/project-hooks.json: hook config render failed: hook must declare exactly one of script or native

@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "<project>/scripts/generate_codex_derivatives.py", line 464, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 378, in main
+    write_config(output)
+  File "<project>/scripts/generate_codex_derivatives.py", line 241, in write_config
+    args = ", ".join('"' + arg + '"' for arg in (server.get("args") or []))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 241, in <genexpr>
+    args = ", ".join('"' + arg + '"' for arg in (server.get("args") or []))
+                     ~~~~^~~~~
+TypeError: can only concatenate str (not "int") to str

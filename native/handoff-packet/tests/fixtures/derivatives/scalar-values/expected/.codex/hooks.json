@@ -1,0 +1,18 @@
+{
+  "description": "Example @U+00E9@\nquote\"slash\\ @U+1F600@",
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "example@U+00E9@",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "project_root=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || project_root=\"\"; if [ -z \"$project_root\" ] || [ \"${MIR_NATIVE_HOOKS:-1}\" = 0 ]; then printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi; native=\"$project_root/.mir/bin/project-hooks\"; if [ -f \"$native\" ] && [ -x \"$native\" ] && [ ! -L \"$native\" ] && [ ! -L \"$project_root/.mir\" ] && [ ! -L \"$project_root/.mir/bin\" ] && \"$native\" --mir-warmup </dev/null >/dev/null 2>&1; then CLAUDE_PROJECT_DIR=\"$project_root\" \"$native\" pre-compact; result=$?; case \"$result\" in 64|126|127) printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0;; *) exit \"$result\";; esac; else printf '%s\\n' 'project-hooks: native unavailable' >&2; exit 0; fi",
+            "timeout": 4,
+            "statusMessage": "Example @U+1F600@\t\"slash\\"
+          }
+        ]
+      }
+    ]
+  }
+}

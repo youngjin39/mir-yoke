@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "<project>/scripts/generate_codex_derivatives.py", line 464, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 354, in main
+    agents = [(path, frontmatter(path)) for path in agent_sources()]
+                                                    ^^^^^^^^^^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 83, in agent_sources
+    return sorted(
+           ^^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 87, in <genexpr>
+    if item.get("source_path")
+       ^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'get'

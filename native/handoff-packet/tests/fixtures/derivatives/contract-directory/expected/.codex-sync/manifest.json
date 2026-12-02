@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "strategy": "one-way-claude-to-codex",
+  "generated_by": "scripts/generate_codex_derivatives.sh",
+  "notes": "Common skills are provided once through namespaced plugins; no repo-local skill derivatives.",
+  "mappings": [
+    {
+      "source": "CLAUDE.md",
+      "targets": ["AGENTS.md"],
+      "change_scope": "content",
+      "sync_policy": "regenerate",
+      "owner": "project-maintainer",
+      "notes": "Main Codex instructions"
+    },
+    {
+      "source": "src/CLAUDE.md/CLAUDE.md",
+      "targets": ["src/CLAUDE.md/AGENTS.md"],
+      "change_scope": "content",
+      "sync_policy": "regenerate",
+      "owner": "project-maintainer",
+      "notes": "Path-scoped Codex instructions"
+    },
+    {
+      "source": "scripts/generate_codex_derivatives.sh",
+      "targets": [".codex/config.toml"],
+      "change_scope": "config",
+      "sync_policy": "regenerate",
+      "owner": "project-maintainer",
+      "notes": "Generated project-owned Codex options and optional MCP settings"
+    },
+    {
+      "source": "scripts/generate_codex_derivatives.sh",
+      "targets": [".codex/README.md"],
+      "change_scope": "content",
+      "sync_policy": "regenerate",
+      "owner": "project-maintainer",
+      "notes": "Generated Codex runtime and hook-trust guide"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# GENERATED FILE: edit .claude/agents/quality-agent.md and rerun scripts/generate_codex_derivatives.sh
+name = "quality-agent"
+description = ""
+developer_instructions = """
+Use `AGENTS.md` as the shared repository contract.
+Apply only the agent-specific behavior below; do not restate the root contract.
+
+
+Preface.
+
+
+## Protocol
+```
+## Inside fence
+```
+
+
+## Language
+English.
+
+<Failure_Modes_To_Avoid>
+Example.
+</Failure_Modes_To_Avoid>
+"""

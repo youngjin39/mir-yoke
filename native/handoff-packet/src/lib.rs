@@ -60,6 +60,8 @@ pub mod executor_hooks;
 #[forbid(unsafe_code)]
 pub mod executor_text;
 #[forbid(unsafe_code)]
+pub mod generate_derivatives;
+#[forbid(unsafe_code)]
 pub mod init_plan;
 #[forbid(unsafe_code)]
 pub mod plugin_declaration;

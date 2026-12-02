@@ -1,0 +1,1 @@
+ERROR: config/project-hooks.json: hook config render failed: events must be a non-empty object

@@ -1,0 +1,1 @@
+ERROR: .claude/agents/example.md: invalid disallowedTools frontmatter value

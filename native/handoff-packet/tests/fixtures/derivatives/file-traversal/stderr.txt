@@ -1,0 +1,1 @@
+NotADirectoryError: [Errno 20] Not a directory: 'barrier/../example.md'

@@ -1,0 +1,3 @@
+From a scratch copy with the portable generator installed at scripts/:
+CODEX_DERIVATION_OUTPUT_ROOT="$scratch/expected" python3 "$scratch/project/scripts/generate_codex_derivatives.py"
+Python exit status: 2

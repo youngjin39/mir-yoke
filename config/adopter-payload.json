@@ -3280,6 +3280,36 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/documents.rs",
+      "sha256": "6fb606777bae454c79ef3ff33a5d2f133afe4d9e516eb9df89ee9730ecd64ce3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/hooks.rs",
+      "sha256": "b08a7b959d8273fb07439e8834aceae0b190fbbb3ea9bfe703237c7744573a7a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/mod.rs",
+      "sha256": "a292c247bc51c4b5e1073ebc324cef57cc1e8b37c6dbc8d437ab3e7469d852c2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/paths.rs",
+      "sha256": "83d268ae1f7fd3b544aaa50299ff41f2a9550858e39eba8121a68bcd5be3802a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/staging.rs",
+      "sha256": "d3be03e82f478fbe8b75adf12d3eeb79e1b3e432cb10b0614a88c0007522d26b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
       "sha256": "76036c5d12ad6b470ac4a1c3954331997b2d402059d16820e42b22cf89ef345e"
     },
@@ -3311,7 +3341,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "1e0a29a068ff882d412490b0ae4afe7a43361365b30354c5a85d701b23e210dd"
+      "sha256": "7ba3482b50ffb1fa0ce914a959a33f94d622759d8182cfcc70a388d6cb4a0103"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3329,7 +3359,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir.rs",
-      "sha256": "15eb22ab82cd569ce47ff418caf41925539aad5aa6e6bf856de8babd545ee7a6"
+      "sha256": "f7e1c0a7aa43b93ed549968ecb2a21e76feeed74507dae7c5eae7b660079693d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4402,6 +4432,1320 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/README",
+      "sha256": "489cfc5881475ba4078202be28674ed196f74e3842f8011fce727a27c022a56f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.claude/settings.json",
+      "sha256": "a84be3dc800b2388b7a4bda22c269ec499a112d82444d86838fc340491990104"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex-sync/manifest.json",
+      "sha256": "0bbee03a8b8802b2614bb74bd28e30189774b411acb3638e4bb1a94b5cdd5d15"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex/agents/a-sample.toml",
+      "sha256": "1d76c1db8b3015c540aa7d2ec975364b50ba20efb1423fd9ccdae2c1518aa42b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex/agents/z-sample.toml",
+      "sha256": "504965062c36af388ada44ef2842e351b8b4b29dc8f3c10087d6503a67377e79"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/.codex/hooks.json",
+      "sha256": "3d9c41e8669ae0ce943f98d5221085b857bad31a0de3e6b74de6b184996e80af"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/expected/AGENTS.md",
+      "sha256": "f7f3cc4ca872dec57e85c3d8b133610753b3160b22df91d5c3a8b6653a88f9c7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/.claude/agents/ignored.md",
+      "sha256": "c8571e5b69b1425d1b4a01ca9622768053140bf6b83da34df412bcfe1b6ea5c0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/.mir/repo-profile.toml",
+      "sha256": "050e501c025e1a694a3e5a3085de187f3f0f1e7f974ecffeccfe6b79b2e9c716"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/config/project-hooks.json",
+      "sha256": "90363d5b5521c3ad10d1921550c7fe0a511b83c26fd43ada44428f47a678ce56"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/config/repo-agent-management.json",
+      "sha256": "58bb82cbab8e7c7692c5a2202f2bd99c03288e9410e328d22615946cfcb893a7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/custom/a.md",
+      "sha256": "62c131211e7644d2fd234beed0038b326fa1a71f1133750f2e8528ed9cc6aac7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/custom/z.md",
+      "sha256": "f93427933c23b7e1eacfdf6eb6060e49171a9474f15956dfe32d63932ff595cb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/adopter/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/native-stderr.txt",
+      "sha256": "7a45e29e727b2ebad0d16dc8b8ce25cb3acc6ccfa0f80b119395a75bcd3badf2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/project/.mir/repo-profile.toml",
+      "sha256": "4d7ffaf7de966cacceb195cee1a392ce29b7254fff59bcbcf7629be9c5af5265"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/project/config/repo-agent-management.json",
+      "sha256": "e44943b8746a2f574b99f59d677808be16d873ebdf28860b416ad4e1d273d6e6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-catalog-item/stderr.txt",
+      "sha256": "33239507475359ab6ef3b4b21215b0c7a8a453548cb8a495f1249f2f87a6af3f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/native-stderr.txt",
+      "sha256": "74535b213274d626ca49bf47d5db1bc3c6bfb423ec25b1b47df3396866d0bdd5"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/project/config/project-hooks.json",
+      "sha256": "a710838081219569672b465efdd9f0a3d47f848a2018c60faa4b07fb7f1427f9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-definition/stdout.txt",
+      "sha256": "b67f0006e38e4114f10b6595c9c08c31dc585e4d63ce648204c87498eb28560b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/native-stderr.txt",
+      "sha256": "cd95ff1f943c254fa2f8e4c0352cac839d303367ba3ee07370f35cdf0e680c9e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/project/config/project-hooks.json",
+      "sha256": "1ef6a277b50c923a424f390bc72761e32683ae50fff343f31dc573f7bcc8aabe"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-group/stdout.txt",
+      "sha256": "a7c5d981e919b1e5af73505cc48d4e387ff242323b2cf4900588958417f46e00"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/native-stderr.txt",
+      "sha256": "247bdc1d33fd83b79b0d511e08a5c5619f2a48b9452d9a61daf069f6478482a6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/project/config/project-hooks.json",
+      "sha256": "a6fb08fda1acb957b6116bd37811a1fe41a01611c0631edbf786d6889a27a55c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-json/stdout.txt",
+      "sha256": "a52686fabaf1ca8b13c00730c9bd41d3055b11e8dc35e533234cfb2840f008bb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/native-stderr.txt",
+      "sha256": "c99d5f6f078b8e63d193ebcd6c4947943d117418bce3ecf0627a0d3ba407eeb7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/project/config/project-hooks.json",
+      "sha256": "e810e2cf13b55ba594e25d2b034046cc540730af4a0a828ca9df75bf289fdc73"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/stderr.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-hook-registration/stdout.txt",
+      "sha256": "f507f0bfa6a863dd3b25468af7a9443e1bae7bcbb02e8bd4ec279622aec11c5e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-mcp-json/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-mcp-json/native-stderr.txt",
+      "sha256": "a9530a937be30ad089e612420bcaf354c0ae32bfd0679f9949d6292188a6d86d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-mcp-json/project/.mcp.json",
+      "sha256": "a6fb08fda1acb957b6116bd37811a1fe41a01611c0631edbf786d6889a27a55c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-mcp-json/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/bad-mcp-json/stderr.txt",
+      "sha256": "da44c41c210dbcbf43029662f1dd6aff4f928f5c36eff4b9ee38485e7357c394"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/README",
+      "sha256": "489cfc5881475ba4078202be28674ed196f74e3842f8011fce727a27c022a56f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/expected/.codex-sync/manifest.json",
+      "sha256": "8bb088fe36ec0a3a8ccb3c1bf24249860c17a2b04c12523dc71d6e9a61282e4a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/expected/.codex/agents/fallback.toml",
+      "sha256": "2ea8d3c3db150587cbfd9e668a680c53c4cf6f1fcbbb6e481ea5437ab75dd378"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/expected/AGENTS.md",
+      "sha256": "f7f3cc4ca872dec57e85c3d8b133610753b3160b22df91d5c3a8b6653a88f9c7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/project/.claude/agents/fallback.md",
+      "sha256": "8ec37b4900b8bedbe9621a2b02dfd6ddfb4964e8693decee148c23fb6e6efd1c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/project/.mir/repo-profile.toml",
+      "sha256": "4d7ffaf7de966cacceb195cee1a392ce29b7254fff59bcbcf7629be9c5af5265"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/catalog-fallback/project/config/repo-agent-management.json",
+      "sha256": "a6fb08fda1acb957b6116bd37811a1fe41a01611c0631edbf786d6889a27a55c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/README",
+      "sha256": "dd7b6cec8e9a237d1ca180ba6a4b4cac07f89ec186d41f05786e9597dd8bee2b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/expected/.codex-sync/manifest.json",
+      "sha256": "7ae225f786c8f2745c64db78120adb0576023619546ec3b746a411255036d866"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/expected/AGENTS.md",
+      "sha256": "016613b522ec2b45ca9ca2b0710bb74b4ea968caa9f4b19958c20c90469ec69c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/expected/src/CLAUDE.md/AGENTS.md",
+      "sha256": "94e620e7808a29c7faeed0169a7ed21d2ca764bd8efb4e00bd6e1920365c6ad0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/contract-directory/project/src/CLAUDE.md/CLAUDE.md",
+      "sha256": "c5f440a172b4aedad327ab1c509d255f6a5e1c14a55f50e0b996303db5b08ac9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/native-stderr.txt",
+      "sha256": "01590122621b1d823368b6232037c0bc1bb865fc0b419c4063a1147667c10365"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/project/.mir/repo-profile.toml",
+      "sha256": "4d7ffaf7de966cacceb195cee1a392ce29b7254fff59bcbcf7629be9c5af5265"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/project/barrier",
+      "sha256": "d8011667452a1cd5b62ec7209fb75e300ecdaa6753f3c64c0ff981ee30fa8687"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/project/config/repo-agent-management.json",
+      "sha256": "c9b8fc3e0b3b5a89d7e2864cf6b0c053086e01c23e4b5729637d4c0dcad1d6ee"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/project/example.md",
+      "sha256": "7e2dec13ccbc38b5aa3a3ed65440fbb6d1848a1505ed7e64ae95bef21c132d0b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/file-traversal/stderr.txt",
+      "sha256": "2081808d933989feea9c9b84fc59b51a046ab4e48b424cf472f975ae9a17efc2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/README",
+      "sha256": "7051a5f9619b6eff9d9d973c0043f4c5fcb47d7083a898048bca035ae7e5e4d0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/expected/.codex-sync/manifest.json",
+      "sha256": "7c3ed6a07de7c3a30c087eab5d25e994f5e56cdbf71dfa0213c7157e15c15f45"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/expected/.codex/config.toml",
+      "sha256": "3ef16796f3935f7fbf468fdae43be6d16d7fc6f44526f3d31d063e4466d4fe75"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/expected/AGENTS.md",
+      "sha256": "016613b522ec2b45ca9ca2b0710bb74b4ea968caa9f4b19958c20c90469ec69c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/native-stderr.txt",
+      "sha256": "da8c3f72ef5ecfe2e476e44632879abc27825f11edc2a703e82c9c4e28b0f89b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/project/.mcp.json",
+      "sha256": "2e20974fa0691e73f3d5e9946d3cde3e93aafa00f078c11c97582fc979a1bab0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/float-tie/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/README",
+      "sha256": "dd7b6cec8e9a237d1ca180ba6a4b4cac07f89ec186d41f05786e9597dd8bee2b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/.claude/settings.json",
+      "sha256": "78922a784ee78e9e50587e93628cd3b9d4dfbe49087adc4514e6781cea38cbb9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/.codex-sync/manifest.json",
+      "sha256": "6bdf680995e2568a8a2e9f929085fe8d1a3c34006b314d52a0f1ab4d94294d09"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/.codex/hooks.json",
+      "sha256": "5e899965765c43f8fc748172eedb0a6b8df8e429c0a06077f7bb5a4e7de8e02e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/expected/AGENTS.md",
+      "sha256": "5b01538c5e91ac7e313431ea5f9d03389fae601c548b06ee4d118bba2e40bccc"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/project/CLAUDE.md",
+      "sha256": "2f337ecfd6e1db21f3494d58e2db58ec8a25ba0c932c48d3deca5a765b18e6a0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/project/config/project-hooks.json",
+      "sha256": "a63a13d14709b4425d31c13ee7170f9b12ad0d6420c17c30fa5059b9cab99aa6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-mcp-args/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-mcp-args/native-stderr.txt",
+      "sha256": "5cbacf5fbe8b6584f0d8bf940cca6494cfe98ce935e67fc98910da6b77fce459"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-mcp-args/project/.mcp.json",
+      "sha256": "95f03706e9b03fe9256aed9ddcfeecb6b4542c5fcec79606207c5a9de24a353a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-mcp-args/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-mcp-args/stderr.txt",
+      "sha256": "2ceef8aa8788b07adfe9ff1106cff7eeb45deba0ff1721200b84f576c2bd1d6a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-name/README",
+      "sha256": "a0eaacf3e0f94cb455e46bb610a07da3c5a266e26de26c489722ab6a38b1f0ab"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-name/native-stderr.txt",
+      "sha256": "bc08e2c4cec9ddd760893bcfbb0aa2c2905ff2cfd3a4868c8c5aecbda2c48816"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-name/project/.claude/agents/example.md",
+      "sha256": "049e9f11328dbb789100aea02791638e089207545ce3336907c4610ec222666c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-name/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-name/stderr.txt",
+      "sha256": "bc08e2c4cec9ddd760893bcfbb0aa2c2905ff2cfd3a4868c8c5aecbda2c48816"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-platform-shell/README",
+      "sha256": "2d6545612f2518d77f0c82edc7d9a0e074b7a968d23fc3c22322b0f8084f3a44"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-platform-shell/native-stderr.txt",
+      "sha256": "90370e39db639b845622e8a53827afeb94a7f87dd5d972c1928cf966315f3b71"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-platform-shell/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-platform-shell/stderr.txt",
+      "sha256": "f3601afc35cdd83a8c29829a9c6a1cfda9057b459e6cc0113372e8ab34b73c5f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-tools/README",
+      "sha256": "a0eaacf3e0f94cb455e46bb610a07da3c5a266e26de26c489722ab6a38b1f0ab"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-tools/native-stderr.txt",
+      "sha256": "4881c6936dc3ace6358f17ba8d94a4c71c0ce3385178bcec02a1359c4c17b9c3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-tools/project/.claude/agents/example.md",
+      "sha256": "963b0904974dd7ea730f802a687a4e4ad6d946de2865026f8d96b3b929baa6d0"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-tools/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/invalid-tools/stderr.txt",
+      "sha256": "4881c6936dc3ace6358f17ba8d94a4c71c0ce3385178bcec02a1359c4c17b9c3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/native-stderr.txt",
+      "sha256": "dc854df6678d9d331758778706b7969f77877201f4f31f5c606ffa140330a506"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/project/.mir/repo-profile.toml",
+      "sha256": "4d7ffaf7de966cacceb195cee1a392ce29b7254fff59bcbcf7629be9c5af5265"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/project/config/repo-agent-management.json",
+      "sha256": "47f04e4e4b5ea67f2173472b274755ead6e4c62c04873059c38d9d9e2fb8d0a4"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-agent/stderr.txt",
+      "sha256": "ca20a563f0f735e072e30a01458004b1806f1c96e6238d221a4bd6a1eebcb120"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-command/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-command/native-stderr.txt",
+      "sha256": "2a2002e7473231da3af656955e34f87993a09035288574eb350fdf44483be85a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-command/project/.mcp.json",
+      "sha256": "db2bb82fbd212e1c61edf3e5c9f14066e7a7d9036e4e1db3c3338b20583d5708"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-command/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-command/stderr.txt",
+      "sha256": "0b95dc03dd3b2d48e9dae84b67ab6a8bfaf971e91e274a7cd2ad88e0f8670aaf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-servers/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-servers/native-stderr.txt",
+      "sha256": "f1f346e7d61987c85aa2354512e896dacf4ef0b161c7802ffdb1c382ef1437b7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-servers/project/.mcp.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-servers/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-mcp-servers/stderr.txt",
+      "sha256": "6767ec80cd146b79755e50f65cde7a846f5fa5c0fb27a8b5cad7c41b3c14ce6a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-root/README",
+      "sha256": "9ded617553bafe5f1229c3f834c9ed2ca8ab7ab2f597e803e2e947dfc05ce5eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-root/native-stderr.txt",
+      "sha256": "ba512687a2fd70fa6a3cc8c3a46e98d92138e7d06d595c0cbcb525def74f33e2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-root/project/README.md",
+      "sha256": "1d5868b40eba478547da104f9632df969550fb123bc44eadcfb24ed119b1dbd5"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/missing-root/stderr.txt",
+      "sha256": "ba512687a2fd70fa6a3cc8c3a46e98d92138e7d06d595c0cbcb525def74f33e2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/README",
+      "sha256": "ec0f259e7342cb307d0f41a3c00a1a71ef25b9460875b794ae8e2bc80d4424de"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex-sync/manifest.json",
+      "sha256": "0b855fd54ed0c8ba50cd89acc8307b7f6ab4a178cf7ffea83ab80b3a1561d3b9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/agents/quality-agent.toml",
+      "sha256": "172802cffe81e7377dee0c4c468aa95467b7ae0e4153d7c67b76377e2cad6971"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/agents/reviewer.toml",
+      "sha256": "72c359446e16366801ff2ba099b356a60ba58c97590df145119a2c871bba973e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/config.toml",
+      "sha256": "1988db12ce9165a3dc89106422336c8ae5f10478e22712a4efbd32b912d87764"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/hooks/lib/README.md",
+      "sha256": "c694ea999756e5dd673bf7459799af255843428afe6b38ffaf848dab6c821368"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/hooks/lib/bin/example",
+      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/hooks/lib/relative-link",
+      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/AGENTS.md",
+      "sha256": "3f52f1c1f055e93bd99cc4ad41ea0a7e0b0c409f3307d034394fe5ec05173559"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/scripts/deep/AGENTS.md",
+      "sha256": "1b5d3ef13c5c3499b7f8474509b97c49f91456598d3a54e823f46bc7d9e9c2d9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/src/AGENTS.md",
+      "sha256": "e9f2f5121b0774b2054596268092f57b4a0533b19cc6d48aab9e005b8217be96"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/starter/AGENTS.md",
+      "sha256": "53b080d8814750eb31beb04de66f1d7dd4c5dbcc1a8f66b2271eebeb672e0761"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/tests/AGENTS.md",
+      "sha256": "97e08351a0aedc304ee6e87fc4075af23ffc4884c5881472ef814d10da05e56e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/tools/sub/AGENTS.md",
+      "sha256": "2ba6c5fa0f0d5936fb0ce0972ecc05c96d6810545d1c648fe8849bb962aecbe6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/agents/README.md",
+      "sha256": "2b410131e054f3fca20c05f8a62eb691c261abd31156d81822e997b1c3a34c98"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/agents/quality-agent.md",
+      "sha256": "b985c707ac3c07cbc009968e7a1b417e37766c704588ef0f7b46852aa6860c9d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/agents/reviewer.md",
+      "sha256": "9cbe137fe37f2ef1eec8d49c6025c023994e6350c1c063606e719cd47e355af8"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/hooks/lib/README.md",
+      "sha256": "c694ea999756e5dd673bf7459799af255843428afe6b38ffaf848dab6c821368"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/hooks/lib/bin/example",
+      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/hooks/lib/relative-link",
+      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.mcp.json",
+      "sha256": "5f895b15cb679baeb5e0b0a3184a383f687286472d1b4ff7238e96f5dfa0a5fa"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/CLAUDE.md",
+      "sha256": "2dafb02f2c25d6f194617018e6986df75a26de566b0dee794c6c7529ce505f94"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/scripts/deep/CLAUDE.md",
+      "sha256": "4f675380999b9470f86a381a73b9ab7eebb85216283b46ef2a1f26bf90d45977"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/src/CLAUDE.md",
+      "sha256": "4f675380999b9470f86a381a73b9ab7eebb85216283b46ef2a1f26bf90d45977"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/starter/CLAUDE.md",
+      "sha256": "4f675380999b9470f86a381a73b9ab7eebb85216283b46ef2a1f26bf90d45977"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/tests/CLAUDE.md",
+      "sha256": "4f675380999b9470f86a381a73b9ab7eebb85216283b46ef2a1f26bf90d45977"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/tools/sub/CLAUDE.md",
+      "sha256": "4f675380999b9470f86a381a73b9ab7eebb85216283b46ef2a1f26bf90d45977"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/README",
+      "sha256": "dd7b6cec8e9a237d1ca180ba6a4b4cac07f89ec186d41f05786e9597dd8bee2b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/expected/.codex-sync/manifest.json",
+      "sha256": "b856982f96defb0904ea11ab116cccfd534dc15844aaed1c4dd89ff1ffc55df7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/expected/AGENTS.md",
+      "sha256": "f7f3cc4ca872dec57e85c3d8b133610753b3160b22df91d5c3a8b6653a88f9c7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/project/.agents/skills/example/SKILL.md",
+      "sha256": "98e77acb981d893d254fba9f5ef8437673e4787d0b527ec3b3b60afd8c042abe"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/project/.codex-sync/staging/.agents/skills/obsolete",
+      "sha256": "98e77acb981d893d254fba9f5ef8437673e4787d0b527ec3b3b60afd8c042abe"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/obsolete-mirrors/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-name-lf/README",
+      "sha256": "a0eaacf3e0f94cb455e46bb610a07da3c5a266e26de26c489722ab6a38b1f0ab"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-name-lf/native-stderr.txt",
+      "sha256": "bc08e2c4cec9ddd760893bcfbb0aa2c2905ff2cfd3a4868c8c5aecbda2c48816"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-name-lf/project/.claude/agents/example.md",
+      "sha256": "c3edb6ec5dd066363a6d3e384c9917d93c38b226f826fda91c138e495c420465"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-name-lf/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-name-lf/stderr.txt",
+      "sha256": "bc08e2c4cec9ddd760893bcfbb0aa2c2905ff2cfd3a4868c8c5aecbda2c48816"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-tools-lf/README",
+      "sha256": "a0eaacf3e0f94cb455e46bb610a07da3c5a266e26de26c489722ab6a38b1f0ab"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-tools-lf/native-stderr.txt",
+      "sha256": "4881c6936dc3ace6358f17ba8d94a4c71c0ce3385178bcec02a1359c4c17b9c3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-tools-lf/project/.claude/agents/example.md",
+      "sha256": "51b4e042f771e4f5211d264e6790862b5b2d1f722ed96ad2af1748de4ff12b9e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-tools-lf/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/quoted-tools-lf/stderr.txt",
+      "sha256": "4881c6936dc3ace6358f17ba8d94a4c71c0ce3385178bcec02a1359c4c17b9c3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/README",
+      "sha256": "345137454749e7a9e4bd693ef095037145818889c8026ecc82b5bae9e38ae7b1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/native-stderr.txt",
+      "sha256": "8ff14e0457d7686572c09ece0d964bde2ff5d7eaea0ec377de0c5c1ad3f7d8f3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/project/CLAUDE.md",
+      "sha256": "56be032eaeb7ad9c80899bc74f67d2366e6e60475b89c80cb797296418f27acf"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/project/config/project-hooks.json",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "cc8b55a5b6b35c35e8582c9fe6258938628c6723426f28c13580dfa388443c44"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/renderer-failure/stderr.txt",
+      "sha256": "cc45c10d372eea7d931c1cd8a3d0c515e26d760664b019fd3fbe63596a3f25ac"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/README",
+      "sha256": "dd7b6cec8e9a237d1ca180ba6a4b4cac07f89ec186d41f05786e9597dd8bee2b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/expected/.codex-sync/manifest.json",
+      "sha256": "b856982f96defb0904ea11ab116cccfd534dc15844aaed1c4dd89ff1ffc55df7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/expected/AGENTS.md",
+      "sha256": "f7f3cc4ca872dec57e85c3d8b133610753b3160b22df91d5c3a8b6653a88f9c7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/root/project/CLAUDE.md",
+      "sha256": "33b37f5681c33dee435b4aeaa5ca59801ff244f344183a881b488096fdfd234b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/README",
+      "sha256": "ffb8c19c1ed81a8797f8a843ebd8df214c62c4dbb28eb9d21aa1f5fcd2f5e6e8"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/.claude/settings.json",
+      "sha256": "df1eb8678e1dbf7128247d3ae61cc114944e92a8ee3b500d02a72e533005e9fd"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/.codex-sync/manifest.json",
+      "sha256": "288e6faefb17b33fb0ef7ed715bfaea8a78e402ddaf56d4afb71b85576ad823f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/.codex/config.toml",
+      "sha256": "e3ef16e2233cdee616d98a7b1dc763b64bacb2194626be78ce0482a5324f0e45"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/.codex/hooks.json",
+      "sha256": "2740eb0e59c9c6833e7da04a6530596d1bb542528c3b962773cd770ea43adb95"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/expected/AGENTS.md",
+      "sha256": "016613b522ec2b45ca9ca2b0710bb74b4ea968caa9f4b19958c20c90469ec69c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/project/.mcp.json",
+      "sha256": "79ea7851603a9003feb364ba8c343bdf21da0f893d8eae6d2e9039c28299b826"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/project/config/project-hooks.json",
+      "sha256": "a654ef96c16e0230f1a972c56226b37391069f497e095e7a5f9996dcfdae8b08"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/scalar-values/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/README",
+      "sha256": "dae41a59107a8b9912750f7acb67faa0e0f64c382d82f76c4df273814972a8eb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/expected/.codex-sync/manifest.json",
+      "sha256": "a114621459795093f98506d2440a49675f0a8741f880b3ce47363a3da78d4b23"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/expected/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/expected/.codex/agents/example.toml",
+      "sha256": "94604e2fc9826df99739d909ed8c8e5a3a25dc7e6f53e411d7f03b606b781afc"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/expected/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/expected/AGENTS.md",
+      "sha256": "016613b522ec2b45ca9ca2b0710bb74b4ea968caa9f4b19958c20c90469ec69c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/native-stderr.txt",
+      "sha256": "133a9d8591f34ec04a041f14733ce05011945a3705bb70fab93b89ee714bcbfd"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/project/.claude/agents/example.md",
+      "sha256": "7e2dec13ccbc38b5aa3a3ed65440fbb6d1848a1505ed7e64ae95bef21c132d0b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/project/.mir/repo-profile.toml",
+      "sha256": "4d7ffaf7de966cacceb195cee1a392ce29b7254fff59bcbcf7629be9c5af5265"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/project/CLAUDE.md",
+      "sha256": "e88e771c3366113666edf2dc027f63fc3c6e8bcc54ff822f38f79e33c37b3956"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/surrogate-catalog/project/config/repo-agent-management.json",
+      "sha256": "ec34d33b7b87a1a6de2c103e8fd52d417952a173bd83b573c0e5ca8f056bae81"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/e10_constructor.json",
       "sha256": "0124d929f912c8efc1e2a037909f4485996e3ae5456cc2a617e2ff826a0e70ba"
     },
@@ -5333,7 +6677,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "5be4979dccfc5697f68c5077b4e5924a03a0dfc9f26b2d3ab23eaf849e2007aa"
+      "sha256": "f3483767491b11cef154b9a57ae070aec7e3ff4f511c9ae70e752b2fcf7e58fc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -6192,6 +7536,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/yfix9.json",
       "sha256": "7edc2c9a9b8ffe79aecf76e9d1a9813248295063dfe61dd3a95fe51306c641f6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/generate_derivatives.rs",
+      "sha256": "9eef06c69bc00715fe47a655490aa72a9c533fdaca812bf96f9490c9cae314c8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7919,7 +9269,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/verify_context_paths.py",
-      "sha256": "be61328718f5e67c48f470250b229aaaeb66505119efc985bbfd38a31ca77e46"
+      "sha256": "f8b28945e2a4c6eb56fedb50576e04240ba0007e756766d9077533c9de9f7405"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9750,6 +11100,12 @@
       "disposition": "remove",
       "path": "tests/test_existing_repository_adoption.py",
       "sha256": "566eac63193ecc81f5c0958017b3067f69255cc9699789d4b954ee0f91d545ed"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_generate_derivatives_native_parity.py",
+      "sha256": "e377de278b61e477b7107dd145c99e68797d306062592b94f862f2af670d7c60"
     },
     {
       "classification": "template-maintainer-tool",

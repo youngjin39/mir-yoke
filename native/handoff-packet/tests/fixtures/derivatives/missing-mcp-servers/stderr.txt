@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "<project>/scripts/generate_codex_derivatives.py", line 464, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/scripts/generate_codex_derivatives.py", line 378, in main
+    write_config(output)
+  File "<project>/scripts/generate_codex_derivatives.py", line 239, in write_config
+    servers = json.loads(Path(".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+KeyError: 'mcpServers'

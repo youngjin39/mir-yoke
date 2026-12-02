@@ -1,0 +1,43 @@
+# GENERATED FILE: edit scripts/generate_codex_derivatives.sh or .mcp.json and rerun the generator
+
+web_search = "cached"
+personality = "pragmatic"
+project_doc_max_bytes = 32768
+
+[features]
+hooks = true
+shell_snapshot = true
+personality = true
+
+
+[mcp_servers."integer"]
+command = "42"
+args = []
+
+[mcp_servers."float"]
+command = "1.25"
+args = []
+
+[mcp_servers."exponent"]
+command = "1e-07"
+args = []
+
+[mcp_servers."negative-zero"]
+command = "-0.0"
+args = []
+
+[mcp_servers."integer-negative-zero"]
+command = "0"
+args = []
+
+[mcp_servers."large-integer"]
+command = "123456789012345678901234567890"
+args = []
+
+[mcp_servers."container"]
+command = "{'nested': [True, None, '@U+00E9@', 'line\nquote\'"slash\\', {'@U+1F600@': -2.5e+30}]}"
+args = []
+
+[mcp_servers."unicode-@U+00E9@"]
+command = "path-@U+1F600@"
+args = ["quote"", "back\slash", "@U+00E9@"]

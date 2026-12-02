@@ -81,7 +81,7 @@ def default_targets() -> list[TargetSpec]:
             targets.append(TargetSpec(path=path))
     for path in sorted(ROOT.rglob("CLAUDE.md")):
         rel = path.relative_to(ROOT)
-        if rel.as_posix() == "CLAUDE.md":
+        if rel.as_posix() == "CLAUDE.md" or not path.is_file():
             continue
         if any(part in SKIP_PARTS for part in rel.parts):
             continue

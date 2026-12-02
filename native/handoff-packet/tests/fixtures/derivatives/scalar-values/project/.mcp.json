@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "integer": {"command": 42, "args": []},
+    "float": {"command": 1.25},
+    "exponent": {"command": 1e-07},
+    "negative-zero": {"command": -0.0},
+    "integer-negative-zero": {"command": -0},
+    "large-integer": {"command": 123456789012345678901234567890},
+    "container": {"command": {"nested": [true, null, "\u00e9", "line\nquote'\"slash\\", {"\ud83d\ude00": -2.5e+30}]}},
+    "unicode-\u00e9": {"command": "path-\ud83d\ude00", "args": ["quote\"", "back\\slash", "\u00e9"]}
+  }
+}
