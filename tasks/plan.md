@@ -34,7 +34,7 @@ The declaration selects by job: `{"schema_version": 4, "delivery": "plugin", "jo
 "except": []}`; `mir-init` writes exactly these bytes and refuses any other declaration,
 a valid one with a job excepted included. `mir-init` is in the native release inventory as a
 binary of `mir-lifecycle-hooks`. The macOS pins of the nine binaries and of the console are bound
-to prerelease `native-aa1c982bc9b9`; the other targets keep the pins of v0.14.5 and have no
+to prerelease `native-aac1b16085a7`; the other targets keep the pins of v0.14.5 and have no
 `mir-init` pin.
 The recorded boundaries that this touches are listed in proposed ADR-92 and wait
 for the owner. A changed file under `templates/common-harness/` needs its new digest
