@@ -1339,6 +1339,10 @@ fn adoption_refuses_to_edit_generated_documents() {
             "//",
             "GENERATED FILE: edit harness/project-hooks.json and run the declared hook_render command.",
         ),
+        (
+            "description",
+            "GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh",
+        ),
     ] {
         let (tree, target) = unadopted();
         let path = ADOPTION_SETTINGS[1];
@@ -1364,6 +1368,58 @@ fn adoption_refuses_to_edit_generated_documents() {
         expected.push(("delete", ".claude/hooks/mir-stop.sh"));
         opt_in_operations(&target, &expected);
     }
+}
+
+#[test]
+fn adoption_manual_generated_route_never_writes_the_generated_document() {
+    // The state after the operator removed the job from the source and ran the project's generator,
+    // and the state in which the unmarked source still registers it: only the source may be edited.
+    for source_copies in [&[][..], &["mir-stop.sh"][..]] {
+        let (tree, target) = unadopted();
+        let generated_path = ADOPTION_SETTINGS[1];
+        write_shipped(&target, "mir-stop.sh");
+        let mut generated = adoption_settings(true, &[]);
+        generated["description"] =
+            "GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh"
+                .into();
+        let generated_bytes = generated.to_string();
+        write(&target, generated_path, &generated_bytes);
+        let source = adoption_settings(false, source_copies).to_string();
+        write(&target, ADOPTION_SETTINGS[0], &source);
+
+        let plan = run(&tree, &["plan", "target", "--json"]);
+        assert!(plan.status.success());
+        let plan: serde_json::Value = serde_json::from_slice(&plan.stdout).unwrap();
+        assert_eq!(plan["conversion"]["state"], "convertible");
+        assert!(apply(&tree).status.success());
+        assert_eq!(
+            fs::read(target.join(generated_path)).unwrap(),
+            generated_bytes.as_bytes()
+        );
+        let after = fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap();
+        assert_eq!(after == source, source_copies.is_empty());
+        assert!(!after.contains("mir-stop.sh"));
+        assert!(!target.join(".claude/hooks/mir-stop.sh").exists());
+        assert_eq!(plan_conversion(&target).unwrap().state, "converted");
+    }
+}
+
+#[test]
+fn adoption_refuses_a_registration_in_a_generated_source_document() {
+    let (tree, target) = unadopted();
+    let path = ADOPTION_SETTINGS[0];
+    write_shipped(&target, "mir-stop.sh");
+    let mut settings = adoption_settings(true, &["mir-stop.sh"]);
+    settings["description"] = "GENERATED FILE: edit third-source.json".into();
+    write(&target, path, settings.to_string());
+    assert_opt_in_refused(
+        &tree,
+        &target,
+        &[
+            ("registration-generated", path, None),
+            ("duplicate-delivery", path, Some("Stop")),
+        ],
+    );
 }
 
 #[test]

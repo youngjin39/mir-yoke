@@ -112,6 +112,10 @@ comparison and digest.
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
 | `registration-unreadable` | The indicated hook document is not a regular readable file, or cannot be validated for editing and names a script of a served job. A document that cannot be parsed and names no such script is left alone. |
 | `registration-generated` | Removing a registration would require editing a marked generator output. |
+
+For this refusal, remove the job's registration from the source named by the generated mark, run the
+project's generator, then run `mir-init plan` again. The tool never edits a generated document or
+runs a project's generator.
 | `linked` | The indicated component is the first link or wrong file type on an operation path. |
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |

@@ -82,6 +82,8 @@ def test_guide_names_conversion_states_and_refusals() -> None:
         "scan-limit",
     ):
         assert f"`{name}`" in guide, name
+    assert "remove the job's registration from the source named by the generated mark" in guide
+    assert "runs a project's generator" in guide
 
 
 def test_guide_describes_applying_the_conversion() -> None:
