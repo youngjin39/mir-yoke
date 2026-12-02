@@ -3292,20 +3292,32 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/in_place.rs",
+      "sha256": "d9d926a0e8749914d13e7c5d735707f7aa8523fd024c8580e06f777ef117c09f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/mod.rs",
-      "sha256": "a292c247bc51c4b5e1073ebc324cef57cc1e8b37c6dbc8d437ab3e7469d852c2"
+      "sha256": "8af3609d68d9028459ee718b58eb7d1e82b5e76e626e4cda4b7ddecf79f31733"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/paths.rs",
-      "sha256": "83d268ae1f7fd3b544aaa50299ff41f2a9550858e39eba8121a68bcd5be3802a"
+      "sha256": "fcd8a208e793e8cf42f35514eb297c10d1076d9c2ab291c921891d144fb48e7e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/generate_derivatives/publish.rs",
+      "sha256": "02253e274dc9f549faa4b919bd23ec62e50485def7eabd12e41b1a309c4dd38a"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/staging.rs",
-      "sha256": "d3be03e82f478fbe8b75adf12d3eeb79e1b3e432cb10b0614a88c0007522d26b"
+      "sha256": "79f0efd941d634d18976a3494978d6159dd759b67b1199264a69a927a9cb4a7d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5027,6 +5039,360 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/derivatives/hook-v1/project/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/README",
+      "sha256": "d296d1dab4aceb8e6a270c39b34b24ceef5f021d7a9e58dd3e87537f1860e531"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/.claude/agents/sample.md",
+      "sha256": "2daa417785d4ba0f025c9a0217dbbf7c5c38724e7fb6315b4bb97ba87f65c137"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/.codex-sync/manifest.json",
+      "sha256": "afa0d7f2c144ff2a66a04b31d27f3c517b692b70b3176541381011a6b5e33fc5"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/.codex/agents/sample.toml",
+      "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/AGENTS.md",
+      "sha256": "d9dfc78e41b158752d7f44a5c25cbc080409a26f6b52c66023cceaeb32a22202"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/expected-in-place/CLAUDE.md",
+      "sha256": "d618e15cf0c320c4367390f11443d903af1dc0329025dc5c5ebb037176e6c51c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/project/.claude/agents/sample.md",
+      "sha256": "2daa417785d4ba0f025c9a0217dbbf7c5c38724e7fb6315b4bb97ba87f65c137"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-fresh/project/CLAUDE.md",
+      "sha256": "d618e15cf0c320c4367390f11443d903af1dc0329025dc5c5ebb037176e6c51c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/README",
+      "sha256": "8517c818b4df092689bd233a49534ae02f1cfe369bcb31b3e64492cf67d2b4d6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.agents/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.claude/agents/sample.md",
+      "sha256": "2daa417785d4ba0f025c9a0217dbbf7c5c38724e7fb6315b4bb97ba87f65c137"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.claude/hooks/lib/current.sh",
+      "sha256": "a65d6196da7ce626eed49428435aefd294547385926e622fe4fb761e5d7ccc66"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.claude/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.claude/settings.json",
+      "sha256": "78922a784ee78e9e50587e93628cd3b9d4dfbe49087adc4514e6781cea38cbb9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex-sync/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex-sync/manifest.json",
+      "sha256": "086b3429bf92b19d8c903270e66b1a0ebaaa36f96e10f216b5c45d7bb757b3be"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex-sync/staging/.agents/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex-sync/staging/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/README.md",
+      "sha256": "df7750e144f25fdfc088eb54bd00f0b7055a80c247017aa74ca7ceca975856ef"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/agents/sample.toml",
+      "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/config.toml",
+      "sha256": "6c387d71b68ffb31092edfc97b3f05a5c8ed82686d6d0c8da67c91dea49ef049"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/hooks.json",
+      "sha256": "5e899965765c43f8fc748172eedb0a6b8df8e429c0a06077f7bb5a4e7de8e02e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/hooks/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/hooks/lib/current.sh",
+      "sha256": "a65d6196da7ce626eed49428435aefd294547385926e622fe4fb761e5d7ccc66"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/.codex/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/AGENTS.md",
+      "sha256": "24714d34eb27937444385ad864d9d7a8722ae69eaf8cdf57e441482e8f3ae652"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/CLAUDE.md",
+      "sha256": "5e904b140bac1af70c8c4472604a841df9ede27053c3fdb21bf7892f7a8c14b1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/config/project-hooks.json",
+      "sha256": "a63a13d14709b4425d31c13ee7170f9b12ad0d6420c17c30fa5059b9cab99aa6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/src/AGENTS.md",
+      "sha256": "88c52b72e08ed86076b38a180725b7ae41fc3266e23b403ff2c1814f8cd90cbc"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/src/CLAUDE.md",
+      "sha256": "6b7ba64c0fcb59cf5a5899e030e78e1b49e56ec1fad81efce7dbbbe260d56a52"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/src/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/expected-in-place/templates/common-harness/scripts/render-hook-configs.py",
+      "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.agents/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.agents/skills/old.md",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.claude/agents/sample.md",
+      "sha256": "2daa417785d4ba0f025c9a0217dbbf7c5c38724e7fb6315b4bb97ba87f65c137"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.claude/hooks/lib/current.sh",
+      "sha256": "a65d6196da7ce626eed49428435aefd294547385926e622fe4fb761e5d7ccc66"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.claude/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.claude/settings.json",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex-sync/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex-sync/manifest.json",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex-sync/staging/.agents/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex-sync/staging/.agents/skills/old.md",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex-sync/staging/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/README.md",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/agents/obsolete.toml",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/config.toml",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/hooks.json",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/hooks/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/hooks/lib/obsolete.sh",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/.codex/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/AGENTS.md",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/CLAUDE.md",
+      "sha256": "5e904b140bac1af70c8c4472604a841df9ede27053c3fdb21bf7892f7a8c14b1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/config/project-hooks.json",
+      "sha256": "a63a13d14709b4425d31c13ee7170f9b12ad0d6420c17c30fa5059b9cab99aa6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/src/AGENTS.md",
+      "sha256": "982c195f38f7c09b72e088644e7472e5b94d95220b916950d133b5777c7f5e49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/src/CLAUDE.md",
+      "sha256": "6b7ba64c0fcb59cf5a5899e030e78e1b49e56ec1fad81efce7dbbbe260d56a52"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/src/keep.txt",
+      "sha256": "821445309ec6003b1e174cecfac4fa9c68d074e6ef0cdb90a1e10b8dfdbb6feb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/in-place-stale/project/templates/common-harness/scripts/render-hook-configs.py",
       "sha256": "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905"
     },
     {
@@ -7541,7 +7907,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives.rs",
-      "sha256": "9eef06c69bc00715fe47a655490aa72a9c533fdaca812bf96f9490c9cae314c8"
+      "sha256": "e36967476315262cb97a82ed1b91d2dee7ad4dde73c8ffe7a5d53cca9e2ef91c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/generate_derivatives_in_place.rs",
+      "sha256": "796594e2ed2645691fe580c4aca769a15ced9e344388da56afcc0e612a43ceaf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11105,7 +11477,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_generate_derivatives_native_parity.py",
-      "sha256": "e377de278b61e477b7107dd145c99e68797d306062592b94f862f2af670d7c60"
+      "sha256": "75e304221faf5b78bb95c76e2bc7cd4c95b6797e78cbb0c4c046fe8b2412803b"
     },
     {
       "classification": "template-maintainer-tool",

@@ -1,7 +1,11 @@
-//! Output-root port of the portable Codex derivative generator.
+//! Native port of the portable Codex derivative generator.
 mod documents;
 mod hooks;
+#[cfg(unix)]
+mod in_place;
 mod paths;
+#[cfg(unix)]
+mod publish;
 mod staging;
 
 use crate::python_json::{self, Value};
@@ -15,23 +19,39 @@ const PROFILE: &str = ".mir/repo-profile.toml";
 const CATALOG: &str = "config/repo-agent-management.json";
 const MCP: &str = ".mcp.json";
 const LIBRARY: &str = ".claude/hooks/lib";
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> --output-root <dir> (stages beside the output root)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
 
-fn arguments(args: &[OsString]) -> Option<(&Path, &Path)> {
-    let [first, first_value, second, second_value] = args else {
-        return None;
-    };
-    for value in [first_value, second_value] {
-        if value.is_empty() || value.as_encoded_bytes().starts_with(b"--") {
-            return None;
+enum Mode<'a> {
+    Output(&'a Path),
+    InPlace,
+    Check,
+}
+
+fn argument_path(value: &OsString) -> Option<&Path> {
+    (!value.is_empty() && !value.as_encoded_bytes().starts_with(b"--")).then(|| Path::new(value))
+}
+
+fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>)> {
+    match args {
+        [flag, root] if flag == "--project-root" => Some((argument_path(root)?, Mode::InPlace)),
+        [flag, root, check] if flag == "--project-root" && check == "--check" => {
+            Some((argument_path(root)?, Mode::Check))
         }
-    }
-    match (first.to_str()?, second.to_str()?) {
-        ("--project-root", "--output-root") => {
-            Some((Path::new(first_value), Path::new(second_value)))
+        [check, flag, root] if flag == "--project-root" && check == "--check" => {
+            Some((argument_path(root)?, Mode::Check))
         }
-        ("--output-root", "--project-root") => {
-            Some((Path::new(second_value), Path::new(first_value)))
+        [first, first_value, second, second_value] => {
+            let first_value = argument_path(first_value)?;
+            let second_value = argument_path(second_value)?;
+            match (first.to_str()?, second.to_str()?) {
+                ("--project-root", "--output-root") => {
+                    Some((first_value, Mode::Output(second_value)))
+                }
+                ("--output-root", "--project-root") => {
+                    Some((second_value, Mode::Output(first_value)))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -39,11 +59,21 @@ fn arguments(args: &[OsString]) -> Option<(&Path, &Path)> {
 
 /// Run the native family without compatibility console or project code.
 pub fn console(args: &[OsString]) -> (i32, String) {
-    let Some((project, output)) = arguments(args) else {
+    let Some((project, mode)) = arguments(args) else {
         return (2, USAGE.into());
     };
-    match generate(project, output) {
-        Ok(()) => (0, String::new()),
+    let result = match mode {
+        Mode::Output(output) => generate(project, output).map(|()| 0),
+        #[cfg(unix)]
+        Mode::InPlace | Mode::Check => in_place::run(project, matches!(mode, Mode::Check)),
+        #[cfg(windows)]
+        Mode::InPlace | Mode::Check => Err(Failure {
+            code: 3,
+            message: "generate-derivatives: in-place mode is not available on Windows yet\n".into(),
+        }),
+    };
+    match result {
+        Ok(code) => (code, String::new()),
         Err(Failure { code, message }) => (code, message),
     }
 }
@@ -62,18 +92,18 @@ fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
     }
     let output = paths::absolute(output)?;
     let existing = paths::empty_output(&output)?;
-    let inputs = Inputs(&project);
+    render(&Inputs::new(&project))?.publish(&output, existing)
+}
+
+fn render(inputs: &Inputs<'_>) -> Result<Tree, Failure> {
     let mut tree = Tree::default();
 
     let root = Path::new("CLAUDE.md");
     if !inputs.is_file(root)? {
-        return Err(Failure {
-            code: 1,
-            message: "ERROR: CLAUDE.md not found in repository root.\n".into(),
-        });
+        return Err(missing_contract());
     }
-    let agents = agent_sources(&inputs)?;
-    let nested = nested_sources(&inputs)?;
+    let agents = agent_sources(inputs)?;
+    let nested = nested_sources(inputs)?;
     tree.directory(".codex/agents")?;
     tree.directory(".codex/hooks")?;
     tree.directory(".codex-sync")?;
@@ -111,13 +141,14 @@ fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
     }
     for path in agents {
         let source = paths::posix(&path)?;
-        if let Some((name, text)) = documents::agent(&source, &inputs.text(&path)?)? {
+        let raw = inputs.text(&path)?;
+        if let Some((name, text)) = documents::agent(&source, &raw)? {
             let target = format!(".codex/agents/{name}.toml");
             manifest.add(&source, &[&target], "content", "Generated custom agent");
             tree.text(target, text)?;
         }
     }
-    let (has_mcp, config) = mcp_config(&inputs)?;
+    let (has_mcp, config) = mcp_config(inputs)?;
     tree.text(".codex/config.toml", config)?;
     manifest.add(
         &format!("{GENERATOR}{}", if has_mcp { " + .mcp.json" } else { "" }),
@@ -125,7 +156,7 @@ fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
         "config",
         "Generated project-owned Codex options and optional MCP settings",
     );
-    if hooks::registrations(&inputs, &mut tree)? {
+    if hooks::registrations(inputs, &mut tree)? {
         manifest.add(
             "config/project-hooks.json",
             &[".claude/settings.json", ".codex/hooks.json"],
@@ -149,7 +180,14 @@ fn generate(project: &Path, output: &Path) -> Result<(), Failure> {
         );
     }
     tree.text(".codex-sync/manifest.json", manifest.render())?;
-    tree.publish(&output, existing)
+    Ok(tree)
+}
+
+fn missing_contract() -> Failure {
+    Failure {
+        code: 1,
+        message: "ERROR: CLAUDE.md not found in repository root.\n".into(),
+    }
 }
 
 fn catalog_sources(text: &str) -> Result<Option<Vec<PathBuf>>, Failure> {
@@ -387,5 +425,26 @@ impl Manifest {
             GENERATOR,
             self.0.join(",\n")
         )
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn in_place_modes_refuse_before_project_lookup() {
+        let scratch = tempfile::tempdir().unwrap();
+        let missing = scratch.path().join("missing");
+        let base = vec!["--project-root".into(), missing.into_os_string()];
+        for args in [base.clone(), [base, vec!["--check".into()]].concat()] {
+            assert_eq!(
+                console(&args),
+                (
+                    3,
+                    "generate-derivatives: in-place mode is not available on Windows yet\n".into()
+                ),
+            );
+        }
     }
 }

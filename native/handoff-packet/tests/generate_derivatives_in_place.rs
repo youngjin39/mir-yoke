@@ -1,0 +1,634 @@
+#![cfg(unix)]
+
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    fs,
+    os::unix::{
+        ffi::OsStringExt,
+        fs::{FileTypeExt, MetadataExt, PermissionsExt, symlink},
+    },
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
+const NEW_CASES: [&str; 2] = ["in-place-fresh", "in-place-stale"];
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
+const MIRRORS: [&str; 2] = [".agents/skills", ".codex-sync/staging/.agents/skills"];
+
+#[derive(Debug, PartialEq, Eq)]
+enum Entry {
+    Directory(u32),
+    File(u32, Vec<u8>),
+    Link(u32, PathBuf),
+    Fifo(u32),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Identity {
+    inode: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, (Entry, Identity)> {
+    let mut entries = BTreeMap::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        let metadata = fs::symlink_metadata(&path).unwrap();
+        let mode = metadata.mode() & 0o7777;
+        let entry = if metadata.is_symlink() {
+            Entry::Link(mode, fs::read_link(&path).unwrap())
+        } else if metadata.is_dir() {
+            pending.extend(
+                fs::read_dir(&path)
+                    .unwrap()
+                    .map(|child| child.unwrap().path()),
+            );
+            Entry::Directory(mode)
+        } else if metadata.file_type().is_fifo() {
+            Entry::Fifo(mode)
+        } else {
+            Entry::File(mode, fs::read(&path).unwrap())
+        };
+        let identity = Identity {
+            inode: metadata.ino(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        };
+        entries.insert(path.strip_prefix(root).unwrap().into(), (entry, identity));
+    }
+    entries
+}
+
+fn tree(root: &Path) -> BTreeMap<PathBuf, Entry> {
+    snapshot(root)
+        .into_iter()
+        .map(|(path, (entry, _))| (path, entry))
+        .collect()
+}
+
+fn assert_tree(actual: BTreeMap<PathBuf, Entry>, expected: BTreeMap<PathBuf, Entry>, name: &str) {
+    assert_eq!(
+        actual.keys().collect::<Vec<_>>(),
+        expected.keys().collect::<Vec<_>>(),
+        "{name}"
+    );
+    for (path, entry) in expected {
+        assert_eq!(actual[&path], entry, "{name}: {}", path.display());
+    }
+}
+
+fn scratch() -> tempfile::TempDir {
+    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+}
+
+fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
+    let project = scratch.join("project");
+    let input = Path::new(FIXTURES).join(name).join("project");
+    assert!(
+        Command::new("cp")
+            .args(["-pR"])
+            .arg(input)
+            .arg(&project)
+            .status()
+            .unwrap()
+            .success()
+    );
+    project
+}
+
+fn invocation(project: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
+    command
+        .current_dir(project.parent().unwrap())
+        .arg("generate-derivatives")
+        .arg("--project-root")
+        .arg(project);
+    command
+}
+
+fn invoke(project: &Path, args: &[&str]) -> Output {
+    invocation(project).args(args).output().unwrap()
+}
+
+fn success(result: Output) {
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+}
+
+fn refusal(result: Output, status: i32, detail: &str) {
+    assert_eq!(result.status.code(), Some(status), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    let stderr = std::str::from_utf8(&result.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.contains(detail), "{stderr}");
+}
+
+fn frozen(name: &str) -> BTreeMap<PathBuf, Entry> {
+    let case = Path::new(FIXTURES).join(name);
+    let mut expected = tree(&case.join("expected-in-place"));
+    let readme = fs::read_to_string(case.join("README")).unwrap();
+    if let Some(dirs) = readme
+        .lines()
+        .find_map(|line| line.strip_prefix("Empty output directories (mode 0755): "))
+    {
+        for dir in dirs.split(", ") {
+            expected
+                .entry(dir.into())
+                .or_insert(Entry::Directory(0o755));
+        }
+    }
+    expected
+}
+
+#[test]
+fn in_place_tree_matches_frozen() {
+    for name in NEW_CASES {
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), name);
+        success(invoke(&project, &[]));
+        assert_tree(tree(&project), frozen(name), name);
+    }
+}
+
+#[test]
+fn in_place_equals_output_root_tree() {
+    for case in fs::read_dir(FIXTURES).unwrap() {
+        let case = case.unwrap().path();
+        if !case.join("expected").is_dir() || case.join("native-stderr.txt").exists() {
+            continue;
+        }
+        let name = case.file_name().unwrap().to_str().unwrap();
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), name);
+        let output = scratch.path().join("output");
+        success(
+            invocation(&project)
+                .arg("--output-root")
+                .arg(&output)
+                .output()
+                .unwrap(),
+        );
+        success(invoke(&project, &[]));
+        let expected = tree(&output);
+        let mut actual = tree(&project);
+        actual.retain(|path, _| {
+            expected.contains_key(path)
+                || path.starts_with(".codex/agents")
+                || path.starts_with(".codex/hooks/lib")
+                || MIRRORS.iter().any(|mirror| path.starts_with(mirror))
+        });
+        assert_tree(actual, expected, name);
+    }
+}
+
+#[test]
+fn in_place_second_run_rewrites_nothing() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    success(invoke(&project, &[]));
+    let before = snapshot(&project);
+    success(invoke(&project, &[]));
+    assert_eq!(snapshot(&project), before);
+
+    let path = Path::new(".codex/hooks/lib/current.sh");
+    fs::write(project.join(".codex/hooks/lib/obsolete.sh"), "old").unwrap();
+    success(invoke(&project, &[]));
+    let after = snapshot(&project);
+    assert_eq!(after[path].1.inode, before[path].1.inode);
+    assert_eq!(after[path].1.modified, before[path].1.modified);
+}
+
+#[test]
+fn in_place_touches_only_owned_paths() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    symlink("CLAUDE.md", project.join("unowned-link")).unwrap();
+    let unowned = || {
+        let mut entries = tree(&project);
+        entries.retain(|path, _| {
+            ![
+                "AGENTS.md",
+                "src/AGENTS.md",
+                ".claude/settings.json",
+                ".codex/config.toml",
+                ".codex/README.md",
+                ".codex/hooks.json",
+                ".codex-sync/manifest.json",
+            ]
+            .iter()
+            .any(|file| path == Path::new(file))
+                && ![".codex/agents", ".codex/hooks/lib"]
+                    .into_iter()
+                    .chain(MIRRORS)
+                    .any(|dir| path.starts_with(dir))
+        });
+        entries
+    };
+    let before = unowned();
+    success(invoke(&project, &[]));
+    assert_eq!(unowned(), before);
+}
+
+#[test]
+fn in_place_refuses_links_before_writing() {
+    for path in ["AGENTS.md", ".codex", ".codex-sync", "src/AGENTS.md"] {
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), "in-place-stale");
+        let destination = project.join(path);
+        let target = scratch.path().join("outside");
+        fs::rename(&destination, &target).unwrap();
+        symlink(&target, &destination).unwrap();
+        let before = snapshot(scratch.path());
+        refusal(invoke(&project, &[]), 3, path);
+        refusal(invoke(&project, &["--check"]), 3, path);
+        assert_eq!(snapshot(scratch.path()), before);
+    }
+}
+
+#[test]
+fn in_place_removes_mirror_links_without_following() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    let outside = scratch.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("keep"), "target bytes").unwrap();
+    let before = snapshot(&outside);
+    for path in MIRRORS
+        .into_iter()
+        .chain([".codex/agents", ".codex/hooks/lib"])
+    {
+        fs::remove_dir_all(project.join(path)).unwrap();
+        symlink(&outside, project.join(path)).unwrap();
+    }
+    success(invoke(&project, &[]));
+    assert_tree(tree(&project), frozen("in-place-stale"), "root links");
+    assert_eq!(snapshot(&outside), before);
+
+    symlink(&outside, project.join(".codex/hooks/lib/linked")).unwrap();
+    success(invoke(&project, &[]));
+    assert_tree(tree(&project), frozen("in-place-stale"), "member link");
+    assert_eq!(snapshot(&outside), before);
+}
+
+#[test]
+fn in_place_refuses_wrong_types_before_writing() {
+    for path in ["AGENTS.md", ".claude", ".codex", ".codex-sync", ".agents"] {
+        for fifo in [false, true] {
+            let scratch = scratch();
+            let project = fixture_copy(scratch.path(), "in-place-stale");
+            let destination = project.join(path);
+            if path == "AGENTS.md" {
+                fs::remove_file(&destination).unwrap();
+            } else {
+                fs::remove_dir_all(&destination).unwrap();
+            }
+            if fifo {
+                assert!(
+                    Command::new("mkfifo")
+                        .arg(&destination)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            } else if path == "AGENTS.md" {
+                fs::create_dir(destination).unwrap();
+            } else {
+                fs::write(destination, "wrong type").unwrap();
+            }
+            let before = snapshot(&project);
+            refusal(invoke(&project, &[]), 3, path);
+            refusal(invoke(&project, &["--check"]), 3, path);
+            assert_eq!(snapshot(&project), before);
+        }
+    }
+}
+
+fn assert_no_temporary(root: &Path) {
+    for path in tree(root).keys() {
+        assert!(
+            path.components().all(|part| !part
+                .as_os_str()
+                .to_string_lossy()
+                .starts_with(".mir-derivatives-")),
+            "left temporary path: {}",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn in_place_failure_leaves_no_temporary() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    let blocked = project.join(".codex-sync");
+    let mode = fs::metadata(&blocked).unwrap().permissions();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o555)).unwrap();
+    let before = tree(&project);
+    let result = invoke(&project, &[]);
+    assert_eq!(tree(&project), before);
+    fs::set_permissions(&blocked, mode).unwrap();
+    refusal(result, 3, ".codex-sync");
+    assert_no_temporary(scratch.path());
+
+    // The write mask blocks population after a sibling directory is allocated.
+    let before = tree(&project);
+    let child = invocation(&project);
+    let result = Command::new("/bin/sh")
+        .current_dir(scratch.path())
+        .args(["-c", "umask 222; exec \"$@\"", "sh"])
+        .arg(child.get_program())
+        .args(child.get_args())
+        .output()
+        .unwrap();
+    refusal(result, 3, ".codex/agents");
+    assert_eq!(tree(&project), before);
+    assert_no_temporary(scratch.path());
+    success(invoke(&project, &[]));
+    assert_tree(tree(&project), frozen("in-place-stale"), "retry");
+}
+
+#[test]
+fn check_reports_and_writes_nothing() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    let before = snapshot(scratch.path());
+    let result = invoke(&project, &["--check"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(
+        std::str::from_utf8(&result.stdout).unwrap(),
+        concat!(
+            "obsolete .agents/skills/old.md\n",
+            "changed .claude/settings.json\n",
+            "changed .codex-sync/manifest.json\n",
+            "obsolete .codex-sync/staging/.agents/skills/old.md\n",
+            "changed .codex/README.md\n",
+            "obsolete .codex/agents/obsolete.toml\n",
+            "missing .codex/agents/sample.toml\n",
+            "changed .codex/config.toml\n",
+            "changed .codex/hooks.json\n",
+            "missing .codex/hooks/lib/current.sh\n",
+            "obsolete .codex/hooks/lib/obsolete.sh\n",
+            "changed AGENTS.md\n",
+            "changed src/AGENTS.md\n",
+        )
+    );
+    assert_eq!(snapshot(scratch.path()), before);
+}
+
+#[test]
+fn check_is_clean_after_in_place() {
+    for name in NEW_CASES {
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), name);
+        success(invoke(&project, &[]));
+        success(invoke(&project, &["--check"]));
+    }
+}
+
+#[test]
+fn check_excludes_output_root_and_profiles() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-fresh");
+    let before = snapshot(scratch.path());
+    let out = scratch.path().join("output");
+    for extra in [
+        vec!["--output-root", out.to_str().unwrap()],
+        vec!["--platform", "posix"],
+        vec!["--shell", "git-bash"],
+        vec!["--check"],
+        vec!["unrecognized"],
+    ] {
+        let mut args = vec!["--check"];
+        args.extend(extra);
+        let result = invoke(&project, &args);
+        refusal(result.clone(), 2, "usage: mir generate-derivatives");
+        assert_eq!(result.stderr, USAGE.as_bytes());
+        assert_eq!(snapshot(scratch.path()), before);
+    }
+}
+
+#[test]
+fn refuses_leftover_temporary_entry() {
+    for parent in ["", "src", ".codex/hooks", ".codex-sync/staging/.agents"] {
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), "in-place-stale");
+        let entry = Path::new(parent).join(".mir-derivatives-leftover");
+        fs::write(project.join(&entry), b"old stage").unwrap();
+        let before = snapshot(&project);
+        for args in [&[][..], &["--check"][..]] {
+            refusal(invoke(&project, args), 3, entry.to_str().unwrap());
+        }
+        assert_eq!(snapshot(&project), before);
+    }
+}
+
+fn invoke_with_umask(project: &Path, mask: &str, args: &[&str]) -> Output {
+    let child = invocation(project);
+    Command::new("/bin/sh")
+        .current_dir(project.parent().unwrap())
+        .args([
+            "-c",
+            "saved=$(umask); trap 'umask \"$saved\"' EXIT; umask \"$1\"; shift; \"$@\"",
+            "sh",
+            mask,
+        ])
+        .arg(child.get_program())
+        .args(child.get_args())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn in_place_and_check_converge_under_both_umasks() {
+    for mask in ["022", "077"] {
+        for name in NEW_CASES {
+            let scratch = scratch();
+            let project = fixture_copy(scratch.path(), name);
+            success(invoke_with_umask(&project, mask, &[]));
+            success(invoke_with_umask(&project, mask, &["--check"]));
+            if mask == "022" {
+                assert_tree(tree(&project), frozen(name), name);
+            }
+        }
+    }
+}
+
+#[test]
+fn existing_text_permissions_survive_replacement() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    for path in ["AGENTS.md", "src/AGENTS.md", ".codex/config.toml"] {
+        fs::set_permissions(project.join(path), fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    success(invoke_with_umask(&project, "077", &[]));
+    for path in ["AGENTS.md", "src/AGENTS.md", ".codex/config.toml"] {
+        assert_eq!(
+            fs::metadata(project.join(path)).unwrap().mode() & 0o7777,
+            0o640,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn check_ignores_generated_text_and_directory_modes() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    success(invoke(&project, &[]));
+    for path in [
+        "AGENTS.md",
+        ".codex/agents/sample.toml",
+        ".codex/agents",
+        ".codex/hooks",
+    ] {
+        fs::set_permissions(project.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    success(invoke(&project, &["--check"]));
+}
+
+#[test]
+fn check_reports_library_member_mode_drift() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    success(invoke(&project, &[]));
+    fs::set_permissions(
+        project.join(".codex/hooks/lib/current.sh"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let result = invoke(&project, &["--check"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stdout, b"changed .codex/hooks/lib/current.sh\n");
+}
+
+#[test]
+fn check_escapes_and_sorts_printed_paths() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    success(invoke(&project, &[]));
+    let library = project.join(".codex/hooks/lib");
+    for name in ["a-A", "a%B", "a\nB", "a\\nB", "a\x7fB", "a\u{e9}"] {
+        fs::write(library.join(name), b"obsolete").unwrap();
+    }
+    let invalid = library.join(OsString::from_vec(b"a\xffB".to_vec()));
+    let supports_invalid = match fs::write(invalid, b"obsolete") {
+        Ok(()) => true,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::InvalidInput
+                || error.raw_os_error() == Some(libc::EILSEQ)
+                || (cfg!(target_os = "macos") && error.raw_os_error() == Some(libc::EPERM)) =>
+        {
+            false
+        }
+        Err(error) => panic!("{error}"),
+    };
+    let mut expected = String::from(
+        "obsolete .codex/hooks/lib/a%0AB\nobsolete .codex/hooks/lib/a%25B\nobsolete .codex/hooks/lib/a%7FB\n",
+    );
+    if supports_invalid {
+        expected.push_str("obsolete .codex/hooks/lib/a%FFB\n");
+    }
+    expected.push_str("obsolete .codex/hooks/lib/a-A\nobsolete .codex/hooks/lib/a\\nB\nobsolete .codex/hooks/lib/a\u{e9}\n");
+    let result = invoke(&project, &["--check"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stdout, expected.as_bytes());
+}
+
+#[test]
+fn check_reports_whole_tree_changes_at_the_root() {
+    let scratch = scratch();
+    let project = scratch.path().join("project");
+    fs::create_dir(&project).unwrap();
+    fs::write(project.join("CLAUDE.md"), b"# Project\n").unwrap();
+    success(invoke(&project, &[]));
+    let expected = tree(&project);
+    fs::remove_dir(project.join(".codex/agents")).unwrap();
+    fs::write(project.join(".codex/hooks/lib"), b"obsolete").unwrap();
+    let result = invoke(&project, &["--check"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        b"missing .codex/agents\nobsolete .codex/hooks/lib\n"
+    );
+    assert!(result.stderr.is_empty(), "{result:?}");
+    fs::write(project.join(".codex/agents"), b"obsolete").unwrap();
+    let result = invoke(&project, &["--check"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        b"changed .codex/agents\nobsolete .codex/hooks/lib\n"
+    );
+    assert!(result.stderr.is_empty(), "{result:?}");
+    success(invoke(&project, &[]));
+    assert_tree(tree(&project), expected, "tree roots");
+}
+
+#[test]
+fn refuses_hard_linked_owned_file() {
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    fs::hard_link(project.join("AGENTS.md"), scratch.path().join("outside")).unwrap();
+    let before = snapshot(scratch.path());
+    for args in [&[][..], &["--check"][..]] {
+        refusal(invoke(&project, args), 3, "hard link");
+    }
+    assert_eq!(snapshot(scratch.path()), before);
+}
+
+#[test]
+fn refuses_source_aliasing_owned_destination() {
+    for source in ["AGENTS.md", "agents.md", ".codex/hooks/lib/alias.md"] {
+        let scratch = scratch();
+        let project = fixture_copy(scratch.path(), "in-place-stale");
+        fs::create_dir(project.join(".mir")).unwrap();
+        fs::write(
+            project.join(".mir/repo-profile.toml"),
+            "overlay_archetype = \"product_adopter\"\n",
+        )
+        .unwrap();
+        fs::write(
+            project.join("config/repo-agent-management.json"),
+            format!(r#"{{"catalog":{{"agents":{{"a":{{"source_path":"{source}"}}}}}}}}"#),
+        )
+        .unwrap();
+        let data = "---\nname: example\n---\nStale body\n";
+        fs::write(project.join("AGENTS.md"), data).unwrap();
+        if source == "agents.md" && !project.join(source).exists() {
+            continue; // The exact spelling is covered on case-sensitive volumes.
+        }
+        if source.starts_with(".codex/") {
+            fs::write(project.join(source), data).unwrap();
+            fs::write(project.join(".claude/hooks/lib/alias.md"), data).unwrap();
+        }
+        let before = snapshot(&project);
+        for args in [&[][..], &["--check"][..]] {
+            refusal(invoke(&project, args), 3, "aliases owned destination");
+        }
+        assert_eq!(snapshot(&project), before);
+    }
+
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-stale");
+    fs::hard_link(
+        project.join("CLAUDE.md"),
+        project.join(".codex/hooks/lib/input-alias.md"),
+    )
+    .unwrap();
+    let before = snapshot(&project);
+    for args in [&[][..], &["--check"][..]] {
+        refusal(
+            invoke(&project, args),
+            3,
+            "input CLAUDE.md aliases owned destination",
+        );
+    }
+    assert_eq!(snapshot(&project), before);
+}

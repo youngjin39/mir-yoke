@@ -1,0 +1,1 @@
+{"schema_version":1,"events":{"Stop":[{"runtimes":["codex"],"hooks":[{"script":".claude/hooks/example.sh","timeout":1,"statusMessage":"Sample"}]}]}}

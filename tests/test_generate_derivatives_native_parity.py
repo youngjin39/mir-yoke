@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/handoff-packet"
 FIXTURES = CRATE / "tests/fixtures/derivatives"
 GENERATOR = Path("scripts/generate_codex_derivatives.py")
+USAGE = (
+    b"usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | "
+    b"--project-root <dir> --output-root <dir> (--check preserves content, modes, modification "
+    b"times and names; access times may advance)\n"
+)
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")
 
 
@@ -68,18 +73,19 @@ def binary():
     if cargo is None:
         pytest.skip("cargo unavailable")
     target = CRATE / Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-    subprocess.run(
-        ["perl", "-e", "alarm 2400; exec @ARGV", cargo,
-         "test", "--offline", "--locked", "--test", "generate_derivatives"],
-        cwd=CRATE, check=True, umask=0o022,
-        env={**os.environ, "CARGO_TARGET_DIR": str(target), "CARGO_NET_OFFLINE": "true",
-             "CARGO_BUILD_JOBS": "3", "MIR_HANDOFF_CARGO_OFFLINE": "1"},
-    )
+    for suite in ("generate_derivatives", "generate_derivatives_in_place"):
+        subprocess.run(
+            ["perl", "-e", "alarm 2400; exec @ARGV", cargo,
+             "test", "--offline", "--locked", "--test", suite],
+            cwd=CRATE, check=True, umask=0o022,
+            env={**os.environ, "CARGO_TARGET_DIR": str(target), "CARGO_NET_OFFLINE": "true",
+                 "CARGO_BUILD_JOBS": "3", "MIR_HANDOFF_CARGO_OFFLINE": "1"},
+        )
     return target / "debug/mir"
 
 
 def test_fixture_inventory():
-    assert {path.name for path in FIXTURES.iterdir()} == set(CASES)
+    assert {path.name for path in FIXTURES.iterdir()} == set(CASES) | set(IN_PLACE_CASES)
 
 
 @pytest.mark.parametrize("fixture", CASES)
@@ -122,7 +128,9 @@ def test_live_python_parity(binary, tmp_path, fixture):
     assert native.returncode == native_status, native.stderr
     assert not native.stdout
     if native_status:
-        assert native.stderr == (fixture / "native-stderr.txt").read_bytes()
+        diagnostic = (fixture / "native-stderr.txt").read_bytes()
+        expected = USAGE if diagnostic.startswith(b"usage: ") else diagnostic
+        assert native.stderr == expected
         assert not native_out.exists()
         return
     assert not native.stderr
@@ -178,3 +186,68 @@ def test_hook_timeout_override_rejects_noninteger_numbers(binary, tmp_path, numb
     assert native.stderr == b"ERROR: config/project-hooks.json: " + diagnostic
     assert not native.stdout
     assert not native_out.exists()
+
+
+IN_PLACE_CASES = (
+    "adopter",
+    "catalog-fallback",
+    "contract-directory",
+    "hook-v1",
+    "nested",
+    "obsolete-mirrors",
+    "root",
+    "scalar-values",
+    "in-place-fresh",
+    "in-place-stale",
+)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "scenario"),
+    [(name, "ordinary") for name in IN_PLACE_CASES]
+    + [
+        pytest.param("in-place-stale", "no library", id="stale-library-without-source"),
+        pytest.param("in-place-stale", "no hooks", id="registrations-without-hook-config"),
+        pytest.param("in-place-stale", "alias", id="catalog-source-aliases-output"),
+    ],
+)
+def test_in_place_native_parity(binary, tmp_path, fixture, scenario):
+    tmp_path = tmp_path.resolve()
+    python_project = tmp_path / "python"
+    native_project = tmp_path / "native"
+    shutil.copytree(FIXTURES / fixture / "project", python_project, symlinks=True)
+    (python_project / GENERATOR).parent.mkdir(exist_ok=True)
+    shutil.copy2(ROOT / GENERATOR, python_project / GENERATOR)
+    if scenario == "no library":
+        shutil.rmtree(python_project / ".claude/hooks/lib")
+    if scenario == "no hooks":
+        (python_project / "config/project-hooks.json").unlink()
+    if scenario == "alias":
+        (python_project / ".mir").mkdir()
+        (python_project / ".mir/repo-profile.toml").write_text(
+            'overlay_archetype = "product_adopter"\n'
+        )
+        (python_project / "config/repo-agent-management.json").write_text(
+            '{"catalog":{"agents":{"a":{"source_path":"AGENTS.md"}}}}'
+        )
+        (python_project / "AGENTS.md").write_text("---\nname: example\n---\nStale body\n")
+    shutil.copytree(python_project, native_project, symlinks=True)
+    before = tree(native_project)
+    env = {key: value for key, value in os.environ.items()
+           if key != "CODEX_DERIVATION_OUTPUT_ROOT"}
+    reference = subprocess.run(
+        [sys.executable, python_project / GENERATOR],
+        cwd=python_project, capture_output=True, timeout=15, umask=0o022, env=env,
+    )
+    native = subprocess.run(
+        [binary, "generate-derivatives", "--project-root", native_project],
+        cwd=tmp_path, capture_output=True, timeout=15, umask=0o022,
+    )
+    assert reference.returncode == 0, reference.stderr
+    if scenario == "alias":
+        assert native.returncode == 3, native.stderr
+        assert native.stderr == b"ERROR: AGENTS.md: input AGENTS.md aliases owned destination\n"
+        assert tree(native_project) == before
+    else:
+        assert native.returncode == 0, native.stderr
+        assert tree(native_project) == tree(python_project)

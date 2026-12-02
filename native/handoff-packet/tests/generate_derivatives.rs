@@ -13,7 +13,7 @@ use std::{
 };
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> --output-root <dir> (stages beside the output root)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> | --project-root <dir> --check | --project-root <dir> --output-root <dir> (--check preserves content, modes, modification times and names; access times may advance)\n";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Entry {
@@ -138,6 +138,7 @@ fn fixture_inventory_is_complete() {
     let expected = SUCCESS_CASES
         .iter()
         .chain(FAILURE_CASES)
+        .chain(&["in-place-fresh", "in-place-stale"])
         .map(|&name| name.to_string())
         .collect();
     assert_eq!(actual, expected);
@@ -223,7 +224,6 @@ fn other_arguments_are_usage_errors() {
     ];
     for args in [
         vec![],
-        flags[..2].to_vec(),
         flags[2..].to_vec(),
         flags[..3].to_vec(),
         [flags.as_slice(), &[OsStr::new("--check")]].concat(),
@@ -459,7 +459,12 @@ fn assert_error_fixture(name: &str) {
     if name == "invalid-platform-shell" {
         command.args(["--platform", "windows"]);
     }
-    refusal(command.output().unwrap(), code, &diagnostic);
+    let expected = if diagnostic.starts_with("usage: ") {
+        USAGE
+    } else {
+        &diagnostic
+    };
+    refusal(command.output().unwrap(), code, expected);
     assert_eq!(tree(scratch.path()), ancestors, "{name}");
     assert_eq!(tree(&project), before, "{name}");
 }

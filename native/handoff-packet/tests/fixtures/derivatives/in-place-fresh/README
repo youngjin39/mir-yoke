@@ -1,0 +1,4 @@
+From a scratch copy with the portable generator installed at scripts/:
+(umask 022; unset CODEX_DERIVATION_OUTPUT_ROOT; python3 "$scratch/project/scripts/generate_codex_derivatives.py")
+Python exit status: 0
+Empty output directories (mode 0755): .codex/hooks

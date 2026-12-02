@@ -37,7 +37,15 @@ pub(super) fn write_file(path: &Path, bytes: &[u8], mode: Option<Permissions>) -
     Ok(())
 }
 
-pub(super) fn stage(mut entries: BTreeMap<PathBuf, Entry>, root: &Path) -> io::Result<()> {
+pub(super) fn stage(entries: BTreeMap<PathBuf, Entry>, root: &Path) -> io::Result<()> {
+    stage_with(entries, root, write_file)
+}
+
+pub(super) fn stage_with(
+    mut entries: BTreeMap<PathBuf, Entry>,
+    root: &Path,
+    write: impl Fn(&Path, &[u8], Option<Permissions>) -> io::Result<()>,
+) -> io::Result<()> {
     let directories: Vec<_> = entries
         .keys()
         .flat_map(|path| path.ancestors().skip(1))
@@ -72,7 +80,7 @@ pub(super) fn stage(mut entries: BTreeMap<PathBuf, Entry>, root: &Path) -> io::R
                     modes.push((path, mode));
                 }
             }
-            Entry::File(bytes, mode) => write_file(&path, &bytes, mode)?,
+            Entry::File(bytes, mode) => write(&path, &bytes, mode)?,
             #[cfg(unix)]
             Entry::Link { target } => std::os::unix::fs::symlink(target, path)?,
             #[cfg(windows)]

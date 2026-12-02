@@ -8,6 +8,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+#[cfg(unix)]
+use std::{cell::RefCell, os::unix::fs::MetadataExt};
+
 const MAX_INPUT: u64 = 1024 * 1024;
 
 pub(super) struct Failure {
@@ -23,7 +26,7 @@ pub(super) fn failure(code: i32, path: &Path, detail: impl Display) -> Failure {
     }
 }
 
-fn metadata(path: &Path, code: i32) -> Result<Option<Metadata>, Failure> {
+pub(super) fn metadata(path: &Path, code: i32) -> Result<Option<Metadata>, Failure> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => Ok(Some(metadata)),
         Err(error) if adoption_fs::missing_metadata(&error) => Ok(None),
@@ -151,18 +154,33 @@ pub(super) fn catalog_path(input: &str) -> Option<PathBuf> {
     Some(normalized)
 }
 
-pub(super) struct Inputs<'a>(pub(super) &'a Path);
+#[cfg(unix)]
+pub(super) type InputFiles = RefCell<BTreeMap<(u64, u64), PathBuf>>;
 
-impl Inputs<'_> {
+pub(super) struct Inputs<'a> {
+    pub(super) root: &'a Path,
+    #[cfg(unix)]
+    pub(super) files: Option<&'a InputFiles>,
+}
+
+impl<'a> Inputs<'a> {
+    pub(super) fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            #[cfg(unix)]
+            files: None,
+        }
+    }
+
     fn lookup(&self, input: &Path) -> Result<(PathBuf, Option<Metadata>), Failure> {
         let relative = if input.is_absolute() {
             input
-                .strip_prefix(self.0)
+                .strip_prefix(self.root)
                 .map_err(|_| failure(3, input, "input path is outside the project"))?
         } else {
             input
         };
-        let mut path = self.0.to_path_buf();
+        let mut path = self.root.to_path_buf();
         let mut info: Option<Metadata> = None;
         let mut missing = false;
         for component in relative.components() {
@@ -171,7 +189,7 @@ impl Inputs<'_> {
             }
             match component {
                 Component::Normal(name) => path.push(name),
-                Component::ParentDir if path != self.0 => {
+                Component::ParentDir if path != self.root => {
                     path.pop();
                 }
                 _ => return Err(failure(3, relative, "input path is outside the project")),
@@ -193,7 +211,7 @@ impl Inputs<'_> {
     }
 
     pub(super) fn child_is_dir(&self, relative: &Path) -> Result<bool, Failure> {
-        Ok(metadata(&self.0.join(relative), 1)?
+        Ok(metadata(&self.root.join(relative), 1)?
             .is_some_and(|info| info.is_dir() && !adoption_fs::reparse(&info)))
     }
 
@@ -216,12 +234,19 @@ impl Inputs<'_> {
         if info.len() > MAX_INPUT {
             return Err(failure(3, relative, "input exceeds 1 MiB"));
         }
-        let file = adoption_fs::parent(self.0, &path)
+        let file = adoption_fs::parent(self.root, &path)
             .and_then(|parent| parent.open_file())
             .map_err(|e| failure(1, relative, e))?;
         let actual = file.metadata().map_err(|e| failure(1, relative, e))?;
         if !actual.is_file() {
             return Err(failure(3, relative, "input file changed type"));
+        }
+        #[cfg(unix)]
+        if let Some(files) = self.files {
+            files
+                .borrow_mut()
+                .entry((actual.dev(), actual.ino()))
+                .or_insert_with(|| relative.to_path_buf());
         }
         let mut data = Vec::new();
         file.take(MAX_INPUT + 1)
@@ -245,7 +270,7 @@ impl Inputs<'_> {
     ) -> Result<(), Failure> {
         let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
         while let Some((source, target)) = pending.pop() {
-            let path = self.0.join(&source);
+            let path = self.root.join(&source);
             let info = metadata(&path, 1)?
                 .ok_or_else(|| failure(1, &source, "library entry disappeared"))?;
             // Copy ordinary permissions. Inherited mode bits beyond the
@@ -289,7 +314,7 @@ fn publication_error(output: &Path, error: io::Error) -> Failure {
 }
 
 #[derive(Default)]
-pub(super) struct Tree(BTreeMap<PathBuf, Entry>);
+pub(super) struct Tree(pub(super) BTreeMap<PathBuf, Entry>);
 
 impl Tree {
     fn insert(&mut self, target: PathBuf, entry: Entry) -> Result<(), Failure> {
