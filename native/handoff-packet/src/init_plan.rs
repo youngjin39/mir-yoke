@@ -9,6 +9,7 @@ use std::path::Path;
 mod apply;
 mod convert;
 mod kit_record;
+mod registrations;
 pub use apply::{ApplyError, apply_conversion};
 use convert::{CENTRAL, GENERATED, read_bounded, read_file};
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");

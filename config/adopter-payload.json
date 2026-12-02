@@ -3257,7 +3257,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
-      "sha256": "93f0a916667d80f2b2e8d7dd6fa5764b1458523db89fb60e4cb7b473d8f3ec92"
+      "sha256": "929079ab8b6c313f023a0b2e6fcf04162f21a640ab1c6e28810aa4e044304230"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3276,6 +3276,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/kit_record.rs",
       "sha256": "5b61aece8eb370dcb587905afbf5083c957a138b0fd22c69d089f4165faa1ea7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/init_plan/registrations.rs",
+      "sha256": "98a01a0b55b2d3b6feb4f8909f51beb83bb6faa1d3794474a317f1c4d368597d"
     },
     {
       "classification": "template-maintainer-tool",
