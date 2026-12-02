@@ -47,23 +47,28 @@ pub fn owns(raw: &[OsString]) -> bool {
     requested(raw).is_some()
 }
 fn requested(raw: &[OsString]) -> Option<&'static str> {
+    let index = command_index(raw)?;
+    if raw[index] == "status" {
+        Some("status")
+    } else if raw[index] == "result" {
+        Some("result")
+    } else if raw[index] == "list-jobs" {
+        Some("list-jobs")
+    } else if raw[index] == "cancel" {
+        Some("cancel")
+    } else {
+        None
+    }
+}
+
+#[cfg(unix)]
+pub fn command_word(raw: &[OsString]) -> Option<&str> {
+    raw[command_index(raw)?].to_str()
+}
+
+fn command_index(raw: &[OsString]) -> Option<usize> {
     let mut index = 0;
     while index < raw.len() {
-        if raw[index] == "status"
-            || raw[index] == "result"
-            || raw[index] == "list-jobs"
-            || raw[index] == "cancel"
-        {
-            return Some(if raw[index] == "list-jobs" {
-                "list-jobs"
-            } else if raw[index] == "cancel" {
-                "cancel"
-            } else if raw[index] == "result" {
-                "result"
-            } else {
-                "status"
-            });
-        }
         if jobs_option(&raw[index])
             || option(
                 os_text(&raw[index]).split('=').next().unwrap_or(""),
@@ -78,7 +83,7 @@ fn requested(raw: &[OsString]) -> Option<&'static str> {
         } else if os_text(&raw[index]).starts_with('-') {
             index += 1;
         } else {
-            return None;
+            return Some(index);
         }
     }
     None
@@ -135,10 +140,10 @@ fn root_parse_error(raw: &[OsString]) -> Option<String> {
     }
     None
 }
-fn parse(raw: &[OsString], cwd: &Path) -> Parse {
+fn parse(raw: &[OsString], cwd: &Path, default_root: &Path) -> Parse {
     let list_query = requested(raw) == Some("list-jobs");
     let mut db = None;
-    let mut root = cwd.to_owned();
+    let mut root = default_root.to_owned();
     let mut job = None;
     let mut command = false;
     let mut result = false;
@@ -617,9 +622,8 @@ fn blocked(value: &Value) -> Result<Option<String>> {
         .ok_or("IndexError: list index out of range")?;
     Ok(Some(word.to_owned()))
 }
-fn status(args: &Args) -> Result<(Vec<String>, String, i32)> {
-    let db = resolve(&args.db)?;
-    let registry = JobRegistry::open(&db).map_err(|e| registry_error(e, &db))?;
+fn status(args: &Args, db: &Path) -> Result<(Vec<String>, String, i32)> {
+    let registry = JobRegistry::open(db).map_err(|e| registry_error(e, db))?;
     let connection = registry.connection();
     if args.list {
         let sql = if args.filter.is_some() {
@@ -696,7 +700,7 @@ fn status(args: &Args) -> Result<(Vec<String>, String, i32)> {
     if args.cancel {
         // The reference uses UPDATE rowcount without decoding any stored row.
         // It neither signals a process nor changes timestamps, status or receipts.
-        let found = registry.cancel(&job).map_err(|e| registry_error(e, &db))?;
+        let found = registry.cancel(&job).map_err(|e| registry_error(e, db))?;
         return Ok(if found {
             (
                 vec![format!("[CANCEL] cancel_requested=True for job_id={job}\n")],
@@ -960,6 +964,78 @@ fn emit_frames(out: Vec<String>, err: String, code: i32) -> i32 {
     }
 }
 pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
+    run_inner(
+        raw,
+        cwd,
+        home,
+        cwd,
+        #[cfg(unix)]
+        None,
+    )
+}
+
+#[cfg(unix)]
+fn account_streams_supported() -> bool {
+    use handoff_packet::{account_executor::facade_error_handler, executor_text};
+
+    // The Python facade judges the console streams before setting overrides.
+    let setting = std::env::var_os("PYTHONIOENCODING").unwrap_or_default();
+    let Some(setting) = setting.to_str() else {
+        return false;
+    };
+    let (encoding, handler) = setting.split_once(':').unwrap_or((setting, ""));
+    let encoding = encoding.to_ascii_lowercase().replace(['-', ' ', '_'], "");
+    let facade_encoding = matches!(
+        encoding.as_str(),
+        "" | "utf8"
+            | "u8"
+            | "utf"
+            | "utf8sig"
+            | "ascii"
+            | "usascii"
+            | "646"
+            | "ansix3.41968"
+            | "latin1"
+            | "latin"
+            | "iso88591"
+            | "isoir100"
+            | "l1"
+            | "cp1252"
+            | "windows1252"
+            | "utf16"
+            | "utf16le"
+            | "utf16be"
+            | "utf32"
+            | "utf32le"
+            | "utf32be"
+    );
+    facade_encoding
+        && facade_error_handler(handler)
+        && executor_text::console_encoding().is_ok()
+        && executor_text::supported_streams()
+        && [false, true]
+            .into_iter()
+            .all(|stderr| encode("x", stderr, false).is_ok())
+}
+
+#[cfg(unix)]
+pub fn run_account(raw: &[OsString], scope: &handoff_packet::account_executor::Scope) -> i32 {
+    run_inner(
+        raw,
+        scope.cwd(),
+        scope.invoking(),
+        scope.invoking(),
+        Some(scope),
+    )
+}
+
+fn run_inner(
+    raw: &[OsString],
+    cwd: &Path,
+    home: &Path,
+    default_root: &Path,
+    #[cfg(unix)] scope: Option<&handoff_packet::account_executor::Scope>,
+) -> i32 {
     let command = requested(raw).unwrap_or("status");
     let usage = if command == "list-jobs" {
         format!(
@@ -981,7 +1057,12 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
         Ok(disabled) => disabled,
         Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
     };
-    if home.join("tools/mir_executor/local.py").exists() && !disabled {
+    let legacy_hooks = home.join("tools/mir_executor/local.py").exists() && !disabled;
+    #[cfg(unix)]
+    if scope.is_some() && (legacy_hooks || !account_streams_supported()) {
+        return handoff_packet::account_executor::compatibility(command);
+    }
+    if legacy_hooks {
         return emit(
             String::new(),
             format!("[mir_executor] legacy {command} hooks require the Python facade\n"),
@@ -998,7 +1079,7 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
             2,
         );
     }
-    let args = match parse(raw, cwd) {
+    let args = match parse(raw, cwd, default_root) {
         Parse::Args(args) => args,
         Parse::Error(error) => {
             return emit(
@@ -1017,9 +1098,33 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
             );
         }
     };
-    let root = match resolve(&args.root) {
-        Ok(root) => root,
-        Err(error) => return emit(String::new(), format!("{error}\n"), 1),
+    #[cfg(unix)]
+    let scoped = if let Some(scope) = scope {
+        let root = match scope.target(&args.root) {
+            Ok(Some(root)) => root,
+            Ok(None) => return handoff_packet::account_executor::scope_refusal(),
+            Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
+        };
+        // The account user can replace a parent after this check and before
+        // SQLite opens the path. The project directories are trusted to that user.
+        let Ok(db) = resolve(&args.db) else {
+            return handoff_packet::account_executor::scope_refusal();
+        };
+        if !db.starts_with(&root) {
+            return handoff_packet::account_executor::scope_refusal();
+        }
+        Some((root, db))
+    } else {
+        None
+    };
+    #[cfg(not(unix))]
+    let scoped: Option<(PathBuf, PathBuf)> = None;
+    let root = match &scoped {
+        Some((root, _)) => root.clone(),
+        None => match resolve(&args.root) {
+            Ok(root) => root,
+            Err(error) => return emit(String::new(), format!("{error}\n"), 1),
+        },
     };
     if let Err(error) = handoff_packet::executor_local::python_local_hooks_disabled(&root) {
         return emit(String::new(), format!("[mir_executor] {error}\n"), 1);
@@ -1035,7 +1140,8 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
         2
     };
     let mut native_configuration_error = None;
-    if root != home
+    if scoped.is_none()
+        && root != home
         && let Err(error) = handoff_packet::executor_admission::authorize_command(
             home, cwd, &root, None, true, passes,
         )
@@ -1092,7 +1198,14 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
             1,
         );
     }
-    match status(&args) {
+    let db = match scoped {
+        Some((_, db)) => db,
+        None => match resolve(&args.db) {
+            Ok(db) => db,
+            Err(error) => return emit(String::new(), format!("{error}\n"), 1),
+        },
+    };
+    match status(&args, &db) {
         Ok((out, err, code)) => emit_frames(out, err, code),
         Err(error) => emit(String::new(), format!("{error}\n"), 1),
     }

@@ -123,15 +123,17 @@ pub(crate) fn ascii_json_text(text: &str) -> String {
 fn admitted_query(
     raw: &[OsString],
     cwd: &Path,
+    default_root: &Path,
     account: &Path,
     env: &BTreeMap<String, String>,
+    target: impl FnOnce(PathBuf) -> Result<PathBuf, Output>,
 ) -> Option<Output> {
     let mut args = raw.iter();
     if args.next()? != "policy-resolve" {
         return None;
     }
     let mut category = None;
-    let mut root = cwd.to_owned();
+    let mut root = default_root.to_owned();
     let mut format = "json";
     let mut seen = BTreeSet::new();
     while let Some(arg) = args.next() {
@@ -173,6 +175,10 @@ fn admitted_query(
     } else {
         cwd.join(root)
     };
+    let root = match target(root) {
+        Ok(root) => root,
+        Err(output) => return Some(output),
+    };
     let policy = load(&root, account, env)?;
     let result = policy.category(category);
     let stdout = if format == "json" {
@@ -210,7 +216,7 @@ pub fn query(
     if raw.first().is_none_or(|arg| arg != "policy-resolve") {
         return None;
     }
-    Some(admitted_query(raw, cwd, account, env).unwrap_or_else(refusal))
+    Some(admitted_query(raw, cwd, cwd, account, env, Ok).unwrap_or_else(refusal))
 }
 
 /// Process adapter; never guess an account identity from a session HOME on Unix.
@@ -218,30 +224,60 @@ pub fn run(raw: &[OsString], cwd: &Path) -> Option<Output> {
     if raw.first().is_none_or(|arg| arg != "policy-resolve") {
         return None;
     }
-    Some(admitted_run(raw, cwd).unwrap_or_else(refusal))
+    Some(admitted_run(raw, cwd, cwd, Ok).unwrap_or_else(refusal))
 }
 
-fn admitted_run(raw: &[OsString], cwd: &Path) -> Option<Output> {
+/// Use the ordinary policy parser with the account checkout boundary.
+#[cfg(unix)]
+pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope) -> Output {
+    admitted_run(raw, scope.cwd(), scope.invoking(), |root| {
+        match scope.target(&root) {
+            Ok(Some(root)) => Ok(root),
+            Ok(None) => Err(crate::account_executor::scope_output()),
+            Err(error) => Err((String::new(), format!("[mir_executor] {error}\n"), 1)),
+        }
+    })
+    .unwrap_or_else(refusal)
+}
+
+fn policy_encoding_supported(encoding: &str) -> bool {
+    matches!(
+        encoding.to_ascii_lowercase().as_str(),
+        "" | "utf8" | "utf-8" | "utf_8"
+    )
+}
+
+/// The policy query emits UTF-8 and does not use the status stream overrides.
+#[cfg(unix)]
+pub fn account_streams_supported() -> bool {
+    let setting = std::env::var_os("PYTHONIOENCODING").unwrap_or_default();
+    let Some(setting) = setting.to_str() else {
+        return false;
+    };
+    let (encoding, handler) = setting.split_once(':').unwrap_or((setting, ""));
+    policy_encoding_supported(encoding) && crate::account_executor::facade_error_handler(handler)
+}
+
+fn admitted_run(
+    raw: &[OsString],
+    cwd: &Path,
+    default_root: &Path,
+    target: impl FnOnce(PathBuf) -> Result<PathBuf, Output>,
+) -> Option<Output> {
     let env: BTreeMap<String, String> = std::env::vars_os()
         .map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect::<Option<_>>()?;
-    if env.get("PYTHONIOENCODING").is_some_and(|s| {
-        !matches!(
-            s.split(':')
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase()
-                .as_str(),
-            "" | "utf8" | "utf-8" | "utf_8"
-        )
-    }) {
+    if env
+        .get("PYTHONIOENCODING")
+        .is_some_and(|s| !policy_encoding_supported(s.split(':').next().unwrap_or("")))
+    {
         return None;
     }
     #[cfg(unix)]
     let account = crate::account_home::get()?;
     #[cfg(windows)]
     let account = crate::executor_policy::windows_account_home(&env).ok()?;
-    query(raw, cwd, &account, &env)
+    admitted_query(raw, cwd, default_root, &account, &env, target)
 }
 
 #[cfg(test)]

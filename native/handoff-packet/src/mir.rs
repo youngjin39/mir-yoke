@@ -504,6 +504,10 @@ mod tests {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    if args.first().is_some_and(|family| family == "executor") {
+        handoff_packet::account_executor::launch(&args[1..]);
+    }
     if args.first().is_some_and(|family| {
         family == "executor"
             || (family == "memory"

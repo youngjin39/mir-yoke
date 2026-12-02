@@ -2873,13 +2873,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/account_console.rs",
-      "sha256": "16955952f92e01cf7e116c384ed6480243681aded127330a5bfc6f1c69a1c708"
+      "sha256": "2a21c9ac55163af38c936aeb8eaeb05aff47315ce6aaf18a11540d9740c0be3e"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/account_console_tests.rs",
       "sha256": "3e87018b84a888c73ed0127aca64153756e29967f6958dc52f5e394b41deba7e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/src/account_executor.rs",
+      "sha256": "7fc0b169787f5f4c8feaea98df823ae968e9ef8db3955949d8d3be51c85201b6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3161,7 +3167,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_policy_query.rs",
-      "sha256": "31dd8858a7f128895921cd5bc96de2747817e72d8745155851e9336b4017067d"
+      "sha256": "db1f8ac00cd41cb2a5702d56ca1e8e9a724fcad31690c3d81a4f8134aa771247"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3179,7 +3185,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_query.rs",
-      "sha256": "bd1ba74d107054bcc48d5c130cec0fb945a52ba35d8fb180242e986eb32a4f98"
+      "sha256": "9c5aa58605930d24b98119644a5fa8cd8340d815edc39ab801c46cc910e31a07"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3221,7 +3227,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_status.rs",
-      "sha256": "d8c35aeb2862177b803807b3d7b8e8578d649879ec6c36c6edc65540400769cb"
+      "sha256": "ccee00ea29fea0feaff5f4ae58a66d31df0069f80deac372256f8b182bce2802"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3305,7 +3311,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "6e330474a5f1b0c31a64194fdcce78df9b731adb85600dd2a8b9d9c8b178b8d3"
+      "sha256": "1e0a29a068ff882d412490b0ae4afe7a43361365b30354c5a85d701b23e210dd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3323,7 +3329,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir.rs",
-      "sha256": "21bf945be1820ed00b547285d19393dbc16a783152f4fdece24209c80edd18bc"
+      "sha256": "15eb22ab82cd569ce47ff418caf41925539aad5aa6e6bf856de8babd545ee7a6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4116,6 +4122,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/src/user_runtime_windows_race_tests.rs",
       "sha256": "f2ed256fdf66430b6a209d70b4f810ec544dc61c5d64bf7704f4aa4346b277a8"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/account_executor.rs",
+      "sha256": "312c8fa7fee5ef38a3a515dd7eb76baaa233ec6da5963738b16f40b168ae3ee2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5321,7 +5333,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "013ba3d35da7e5e07eb99bf0258a07c4f07ae62b2790d34e3b9d3951f2694f31"
+      "sha256": "5be4979dccfc5697f68c5077b4e5924a03a0dfc9f26b2d3ab23eaf849e2007aa"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9288,6 +9300,12 @@
       "disposition": "remove",
       "path": "tests/support/executor_decline_trace.py",
       "sha256": "7e7276191c3a2e3832224b692d384b84bc75f53c84f0de810b2159f530bd0005"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_account_executor_parity.py",
+      "sha256": "34970f9da6eeb690c7e794ceb784f1b85b97aa4c8a4e16d01dc3305beeac2410"
     },
     {
       "classification": "template-maintainer-tool",

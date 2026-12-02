@@ -688,11 +688,69 @@ fn run(args: &Args) -> Result<(String, String, i32)> {
     Ok(output)
 }
 
+fn emit_policy(result: Option<(String, String, i32)>) -> i32 {
+    match result {
+        Some((out, err, code)) => {
+            #[cfg(windows)]
+            let (out, err) = (out.replace('\n', "\r\n"), err.replace('\n', "\r\n"));
+            if io::stdout().lock().write_all(out.as_bytes()).is_err()
+                || io::stderr().lock().write_all(err.as_bytes()).is_err()
+            {
+                1
+            } else {
+                code
+            }
+        }
+        None => {
+            eprintln!("[mir policy] native policy environment unavailable; no routing result");
+            2
+        }
+    }
+}
+
+#[cfg(unix)]
+fn account_query(raw: &[OsString]) -> i32 {
+    use handoff_packet::{account_executor, executor_policy_query};
+
+    let [_, home, prefix, invoking, args @ ..] = raw else {
+        return account_executor::scope_refusal();
+    };
+    if prefix != "--home-root" {
+        return account_executor::scope_refusal();
+    }
+    let Some(scope) = account_executor::Scope::from_prefix(Path::new(home), Path::new(invoking))
+    else {
+        return account_executor::scope_refusal();
+    };
+    match executor_status::command_word(args) {
+        Some("status" | "result" | "list-jobs") => executor_status::run_account(args, &scope),
+        Some("policy-resolve") if executor_policy_query::account_streams_supported() => {
+            emit_policy(Some(executor_policy_query::run_account(args, &scope)))
+        }
+        Some("execute") => {
+            account_executor::compatibility(account_executor::execute_action(args, scope.cwd()))
+        }
+        Some(action @ ("cancel" | "resume" | "sweep" | "policy-resolve")) => {
+            account_executor::compatibility(action)
+        }
+        _ => {
+            eprintln!("mir executor: expected a supported executor subcommand");
+            2
+        }
+    }
+}
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mir-warmup")) {
         return;
     }
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    if raw.first().is_some_and(|arg| arg == "--account-executor") {
+        // This internal calling convention grants no authority beyond an
+        // explicit-root query when a caller passes the prefix directly.
+        std::process::exit(account_query(&raw));
+    }
     if raw.first().is_some_and(|value| value == "--home-root")
         && let Some(home) = raw.get(1)
         && executor_status::owns(&raw[2..])
@@ -761,23 +819,7 @@ fn main() {
         let result = std::env::current_dir()
             .ok()
             .and_then(|cwd| handoff_packet::executor_policy_query::run(&raw[2..], &cwd));
-        let code = match result {
-            Some((out, err, code)) => {
-                #[cfg(windows)]
-                let (out, err) = (out.replace('\n', "\r\n"), err.replace('\n', "\r\n"));
-                if io::stdout().lock().write_all(out.as_bytes()).is_err()
-                    || io::stderr().lock().write_all(err.as_bytes()).is_err()
-                {
-                    1
-                } else {
-                    code
-                }
-            }
-            None => {
-                eprintln!("[mir policy] native policy environment unavailable; no routing result");
-                2
-            }
-        };
+        let code = emit_policy(result);
         std::process::exit(code);
     }
     let result = std::env::current_dir()

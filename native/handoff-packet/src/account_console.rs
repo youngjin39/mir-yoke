@@ -77,7 +77,7 @@ fn valid_home(home: &OsStr) -> Option<&Path> {
 }
 
 #[cfg(unix)]
-fn real_directory(path: &Path) -> bool {
+pub(crate) fn real_directory(path: &Path) -> bool {
     let mut prefix = PathBuf::new();
     path.components().all(|component| {
         prefix.push(component);
