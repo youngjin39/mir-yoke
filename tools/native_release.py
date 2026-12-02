@@ -162,6 +162,12 @@ def pin_release(
     if mac_only:
         for name, record in records.items():
             record["targets"] = {**existing.get(name, {}).get("targets", {}), **record["targets"]}
+    if console_targets:
+        records["mir"] = {
+            "plugin": "mir-lifecycle-hooks",
+            "install_path": "bin/mir",
+            "targets": console_targets,
+        }
     merged = {**existing, **records}
     validate_artifacts(merged, lock["plugins"], portable=True)
     outputs = {}

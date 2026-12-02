@@ -175,6 +175,8 @@ def place_artifacts(root: Path, plugin: str, records: dict, *, target=None) -> N
     if target is None:
         return
     for name, relative, pin in _entries(plugin, records, target):
+        if pin is None and plugin == "mir-lifecycle-hooks" and name == "mir":
+            continue
         temporary = None
         created = []
         installed = False
@@ -255,6 +257,11 @@ def source_tree(root: Path, plugin: str, records: dict, *, target=None):
                 raise ValueError("native artifact path is linked")
         if path.exists():
             _verify(path, pin)
+            if (
+                plugin == "mir-lifecycle-hooks" and name == "mir"
+                and os.name != "nt" and not os.access(path, os.X_OK)
+            ):
+                raise ValueError(f"native artifact is not executable: {path.name}")
             present.append(relative)
             if plugin == "mir-mcp" and name == "mir-mcp":
                 mcp_pin = pin

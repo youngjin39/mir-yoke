@@ -87,7 +87,7 @@ def add_console(directory):
     ('commit', b'given source commit'), ('tag', b'given source commit'),
     ('url', b'expected HTTPS'), ('missing', b'incomplete release'),
 ])
-def test_mac_cohort_pins_console_separately(assets, failure, message):
+def test_mac_cohort_pins_console_in_both_outputs(assets, failure, message):
     directory, lock = assets
     assert run_tool(directory, lock).returncode == 0
     old = json.loads(lock.read_text())['native_artifacts']
@@ -124,7 +124,12 @@ def test_mac_cohort_pins_console_separately(assets, failure, message):
     assert result.returncode == 0, result.stderr
     assert json.loads(cli.read_text()) == expected
     records = json.loads(lock.read_text())['native_artifacts']
-    assert set(records) == set(NAMES)
+    assert set(records) == {*NAMES, 'mir'}
+    assert records['mir'] == {
+        'plugin': 'mir-lifecycle-hooks',
+        'install_path': 'bin/mir',
+        'targets': expected['targets'],
+    }
     for name in NAMES:
         for target in TARGETS[2:]:
             assert records[name]['targets'][target] == old[name]['targets'][target]
@@ -162,6 +167,31 @@ def test_mac_cohort_pins_new_plugin_binary_only_for_darwin(assets, monkeypatch):
         assert not list(root.iterdir())
         with native.source_tree(root, 'mir-lifecycle-hooks', records, target=target) as view:
             assert not list(view.iterdir())
+
+
+@pytest.mark.parametrize('target', TARGETS[2:])
+def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, target):
+    from mir.core.capabilities import native
+
+    directory, lock = assets
+    records = {'mir': {
+        'plugin': 'mir-lifecycle-hooks',
+        'install_path': 'bin/mir',
+        'targets': add_console(directory)['targets'],
+    }}
+
+    def unexpected_read(*args):
+        pytest.fail('an unpinned host must not download mir')
+
+    monkeypatch.setattr(native, '_read', unexpected_read)
+    monkeypatch.delenv('MIR_CAPABILITY_NATIVE_ARTIFACTS', raising=False)
+    root = lock.parent / 'plugin'
+    root.mkdir()
+    native.place_artifacts(root, 'mir-lifecycle-hooks', records, target=target)
+    assert not list(root.iterdir())
+    assert capsys.readouterr().err == ''
+    with native.source_tree(root, 'mir-lifecycle-hooks', records, target=target) as view:
+        assert view == root
 
 
 @pytest.mark.parametrize('alias', ['same-path', 'symlink', 'hardlink'])
@@ -278,7 +308,7 @@ def test_second_replace_failure_names_updated_output_and_rerun_converges(
     assert set(lock.parent.iterdir()) == {directory, lock, cli}
     assert native_release.main(command) == 0
     assert cli.read_bytes() == console
-    assert set(json.loads(lock.read_bytes())['native_artifacts']) == set(NAMES)
+    assert set(json.loads(lock.read_bytes())['native_artifacts']) == {*NAMES, 'mir'}
 
 
 @pytest.mark.parametrize('searchable', [True, False])
@@ -558,6 +588,11 @@ def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):
     cli = tmp_path / 'cli-native-artifacts.json'
     assert run_tool(output, lock, options=('--cli-pin', str(cli))).returncode == 0
     assert json.loads(cli.read_text()) == expected
+    assert json.loads(lock.read_text())['native_artifacts']['mir'] == {
+        'plugin': 'mir-lifecycle-hooks',
+        'install_path': 'bin/mir',
+        'targets': expected['targets'],
+    }
 
 
 def test_source_argument_must_match_the_tag(assets):

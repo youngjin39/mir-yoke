@@ -926,7 +926,9 @@ for macOS arm64/x86_64, Linux arm64/x86_64 and Windows x86_64 MSVC. Both Mac tar
 also include `mir`. Full publication requires 52 assets and the Mac cohort requires 22.
 `tools/native_release.py` rejects missing assets, wrong sizes and wrong SHA-256
 digests before writing any pins. Pass `--cli-pin config/cli-native-artifacts.json` for
-a release containing `mir` and add `--mac-only` for a Mac cohort.
+a release containing `mir` and add `--mac-only` for a Mac cohort. The release tool
+writes the same Darwin asset pins to the CLI pin file and the
+`native_artifacts.mir` record in the capability lock.
 
 The tracked capability lock pins `project-hooks` for five targets, each with a
 URL, SHA-256 and size. These builds predate plugin delivery. A release must rebind
@@ -937,8 +939,11 @@ inventory entry implies a released or installed artifact.
 
 Capability placement uses `mir-lifecycle-hooks/bin/project-hooks` (with `.exe`
 on Windows), verifies size and SHA-256 and excludes only verified declared
-artifacts from the strict source-tree view. Explicit executor sync with `--apply`
-can also install the host-pinned binary at `.mir/bin/project-hooks` (or `.exe`),
+artifacts from the strict source-tree view. The same checks cover
+`mir-lifecycle-hooks/bin/mir` on Darwin and require it to be executable in the
+active tree and the Claude Code and Codex caches. A lock without a console pin
+for the host leaves `bin/mir` absent. Explicit executor sync with `--apply` can
+also install the host-pinned binary at `.mir/bin/project-hooks` (or `.exe`),
 then atomically write `.mir/bin/project-hooks.json` with `path` and `sha256`.
 Sync checks verify this receipt when present. Without a released host pin, sync
 skips installation and removes a stale receipt; dry-run never installs it.

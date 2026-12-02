@@ -293,6 +293,97 @@ def test_manager_materializes_and_verifies_artifacts(tmp_path, monkeypatch, sett
     assert before
 
 
+@pytest.fixture
+def console_manager(tmp_path, monkeypatch):
+    from test_capability_cli import CopyGit, make_project, sticky_runtime_runner
+
+    from mir.core.capabilities import CapabilityManager
+
+    target = "aarch64-apple-darwin"
+    monkeypatch.setattr(api(), "host_target", lambda: target)
+    monkeypatch.setattr("mir.core.capabilities.manager.host_target", lambda: target)
+    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+    records = manifest("project-hooks")
+    records["project-hooks"] = records.pop("handoff-packet")
+    records["project-hooks"]["install_path"] = "bin/project-hooks"
+    records["mir"] = manifest("mir")["handoff-packet"]
+    records["mir"]["install_path"] = "bin/mir"
+
+    def read_artifact(url, size):
+        assert url in records
+        assert size == len(DATA)
+        return DATA
+
+    monkeypatch.setattr(api(), "_read", read_artifact)
+    home, codex, claude = tmp_path / "provider", tmp_path / "codex", tmp_path / "claude"
+    runner, _, cache_path = sticky_runtime_runner(home / "active", codex, claude)
+    manager = CapabilityManager(
+        make_project(tmp_path), capability_home=home, user_home=tmp_path / "user",
+        codex_home=codex, git=CopyGit(native_artifacts=records),
+        command_runner=runner, which=lambda executable: f"/fake/{executable}",
+    )
+    return manager, cache_path
+
+
+@pytest.mark.parametrize("location", ["active", "claude", "codex"])
+@pytest.mark.parametrize("tamper", [
+    "byte", "size",
+    pytest.param("mode", marks=pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits")),
+])
+def test_manager_places_and_verifies_console(console_manager, location, tamper):
+    manager, cache_path = console_manager
+    result = manager.update(apply=True)
+    assert result["applied"] is True
+    assert result["registration_status"] == "restart-required"
+    lock = json.loads(manager.lock_path.read_text())
+    assert lock["native_artifacts"]["mir"] == manager.git.native_artifacts["mir"]
+    plugin = "mir-lifecycle-hooks"
+    active = manager.active_path / "plugins" / plugin
+    assert (active / "bin/project-hooks").read_bytes() == DATA
+    binary = (active if location == "active" else cache_path(location, plugin)) / "bin/mir"
+    assert binary.read_bytes() == DATA
+    assert os.name == "nt" or binary.stat().st_mode & 0o111
+
+    if location == "active":
+        assert manager.status()["active_integrity"] is True
+    else:
+        args = ["plugin", "list", "--json"]
+        assert manager._probe_runtime(location, args, lock["plugins"])["verified"] is True
+
+    if tamper == "byte":
+        binary.write_bytes(b"X" + DATA[1:])
+    elif tamper == "size":
+        # Keep the bytes and digest intact to isolate the size check.
+        receipt = json.loads(manager.active_receipt_path.read_text())
+        receipt["native_artifacts"]["mir"]["targets"]["aarch64-apple-darwin"]["size"] += 1
+        manager.active_receipt_path.write_text(json.dumps(receipt))
+    else:
+        binary.chmod(0o644)
+
+    if location == "active":
+        assert manager.status()["active_integrity"] is False
+    else:
+        evidence = manager._probe_runtime(location, args, lock["plugins"])
+        assert evidence["verified"] is False
+        assert evidence["plugins"][plugin]["status"] == "digest-mismatch"
+
+
+def test_manager_accepts_older_lock_without_console(console_manager):
+    manager, cache_path = console_manager
+    del manager.git.native_artifacts["mir"]
+    result = manager.update(apply=True)
+    assert result["applied"] is True
+    assert result["registration_status"] == "restart-required"
+    lock = json.loads(manager.lock_path.read_text())
+    assert set(lock["native_artifacts"]) == {"project-hooks"}
+    plugin = "mir-lifecycle-hooks"
+    active = manager.active_path / "plugins" / plugin
+    for root in (active, cache_path("claude", plugin), cache_path("codex", plugin)):
+        assert (root / "bin/project-hooks").read_bytes() == DATA
+        assert not (root / "bin/mir").exists()
+    assert manager.status()["active_integrity"] is True
+
+
 def test_bootstrap_rejects_invalid_native_section(tmp_path):
     from mir.cli.bootstrap import _capability_lock_evidence
 
