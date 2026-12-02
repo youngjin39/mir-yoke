@@ -33,7 +33,7 @@
     "templates/common-harness/.claude/hooks/compact-resume.sh": "9a6f72a4b77806518f96e2bfbbf626a4e28aba83098479e1fcc312019eb52f1a",
     "templates/common-harness/.claude/hooks/post-compact.sh": "2ad70657e60ef6d0620f3d9631246044819cbd562765de632480352af9000850",
     "templates/common-harness/.claude/hooks/pre-compact.sh": "92d4c8bc0dea1cd66ed6bf73a0d2929969f58b8c4985aa0e5874d2f8bdf6d721",
-    "plugins/mir-lifecycle-hooks/hooks/windows_hook.py": "c800934b3cafe6f63827b857eaa6dce5c19d3a19e619a00345032b28424a7bb0",
+    "plugins/mir-lifecycle-hooks/hooks/windows_hook.py": "0cb3d7f8e798958464ca45b62a8164fd87a6e96e98181be847d1c4b064a27021",
     "native/handoff-packet/src/executor_transport.rs": "b305e3ce542b8d21a52b3a93c794ade8822ea62af0d2606c73d8d6d76f058a56",
     "native/handoff-packet/src/executor_worktree.rs": "745bd91076f7140d5c4f187ca93611fe7984564c87ca2b02cd935428968c6b94",
     "native/handoff-packet/src/delegation_gate.rs": "22f619182c8fe2775a3c2b8beab9a5e4c87429c4d4d6a9e232effa57373c81ff",
