@@ -1,0 +1,219 @@
+//! Admission and dispatch for the ordinary and versioned plugin PreToolUse entries.
+#![forbid(unsafe_code)]
+
+use crate::delegation_policy::{MALFORMED, PermissionSource, decide, is_delegation_tool};
+use crate::plugin_declaration::{MAX_DECLARATION_BYTES, PluginDeclaration, starts_with_object};
+use serde_json::Value;
+use std::{
+    env,
+    ffi::OsStr,
+    fs,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+#[doc(hidden)]
+pub fn find_git_root(cwd: &Path) -> Option<PathBuf> {
+    for path in cwd.ancestors() {
+        match fs::symlink_metadata(path.join(".git")) {
+            Ok(meta) if meta.is_file() || meta.is_dir() => return Some(path.to_path_buf()),
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[doc(hidden)]
+pub fn plugin_project() -> Option<PathBuf> {
+    project_root(env::var_os("CLAUDE_PROJECT_DIR").as_deref(), || {
+        env::current_dir().ok()
+    })
+}
+
+fn project_root(
+    override_dir: Option<&OsStr>,
+    cwd: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    override_dir
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| find_git_root(&cwd()?))
+}
+
+#[doc(hidden)]
+pub fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'static str> {
+    const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
+
+    let harness = project.join("harness");
+    // No entry at the path, even through a linked `harness`: absent, so a project without the
+    // file is untouched. A link at the file itself is an entry, whatever it points to.
+    let nothing = |result: io::Result<fs::Metadata>| {
+        result.is_err_and(|error| {
+            matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            )
+        })
+    };
+    if nothing(fs::symlink_metadata(harness.join(name))) {
+        return Ok(None);
+    }
+    match fs::symlink_metadata(&harness) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err("harness is not a real directory"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("cannot inspect harness directory"),
+    }
+    let path = harness.join(name);
+    let check_file = |meta: fs::Metadata| {
+        if !meta.is_file() {
+            Err("file is not a regular file")
+        } else if meta.len() > MAX_BYTES {
+            Err("file exceeds 65536 bytes")
+        } else {
+            Ok(())
+        }
+    };
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => check_file(meta)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("cannot inspect file"),
+    }
+    let file = fs::File::open(path).map_err(|_| "cannot open file")?;
+    check_file(file.metadata().map_err(|_| "cannot inspect open file")?)?;
+
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "cannot read file")?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("file exceeds 65536 bytes");
+    }
+    if !starts_with_object(&bytes) {
+        return Err("first non-space byte must be '{'");
+    }
+    Ok(Some(bytes))
+}
+
+fn plugin_declaration(project: &Path) -> Option<PluginDeclaration> {
+    read_harness_object(project, "project-hooks.json")
+        .ok()
+        .flatten()
+        .and_then(|bytes| PluginDeclaration::parse(&bytes))
+}
+
+#[doc(hidden)]
+pub fn plugin_opted_in(project: &Path, job: &str) -> bool {
+    plugin_declaration(project).is_some_and(|declaration| declaration.serves(job))
+}
+
+/// Resolve the event's project override against its working directory, or infer the Git root.
+pub fn admit_project(override_dir: Option<&OsStr>, cwd: &Path) -> Option<PathBuf> {
+    let root = project_root(override_dir, || Some(cwd.to_path_buf()))?;
+    admit_root(&cwd.join(root))
+}
+
+fn admit_root(root: &Path) -> Option<PathBuf> {
+    let project = root.canonicalize().ok()?;
+    if !project.is_dir()
+        || !plugin_declaration(&project)
+            .is_some_and(|declaration| declaration.serves_pre_tool_use())
+    {
+        return None;
+    }
+    Some(project)
+}
+
+/// Read one bounded event, returning the exact refusal status and stderr bytes on failure.
+pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let mut input = Vec::new();
+    let read = reader.take(LIMIT as u64 + 1).read_to_end(&mut input);
+    if read.is_err() || input.len() > LIMIT {
+        return Err((
+            2,
+            "[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds 16777216 bytes\n",
+        ));
+    }
+    Ok(input)
+}
+
+/// Apply the plugin framing before asking the shared delegation policy for a verdict.
+/// The extractor supplies the downstream guard's tool-name semantics for document streams.
+pub fn delegation_decision(
+    input: &[u8],
+    project: &Path,
+    extract_tool_name: impl FnOnce(&[u8]) -> Option<String>,
+) -> Option<(u8, &'static str)> {
+    // Match the downstream guard's Bash framing without changing its input.
+    let normalized;
+    let event = if input.contains(&0) {
+        normalized = input
+            .iter()
+            .copied()
+            .filter(|byte| *byte != 0)
+            .collect::<Vec<_>>();
+        normalized.as_slice()
+    } else {
+        input
+    };
+    // Keep single-event framing and scan the original documents when framing leaves a stream.
+    if serde_json::from_slice::<Value>(event).is_ok() {
+        decide(event, project, PermissionSource::Plugin)
+    } else if extract_tool_name(event)
+        .as_deref()
+        .is_some_and(is_delegation_tool)
+        || serde_json::Deserializer::from_slice(input)
+            .into_iter::<Value>()
+            .map_while(Result::ok)
+            .any(|document| {
+                document
+                    .get("tool_name")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_delegation_tool)
+            })
+    {
+        Some(MALFORMED)
+    } else {
+        None
+    }
+}
+
+/// Run the plugin entry with the executable's guard and tool-name extractor.
+pub fn run(
+    worker: bool,
+    extract_tool_name: impl FnOnce(&[u8]) -> Option<String>,
+    guard: impl FnOnce(&Path, &Path, Vec<u8>) -> u8,
+) -> ExitCode {
+    if worker {
+        let mut stdout = io::stdout().lock();
+        let _ = stdout
+            .write_all(b"mir-project-hooks-plugin-pre-tool-use-v1\n")
+            .and_then(|()| stdout.flush());
+    }
+    let Some(root) = plugin_project() else {
+        return ExitCode::SUCCESS;
+    };
+    let Some(project) = admit_root(&root) else {
+        return ExitCode::SUCCESS;
+    };
+
+    let input = match read_event(io::stdin()) {
+        Ok(input) => input,
+        Err((code, message)) => {
+            eprint!("{message}");
+            return ExitCode::from(code);
+        }
+    };
+    if let Some((code, message)) = delegation_decision(&input, &project, extract_tool_name) {
+        let _ = io::stderr().write_all(message.as_bytes());
+        if code != 0 {
+            return ExitCode::from(code);
+        }
+    }
+    // A relative override still supplies the direct entry's default tool-path base.
+    ExitCode::from(guard(&project, &root, input))
+}

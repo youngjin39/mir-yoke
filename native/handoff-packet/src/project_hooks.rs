@@ -12,8 +12,9 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
-use handoff_packet::plugin_declaration::{
-    MAX_DECLARATION_BYTES, PLUGIN_JOBS, PluginDeclaration, starts_with_object,
+use handoff_packet::plugin_declaration::PLUGIN_JOBS;
+use handoff_packet::plugin_pre_tool_entry::{
+    self, plugin_opted_in, plugin_project, read_harness_object,
 };
 use std::{
     env,
@@ -36,162 +37,6 @@ fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
         return (0, CAPABILITIES, "");
     }
     (64, "", "project-hooks: unknown subcommand\n")
-}
-
-fn find_git_root(cwd: &Path) -> Option<PathBuf> {
-    for path in cwd.ancestors() {
-        match fs::symlink_metadata(path.join(".git")) {
-            Ok(meta) if meta.is_file() || meta.is_dir() => return Some(path.to_path_buf()),
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return None,
-        }
-    }
-    None
-}
-
-fn plugin_project() -> Option<PathBuf> {
-    env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| find_git_root(&env::current_dir().ok()?))
-}
-
-fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'static str> {
-    const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
-
-    let harness = project.join("harness");
-    // No entry at the path, even through a linked `harness`: absent, so a project without the
-    // file is untouched. A link at the file itself is an entry, whatever it points to.
-    let nothing = |result: io::Result<fs::Metadata>| {
-        result.is_err_and(|error| {
-            matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            )
-        })
-    };
-    if nothing(fs::symlink_metadata(harness.join(name))) {
-        return Ok(None);
-    }
-    match fs::symlink_metadata(&harness) {
-        Ok(meta) if meta.is_dir() => {}
-        Ok(_) => return Err("harness is not a real directory"),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("cannot inspect harness directory"),
-    }
-    let path = harness.join(name);
-    let check_file = |meta: fs::Metadata| {
-        if !meta.is_file() {
-            Err("file is not a regular file")
-        } else if meta.len() > MAX_BYTES {
-            Err("file exceeds 65536 bytes")
-        } else {
-            Ok(())
-        }
-    };
-    match fs::symlink_metadata(&path) {
-        Ok(meta) => check_file(meta)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("cannot inspect file"),
-    }
-    let file = fs::File::open(path).map_err(|_| "cannot open file")?;
-    check_file(file.metadata().map_err(|_| "cannot inspect open file")?)?;
-
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read file")?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err("file exceeds 65536 bytes");
-    }
-    if !starts_with_object(&bytes) {
-        return Err("first non-space byte must be '{'");
-    }
-    Ok(Some(bytes))
-}
-
-fn plugin_declaration(project: &Path) -> Option<PluginDeclaration> {
-    read_harness_object(project, "project-hooks.json")
-        .ok()
-        .flatten()
-        .and_then(|bytes| PluginDeclaration::parse(&bytes))
-}
-
-fn plugin_opted_in(project: &Path, job: &str) -> bool {
-    plugin_declaration(project).is_some_and(|declaration| declaration.serves(job))
-}
-
-fn run_plugin_pre_tool_use() -> ExitCode {
-    let Some(root) = plugin_project() else {
-        return ExitCode::SUCCESS;
-    };
-    let Ok(project) = root.canonicalize() else {
-        return ExitCode::SUCCESS;
-    };
-    if !project.is_dir()
-        || !plugin_declaration(&project)
-            .is_some_and(|declaration| declaration.serves_pre_tool_use())
-    {
-        return ExitCode::SUCCESS;
-    }
-
-    const LIMIT: usize = 16 * 1024 * 1024;
-    let mut input = Vec::new();
-    let read = io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut input);
-    if read.is_err() || input.len() > LIMIT {
-        eprintln!("[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds {LIMIT} bytes");
-        return ExitCode::from(2);
-    }
-    use handoff_packet::delegation_policy::{
-        MALFORMED, PermissionSource, decide, is_delegation_tool,
-    };
-    use serde_json::Value;
-    // Match the downstream guard's Bash framing without changing its input.
-    let normalized;
-    let event = if input.contains(&0) {
-        normalized = input
-            .iter()
-            .copied()
-            .filter(|byte| *byte != 0)
-            .collect::<Vec<_>>();
-        normalized.as_slice()
-    } else {
-        input.as_slice()
-    };
-    // Keep single-event framing and scan the original documents when framing leaves a stream.
-    let decision = if serde_json::from_slice::<Value>(event).is_ok() {
-        decide(event, &project, PermissionSource::Plugin)
-    } else if pre_tool_use::extract_tool_name(event)
-        .as_deref()
-        .is_some_and(is_delegation_tool)
-        || serde_json::Deserializer::from_slice(&input)
-            .into_iter::<Value>()
-            .map_while(Result::ok)
-            .any(|document| {
-                document
-                    .get("tool_name")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_delegation_tool)
-            })
-    {
-        Some(MALFORMED)
-    } else {
-        None
-    };
-    if let Some((code, message)) = decision {
-        let _ = io::stderr().write_all(message.as_bytes());
-        if code != 0 {
-            return ExitCode::from(code);
-        }
-    }
-    // A relative override still supplies the direct entry's default tool-path base.
-    ExitCode::from(pre_tool_use::run_for_project(
-        &project,
-        &root,
-        input,
-        || plugin_pre_commit_verification(&project),
-    ))
 }
 
 fn plugin_pre_commit_verification(project: &Path) -> u8 {
@@ -346,13 +191,15 @@ fn main() -> ExitCode {
         && mode == "plugin"
         && (job == "pre-tool-use" || job == "pre-tool-use-worker-v1")
     {
-        if job == "pre-tool-use-worker-v1" {
-            let mut stdout = io::stdout().lock();
-            let _ = stdout
-                .write_all(b"mir-project-hooks-plugin-pre-tool-use-v1\n")
-                .and_then(|()| stdout.flush());
-        }
-        return run_plugin_pre_tool_use();
+        return plugin_pre_tool_entry::run(
+            job == "pre-tool-use-worker-v1",
+            pre_tool_use::extract_tool_name,
+            |project, root, input| {
+                pre_tool_use::run_for_project(project, root, input, || {
+                    plugin_pre_commit_verification(project)
+                })
+            },
+        );
     }
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"
@@ -574,7 +421,7 @@ mod tests {
     fn plugin_git_root_stops_at_filesystem_root() {
         let cwd = env::current_dir().unwrap();
         let filesystem_root = cwd.ancestors().last().unwrap();
-        assert_eq!(find_git_root(filesystem_root), None);
+        assert_eq!(plugin_pre_tool_entry::find_git_root(filesystem_root), None);
     }
 
     #[test]

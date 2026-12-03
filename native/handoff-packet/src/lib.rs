@@ -67,6 +67,7 @@ pub mod guard_supply_state;
 pub mod init_plan;
 #[forbid(unsafe_code)]
 pub mod plugin_declaration;
+pub mod plugin_pre_tool_entry;
 #[forbid(unsafe_code)]
 pub mod project_policy;
 pub(crate) mod python_decimal;
