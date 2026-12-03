@@ -718,19 +718,32 @@ fn account_query(raw: &[OsString]) -> i32 {
     if prefix != "--home-root" {
         return account_executor::scope_refusal();
     }
+    let child = args
+        .first()
+        .is_some_and(|arg| arg == account_executor::BACKGROUND_CHILD)
+        && executor_status::command_word(&args[1..]) == Some("execute");
+    if child {
+        account_executor::verify_background_image(Path::new(home));
+    }
     let Some(scope) = account_executor::Scope::from_prefix(Path::new(home), Path::new(invoking))
     else {
         return account_executor::scope_refusal();
     };
+    let args = if child { &args[1..] } else { args };
     match executor_status::command_word(args) {
-        Some("status" | "result" | "list-jobs") => executor_status::run_account(args, &scope),
+        Some("status" | "result" | "list-jobs" | "cancel") => {
+            executor_status::run_account(args, &scope)
+        }
         Some("policy-resolve") if executor_policy_query::account_streams_supported() => {
             emit_policy(Some(executor_policy_query::run_account(args, &scope)))
         }
         Some("execute") => {
-            account_executor::compatibility(account_executor::execute_action(args, scope.cwd()))
+            handoff_packet::executor_process_unix::install_interrupts();
+            let code = handoff_packet::executor_execute::run_account(args, &scope, child);
+            let number = handoff_packet::executor_process_unix::interruption();
+            if number != 0 { 128 + number } else { code }
         }
-        Some(action @ ("cancel" | "resume" | "sweep" | "policy-resolve")) => {
+        Some(action @ ("resume" | "sweep" | "policy-resolve")) => {
             account_executor::compatibility(action)
         }
         _ => {
@@ -747,8 +760,8 @@ fn main() {
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
     #[cfg(unix)]
     if raw.first().is_some_and(|arg| arg == "--account-executor") {
-        // This internal calling convention grants no authority beyond an
-        // explicit-root query when a caller passes the prefix directly.
+        // Validate the invoking checkout and action scope even when a caller
+        // passes this internal prefix directly.
         std::process::exit(account_query(&raw));
     }
     if raw.first().is_some_and(|value| value == "--home-root")

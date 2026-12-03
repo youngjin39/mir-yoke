@@ -975,50 +975,6 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
 }
 
 #[cfg(unix)]
-fn account_streams_supported() -> bool {
-    use handoff_packet::{account_executor::facade_error_handler, executor_text};
-
-    // The Python facade judges the console streams before setting overrides.
-    let setting = std::env::var_os("PYTHONIOENCODING").unwrap_or_default();
-    let Some(setting) = setting.to_str() else {
-        return false;
-    };
-    let (encoding, handler) = setting.split_once(':').unwrap_or((setting, ""));
-    let encoding = encoding.to_ascii_lowercase().replace(['-', ' ', '_'], "");
-    let facade_encoding = matches!(
-        encoding.as_str(),
-        "" | "utf8"
-            | "u8"
-            | "utf"
-            | "utf8sig"
-            | "ascii"
-            | "usascii"
-            | "646"
-            | "ansix3.41968"
-            | "latin1"
-            | "latin"
-            | "iso88591"
-            | "isoir100"
-            | "l1"
-            | "cp1252"
-            | "windows1252"
-            | "utf16"
-            | "utf16le"
-            | "utf16be"
-            | "utf32"
-            | "utf32le"
-            | "utf32be"
-    );
-    facade_encoding
-        && facade_error_handler(handler)
-        && executor_text::console_encoding().is_ok()
-        && executor_text::supported_streams()
-        && [false, true]
-            .into_iter()
-            .all(|stderr| encode("x", stderr, false).is_ok())
-}
-
-#[cfg(unix)]
 pub fn run_account(raw: &[OsString], scope: &handoff_packet::account_executor::Scope) -> i32 {
     run_inner(
         raw,
@@ -1051,23 +1007,31 @@ fn run_inner(
     } else {
         HELP.replace(" status", &format!(" {command}"))
     };
-    // The facade owns the approved legacy compatibility decline. Direct native
-    // callers cannot import hooks or start a bridge as a second execution route.
-    let disabled = match handoff_packet::executor_local::python_local_hooks_disabled(home) {
-        Ok(disabled) => disabled,
-        Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
-    };
-    let legacy_hooks = home.join("tools/mir_executor/local.py").exists() && !disabled;
     #[cfg(unix)]
-    if scope.is_some() && (legacy_hooks || !account_streams_supported()) {
-        return handoff_packet::account_executor::compatibility(command);
-    }
-    if legacy_hooks {
-        return emit(
-            String::new(),
-            format!("[mir_executor] legacy {command} hooks require the Python facade\n"),
-            2,
-        );
+    let account_cancel = scope.is_some() && command == "cancel";
+    #[cfg(not(unix))]
+    let account_cancel = false;
+    if !account_cancel {
+        // The facade owns the approved legacy compatibility decline. Direct native
+        // callers cannot import hooks or start a bridge as a second execution route.
+        let disabled = match handoff_packet::executor_local::python_local_hooks_disabled(home) {
+            Ok(disabled) => disabled,
+            Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
+        };
+        let legacy_hooks = home.join("tools/mir_executor/local.py").exists() && !disabled;
+        #[cfg(unix)]
+        if scope.is_some()
+            && (legacy_hooks || !handoff_packet::account_executor::facade_streams_supported())
+        {
+            return handoff_packet::account_executor::compatibility(command);
+        }
+        if legacy_hooks {
+            return emit(
+                String::new(),
+                format!("[mir_executor] legacy {command} hooks require the Python facade\n"),
+                2,
+            );
+        }
     }
     if let Some(error) = root_parse_error(raw) {
         let prog = std::env::var("MIR_EXECUTOR_ARGPARSE_PROG").unwrap_or_else(|_| "-c".into());
@@ -1098,19 +1062,68 @@ fn run_inner(
             );
         }
     };
+    let final_output = (|| {
+        if let Some(error) = &args.final_error {
+            return Some((
+                String::new(),
+                if args.global_final_error {
+                    format!(
+                        "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: {error}\n"
+                    )
+                } else {
+                    format!(
+                        "{help_usage}{PROG} {command}: error: {error}\n",
+                        help_usage = help.split("\n\n").next().unwrap_or("").to_owned() + "\n"
+                    )
+                },
+                2,
+            ));
+        }
+        if args.global_help {
+            return Some((GLOBAL_HELP.into(), String::new(), 0));
+        }
+        if args.help {
+            return Some((help, String::new(), 0));
+        }
+        if !args.unknown.is_empty() {
+            return Some((
+                String::new(),
+                format!(
+                    "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: unrecognized arguments: {}\n",
+                    args.unknown.join(" ")
+                ),
+                2,
+            ));
+        }
+        None
+    })();
+    if account_cancel && let Some((out, err, 2)) = final_output {
+        return emit(out, err, 2);
+    }
     #[cfg(unix)]
     let scoped = if let Some(scope) = scope {
-        let root = match scope.target(&args.root) {
+        let target = if account_cancel {
+            Ok(scope
+                .checkout(&args.root)
+                .filter(|root| root == scope.invoking()))
+        } else {
+            scope.target(&args.root)
+        };
+        let root = match target {
             Ok(Some(root)) => root,
             Ok(None) => return handoff_packet::account_executor::scope_refusal(),
             Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
         };
-        // The account user can replace a parent after this check and before
-        // SQLite opens the path. The project directories are trusted to that user.
+        // The account user can replace a parent after this check and before SQLite opens it.
         let Ok(db) = resolve(&args.db) else {
             return handoff_packet::account_executor::scope_refusal();
         };
-        if !db.starts_with(&root) {
+        let allowed = if account_cancel {
+            JobRegistry::account_path_allowed(&db, &root)
+        } else {
+            db.starts_with(&root)
+        };
+        if !allowed {
             return handoff_packet::account_executor::scope_refusal();
         }
         Some((root, db))
@@ -1126,9 +1139,19 @@ fn run_inner(
             Err(error) => return emit(String::new(), format!("{error}\n"), 1),
         },
     };
-    if let Err(error) = handoff_packet::executor_local::python_local_hooks_disabled(&root) {
-        return emit(String::new(), format!("[mir_executor] {error}\n"), 1);
+    let disabled = match handoff_packet::executor_local::python_local_hooks_disabled(&root) {
+        Ok(disabled) => disabled,
+        Err(error) => return emit(String::new(), format!("[mir_executor] {error}\n"), 1),
+    };
+    #[cfg(unix)]
+    if account_cancel
+        && ((!disabled && home.join("tools/mir_executor/local.py").exists())
+            || !handoff_packet::account_executor::facade_streams_supported())
+    {
+        return handoff_packet::account_executor::compatibility(command);
     }
+    #[cfg(not(unix))]
+    let _ = disabled;
     // The final parser stops before the second authorization on help or error.
     let passes = if args.help
         || args.global_help
@@ -1159,37 +1182,8 @@ fn run_inner(
             );
         }
     }
-    if let Some(error) = &args.final_error {
-        return emit(
-            String::new(),
-            if args.global_final_error {
-                format!(
-                    "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: {error}\n"
-                )
-            } else {
-                format!(
-                    "{help_usage}{PROG} {command}: error: {error}\n",
-                    help_usage = help.split("\n\n").next().unwrap_or("").to_owned() + "\n"
-                )
-            },
-            2,
-        );
-    }
-    if args.global_help {
-        return emit(GLOBAL_HELP.into(), String::new(), 0);
-    }
-    if args.help {
-        return emit(help, String::new(), 0);
-    }
-    if !args.unknown.is_empty() {
-        return emit(
-            String::new(),
-            format!(
-                "usage: {PROG} [-h] [--jobs-db PATH]\n                                    {{execute,status,result,cancel,resume,list-jobs,sweep}}\n                                    ...\n{PROG}: error: unrecognized arguments: {}\n",
-                args.unknown.join(" ")
-            ),
-            2,
-        );
+    if let Some((out, err, code)) = final_output {
+        return emit(out, err, code);
     }
     if let Some(error) = native_configuration_error {
         return emit(

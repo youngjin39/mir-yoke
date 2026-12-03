@@ -1,6 +1,6 @@
 //! Direct execute; after admission every failure is final.
 use crate::{
-    executor_admission::{self, Admission},
+    executor_admission::{self, AccountExecutePaths, Admission},
     executor_command_hooks::{CommandHooks, TeardownOutcome},
     executor_local::LocalConfig,
     executor_policy,
@@ -216,6 +216,83 @@ pub(crate) fn interpreter(
     }
     None
 }
+/// Serve an execute request confined to the invoking checkout.
+#[cfg(unix)]
+pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, child: bool) -> i32 {
+    use crate::{
+        account_executor::{compatibility, legacy_hooks, scope_refusal},
+        executor_execute_parser::{Parsed, parse, parse_known},
+    };
+
+    let cwd = scope.cwd();
+    let invoking = scope.invoking();
+    // This parser's cwd parameter provides defaults only. Resolve relative
+    // arguments against the real cwd below and in the shared executor.
+    let preliminary = parse_known(raw, invoking);
+    if matches!(&preliminary, Parsed::Args(args) if args["dispatch"] == true) {
+        return compatibility("execute --dispatch");
+    }
+    let parsed = parse(raw, invoking);
+    if let Parsed::Output {
+        text, code, error, ..
+    } = &parsed
+        && *code != 0
+    {
+        return if emit(text, *error).is_err() {
+            1
+        } else {
+            *code
+        };
+    }
+    let target = if let Parsed::Args(args) = &preliminary {
+        let requested = value_path(&args["repo_root"], cwd);
+        let Some(target) = scope
+            .checkout(&requested)
+            .filter(|target| target == invoking)
+        else {
+            return scope_refusal();
+        };
+        target
+    } else {
+        invoking.to_owned()
+    };
+    let args = match parsed {
+        Parsed::Args(args) => args,
+        Parsed::Output {
+            text, code, error, ..
+        } => {
+            let compatibility_needed =
+                executor_admission::native_policy(invoking).and_then(|_| legacy_hooks(invoking));
+            match compatibility_needed {
+                Err(error) => {
+                    diagnostic(&error);
+                    return 1;
+                }
+                Ok(legacy) if legacy || !crate::account_executor::facade_streams_supported() => {
+                    return compatibility("execute");
+                }
+                Ok(_) => {}
+            }
+            return if emit(&text, error).is_err() { 1 } else { code };
+        }
+    };
+    if args["background"] == true && !child {
+        scope.reexec_background(raw);
+    }
+    let environment: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    let request = executor_admission::Request {
+        argv: &["execute".into()],
+        cwd,
+        invoking_home: invoking,
+        environment: &environment,
+        interpreter: Path::new(""),
+        bridge_script: Path::new(""),
+    };
+    let mut paths = None;
+    let admission = executor_admission::admit_account_execute(request, args, target, &mut paths);
+    finish(admission, true, true, cwd, &environment, paths.as_ref())
+}
+
 /// Raw argv includes execute; global --jobs-db may precede it. 64 declines silently.
 pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
     OUTPUT_FAILED.store(false, Ordering::Relaxed);
@@ -443,6 +520,23 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
     } else {
         executor_admission::admit_execute(request)
     };
+    let admission = match admission {
+        Ok(Admission::Decline { reason, .. }) if !direct => {
+            return crate::executor_protocol::decline(reason);
+        }
+        owned => owned,
+    };
+    finish(admission, direct, false, cwd, &environment, None)
+}
+
+fn finish(
+    admission: std::result::Result<Admission, crate::local_bridge::BridgeError>,
+    direct: bool,
+    account: bool,
+    cwd: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+    account_paths: Option<&AccountExecutePaths>,
+) -> i32 {
     let (root, args, mut bridge, writer_handle) = match admission {
         Ok(Admission::Admitted {
             root,
@@ -451,8 +545,9 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
             writer_handle,
             ..
         }) => (root, args, bridge, writer_handle),
-        Ok(Admission::Decline { reason, .. }) if !direct => {
-            return crate::executor_protocol::decline(reason);
+        #[cfg(unix)]
+        Ok(Admission::Decline { .. }) if account => {
+            return crate::account_executor::compatibility("execute");
         }
         Ok(Admission::Decline { .. }) => {
             crate::executor_protocol::claim();
@@ -460,7 +555,11 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
             return 1;
         }
         Ok(Admission::Refused { code, stderr }) => {
-            let _ = emit(&String::from_utf8_lossy(&stderr), true);
+            if account && code == 2 {
+                let _ = io::stderr().write_all(&stderr);
+            } else {
+                let _ = emit(&String::from_utf8_lossy(&stderr), true);
+            }
             return code;
         }
         Err(e) => {
@@ -474,9 +573,9 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
         }
     };
     let result = if args["dispatch"] == true {
-        dispatch(&root, &args, None, cwd, &environment, &mut bridge)
+        dispatch(&root, &args, None, cwd, environment, &mut bridge)
     } else {
-        execute(&root, &args, cwd, &environment, &mut bridge)
+        execute(&root, &args, cwd, environment, &mut bridge, account_paths)
     };
     let mut code = match result {
         Ok(code) => code,
@@ -688,6 +787,7 @@ fn execute(
     cwd: &Path,
     environment: &BTreeMap<OsString, OsString>,
     bridge: &mut Option<Box<CommandHooks>>,
+    account_paths: Option<&AccountExecutePaths>,
 ) -> Result<i32> {
     let change = args["change_id"].as_str();
     let category = args["category"].as_str();
@@ -755,9 +855,16 @@ fn execute(
         .as_str()
         .or_else(|| route["reasoning_effort"].as_str());
     let prompt = prompt(&codex_args);
-    let ledger = root.join("tasks/tdd.json");
+    let ledger = account_paths
+        .map(|paths| paths.ledger.clone())
+        .unwrap_or_else(|| root.join("tasks/tdd.json"));
     if args["background"] == true {
-        let db = if args["jobs_db"].is_null() {
+        let db = if let Some(paths) = account_paths {
+            paths
+                .jobs_db
+                .clone()
+                .ok_or("missing checked account jobs database path")?
+        } else if args["jobs_db"].is_null() {
             // Join components so the path matches Python on Windows too.
             root.join("tasks").join("jobs.db")
         } else {
@@ -871,7 +978,7 @@ fn execute(
                 effort,
                 bridge,
             )?;
-            update_ledger(&ledger, change, category, &result)?;
+            update_ledger(&ledger, change, category, &result, account_paths.is_some())?;
             let code = result["exit_code"].as_i64().unwrap_or(1) as i32;
             registry.update_status(&id,if code==0{"completed"}else{"failed"},&json!({"exit_code":code,"stdout":result["stdout"],"stderr":result["stderr"],"duration_seconds":result["duration_seconds"],"completed_at":utc_now()})).map_err(|error| crate::executor_text::registry_error(error, &db))?;
             Ok(())
@@ -903,7 +1010,8 @@ fn execute(
         effort,
         bridge,
     )?;
-    let (previous, status, notes) = update_ledger(&ledger, change, category, &result)?;
+    let (previous, status, notes) =
+        update_ledger(&ledger, change, category, &result, account_paths.is_some())?;
     let mut frames = Vec::new();
     frames.push(format!(
         "[RESULT] change_id={} category={}",
@@ -1318,6 +1426,7 @@ fn update_ledger(
     change: &str,
     category: &str,
     result: &Value,
+    checked_parent: bool,
 ) -> Result<(crate::python_json::Value, &'static str, String)> {
     use crate::python_json::{Text, Value as Python};
     let mut ledger = validate_ledger(file, change, category)?;
@@ -1392,7 +1501,12 @@ fn update_ledger(
         string(&notes),
     );
     let rendered = crate::executor_ledger_json::render_python(&ledger)?;
-    write_ledger(file, &rendered)?;
+    if checked_parent {
+        let parent = file.parent().ok_or("OSError: ledger parent missing")?;
+        replace_ledger(file, &rendered, parent, parent)?;
+    } else {
+        write_ledger(file, &rendered)?;
+    }
     Ok((previous, status, notes))
 }
 
@@ -1449,15 +1563,24 @@ fn create_ledger_temp(
 }
 
 fn write_ledger(file: &Path, rendered: &str) -> Result<()> {
-    #[cfg(windows)]
-    let rendered = rendered.replace('\n', "\r\n");
     let parent = file.parent().ok_or("OSError: ledger parent missing")?;
     // mkstemp(dir=ledger.parent) follows directory symlinks. Resolve only
     // the parent: os.replace replaces a leaf symlink, not its referent.
     let resolved_parent = fs::canonicalize(parent)
         .map_err(|e| crate::executor_text::io_error(e, parent, IoOperation::Win32))?;
+    replace_ledger(file, rendered, parent, &resolved_parent)
+}
+
+fn replace_ledger(
+    file: &Path,
+    rendered: &str,
+    parent: &Path,
+    resolved_parent: &Path,
+) -> Result<()> {
+    #[cfg(windows)]
+    let rendered = rendered.replace('\n', "\r\n");
     let resolved_file = resolved_parent.join(file.file_name().unwrap_or_default());
-    let pinned = crate::adoption_fs::parent(&resolved_parent, &resolved_file)
+    let pinned = crate::adoption_fs::parent(resolved_parent, &resolved_file)
         .map_err(|e| crate::executor_text::io_error(e, parent, IoOperation::Win32))?;
     let (name, mut output) = create_ledger_temp(parent, |name| pinned.create(name, 0o600))?;
     let source = parent.join(&name);
@@ -1470,7 +1593,7 @@ fn write_ledger(file: &Path, rendered: &str) -> Result<()> {
             .write_all(rendered.as_bytes())
             .map_err(|e| crate::executor_text::io_operation(e, None, None, IoOperation::Handle))?;
         let replacement = crate::adoption_fs::Move::prepare(
-            &resolved_parent,
+            resolved_parent,
             &resolved_parent.join(&name),
             &resolved_file,
         )
@@ -2047,7 +2170,7 @@ mod tests {
         )
         .unwrap();
         let result = json!({"exit_code":0,"stderr":"","command":["fake"]});
-        let (previous, status, _) = update_ledger(&ledger, "c", "unit", &result).unwrap();
+        let (previous, status, _) = update_ledger(&ledger, "c", "unit", &result, false).unwrap();
         assert_eq!(previous.as_str(), Some("pending"));
         assert_eq!(status, "pass");
         let updated: Value = serde_json::from_slice(&fs::read(&ledger).unwrap()).unwrap();

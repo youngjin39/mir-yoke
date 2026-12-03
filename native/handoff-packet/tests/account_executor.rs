@@ -103,6 +103,71 @@ impl Fixture {
         ).unwrap();
     }
 
+    fn pin_query(&self) -> PathBuf {
+        let path = self.project.join(".mir/bin/executor-query");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_executor-query"), &path).unwrap();
+        path
+    }
+
+    fn running_job(&self, project: &Path) -> PathBuf {
+        let db = project.join("tasks/jobs.db");
+        JobRegistry::open(&db)
+            .unwrap()
+            .connection()
+            .execute("UPDATE jobs SET status='running', completed_at=NULL", [])
+            .unwrap();
+        db
+    }
+
+    fn seed_execute(&self) -> PathBuf {
+        let ledger = self.project.join("tasks/tdd.json");
+        fs::write(
+            &ledger,
+            r#"{"changes":[{"id":"sample-change","categories":{"unit":{"status":"planned"}}}]}"#,
+        )
+        .unwrap();
+        let provider = self.root.join("provider");
+        fs::write(
+            &provider,
+            r#"#!/bin/sh
+test "$1" = app-server || exit 1
+: > "$TMPDIR/provider-ran"
+while IFS= read -r request; do
+    case "$request" in
+        *'"method":"initialize"'*)
+            printf '%s\n' '{"id":1,"result":{"userAgent":"sample-provider/1"}}';;
+        *'"method":"thread/start"'*)
+            printf '%s\n' '{"id":2,"result":{"thread":{"id":"sample-thread"}}}';;
+        *'"method":"turn/start"'*)
+            printf '%s\n' '{"id":3,"result":{"turn":{"id":"sample-turn"}}}'
+            printf '%s\n' '{"method":"turn/completed","params":{"threadId":"sample-thread","turn":{"id":"sample-turn","status":"completed","items":[{"id":"sample-item","type":"agentMessage","text":"sample output"}]}}}';;
+    esac
+done
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(provider, fs::Permissions::from_mode(0o755)).unwrap();
+        ledger
+    }
+
+    fn provider(&self, mut command: Command) -> Command {
+        command
+            .env("MIR_CODEX_MAIN", "1")
+            .env("CODEX_BIN", self.root.join("provider"));
+        command
+    }
+
+    fn pinned(&self, args: &[&str]) -> Command {
+        let mut command = self.command(self.pin_query());
+        command
+            .current_dir(&self.project)
+            .arg("--home-root")
+            .arg(&self.project)
+            .args(args);
+        command
+    }
+
     fn receipt(&self) -> Value {
         let artifact = |name: &str| {
             let bytes = fs::read(self.home.join(BIN).join(name)).unwrap();
@@ -770,17 +835,770 @@ fn compatibility(output: Output, action: &str) {
     );
 }
 
-#[test]
-fn account_executor_refuses_cancel() {
-    let fixture = Fixture::new();
-    fixture.decoys();
-    compatibility(fixture.run(&["cancel", "--job-id=sample-job"]), "cancel");
-    let registry = JobRegistry::open(&fixture.project.join("tasks/jobs.db")).unwrap();
-    let requested: i32 = registry
+fn cancel_requested(db: &Path) -> i32 {
+    JobRegistry::open(db)
+        .unwrap()
         .connection()
         .query_row("SELECT cancel_requested FROM jobs", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn account_executor_cancel_records_request() {
+    let fixture = Fixture::new();
+    fixture.decoys();
+    let db = fixture.running_job(&fixture.project);
+    let seed = fs::read(&db).unwrap();
+    let args = ["cancel", "--job-id=sample-job"];
+    let expected = fixture.pinned(&args).output().unwrap();
+    assert_eq!(cancel_requested(&db), 1);
+    let pinned_db = fs::read(&db).unwrap();
+    fs::write(&db, seed).unwrap();
+    let actual = fixture.run(&args);
+    assert_eq!(actual.status, expected.status, "{actual:?}");
+    assert_eq!(actual.stdout, expected.stdout);
+    assert_eq!(actual.stderr, expected.stderr);
+    assert_eq!(cancel_requested(&db), 1);
+    assert_eq!(fs::read(&db).unwrap(), pinned_db);
+    fixture.untouched();
+}
+
+#[test]
+fn account_executor_cancel_refuses_other_root() {
+    let fixture = Fixture::new();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    let db = fixture.running_job(&target);
+    let before = fs::read(&db).unwrap();
+    let args = ["cancel", "--job-id=sample-job", "--repo-root=../target"];
+    refusal(fixture.run(&args), 2, SCOPE);
+    fixture.set_authorization(AUTHORIZATION);
+    refusal(fixture.run(&args), 2, SCOPE);
+    assert_eq!(fs::read(db).unwrap(), before);
+}
+
+#[test]
+fn account_executor_cancel_refuses_outside_database() {
+    let fixture = Fixture::new();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    let db = fixture.running_job(&target);
+    let before = fs::read(&db).unwrap();
+    symlink(target.join("tasks"), fixture.project.join("linked")).unwrap();
+    refusal(
+        fixture.run(&["--jobs-db=linked/jobs.db", "cancel", "--job-id=sample-job"]),
+        2,
+        SCOPE,
+    );
+    assert_eq!(fs::read(db).unwrap(), before);
+}
+
+const EXECUTE: &[&str] = &[
+    "execute",
+    "--change-id=sample-change",
+    "--category=unit",
+    "--codex-args=exec 'sample prompt'",
+];
+
+#[test]
+fn account_executor_native_execute_parity() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let seed = fs::read(&ledger).unwrap();
+    let pinned = fixture.provider(fixture.pinned(EXECUTE)).output().unwrap();
+    let pinned_ledger = fs::read(&ledger).unwrap();
+    fs::write(&ledger, &seed).unwrap();
+    let account = fixture
+        .provider(fixture.invocation(&fixture.project, EXECUTE))
+        .output()
         .unwrap();
-    assert_eq!(requested, 0);
+    assert_eq!(account.status, pinned.status, "{account:?} vs {pinned:?}");
+    assert_eq!(account.stderr, pinned.stderr);
+    let duration =
+        regex::Regex::new(r"(?m)^(\[RESULT\] codex exit_code=0 duration=)[0-9]+\.[0-9]{2}s$")
+            .unwrap();
+    let account = success(account, "[STDOUT] 'sample output'");
+    let pinned = success(pinned, "[STDOUT] 'sample output'");
+    for output in [&account, &pinned] {
+        assert_eq!(output.matches("duration=").count(), 1, "{output}");
+        assert_eq!(duration.find_iter(output).count(), 1, "{output}");
+    }
+    assert_eq!(
+        duration.replace(&account, "${1}<elapsed>"),
+        duration.replace(&pinned, "${1}<elapsed>"),
+    );
+    let account_ledger = fs::read(&ledger).unwrap();
+    let parsed: Value = serde_json::from_slice(&account_ledger).unwrap();
+    let unit = &parsed["changes"][0]["categories"]["unit"];
+    assert_eq!(unit["status"], "pass");
+    assert_eq!(unit["notes"], "P0-J auto: rc=0, stderr first 200 chars: ''");
+    assert_eq!(account_ledger, pinned_ledger);
+
+    // The default target is the invoking checkout. Other relative arguments
+    // still resolve at the caller's working directory.
+    fs::write(&ledger, seed).unwrap();
+    let nested = fixture.project.join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("prompt.txt"), "exec 'sample prompt'\n").unwrap();
+    let args = [
+        EXECUTE.split_last().unwrap().1,
+        &["--codex-args-file=prompt.txt"],
+    ]
+    .concat();
+    success(
+        fixture
+            .provider(fixture.invocation(&nested, &args))
+            .output()
+            .unwrap(),
+        "[STDOUT] 'sample output'",
+    );
+    assert_eq!(fs::read(ledger).unwrap(), pinned_ledger);
+
+    for args in [
+        &["execute"][..],
+        &["execute", "--dispatc"],
+        &["execute", "--", "--dispatch"],
+        &["execute", "--codex-args=--dispatch"],
+    ] {
+        let actual = fixture.run(args);
+        let expected = fixture.pinned(args).output().unwrap();
+        assert_eq!(actual.status, expected.status, "{args:?}");
+        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
+        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+    }
+}
+
+#[test]
+fn account_executor_background_execute_uses_account_query() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    fixture.decoys();
+    let args = [EXECUTE, &["--background"]].concat();
+    success(
+        fixture
+            .provider(fixture.invocation(&fixture.project, &args))
+            .output()
+            .unwrap(),
+        "[BACKGROUND] job_id=",
+    );
+    let registry = JobRegistry::open(&fixture.project.join("tasks/jobs.db")).unwrap();
+    let job: (String, String) = registry
+        .connection()
+        .query_row(
+            "SELECT status, stdout FROM jobs WHERE change_id='sample-change' AND job_id!='sample-job'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(job, ("completed".into(), "sample output".into()));
+    fixture.untouched();
+}
+
+#[test]
+fn account_executor_execute_refuses_other_root_and_redirect() {
+    let fixture = Fixture::new();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    let ledger = fixture.seed_execute();
+    let hook = target.join("tools/hook-host");
+    fixture.stub(&hook);
+    fs::create_dir(target.join("config")).unwrap();
+    fs::write(
+        target.join("config/mir-executor.local.json"),
+        json!({"native_policy":{"version":1,"hooks":{
+            "executable":"tools/hook-host", "argv":[],
+            "sha256":sha256_bytes(&fs::read(hook).unwrap()), "hooks":["writer_scope"]
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    fixture.decoys();
+    let watched = [
+        ledger,
+        fixture.project.join("tasks/jobs.db"),
+        target.join("tasks/jobs.db"),
+    ];
+    let before = watched.each_ref().map(|path| fs::read(path).unwrap());
+    let check = |extra: &str| {
+        let args = [EXECUTE, &["--background", extra]].concat();
+        refusal(
+            fixture
+                .provider(fixture.invocation(&fixture.project, &args))
+                .output()
+                .unwrap(),
+            2,
+            SCOPE,
+        );
+        assert_eq!(
+            watched.each_ref().map(|path| fs::read(path).unwrap()),
+            before
+        );
+        assert!(!target.join("tasks/tdd.json").exists());
+        fixture.untouched();
+    };
+    check("--repo-root=../target");
+    fixture.set_authorization(
+        &json!({"native_policy":{"version":1,"target_admission":{
+            "family":{"mode":"alias_map","aliases":{"sample":target},
+                      "unknown":{"kind":"ValueError","message":"unknown family"}}
+        }}})
+        .to_string(),
+    );
+    check("--family=sample");
+}
+
+#[test]
+fn account_executor_execute_refuses_outside_write_paths() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let db = fixture.running_job(&fixture.project);
+    let outside = fixture.root.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let before = fs::read(&db).unwrap();
+    let args = [EXECUTE, &["--background", "--jobs-db=../outside/jobs.db"]].concat();
+    let run = |args: &[&str]| {
+        fixture
+            .provider(fixture.invocation(&fixture.project, args))
+            .output()
+            .unwrap()
+    };
+    refusal(run(&args), 2, SCOPE);
+    assert!(!outside.join("jobs.db").exists());
+    assert_eq!(fs::read(db).unwrap(), before);
+
+    let external = outside.join("tdd.json");
+    fs::rename(&ledger, &external).unwrap();
+    symlink(&external, &ledger).unwrap();
+    let before = fs::read(&external).unwrap();
+    refusal(run(EXECUTE), 2, SCOPE);
+    assert_eq!(fs::read(external).unwrap(), before);
+}
+
+#[test]
+fn account_executor_execute_refuses_external_ledger_parent() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let inside = fixture.project.join("saved-ledger.json");
+    fs::rename(&ledger, &inside).unwrap();
+    let outside = fixture.root.join("other-tasks");
+    fs::rename(fixture.project.join("tasks"), &outside).unwrap();
+    symlink(&inside, outside.join("tdd.json")).unwrap();
+    symlink(&outside, fixture.project.join("tasks")).unwrap();
+    let seed = fs::read(&inside).unwrap();
+
+    refusal(
+        fixture
+            .provider(fixture.invocation(&fixture.project, EXECUTE))
+            .output()
+            .unwrap(),
+        2,
+        SCOPE,
+    );
+    assert_eq!(fs::read_link(outside.join("tdd.json")).unwrap(), inside);
+    assert_eq!(fs::read(inside).unwrap(), seed);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+fn checkout_entries(root: &Path) -> Vec<PathBuf> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(root).unwrap() {
+        let entry = entry.unwrap();
+        entries.push(entry.path());
+        if entry.file_type().unwrap().is_dir() {
+            entries.extend(checkout_entries(&entry.path()));
+        }
+    }
+    entries.sort();
+    entries
+}
+
+impl Fixture {
+    fn nested_checkout(&self) -> PathBuf {
+        let ledger = self.seed_execute();
+        let nested = self.project.join("deps/nested");
+        self.checkout(&nested, "nested-output");
+        self.running_job(&nested);
+        fs::copy(ledger, nested.join("tasks/tdd.json")).unwrap();
+        nested
+    }
+
+    fn nested_scope_refusal(&self, nested: &Path, args: &[&str]) {
+        let entries = checkout_entries(&self.project);
+        let ledger = nested.join("tasks/tdd.json");
+        let db = nested.join("tasks/jobs.db");
+        let ledger_before = fs::read(&ledger).unwrap();
+        let db_before = fs::read(&db).unwrap();
+        let output = self
+            .provider(self.invocation(&self.project, args))
+            .output()
+            .unwrap();
+        refusal(output, 2, SCOPE);
+        assert_eq!(checkout_entries(&self.project), entries);
+        assert_eq!(fs::read(ledger).unwrap(), ledger_before);
+        assert_eq!(fs::read(db).unwrap(), db_before);
+        assert!(!self.root.join("tmp/provider-ran").exists());
+    }
+}
+
+#[test]
+fn account_executor_cancel_refuses_nested_checkout_database() {
+    let fixture = Fixture::new();
+    let nested = fixture.nested_checkout();
+    let ordinary = fixture.project.join("sub/tasks/jobs.db");
+    fs::create_dir_all(ordinary.parent().unwrap()).unwrap();
+    fs::copy(nested.join("tasks/jobs.db"), &ordinary).unwrap();
+    success(
+        fixture.run(&[
+            "--jobs-db=sub/tasks/jobs.db",
+            "cancel",
+            "--job-id=sample-job",
+        ]),
+        "[CANCEL] cancel_requested=True for job_id=sample-job",
+    );
+    assert_eq!(cancel_requested(&ordinary), 1);
+
+    fixture.nested_scope_refusal(
+        &nested,
+        &[
+            "--jobs-db=deps/nested/tasks/jobs.db",
+            "cancel",
+            "--job-id=sample-job",
+        ],
+    );
+}
+
+#[test]
+fn account_executor_background_refuses_nested_checkout_database() {
+    let fixture = Fixture::new();
+    let nested = fixture.nested_checkout();
+    for db_arg in [
+        "--jobs-db=deps/nested/tasks/jobs.db",
+        "--jobs-db=deps/nested/tasks/new/jobs.db",
+    ] {
+        let args = [EXECUTE, &["--background", db_arg]].concat();
+        fixture.nested_scope_refusal(&nested, &args);
+    }
+}
+
+#[test]
+fn account_executor_execute_refuses_ledger_inside_nested_checkout() {
+    let fixture = Fixture::new();
+    let nested = fixture.nested_checkout();
+    let tasks = fixture.project.join("tasks");
+    fs::rename(&tasks, fixture.root.join("original-tasks")).unwrap();
+    symlink(nested.join("tasks"), &tasks).unwrap();
+
+    fixture.nested_scope_refusal(&nested, EXECUTE);
+    let args = [EXECUTE, &["--background", "--jobs-db=local/jobs.db"]].concat();
+    fixture.nested_scope_refusal(&nested, &args);
+}
+
+#[test]
+fn account_executor_nested_marker_kinds_are_all_refused() {
+    let fixture = Fixture::new();
+    let nested = fixture.nested_checkout();
+    let marker = nested.join(".git");
+    let db = nested.join("jobs.db");
+    fs::copy(nested.join("tasks/jobs.db"), &db).unwrap();
+    let db_before = fs::read(&db).unwrap();
+    let args = [
+        "--jobs-db=deps/nested/jobs.db",
+        "cancel",
+        "--job-id=sample-job",
+    ];
+
+    fixture.nested_scope_refusal(&nested, &args);
+    assert_eq!(fs::read(&db).unwrap(), db_before);
+    fs::rename(&marker, fixture.root.join("original-git")).unwrap();
+    fs::write(&marker, "gitdir: sample-git-dir\n").unwrap();
+    fixture.nested_scope_refusal(&nested, &args);
+    assert_eq!(fs::read(&db).unwrap(), db_before);
+    fs::remove_file(&marker).unwrap();
+    symlink("absent-git-dir", &marker).unwrap();
+    fixture.nested_scope_refusal(&nested, &args);
+    assert_eq!(fs::read(&db).unwrap(), db_before);
+}
+
+#[test]
+fn account_executor_mutation_refuses_git_marker_read_error() {
+    let fixture = Fixture::new();
+    let nested = fixture.nested_checkout();
+    let tasks = fixture.project.join("tasks");
+    fs::rename(&tasks, fixture.root.join("original-tasks")).unwrap();
+    let file = fixture.project.join("regular-file");
+    fs::write(&file, "").unwrap();
+    symlink(&file, &tasks).unwrap();
+    assert_eq!(
+        fs::symlink_metadata(file.join(".git")).unwrap_err().kind(),
+        std::io::ErrorKind::NotADirectory,
+    );
+
+    fixture.nested_scope_refusal(&nested, EXECUTE);
+}
+
+#[test]
+fn account_executor_background_uses_checked_database_path() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    let db = target.join("tasks/jobs.db");
+    let seed = fs::read(&db).unwrap();
+    let original = fs::read(&ledger).unwrap();
+    symlink(target.join("tasks"), fixture.project.join("linked")).unwrap();
+    let run = |db_arg| {
+        let args = [EXECUTE, &["--background", db_arg]].concat();
+        fixture
+            .provider(fixture.invocation(&fixture.project, &args))
+            .output()
+            .unwrap()
+    };
+
+    refusal(run("--jobs-db=linked/new/jobs.db"), 2, SCOPE);
+    assert!(!target.join("tasks/new").exists());
+    assert_eq!(fs::read(&ledger).unwrap(), original);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+
+    success(
+        run("--jobs-db=linked/skipped/../../../project/tasks/checked/jobs.db"),
+        "[BACKGROUND] job_id=",
+    );
+    assert!(!target.join("tasks/skipped").exists());
+    assert!(fixture.project.join("tasks/checked/jobs.db").is_file());
+    assert_eq!(fs::read(db).unwrap(), seed);
+}
+
+#[test]
+fn account_executor_mutations_refuse_hard_linked_database() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    let db = fixture.running_job(&target);
+    let local = fixture.project.join("tasks/jobs.db");
+    fs::remove_file(&local).unwrap();
+    fs::hard_link(&db, &local).unwrap();
+    let seed = fs::read(&db).unwrap();
+    let original = fs::read(&ledger).unwrap();
+
+    let cancel = fixture.run(&["cancel", "--job-id=sample-job"]);
+    let args = [EXECUTE, &["--background"]].concat();
+    let execute = fixture
+        .provider(fixture.invocation(&fixture.project, &args))
+        .output()
+        .unwrap();
+    assert_eq!(
+        [cancel.status.code(), execute.status.code()],
+        [Some(2), Some(2)],
+        "cancel={cancel:?}, execute={execute:?}"
+    );
+    for output in [cancel, execute] {
+        refusal(output, 2, SCOPE);
+    }
+    assert_eq!(fs::read(db).unwrap(), seed);
+    assert_eq!(fs::read(ledger).unwrap(), original);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[test]
+fn account_executor_console_refuses_background_marker() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let seed = fs::read(&ledger).unwrap();
+    let hook = fixture.project.join("tools/mir_executor/local.py");
+    fixture.stub(&hook);
+    let args = [
+        &["--account-background-child"][..],
+        EXECUTE,
+        &["--background"],
+    ]
+    .concat();
+    let actual = fixture.run(&args);
+    assert_eq!(actual.status.code(), Some(2), "{actual:?}");
+    assert!(actual.stdout.is_empty(), "{actual:?}");
+    let stderr = String::from_utf8(actual.stderr).unwrap();
+    assert!(stderr.starts_with("usage: "), "{stderr}");
+    assert!(
+        stderr.ends_with("error: unrecognized arguments: --account-background-child\n"),
+        "{stderr}"
+    );
+    assert_eq!(fs::read(ledger).unwrap(), seed);
+    fixture.untouched();
+}
+
+#[test]
+fn account_executor_background_marker_keeps_legacy_hook_refusal() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let seed = fs::read(&ledger).unwrap();
+    let db = fixture.project.join("tasks/jobs.db");
+    let jobs = fs::read(&db).unwrap();
+    fixture.stub(&fixture.project.join("tools/mir_executor/local.py"));
+    let mut query = fixture.direct_query();
+    query.args(["--account-executor"]).arg(&fixture.home);
+    query.arg("--home-root").arg(&fixture.project);
+    query
+        .arg("--account-background-child")
+        .args(EXECUTE)
+        .arg("--background");
+    compatibility(fixture.provider(query).output().unwrap(), "execute");
+    assert_eq!(fs::read(ledger).unwrap(), seed);
+    assert_eq!(fs::read(db).unwrap(), jobs);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+    fixture.untouched();
+}
+
+#[test]
+fn account_executor_background_marker_refuses_unverified_image() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let seed = fs::read(&ledger).unwrap();
+    let copy = fixture.root.join("query-copy");
+    fs::copy(fixture.home.join(BIN).join("executor-query"), &copy).unwrap();
+    let mut query = fixture.command(copy);
+    query.current_dir(&fixture.project);
+    query.arg("--account-executor").arg(&fixture.home);
+    query.arg("--home-root").arg(&fixture.project);
+    query
+        .arg("--account-background-child")
+        .args(EXECUTE)
+        .arg("--background");
+    fixture.supply_refusal(fixture.provider(query).output().unwrap());
+    assert_eq!(fs::read(ledger).unwrap(), seed);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[test]
+fn account_executor_dispatch_refusal_precedes_target_scope() {
+    let fixture = Fixture::new();
+    let target = fixture.root.join("target");
+    fixture.checkout(&target, "target-output");
+    compatibility(
+        fixture.run(&["execute", "--dispatch", "--repo-root=../target"]),
+        "execute --dispatch",
+    );
+}
+
+#[test]
+fn account_executor_malformed_mutation_usage_matches_native_pin() {
+    let fixture = Fixture::new();
+    let execute = ["execute", "--timeout"];
+    let cancel = ["cancel", "--job-id=sample-job", "--unknown-option"];
+    let expected_execute = fixture.pinned(&execute).output().unwrap();
+    let expected_cancel = fixture.pinned(&cancel).output().unwrap();
+    fixture.stub(&fixture.project.join("tools/mir_executor/local.py"));
+    for (args, expected) in [
+        (&execute[..], expected_execute),
+        (&cancel[..], expected_cancel),
+    ] {
+        assert_eq!(expected.status.code(), Some(2), "{expected:?}");
+        assert!(expected.stderr.starts_with(b"usage: "), "{expected:?}");
+        let actual = fixture.run(args);
+        assert_eq!(actual.status, expected.status, "{args:?}");
+        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
+        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+    }
+    fixture.untouched();
+}
+
+#[test]
+fn account_executor_mutations_refuse_unsupported_streams() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    for (args, action) in [
+        (EXECUTE, "execute"),
+        (&["cancel", "--job-id=sample-job"][..], "cancel"),
+    ] {
+        compatibility(
+            fixture
+                .provider(fixture.invocation(&fixture.project, args))
+                .env("PYTHONIOENCODING", "cp437")
+                .env("MIR_EXECUTOR_STDOUT_ENCODING", "utf-8")
+                .env("MIR_EXECUTOR_STDERR_ENCODING", "utf-8")
+                .output()
+                .unwrap(),
+            action,
+        );
+    }
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[test]
+fn account_executor_execute_never_starts_python() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    fixture.decoys();
+    let hook = fixture.project.join("tools/mir_executor/local.py");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let source = "import os\nopen(os.environ['TMPDIR'] + '/child-ran', 'w').close()\n";
+    fs::write(&hook, source).unwrap();
+    let run = || {
+        fixture
+            .provider(fixture.invocation(&fixture.project, EXECUTE))
+            .env("MIR_EXECUTOR_PYTHON", fixture.project.join("python"))
+            .output()
+            .unwrap()
+    };
+    compatibility(run(), "execute");
+    compatibility(fixture.run(&["cancel", "--job-id=sample-job"]), "cancel");
+    fixture.set_authorization(r#"{"python_local_hooks":false}"#);
+    success(run(), "sample output");
+    fixture.set_authorization(r#"{"python_local_hooks":"invalid"}"#);
+    refusal(
+        run(),
+        1,
+        "[mir_executor] native local policy configuration error: python_local_hooks must be a boolean\n",
+    );
+    fixture.untouched();
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+fn build_query_probe(fixture: &Fixture, source: &str) -> PathBuf {
+    let probe = fixture.root.join("query-probe.c");
+    let library = fixture.root.join("query-probe.so");
+    fs::write(&probe, source).unwrap();
+    let mut compiler = fixture.command("/usr/bin/cc");
+    if cfg!(target_os = "macos") {
+        compiler.arg("-dynamiclib");
+    } else {
+        compiler.args(["-shared", "-fPIC", "-ldl"]);
+    }
+    let compiled = compiler
+        .arg(probe)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    library
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+fn query_probe_variable() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "DYLD_INSERT_LIBRARIES"
+    } else {
+        "LD_PRELOAD"
+    }
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+#[test]
+fn account_executor_background_reverifies_supply_at_child_start() {
+    let fixture = Fixture::new();
+    let ledger = fixture.seed_execute();
+    let seed = fs::read(&ledger).unwrap();
+    let db = fixture.project.join("tasks/jobs.db");
+    let jobs = fs::read(&db).unwrap();
+    let receipt = fixture.home.join("active.json");
+    let moved = fixture.home.join("child-started.json");
+    let library = build_query_probe(
+        &fixture,
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
+
+__attribute__((constructor))
+#ifdef __APPLE__
+static void child_started(void) {
+    int argc = *_NSGetArgc();
+    char **argv = *_NSGetArgv();
+#else
+static void child_started(int argc, char **argv) {
+#endif
+    if (argc > 5 && !strcmp(argv[5], "--account-background-child")) {
+        const char *receipt = getenv("FIXTURE_RECEIPT");
+        const char *moved = getenv("FIXTURE_MOVED");
+        if (receipt && moved)
+            rename(receipt, moved);
+    }
+}
+"#,
+    );
+    let args = [EXECUTE, &["--background"]].concat();
+    let output = fixture
+        .provider(fixture.invocation(&fixture.project, &args))
+        .env(query_probe_variable(), library)
+        .env("FIXTURE_RECEIPT", &receipt)
+        .env("FIXTURE_MOVED", &moved)
+        .output()
+        .unwrap();
+    assert!(moved.is_file(), "probe must run at child start: {output:?}");
+    assert!(!receipt.exists());
+    fixture.supply_refusal(output);
+    assert_eq!(fs::read(ledger).unwrap(), seed);
+    assert_eq!(fs::read(db).unwrap(), jobs);
+    assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+#[test]
+fn account_executor_execute_ignores_late_python_hook() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    fixture.decoys();
+    let hook = fixture.project.join("tools/mir_executor/local.py");
+    let pending = hook.with_extension("pending");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(
+        &pending,
+        "import os\nopen(os.environ['TMPDIR'] + '/child-ran', 'w').close()\n",
+    )
+    .unwrap();
+    let library = build_query_probe(
+        &fixture,
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static int after_probe(const char *path, int result) {
+    int saved = errno;
+    const char *hook = getenv("FIXTURE_HOOK");
+    if (result == -1 && saved == ENOENT && hook && !strcmp(hook, path))
+        rename(getenv("FIXTURE_PENDING"), hook);
+    errno = saved;
+    return result;
+}
+
+#ifdef __APPLE__
+static int probe_stat(const char *path, struct stat *buf) {
+    return after_probe(path, stat(path, buf));
+}
+__attribute__((used, section("__DATA,__interpose")))
+static const struct { const void *replacement; const void *original; } hooks[] = {
+    {probe_stat, stat},
+};
+#else
+int statx(int dirfd, const char *path, int flags, unsigned mask, struct statx *buf) {
+    int (*next)(int, const char *, int, unsigned, struct statx *) = dlsym(RTLD_NEXT, "statx");
+    return after_probe(path, next(dirfd, path, flags, mask, buf));
+}
+int stat64(const char *path, struct stat64 *buf) {
+    int (*next)(const char *, struct stat64 *) = dlsym(RTLD_NEXT, "stat64");
+    return after_probe(path, next(path, buf));
+}
+#endif
+"#,
+    );
+
+    let actual = fixture
+        .provider(fixture.invocation(&fixture.project, EXECUTE))
+        .env("FIXTURE_HOOK", &hook)
+        .env("FIXTURE_PENDING", pending)
+        .env(query_probe_variable(), library)
+        .output()
+        .unwrap();
+    assert!(hook.is_file(), "the probe must install the late hook");
+    success(actual, "sample output");
     fixture.untouched();
 }
 
@@ -789,11 +1607,7 @@ fn account_executor_refuses_facade_only_requests() {
     let fixture = Fixture::new();
     fixture.decoys();
     for (args, action) in [
-        (&["execute"][..], "execute"),
         (&["execute", "--dispatch"][..], "execute --dispatch"),
-        (&["execute", "--dispatc"][..], "execute"),
-        (&["execute", "--", "--dispatch"][..], "execute"),
-        (&["execute", "--codex-args=--dispatch"][..], "execute"),
         (&["resume"][..], "resume"),
         (&["sweep"][..], "sweep"),
     ] {

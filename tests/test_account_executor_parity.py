@@ -30,7 +30,7 @@ def debug_binaries():
 
 
 @pytest.mark.skipif(os.name != "posix", reason="account console uses Unix file resolution")
-@pytest.mark.parametrize("action", ["status", "result"])
+@pytest.mark.parametrize("action", ["status", "result", "cancel"])
 def test_account_executor_matches_project_pin(
     tmp_path, database, debug_binaries, action,  # noqa: F811
 ):
@@ -81,6 +81,8 @@ def test_account_executor_matches_project_pin(
             "UPDATE jobs SET status='completed', exit_code=17, stdout='sample stdout',"
             " stderr='sample stderr', duration_seconds=1.5, completed_at='2026-01-02'"
         )
+        if action == "cancel":
+            db.execute("UPDATE jobs SET status='running', completed_at=NULL")
     db_path = project / "tasks/jobs.db"
     shutil.copyfile(seed, db_path)
     args = [action, "--job-id", "fixture"]
@@ -91,6 +93,7 @@ def test_account_executor_matches_project_pin(
         return result.stdout, result.stderr, result.returncode
 
     account = capture([str(bin_dir / "mir"), "executor", *args])
+    account_database = db_path.read_bytes() if action == "cancel" else None
     shutil.copyfile(seed, db_path)
     install_package(project, bin_dir / "executor-query")
     pinned = capture([sys.executable, "-s", "-m", "tools.mir_executor", *args])
@@ -99,3 +102,7 @@ def test_account_executor_matches_project_pin(
     if action == "result":
         for detail in (b"sample stdout", b"sample stderr", b"17"):
             assert detail in account[0]
+    if action == "cancel":
+        assert db_path.read_bytes() == account_database
+        with sqlite3.connect(db_path) as db:
+            assert db.execute("SELECT cancel_requested FROM jobs").fetchone() == (1,)

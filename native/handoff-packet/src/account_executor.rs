@@ -16,6 +16,7 @@ use std::{
 const PLUGIN: &str = "mir-lifecycle-hooks";
 const CONSOLE: &str = "active/plugins/mir-lifecycle-hooks/bin/mir";
 const SYSTEM_PATH: &str = "/usr/bin:/bin";
+pub const BACKGROUND_CHILD: &str = "--account-background-child";
 const SCOPE_REFUSAL: &str = "mir executor: account project scope refused\n";
 
 fn supply_refused() -> ! {
@@ -139,6 +140,11 @@ pub fn launch(args: &[OsString]) {
     let Some(query) = verified_query(home, &console) else {
         supply_refused();
     };
+    if args.iter().any(|arg| arg == BACKGROUND_CHILD) {
+        eprintln!("usage: mir executor [options] <subcommand>");
+        eprintln!("mir executor: error: unrecognized arguments: {BACKGROUND_CHILD}");
+        process::exit(2);
+    }
     let Some(scope) = Scope::discover(home) else {
         process::exit(scope_refusal());
     };
@@ -158,9 +164,34 @@ pub fn launch(args: &[OsString]) {
     supply_refused();
 }
 
+/// Confirm the continuation is running the currently verified account query.
+pub fn verify_background_image(home: &Path) {
+    let query = verified_query(home, &home.join(CONSOLE));
+    // The parent verified the image before exec. Compare its canonical path with the verified install path.
+    // The OS provides no portable running-image identity to detect same-user replacement at that path after exec.
+    let running = std::env::current_exe().and_then(fs::canonicalize).ok();
+    if query.is_none() || query != running || !unlocked(home) {
+        supply_refused();
+    }
+}
+
 fn has_git_marker(root: &Path) -> bool {
     fs::symlink_metadata(root.join(".git"))
         .is_ok_and(|metadata| metadata.is_dir() || metadata.is_file())
+}
+
+/// Check a resolved write parent without following any Git marker links.
+pub(crate) fn mutation_parent_allowed(parent: &Path, root: &Path) -> bool {
+    parent.starts_with(root)
+        && parent
+            .ancestors()
+            .take_while(|&dir| dir != root)
+            .all(|dir| {
+                matches!(
+                    fs::symlink_metadata(dir.join(".git")),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound
+                )
+            })
 }
 
 fn outside_home(home: &Path, path: &Path) -> bool {
@@ -206,17 +237,39 @@ impl Scope {
         &self.invoking
     }
 
+    /// Resolve a requested checkout outside the capability home.
+    pub fn checkout(&self, root: &Path) -> Option<PathBuf> {
+        fs::canonicalize(self.cwd.join(root)).ok().filter(|target| {
+            outside_home(&self.home, target) && target.is_dir() && has_git_marker(target)
+        })
+    }
+
     /// Resolve the requested checkout and require invoking-side cross-root authorization.
     pub fn target(&self, root: &Path) -> Result<Option<PathBuf>, String> {
-        let Some(target) = fs::canonicalize(self.cwd.join(root)).ok().filter(|target| {
-            outside_home(&self.home, target) && target.is_dir() && has_git_marker(target)
-        }) else {
+        let Some(target) = self.checkout(root) else {
             return Ok(None);
         };
         if target == self.invoking || self.authorize(&target)? {
             return Ok(Some(target));
         }
         Ok(None)
+    }
+
+    pub(crate) fn reexec_background(&self, args: &[OsString]) -> ! {
+        let Some(query) = verified_query(&self.home, &self.home.join(CONSOLE)) else {
+            supply_refused();
+        };
+        if unlocked(&self.home) {
+            let _ = Command::new(query)
+                .arg("--account-executor")
+                .arg(&self.home)
+                .arg("--home-root")
+                .arg(&self.invoking)
+                .arg(BACKGROUND_CHILD)
+                .args(args)
+                .exec();
+        }
+        supply_refused();
     }
 
     // Use the same invoking native policy as executor_admission::authorize_command.
@@ -279,10 +332,14 @@ pub fn facade_error_handler(handler: &str) -> bool {
 
 /// Write the fixed compatibility refusal and return its exit status.
 pub fn compatibility(action: &str) -> i32 {
-    eprintln!(
-        "mir executor: {action} requires Python compatibility; use the existing project executor"
-    );
+    eprint!("{}", compatibility_text(action));
     2
+}
+
+pub(crate) fn compatibility_text(action: &str) -> String {
+    format!(
+        "mir executor: {action} requires Python compatibility; use the existing project executor\n"
+    )
 }
 
 /// Use the native execute parser to distinguish the dispatch form.
@@ -295,4 +352,53 @@ pub fn execute_action(raw: &[OsString], cwd: &Path) -> &'static str {
     } else {
         "execute"
     }
+}
+
+/// Whether the requested facade encoding and handlers can be served natively.
+pub fn facade_streams_supported() -> bool {
+    use crate::executor_text;
+
+    // The Python facade judges the console streams before setting overrides.
+    let setting = std::env::var_os("PYTHONIOENCODING").unwrap_or_default();
+    let Some(setting) = setting.to_str() else {
+        return false;
+    };
+    let (encoding, handler) = setting.split_once(':').unwrap_or((setting, ""));
+    let encoding = encoding.to_ascii_lowercase().replace(['-', ' ', '_'], "");
+    let facade_encoding = matches!(
+        encoding.as_str(),
+        "" | "utf8"
+            | "u8"
+            | "utf"
+            | "utf8sig"
+            | "ascii"
+            | "usascii"
+            | "646"
+            | "ansix3.41968"
+            | "latin1"
+            | "latin"
+            | "iso88591"
+            | "isoir100"
+            | "l1"
+            | "cp1252"
+            | "windows1252"
+            | "utf16"
+            | "utf16le"
+            | "utf16be"
+            | "utf32"
+            | "utf32le"
+            | "utf32be"
+    );
+    facade_encoding
+        && facade_error_handler(handler)
+        && executor_text::console_encoding().is_ok()
+        && executor_text::supported_streams()
+        && [false, true]
+            .into_iter()
+            .all(|stderr| executor_text::encode("x", stderr, false).is_ok())
+}
+
+pub(crate) fn legacy_hooks(root: &Path) -> Result<bool, String> {
+    let disabled = crate::executor_local::python_local_hooks_disabled(root)?;
+    Ok(!disabled && fs::metadata(root.join("tools/mir_executor/local.py")).is_ok())
 }

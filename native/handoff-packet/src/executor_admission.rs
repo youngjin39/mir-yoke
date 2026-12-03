@@ -158,24 +158,57 @@ impl Drop for WriterLease {
 /// Malformed/unknown argv is left untouched for Python's argparse diagnostics.
 /// Target imports occur only after the first home authorization.
 pub fn admit(request: Request<'_>) -> Result<Admission, BridgeError> {
-    admit_inner(request, false, None)
+    admit_inner(request, false, None, None)
 }
 /// Enter the command's writer lease before preparation, matching the Python CLI.
 pub fn admit_execute(request: Request<'_>) -> Result<Admission, BridgeError> {
-    admit_inner(request, true, None)
+    admit_inner(request, true, None, None)
 }
 
 pub(crate) fn admit_execute_args(
     request: Request<'_>,
     args: Value,
 ) -> Result<Admission, BridgeError> {
-    admit_inner(request, true, Some(args))
+    admit_inner(request, true, Some(args), None)
+}
+
+pub(crate) struct AccountExecutePaths {
+    pub ledger: PathBuf,
+    pub jobs_db: Option<PathBuf>,
+}
+
+#[cfg(unix)]
+pub(crate) fn admit_account_execute(
+    request: Request<'_>,
+    args: Value,
+    target: PathBuf,
+    paths: &mut Option<AccountExecutePaths>,
+) -> Result<Admission, BridgeError> {
+    admit_inner(request, true, Some(args), Some((target, paths)))
+}
+
+#[cfg(unix)]
+fn account_scope_refusal() -> Admission {
+    let (_, stderr, code) = crate::account_executor::scope_output();
+    Admission::Refused {
+        code,
+        stderr: stderr.into_bytes(),
+    }
+}
+
+#[cfg(unix)]
+fn account_compatibility_refusal(action: &str) -> Admission {
+    Admission::Refused {
+        code: 2,
+        stderr: crate::account_executor::compatibility_text(action).into_bytes(),
+    }
 }
 
 fn admit_inner(
     request: Request<'_>,
     command_scope: bool,
     parsed: Option<Value>,
+    account_target: Option<(PathBuf, &mut Option<AccountExecutePaths>)>,
 ) -> Result<Admission, BridgeError> {
     let Some(command) = request.argv.first() else {
         return Ok(decline("help"));
@@ -315,8 +348,16 @@ fn admit_inner(
     if let Some(values) = args.as_object_mut() {
         values.remove("__native_parse_pending");
     }
-    let root_arg = from_path_value(&args["repo_root"]).unwrap_or_else(|| request.cwd.to_owned());
-    let mut root = resolved(&root_arg, request.cwd)?;
+    let account = account_target.is_some();
+    let (mut root, account_paths) = if let Some((target, paths)) = account_target {
+        (target, Some(paths))
+    } else {
+        let root_arg =
+            from_path_value(&args["repo_root"]).unwrap_or_else(|| request.cwd.to_owned());
+        (resolved(&root_arg, request.cwd)?, None)
+    };
+    #[cfg(not(unix))]
+    let _ = account_paths;
     let home = resolved(request.invoking_home, request.cwd)?;
     if !command_scope && (root.to_str().is_none() || home.to_str().is_none()) {
         return Ok(decline("non UTF-8 path"));
@@ -327,10 +368,12 @@ fn admit_inner(
         Err(error) => return Ok(refusal(error)),
     };
     let mut home_bridge = None;
-    if command_scope {
+    if command_scope && !account {
         crate::executor_protocol::claim();
     }
-    if let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, false)? {
+    if !account
+        && let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, false)?
+    {
         return Ok(refused);
     }
     if command == "execute"
@@ -341,8 +384,13 @@ fn admit_inner(
         if let Ok(selected) = policy.resolve_alias(&initial_root, request.cwd, &root, &mut args)
             && selected != root
         {
-            if let Some(refused) =
-                authorize(&request, &home, &selected, &args, &mut home_bridge, true)?
+            #[cfg(unix)]
+            if account && selected != home {
+                return Ok(account_scope_refusal());
+            }
+            if !account
+                && let Some(refused) =
+                    authorize(&request, &home, &selected, &args, &mut home_bridge, true)?
             {
                 return Ok(refused);
             }
@@ -357,7 +405,52 @@ fn admit_inner(
             }
         }
     }
-    let start = if parse_pending {
+    #[cfg(unix)]
+    if let Some(paths) = account_paths {
+        let action = if args["dispatch"] == true {
+            Some("execute --dispatch")
+        } else {
+            match crate::account_executor::legacy_hooks(&root) {
+                Ok(legacy) => (legacy || !crate::account_executor::facade_streams_supported())
+                    .then_some("execute"),
+                Err(error) => return Ok(refusal(error)),
+            }
+        };
+        if let Some(action) = action {
+            return Ok(account_compatibility_refusal(action));
+        }
+        // A concurrent process of the same user can still replace a parent
+        // after this check. Keep the checked parent for the temp file and rename.
+        let Ok(parent) = crate::supply::resolve(&root.join("tasks")) else {
+            return Ok(account_scope_refusal());
+        };
+        let ledger = parent.join("tdd.json");
+        if !crate::account_executor::mutation_parent_allowed(&parent, &root)
+            || !crate::supply::resolve(&ledger).is_ok_and(|leaf| leaf.starts_with(&root))
+        {
+            return Ok(account_scope_refusal());
+        }
+        let jobs_db = if args["background"] == true {
+            let raw = if args["jobs_db"].is_null() {
+                root.join("tasks/jobs.db")
+            } else {
+                crate::executor_execute::value_path(&args["jobs_db"], request.cwd)
+            };
+            let Ok(db) = crate::supply::resolve(&raw) else {
+                return Ok(account_scope_refusal());
+            };
+            if !crate::executor_registry::JobRegistry::account_path_allowed(&db, &root) {
+                return Ok(account_scope_refusal());
+            }
+            Some(db)
+        } else {
+            None
+        };
+        *paths = Some(AccountExecutePaths { ledger, jobs_db });
+    }
+    let start = if account {
+        CommandHooks::start_native
+    } else if parse_pending {
         CommandHooks::start_with_parser
     } else {
         CommandHooks::start_in
@@ -381,7 +474,7 @@ fn admit_inner(
             }
         }
     }
-    if command_scope && parse_pending {
+    if !account && command_scope && parse_pending {
         let dynamic = policy.is_none()
             && bridge
                 .as_ref()
@@ -466,7 +559,9 @@ fn admit_inner(
         }
         return Ok(decline("target registers execute options"));
     }
-    if let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, false)? {
+    if !account
+        && let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, false)?
+    {
         return Ok(refused);
     }
     let mut writer_handle = None;
@@ -527,7 +622,9 @@ fn admit_inner(
         }
     }
     if command == "execute" {
-        if let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, true)? {
+        if !account
+            && let Some(refused) = authorize(&request, &home, &root, &args, &mut home_bridge, true)?
+        {
             return Ok(refused);
         }
         if let Some(policy) = &policy
@@ -540,6 +637,10 @@ fn admit_inner(
             )
         {
             return Ok(policy_refusal(error, false, &root, true));
+        }
+        #[cfg(unix)]
+        if account && args["dispatch"] == true {
+            return Ok(account_compatibility_refusal("execute --dispatch"));
         }
         if let Some(local) = bridge.as_mut()
             && let Err(error) = local.bind_instruction(&root, request.cwd, &args, None)
@@ -590,6 +691,10 @@ fn admit_inner(
             .ok_or(BridgeError::Protocol("invalid post-hook repo_root"))?;
         let redirected = resolved(&redirected, request.cwd)?;
         if redirected != root {
+            #[cfg(unix)]
+            if account {
+                return Ok(account_scope_refusal());
+            }
             let guard: &mut Option<LocalBridge> = if root == home {
                 &mut bridge
                     .bridge

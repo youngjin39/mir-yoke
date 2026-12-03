@@ -53,28 +53,45 @@ pub struct CommandHooks {
 }
 impl CommandHooks {
     pub fn start_in(config: BridgeConfig, cwd: &Path) -> Result<Option<Self>, BridgeError> {
-        Self::start_inner(config, cwd)
+        Self::start_inner(config, cwd, true)
     }
     pub(crate) fn start_with_parser(
         config: BridgeConfig,
         cwd: &Path,
     ) -> Result<Option<Self>, BridgeError> {
-        Self::start_inner(config, cwd)
+        Self::start_inner(config, cwd, true)
     }
-    fn start_inner(config: BridgeConfig, cwd: &Path) -> Result<Option<Self>, BridgeError> {
+    pub(crate) fn start_native(
+        config: BridgeConfig,
+        cwd: &Path,
+    ) -> Result<Option<Self>, BridgeError> {
+        Self::start_inner(config, cwd, false)
+    }
+    fn start_inner(
+        config: BridgeConfig,
+        cwd: &Path,
+        allow_bridge: bool,
+    ) -> Result<Option<Self>, BridgeError> {
         let policy = crate::executor_admission::native_policy(&config.target_root)
             .map_err(BridgeError::Configuration)?;
         // Start the bridge first: its hello can reveal computed duplicate exports.
-        let python = LocalBridge::start_with_parser(
-            BridgeConfig {
-                interpreter: config.interpreter.clone(),
-                target_root: config.target_root.clone(),
-                bridge_script: config.bridge_script.clone(),
-                environment: config.environment.clone(),
-                timeout: config.timeout,
-            },
-            cwd,
-        )?;
+        let python = if allow_bridge {
+            LocalBridge::start_with_parser(
+                BridgeConfig {
+                    interpreter: config.interpreter.clone(),
+                    target_root: config.target_root.clone(),
+                    bridge_script: config.bridge_script.clone(),
+                    environment: config.environment.clone(),
+                    timeout: config.timeout,
+                },
+                cwd,
+            )?
+        } else {
+            // The account executor starts no interpreter and no bridge. The provider and
+            // git resolve as on the project-pin route, and the project remains responsible
+            // for its native hook executable and any children it starts.
+            None
+        };
         let native = policy
             .as_ref()
             .and_then(|p| p.hooks.as_ref())

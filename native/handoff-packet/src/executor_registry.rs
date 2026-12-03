@@ -409,6 +409,22 @@ pub struct JobRegistry {
     path: PathBuf,
 }
 impl JobRegistry {
+    /// Check the resolved path before an account mutation opens the registry.
+    #[cfg(unix)]
+    pub fn account_path_allowed(path: &Path, root: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+
+        // A concurrent process of the same user can still replace a parent after this check.
+        // This check covers the database file; SQLite sidecars remain outside its scope.
+        // The local policy reader can still follow links when reading project configuration.
+        path.parent()
+            .is_some_and(|parent| crate::account_executor::mutation_parent_allowed(parent, root))
+            && match fs::symlink_metadata(path) {
+                Ok(metadata) => !metadata.is_file() || metadata.nlink() == 1,
+                Err(error) => error.kind() == io::ErrorKind::NotFound,
+            }
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
