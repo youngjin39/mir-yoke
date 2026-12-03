@@ -718,12 +718,19 @@ fn account_query(raw: &[OsString]) -> i32 {
     if prefix != "--home-root" {
         return account_executor::scope_refusal();
     }
+    if executor_status::command_word(args) == Some("sweep") {
+        return handoff_packet::executor_sweep_cli::run_account(
+            args,
+            Path::new(home),
+            Path::new(invoking),
+        );
+    }
     let child = args
         .first()
         .is_some_and(|arg| arg == account_executor::BACKGROUND_CHILD)
         && executor_status::command_word(&args[1..]) == Some("execute");
     if child {
-        account_executor::verify_background_image(Path::new(home));
+        account_executor::verify_query_image(Path::new(home));
     }
     let Some(scope) = account_executor::Scope::from_prefix(Path::new(home), Path::new(invoking))
     else {
@@ -743,9 +750,7 @@ fn account_query(raw: &[OsString]) -> i32 {
             let number = handoff_packet::executor_process_unix::interruption();
             if number != 0 { 128 + number } else { code }
         }
-        Some(action @ ("resume" | "sweep" | "policy-resolve")) => {
-            account_executor::compatibility(action)
-        }
+        Some(action @ ("resume" | "policy-resolve")) => account_executor::compatibility(action),
         _ => {
             eprintln!("mir executor: expected a supported executor subcommand");
             2

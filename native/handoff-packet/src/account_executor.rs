@@ -8,14 +8,19 @@ use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::{fs::OpenOptionsExt, process::CommandExt},
-    path::{Path, PathBuf},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
+    },
+    path::{Component, Path, PathBuf},
     process::{self, Command},
 };
 
 const PLUGIN: &str = "mir-lifecycle-hooks";
 const CONSOLE: &str = "active/plugins/mir-lifecycle-hooks/bin/mir";
 const SYSTEM_PATH: &str = "/usr/bin:/bin";
+const SUPPLY_RECEIPT_BYTES: u64 = 1_048_576;
+const SUPPLY_IMAGE_BYTES: u64 = 268_435_456;
 pub const BACKGROUND_CHILD: &str = "--account-background-child";
 const SCOPE_REFUSAL: &str = "mir executor: account project scope refused\n";
 
@@ -65,6 +70,50 @@ fn open_regular(path: &Path) -> Option<File> {
     file.metadata().ok()?.is_file().then_some(file)
 }
 
+pub(crate) fn file_limit(member: &str, bound: u64) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::FileTooLarge,
+        format!("{member} exceeds {bound} bytes"),
+    )
+}
+
+fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<Vec<u8>> {
+    if file.metadata()?.len() > bound {
+        return Err(file_limit(member, bound));
+    }
+    let mut bytes = Vec::new();
+    file.take(bound + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > bound {
+        return Err(file_limit(member, bound));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn sweep_file(path: &Path, member: &str, bound: u64) -> io::Result<Option<Vec<u8>>> {
+    let single_file = |metadata: &fs::Metadata| metadata.is_file() && metadata.nlink() == 1;
+    let invalid = || io::Error::new(io::ErrorKind::PermissionDenied, "unsafe sweep file");
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Ok(metadata) if single_file(&metadata) => (),
+        _ => return Err(invalid()),
+    }
+    let file = open_regular(path).ok_or_else(invalid)?;
+    if !single_file(&file.metadata()?) {
+        return Err(invalid());
+    }
+    read_bounded(file, member, bound).map(Some)
+}
+
+fn supply_bound<T>(result: io::Result<T>) -> Option<T> {
+    result
+        .inspect_err(|error| {
+            if error.kind() == io::ErrorKind::FileTooLarge {
+                eprintln!("mir: {error}");
+            }
+        })
+        .ok()
+}
+
 fn unlocked(home: &Path) -> bool {
     matches!(
         fs::symlink_metadata(home.join(".apply.lock")),
@@ -81,14 +130,23 @@ fn artifact_row<'a>(receipt: &'a Value, name: &str, target: &str) -> Option<(u64
     }
     let row = &artifact["targets"][target];
     let size = row["size"].as_u64()?;
+    if size > SUPPLY_IMAGE_BYTES {
+        return supply_bound(Err(file_limit(name, SUPPLY_IMAGE_BYTES)));
+    }
     let digest = row["sha256"].as_str()?;
     (size > 0 && lowercase_hex(digest, 64)).then_some((size, digest))
 }
 
 fn artifact_matches(path: &Path, (size, digest): (u64, &str)) -> Option<bool> {
     let file = open_regular(path)?;
-    if file.metadata().ok()?.len() != size || !executor_process_unix::path_access(path, libc::X_OK)
-    {
+    let length = file.metadata().ok()?.len();
+    if length > SUPPLY_IMAGE_BYTES {
+        return supply_bound(Err(file_limit(
+            path.file_name()?.to_str()?,
+            SUPPLY_IMAGE_BYTES,
+        )));
+    }
+    if length != size || !executor_process_unix::path_access(path, libc::X_OK) {
         return Some(false);
     }
     let mut bytes = Vec::new();
@@ -102,7 +160,12 @@ fn verified_query(home: &Path, console: &Path) -> Option<PathBuf> {
     if account_console::resolve().as_deref() != Some(console) || !unlocked(home) {
         return None;
     }
-    let receipt: Value = serde_json::from_reader(open_regular(&home.join("active.json"))?).ok()?;
+    let receipt = supply_bound(read_bounded(
+        open_regular(&home.join("active.json"))?,
+        "active.json",
+        SUPPLY_RECEIPT_BYTES,
+    ))?;
+    let receipt: Value = serde_json::from_slice(&receipt).ok()?;
     if receipt["schema_version"].as_u64()? != 2
         || !lowercase_hex(receipt["commit"].as_str()?, 40)
         || receipt["materialized_root"].as_str()? != home.join("active").to_str()?
@@ -164,8 +227,8 @@ pub fn launch(args: &[OsString]) {
     supply_refused();
 }
 
-/// Confirm the continuation is running the currently verified account query.
-pub fn verify_background_image(home: &Path) {
+/// Confirm this process is running the currently verified account query.
+pub fn verify_query_image(home: &Path) {
     let query = verified_query(home, &home.join(CONSOLE));
     // The parent verified the image before exec. Compare its canonical path with the verified install path.
     // The OS provides no portable running-image identity to detect same-user replacement at that path after exec.
@@ -186,12 +249,14 @@ pub(crate) fn mutation_parent_allowed(parent: &Path, root: &Path) -> bool {
         && parent
             .ancestors()
             .take_while(|&dir| dir != root)
-            .all(|dir| {
-                matches!(
-                    fs::symlink_metadata(dir.join(".git")),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound
-                )
-            })
+            .all(git_marker_missing)
+}
+
+fn git_marker_missing(root: &Path) -> bool {
+    matches!(
+        fs::symlink_metadata(root.join(".git")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    )
 }
 
 fn outside_home(home: &Path, path: &Path) -> bool {
@@ -213,13 +278,14 @@ impl Scope {
         let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
         let invoking = cwd
             .ancestors()
-            .find(|path| has_git_marker(path))?
+            .find(|path| !git_marker_missing(path))?
             .to_owned();
-        (outside_home(home, &cwd) && outside_home(home, &invoking)).then_some(Self {
-            home: home.to_owned(),
-            cwd,
-            invoking,
-        })
+        (has_git_marker(&invoking) && outside_home(home, &cwd) && outside_home(home, &invoking))
+            .then_some(Self {
+                home: home.to_owned(),
+                cwd,
+                invoking,
+            })
     }
 
     /// Validate the internal root against the invoking checkout.
@@ -235,6 +301,59 @@ impl Scope {
     /// Default target and source of invoking-side authorization.
     pub fn invoking(&self) -> &Path {
         &self.invoking
+    }
+
+    /// Walk only inside the invoking checkout, checking aliases before following them.
+    pub(crate) fn sweep_directory(&self, path: &Path, aliases: bool) -> Option<PathBuf> {
+        fn walk(
+            root: &Path,
+            mut current: PathBuf,
+            path: &Path,
+            aliases: bool,
+            links_left: &mut u8,
+        ) -> Option<PathBuf> {
+            let path = if path.is_absolute() {
+                current = root.to_owned();
+                path.strip_prefix(root).ok()?
+            } else {
+                path
+            };
+            for component in path.components() {
+                match component {
+                    Component::CurDir => (),
+                    Component::ParentDir => {
+                        if current == root || !current.pop() {
+                            return None;
+                        }
+                    }
+                    Component::Normal(name) => {
+                        let candidate = current.join(name);
+                        match fs::symlink_metadata(&candidate) {
+                            Ok(meta) if meta.is_dir() && git_marker_missing(&candidate) => {
+                                current = candidate;
+                            }
+                            Ok(meta) if meta.is_symlink() && aliases => {
+                                *links_left = links_left.checked_sub(1)?;
+                                current = walk(
+                                    root,
+                                    current,
+                                    &fs::read_link(&candidate).ok()?,
+                                    aliases,
+                                    links_left,
+                                )?;
+                            }
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                                current = candidate;
+                            }
+                            _ => return None,
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            Some(current)
+        }
+        walk(&self.invoking, self.cwd.clone(), path, aliases, &mut 40)
     }
 
     /// Resolve a requested checkout outside the capability home.
@@ -281,7 +400,7 @@ impl Scope {
         else {
             return Ok(false);
         };
-        let environment = BTreeMap::from([("PATH".into(), SYSTEM_PATH.into())]);
+        let environment = git_probe_environment();
         let probe = Command::new("git")
             .arg("-C")
             .arg(&self.invoking)
@@ -303,6 +422,43 @@ impl Scope {
                 .authorize(&self.cwd, target, &json!({"family": null}), &environment)
                 .is_ok())
     }
+}
+
+fn git_probe_environment() -> BTreeMap<OsString, OsString> {
+    BTreeMap::from([("PATH".into(), SYSTEM_PATH.into())])
+}
+
+pub(crate) fn sweep_git() -> Command {
+    let mut command = Command::new("/usr/bin/git");
+    command
+        .env_clear()
+        .envs(git_probe_environment())
+        .envs([
+            ("LC_ALL", "C"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_ATTR_NOSYSTEM", "1"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_OPTIONAL_LOCKS", "0"),
+            ("GIT_NO_LAZY_FETCH", "1"),
+        ])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.attributesFile=/dev/null",
+            "-c",
+            "core.excludesFile=/dev/null",
+            "-c",
+            "maintenance.auto=false",
+            "-c",
+            "submodule.recurse=false",
+            "-c",
+            "diff.ignoreSubmodules=all",
+        ]);
+    command
 }
 
 /// Scope refusal text, also used by the policy query output adapter.
@@ -401,4 +557,26 @@ pub fn facade_streams_supported() -> bool {
 pub(crate) fn legacy_hooks(root: &Path) -> Result<bool, String> {
     let disabled = crate::executor_local::python_local_hooks_disabled(root)?;
     Ok(!disabled && fs::metadata(root.join("tools/mir_executor/local.py")).is_ok())
+}
+
+pub(crate) fn sweep_legacy_hooks(config: &[u8], local_hook: bool) -> Result<bool, String> {
+    let config = std::str::from_utf8(config)
+        .ok()
+        .and_then(|text| crate::python_json::parse(text).ok());
+    let error = |message: &str| format!("native local policy configuration error: {message}");
+    let Some(value) = config
+        .as_ref()
+        .and_then(|config| config.get("python_local_hooks"))
+    else {
+        return Ok(local_hook);
+    };
+    let crate::python_json::Value::Bool(enabled) = value else {
+        return Err(error("python_local_hooks must be a boolean"));
+    };
+    if !local_hook {
+        return Err(error(
+            "python_local_hooks requires tools/mir_executor/local.py",
+        ));
+    }
+    Ok(*enabled)
 }

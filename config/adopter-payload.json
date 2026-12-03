@@ -2885,7 +2885,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/account_executor.rs",
-      "sha256": "cce855db8a5f1ec1271e31f1215246c0fcd46e455101c5840ab0ebaaf0e0558f"
+      "sha256": "a677b63177bc867e21ed247d9437c5c1d032f589370f17e4df7fc55416bbef6b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3191,7 +3191,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_query.rs",
-      "sha256": "2a5d7c404dea13ebf4a288e4153647e739ab02341077553578dd8bbfd270c9e1"
+      "sha256": "72f3cd1567e84c893fdd6531bf6afc30d06252e3a75f8ee2c1ec38037ba8d380"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3245,13 +3245,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_sweep.rs",
-      "sha256": "09cca1cb135761a48ee03eb04e6720815240eec757528fab7e73d55313743099"
+      "sha256": "dbb14351be4a47a2a6eb569c5b7fc7c081807e6051141104470041a19fc7eb8c"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_sweep_cli.rs",
-      "sha256": "9aa33bb4383d1024c0ef4bff0e392d333b74809f5aae364459cb4e68021d8089"
+      "sha256": "0e5525ade2cdb756a35adf9d9537b02cff268c732a0959529677c58581583bd7"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4193,7 +4193,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/account_executor.rs",
-      "sha256": "6d6fdbd61bd884fc1a453777284c0dffb542f718db0c81ea4ba72ee9a9df41d4"
+      "sha256": "3e2b3ac626161aca876388b924005e1daea6e0bb4fcd3a2d1bb56d0640c3ebb0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7349,7 +7349,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "dd5b446f980a768f521aad19356a525151d3e01d360bc1b65a8c084d4c03112b"
+      "sha256": "92ffbb8cd3d72ccc47cb8bf59a592a28548b6f3add8116f065a3e177d28c1f8f"
     },
     {
       "classification": "template-maintainer-tool",

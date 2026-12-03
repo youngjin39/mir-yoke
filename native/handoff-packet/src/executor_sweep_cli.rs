@@ -14,6 +14,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+struct Options {
+    repo: PathBuf,
+    db: Option<PathBuf>,
+    grace: i64,
+    apply: bool,
+}
 struct Args {
     repo: PathBuf,
     db: PathBuf,
@@ -46,10 +52,10 @@ fn resolve_input(path: &Path, cwd: &Path) -> Result<PathBuf, ParseError> {
     executor_sweep::python_resolved(&absolute)
         .map_err(|error| ParseError::Refused(format!("{error}\n").into_bytes()))
 }
-fn parse(raw: &[OsString], cwd: &Path, home: &Path) -> Result<Args, ParseError> {
+fn parse_args(raw: &[OsString], default_root: &Path) -> Result<Options, ParseError> {
     let mut iter = raw.iter();
     let mut command = false;
-    let mut repo = cwd.to_owned();
+    let mut repo = default_root.to_owned();
     let mut db = None;
     let mut grace = 120;
     let mut apply = false;
@@ -67,6 +73,21 @@ fn parse(raw: &[OsString], cwd: &Path, home: &Path) -> Result<Args, ParseError> 
     if !command {
         return Err("sweep missing command".into());
     }
+    Ok(Options {
+        repo,
+        db,
+        grace,
+        apply,
+    })
+}
+
+fn parse(raw: &[OsString], cwd: &Path, home: &Path) -> Result<Args, ParseError> {
+    let Options {
+        repo,
+        db,
+        grace,
+        apply,
+    } = parse_args(raw, cwd)?;
     let repo = fs::canonicalize(resolve_input(&repo, cwd)?)
         .map(crate::supply::plain)
         .map_err(|_| "sweep repo canonicalization")?;
@@ -134,25 +155,9 @@ fn parse(raw: &[OsString], cwd: &Path, home: &Path) -> Result<Args, ParseError> 
     let db = resolve_parent(&resolve_input(db.parent().ok_or("sweep db parent")?, cwd)?)
         .ok_or("sweep db parent canonicalization")?
         .join(db.file_name().ok_or("sweep db filename")?);
-    let config = LocalConfig::load(&repo).map_err(|_| "sweep local config")?;
-    let retention = config
-        .retention_days(None)
-        .map_err(|_| "sweep retention")?
-        .as_i64()
-        .ok_or("sweep retention integer")?;
-    // Unsupported retention overflow and exotic ledgers are refused at admission.
-    let today = i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "sweep clock")?
-            .as_secs()
-            / 86400,
-    )
-    .map_err(|_| "sweep clock overflow")?;
-    if retention > today + 719162 || !ledger_supported(&db) {
-        return Err(
-            "sweep retention or ledger admission (sidecars, type, SQLite open/schema/rows)".into(),
-        );
+    let retention = retention(&repo)?;
+    if !ledger_supported(&db) {
+        return Err(LEDGER_DECLINE.into());
     }
     Ok(Args {
         repo,
@@ -163,6 +168,34 @@ fn parse(raw: &[OsString], cwd: &Path, home: &Path) -> Result<Args, ParseError> 
         bridge,
     })
 }
+const LEDGER_DECLINE: &str =
+    "sweep retention or ledger admission (sidecars, type, SQLite open/schema/rows)";
+
+fn retention(repo: &Path) -> Result<i64, ParseError> {
+    let config = LocalConfig::load(repo).map_err(|_| "sweep local config")?;
+    retention_from_config(&config)
+}
+
+fn retention_from_config(config: &LocalConfig) -> Result<i64, ParseError> {
+    let retention = config
+        .retention_days(None)
+        .map_err(|_| "sweep retention")?
+        .as_i64()
+        .ok_or("sweep retention integer")?;
+    let today = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "sweep clock")?
+            .as_secs()
+            / 86400,
+    )
+    .map_err(|_| "sweep clock overflow")?;
+    if retention > today + 719162 {
+        return Err(LEDGER_DECLINE.into());
+    }
+    Ok(retention)
+}
+
 fn resolve_parent(path: &Path) -> Option<PathBuf> {
     match fs::canonicalize(path) {
         Ok(path) => Some(crate::supply::plain(path)),
@@ -368,8 +401,12 @@ fn execute(mut args: Args, cwd: &Path) -> Result<String, String> {
         args.retention,
         args.apply,
     )?;
+    render(&run, &artifacts)
+}
+
+fn render(run: &Value, artifacts: &Value) -> Result<String, String> {
     let mut text = object(
-        &run,
+        run,
         &[
             "stale_jobs",
             "orphan_worktrees",
@@ -384,7 +421,7 @@ fn execute(mut args: Args, cwd: &Path) -> Result<String, String> {
     text.pop();
     text.push_str(",\"terminal_artifacts\":");
     text.push_str(&object(
-        &artifacts,
+        artifacts,
         &["retention_days", "expired", "removed", "errors"],
     )?);
     text.push_str("}\n");
@@ -402,6 +439,16 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
             return 1;
         }
     };
+    if let Err(reason) = sweep_utf8() {
+        return crate::executor_protocol::decline(reason);
+    }
+    // Read-only admission ends here. This precedes registry creation, child Git
+    // commands, worktree removal, artifact receipts, and output.
+    executor_protocol::claim();
+    emit_result(execute(args, cwd))
+}
+
+fn sweep_utf8() -> Result<(), &'static str> {
     if let Ok(encoding) = std::env::var("PYTHONIOENCODING") {
         let encoding = encoding.split(':').next().unwrap_or("");
         if !encoding.is_empty()
@@ -409,18 +456,19 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
                 .iter()
                 .any(|e| encoding.eq_ignore_ascii_case(e))
         {
-            return crate::executor_protocol::decline("sweep unsupported PYTHONIOENCODING");
+            return Err("sweep unsupported PYTHONIOENCODING");
         }
     } else if matches!(
         std::env::var("PYTHONIOENCODING"),
         Err(std::env::VarError::NotUnicode(_))
     ) {
-        return crate::executor_protocol::decline("sweep non-Unicode PYTHONIOENCODING");
+        return Err("sweep non-Unicode PYTHONIOENCODING");
     }
-    // Read-only admission ends here. This precedes registry creation, child Git
-    // commands, worktree removal, artifact receipts, and output.
-    executor_protocol::claim();
-    match execute(args, cwd) {
+    Ok(())
+}
+
+fn emit_result(result: Result<String, String>) -> i32 {
+    match result {
         Ok(text) => {
             #[cfg(windows)]
             let text = text.replace('\n', "\r\n");
@@ -437,5 +485,104 @@ pub fn run(raw: &[OsString], cwd: &Path, home_root: &Path) -> i32 {
             let _ = io::stderr().lock().write_all(text.as_bytes());
             1
         }
+    }
+}
+
+/// The account image and syntax are checked before opening project data.
+#[cfg(unix)]
+pub fn run_account(raw: &[OsString], home: &Path, invoking: &Path) -> i32 {
+    use crate::{account_executor, executor_registry::JobRegistry};
+
+    account_executor::verify_query_image(home);
+    let Ok(Options {
+        repo,
+        db,
+        grace,
+        apply: false,
+    }) = parse_args(raw, invoking)
+    else {
+        return account_executor::compatibility("sweep");
+    };
+    let Some(scope) = account_executor::Scope::from_prefix(home, invoking) else {
+        return account_executor::scope_refusal();
+    };
+    let root = scope.invoking();
+    if scope.sweep_directory(&repo, true).as_deref() != Some(root) {
+        return account_executor::scope_refusal();
+    }
+    let db = db.unwrap_or_else(|| root.join("tasks/jobs.db"));
+    let Some(db) = account_db(&db, &scope) else {
+        return account_executor::scope_refusal();
+    };
+    if !JobRegistry::account_path_allowed(&db, root) {
+        return account_executor::scope_refusal();
+    }
+    let Some(config) = scope.sweep_directory(&root.join("config"), false) else {
+        return account_executor::scope_refusal();
+    };
+    let bytes = match account_executor::sweep_file(
+        &config.join("mir-executor.local.json"),
+        "mir-executor.local.json",
+        65_536,
+    ) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            return emit_result(Err(error.to_string()));
+        }
+        Err(_) => return account_executor::scope_refusal(),
+    };
+    let Some(tools) = scope.sweep_directory(&root.join("tools/mir_executor"), false) else {
+        return account_executor::scope_refusal();
+    };
+    let local_hook = match fs::symlink_metadata(tools.join("local.py")) {
+        Ok(metadata) if metadata.is_file() => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        _ => return account_executor::scope_refusal(),
+    };
+    let legacy_hooks = match account_executor::sweep_legacy_hooks(
+        bytes.as_deref().unwrap_or_default(),
+        local_hook,
+    ) {
+        Ok(enabled) => enabled,
+        Err(error) => return emit_result(Err(error)),
+    };
+    // Account preview has no bridge configuration or interpreter lookup.
+    if legacy_hooks || sweep_utf8().is_err() || !account_executor::facade_streams_supported() {
+        return account_executor::compatibility("sweep");
+    }
+    if root.to_str().is_none() {
+        return account_executor::compatibility("sweep");
+    }
+    let mut scan = executor_sweep::AccountScan::new();
+    match executor_sweep::account_git_allowed(root, &mut scan) {
+        Ok(true) => (),
+        Ok(false) => return account_executor::scope_refusal(),
+        Err(error) => return emit_result(Err(error)),
+    }
+    let config = bytes.map_or_else(|| Ok(LocalConfig::default()), LocalConfig::parse_bytes);
+    let Ok(retention) = config
+        .map_err(|_| ParseError::from("sweep local config"))
+        .and_then(|config| retention_from_config(&config))
+    else {
+        return account_executor::compatibility("sweep");
+    };
+    let Some(time) = now() else {
+        return emit_result(Err("clock unavailable".into()));
+    };
+    match executor_sweep::account_preview(root, &db, &time, grace, retention, &mut scan) {
+        Ok(Some((run, artifacts))) => emit_result(render(&run, &artifacts)),
+        Ok(None) => account_executor::compatibility("sweep"),
+        Err(error) => emit_result(Err(error)),
+    }
+}
+
+#[cfg(unix)]
+fn account_db(path: &Path, scope: &crate::account_executor::Scope) -> Option<PathBuf> {
+    let parent = scope.sweep_directory(path.parent()?, true)?;
+    let db = parent.join(path.file_name()?);
+    match fs::symlink_metadata(&db) {
+        Ok(metadata) if metadata.is_file() => Some(db),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(db),
+        _ => None,
     }
 }
