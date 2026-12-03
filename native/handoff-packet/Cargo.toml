@@ -61,6 +61,10 @@ name = "project-hooks"
 path = "src/project_hooks.rs"
 
 [[bin]]
+name = "guard-launcher"
+path = "src/guard_launcher_main.rs"
+
+[[bin]]
 name = "run-python"
 path = "src/run_python.rs"
 

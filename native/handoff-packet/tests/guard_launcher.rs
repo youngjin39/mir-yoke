@@ -1,0 +1,738 @@
+//! Run each launcher fixture beside disposable copies of the executables.
+#![cfg(unix)]
+
+use handoff_packet::{
+    guard_launcher::{self, Outcome, Record},
+    guard_supply_state::{Facts, Pins, ScopeKey, Token},
+    user_runtime_install::sha256_bytes,
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io::{self, Read, Seek, Write},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::{
+            fs::{MetadataExt, PermissionsExt, symlink},
+            net::UnixStream,
+        },
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const LAUNCHER: &str = env!("CARGO_BIN_EXE_guard-launcher");
+const WORKER: &str = env!("CARGO_BIN_EXE_project-hooks");
+const WATCHDOG: Duration = Duration::from_secs(12);
+const FIXTURE: &str = include_str!("fixtures/guard-launcher/outcomes.json");
+const DIGEST: &str = "ee3125ed0ad5f3e52d719972532deb7cb53adf8edd2791c4b675848400c53d21";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fixture {
+    schema_version: u8,
+    default_ms: u64,
+    max_reserve_ms: u64,
+    budget_ms: u64,
+    reserve_ms: u64,
+    handoff_slack_ms: u64,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    id: String,
+    group: String,
+    body: Option<String>,
+    class: String,
+    reason: Option<String>,
+    stage: Option<String>,
+    open: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Protocol {
+    argv: Vec<String>,
+    handshake: String,
+    admitted_setup: BTreeMap<PathBuf, String>,
+    cases: Vec<WorkerCase>,
+}
+
+#[derive(Deserialize)]
+struct WorkerCase {
+    id: String,
+    admitted: bool,
+    stdin: String,
+    verdict: Expected,
+}
+
+#[derive(Deserialize)]
+struct Expected {
+    status: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn fixture() -> Fixture {
+    serde_json::from_str(FIXTURE).unwrap()
+}
+
+fn protocol() -> Protocol {
+    serde_json::from_str(include_str!("fixtures/guard-worker/cases.json")).unwrap()
+}
+
+struct Scratch {
+    _temp: tempfile::TempDir,
+    project: PathBuf,
+    bin: PathBuf,
+    state: PathBuf,
+}
+
+impl Scratch {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let project = root.join("project");
+        let bin = root.join("bin");
+        let state = root.join("state");
+        for dir in [&project, &bin, &state] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::copy(LAUNCHER, bin.join("guard-launcher")).unwrap();
+        fs::copy(env::current_exe().unwrap(), bin.join("fixture-runner")).unwrap();
+        Self {
+            _temp: temp,
+            project,
+            bin,
+            state,
+        }
+    }
+
+    fn install_case(&self, case: &Case) {
+        let Some(body) = &case.body else { return };
+        let marker = protocol().handshake;
+        let script = format!(
+            "#!/bin/sh\nmarker='{}'\nmark() {{ printf '%s\\n' \"$marker\"; }}\n{body}\n",
+            marker.trim_end_matches('\n')
+        );
+        let path = self.bin.join("project-hooks");
+        fs::write(&path, script).unwrap();
+        if case.id != "non-executable" {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        if case.id.ends_with("-overflow") {
+            fs::write(self.project.join("flood"), vec![0; 1_048_577]).unwrap();
+        }
+    }
+
+    fn admit(&self, protocol: &Protocol) {
+        for (path, text) in &protocol.admitted_setup {
+            let path = self.project.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+
+    fn command(&self, name: &str) -> Command {
+        let mut command = Command::new(self.bin.join(name));
+        command
+            .env_clear()
+            .env("HOME", &self.project)
+            .env("TMPDIR", &self.project)
+            .env("CLAUDE_PROJECT_DIR", &self.project)
+            .env("LC_ALL", "C")
+            .env("PATH", "")
+            .current_dir(&self.project);
+        command
+    }
+
+    fn runner(&self, budget_ms: u64) -> Command {
+        let mut command = self.command("fixture-runner");
+        command
+            .args(["--ignored", "--exact", "fixture_runner"])
+            .env("FIXTURE_STATE", &self.state)
+            .env("FIXTURE_BUDGET", budget_ms.to_string());
+        command
+    }
+
+    fn run(&self, input: &[u8], budget_ms: u64) -> (i32, Vec<u8>, Vec<u8>) {
+        let output = invoke(&mut self.runner(budget_ms), input);
+        assert!(output.status.success(), "{output:?}");
+        let status = fs::read_to_string(self.project.join("status"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let stdout = fs::read(self.project.join("stdout")).unwrap();
+        let stderr = fs::read(self.project.join("stderr")).unwrap();
+        (status, stdout, stderr)
+    }
+
+    fn duration(&self) -> Duration {
+        let millis = fs::read_to_string(self.project.join("duration-ms"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        Duration::from_millis(millis)
+    }
+
+    fn assert_row(&self, case: &Case) {
+        let facts = facts(&self.state);
+        let snapshot = handoff_packet::guard_supply_state::read(&facts).unwrap();
+        let [scope] = snapshot.scopes.as_slice() else {
+            panic!("{}: {snapshot:?}", case.id)
+        };
+        let [row] = scope.rows.as_slice() else {
+            panic!("{scope:?}")
+        };
+        let row = serde_json::to_value(row).unwrap();
+        assert_eq!(row["class"], case.class, "{}", case.id);
+        assert_eq!(
+            row["reason"],
+            case.reason.as_deref().unwrap(),
+            "{}",
+            case.id
+        );
+        assert_eq!(row["stage"], case.stage.as_deref().unwrap(), "{}", case.id);
+        assert_eq!(row["source"], "launcher", "{}", case.id);
+        assert_eq!(row["count"], 1, "{}", case.id);
+    }
+}
+
+fn recorded_case(id: &str) -> Case {
+    fixture()
+        .cases
+        .into_iter()
+        .find(|case| case.id == id)
+        .unwrap()
+}
+
+fn watched(child: &mut Child, budget: Duration) -> io::Result<ExitStatus> {
+    let began = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if began.elapsed() >= budget {
+            child.kill()?;
+            child.wait()?;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn invoke(command: &mut Command, input: &[u8]) -> Output {
+    let mut payload = tempfile::tempfile().unwrap();
+    payload.write_all(input).unwrap();
+    payload.rewind().unwrap();
+    let mut stdout = tempfile::tempfile().unwrap();
+    let mut stderr = tempfile::tempfile().unwrap();
+    let mut child = command
+        .stdin(payload)
+        .stdout(stdout.try_clone().unwrap())
+        .stderr(stderr.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let status = watched(&mut child, WATCHDOG).unwrap();
+    stdout.rewind().unwrap();
+    stderr.rewind().unwrap();
+    let mut output = Output {
+        status,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    stdout.read_to_end(&mut output.stdout).unwrap();
+    stderr.read_to_end(&mut output.stderr).unwrap();
+    output
+}
+
+fn facts(path: &Path) -> Facts<'_> {
+    Facts {
+        state_root: path,
+        account_uid: fs::metadata(path).unwrap().uid(),
+        host_id: Token::new("test-host").unwrap(),
+        account_id: Token::new("test-account").unwrap(),
+        lock_wait: Duration::from_secs(5),
+    }
+}
+
+#[test]
+#[ignore = "subprocess entry; requires a synthetic state root"]
+fn fixture_runner() {
+    let state = PathBuf::from(env::var_os("FIXTURE_STATE").unwrap());
+    let budget = Duration::from_millis(env::var("FIXTURE_BUDGET").unwrap().parse().unwrap());
+    let key: ScopeKey = serde_json::from_value(json!({
+        "cli": "codex", "entry_class": "clean-settings", "release_id": "test-release"
+    }))
+    .unwrap();
+    let pins: Pins = serde_json::from_value(json!({
+        "target": "test-target", "cli_version": "1.0.0",
+        "release_commit": "1".repeat(40), "expected_package": "2".repeat(64),
+        "expected_native": "3".repeat(64), "registration": "4".repeat(64),
+        "marker_version": "v1"
+    }))
+    .unwrap();
+    let record = Record {
+        facts: facts(&state),
+        key,
+        pins,
+    };
+    let silent = env::var_os("FIXTURE_SILENT_SOURCE").map(|_| UnixStream::pair().unwrap());
+    let (input, mut writer) = match silent {
+        Some((reader, writer)) => (fs::File::from(OwnedFd::from(reader)), Some(writer)),
+        None => (
+            fs::File::from(io::stdin().as_fd().try_clone_to_owned().unwrap()),
+            None,
+        ),
+    };
+    fs::write("runner-ready", b"").unwrap();
+    if env::var_os("FIXTURE_RECORD_BARRIER").is_some() {
+        let mut release = [0];
+        io::stdin().read_exact(&mut release).unwrap();
+    }
+    let started = Instant::now();
+    let (status, stdout, stderr) = match guard_launcher::supervise(input, budget, Some(record)) {
+        Outcome::Verdict(verdict) => (verdict.status, verdict.stdout, verdict.stderr),
+        Outcome::SupplyFailure(failure) => {
+            fs::write("failure", format!("{:?}", failure.class)).unwrap();
+            (0, Vec::new(), Vec::new())
+        }
+        Outcome::Unsupported => panic!("Unix fixture run is unsupported"),
+    };
+    if let Some(writer) = &mut writer {
+        assert_eq!(
+            writer.write(b"x").unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
+    fs::write("duration-ms", started.elapsed().as_millis().to_string()).unwrap();
+    fs::write("status", status.to_string()).unwrap();
+    fs::write("stdout", stdout).unwrap();
+    fs::write("stderr", stderr).unwrap();
+}
+
+fn failures(fixture: &Fixture) {
+    for case in fixture.cases.iter().filter(|case| case.group == "failure") {
+        let scratch = Scratch::new();
+        scratch.install_case(case);
+        assert_eq!(
+            scratch.run(b"{}", fixture.budget_ms),
+            (0, vec![], vec![]),
+            "{}",
+            case.id
+        );
+        scratch.assert_row(case);
+        let output = invoke(&mut scratch.command("guard-launcher"), b"{}");
+        assert_eq!(output.status.code(), Some(0), "{}", case.id);
+        assert!(
+            output.stdout.is_empty() && output.stderr.is_empty(),
+            "{}",
+            case.id
+        );
+    }
+}
+
+#[test]
+fn guard_launch_fails_open_and_records() {
+    failures(&fixture());
+}
+
+fn still_running(pid: libc::pid_t) -> bool {
+    // SAFETY: signal zero only tests existence. The PID comes from a worker
+    // that this fixture started, or from its explicitly spawned descendant.
+    let result = unsafe { libc::kill(pid, 0) };
+    result == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+fn timeouts(fixture: &Fixture) {
+    for case in fixture.cases.iter().filter(|case| case.group == "timeout") {
+        let scratch = Scratch::new();
+        scratch.install_case(case);
+        let input = if case.id == "blocked-input" {
+            vec![b'x'; 2 * 1024 * 1024]
+        } else {
+            b"{}".to_vec()
+        };
+        let started = Instant::now();
+        let outcome = scratch.run(&input, fixture.budget_ms);
+        let outer = started.elapsed();
+        let elapsed = scratch.duration();
+        let pid = fs::read_to_string(scratch.project.join("ready")).unwrap();
+        let pid = pid.trim().parse::<libc::pid_t>().unwrap();
+        let reap_limit = Instant::now() + Duration::from_millis(100);
+        while still_running(pid) && Instant::now() < reap_limit {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let survived = still_running(pid);
+        if survived {
+            // The synthetic worker has a finite lifetime, including in the group-kill mutant.
+            let cleanup = started + Duration::from_secs(4);
+            while still_running(pid) && Instant::now() < cleanup {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        assert!(!survived, "{} left a live process {pid}", case.id);
+        assert!(
+            elapsed < Duration::from_millis(fixture.budget_ms + fixture.handoff_slack_ms),
+            "{}: {elapsed:?}",
+            case.id
+        );
+        assert_eq!(outcome, (0, vec![], vec![]), "{}", case.id);
+        assert!(
+            outer
+                < Duration::from_millis(fixture.budget_ms + fixture.handoff_slack_ms)
+                    + Duration::from_secs(1),
+            "{}: inner {elapsed:?}, outer {outer:?}",
+            case.id
+        );
+        eprintln!("{}: inner {elapsed:?}, outer {outer:?}", case.id);
+        assert_eq!(
+            fs::read_to_string(scratch.project.join("failure")).unwrap(),
+            "Timeout"
+        );
+        assert!(fs::read_dir(&scratch.state).unwrap().next().is_none());
+    }
+}
+
+#[test]
+fn guard_timeout_reaps_worker() {
+    timeouts(&fixture());
+}
+
+fn verify_verdict(
+    scratch: &Scratch,
+    input: &[u8],
+    budget: u64,
+    expected: (i32, Vec<u8>, Vec<u8>),
+    label: &str,
+) {
+    let cli = invoke(&mut scratch.command("guard-launcher"), input);
+    assert_eq!(
+        (cli.status.code().unwrap(), cli.stdout, cli.stderr),
+        expected,
+        "{label} (CLI)"
+    );
+    assert_eq!(scratch.run(input, budget), expected, "{label} (library)");
+    assert!(
+        fs::read_dir(&scratch.state).unwrap().next().is_none(),
+        "{label}: verdict touched state"
+    );
+}
+
+fn verdicts(fixture: &Fixture) {
+    let protocol = protocol();
+    for case in &protocol.cases {
+        let scratch = Scratch::new();
+        fs::copy(WORKER, scratch.bin.join("project-hooks")).unwrap();
+        if case.admitted {
+            scratch.admit(&protocol);
+        }
+        let direct = invoke(
+            scratch.command("project-hooks").args(&protocol.argv),
+            case.stdin.as_bytes(),
+        );
+        let stdout = direct
+            .stdout
+            .strip_prefix(protocol.handshake.as_bytes())
+            .unwrap();
+        let expected = (
+            case.verdict.status,
+            case.verdict.stdout.as_bytes().to_vec(),
+            case.verdict.stderr.as_bytes().to_vec(),
+        );
+        assert_eq!(
+            (
+                direct.status.code().unwrap(),
+                stdout.to_vec(),
+                direct.stderr
+            ),
+            expected,
+            "{}",
+            case.id
+        );
+        verify_verdict(
+            &scratch,
+            case.stdin.as_bytes(),
+            fixture.budget_ms,
+            expected,
+            &case.id,
+        );
+    }
+    for case in fixture.cases.iter().filter(|case| case.group == "verdict") {
+        let scratch = Scratch::new();
+        scratch.install_case(case);
+        if case.id == "event-bound" {
+            let input = vec![b'x'; 16 * 1024 * 1024 + 2];
+            verify_verdict(
+                &scratch,
+                &input,
+                fixture.budget_ms,
+                (0, b"16777217\n".to_vec(), Vec::new()),
+                &case.id,
+            );
+            continue;
+        }
+        let binary = b"\0\xff\n"
+            .repeat(349_525)
+            .into_iter()
+            .chain([0])
+            .collect::<Vec<_>>();
+        fs::write(scratch.project.join("event.expected"), &binary).unwrap();
+        verify_verdict(
+            &scratch,
+            b"{}",
+            fixture.budget_ms,
+            (2, binary, b"err\0\xff".to_vec()),
+            &case.id,
+        );
+    }
+}
+
+#[test]
+fn guard_verdict_is_relayed_exactly() {
+    verdicts(&fixture());
+}
+
+#[test]
+#[ignore = "open: full admission is private to the project-hooks executable"]
+fn guard_supply_failure_keeps_delegation_denial() {
+    let fixture = fixture();
+    let case = fixture
+        .cases
+        .iter()
+        .find(|case| case.id == "delegation-denial-on-failure")
+        .unwrap();
+    let protocol = protocol();
+    let delegation = protocol
+        .cases
+        .iter()
+        .find(|case| case.id == "delegation-denial")
+        .unwrap();
+    let scratch = Scratch::new();
+    scratch.admit(&protocol);
+    scratch.install_case(case);
+    let outcome = scratch.run(delegation.stdin.as_bytes(), fixture.budget_ms);
+    scratch.assert_row(case);
+    assert_eq!(
+        outcome,
+        (2, vec![], delegation.verdict.stderr.as_bytes().to_vec())
+    );
+}
+
+fn locked(fixture: &Fixture) {
+    for case in fixture.cases.iter().filter(|case| case.group == "locked") {
+        let scratch = Scratch::new();
+        scratch.install_case(case);
+        let root = fs::File::open(&scratch.state).unwrap();
+        root.try_lock().unwrap();
+        assert_eq!(scratch.run(b"{}", fixture.budget_ms), (0, vec![], vec![]));
+        assert!(
+            scratch.duration()
+                < Duration::from_millis(fixture.budget_ms + fixture.handoff_slack_ms)
+        );
+        drop(root);
+        assert!(
+            fs::read_dir(&scratch.state).unwrap().next().is_none(),
+            "{}",
+            case.id
+        );
+    }
+}
+
+#[test]
+fn guard_launcher_fixtures_are_consumed() {
+    assert_eq!(sha256_bytes(FIXTURE.as_bytes()), DIGEST);
+    let fixture = fixture();
+    assert_eq!(fixture.schema_version, 1);
+    assert_eq!(
+        guard_launcher::DEFAULT_BUDGET.as_millis(),
+        u128::from(fixture.default_ms)
+    );
+    assert_eq!(
+        guard_launcher::record_reserve(guard_launcher::DEFAULT_BUDGET).as_millis(),
+        u128::from(fixture.max_reserve_ms)
+    );
+    assert_eq!(
+        guard_launcher::record_reserve(Duration::from_millis(fixture.budget_ms)).as_millis(),
+        u128::from(fixture.reserve_ms)
+    );
+    assert_eq!(fixture.cases.len(), 23);
+    for case in &fixture.cases {
+        match case.group.as_str() {
+            "failure" | "timeout" | "verdict" | "locked" | "repair" => assert!(case.open.is_none()),
+            "open" if case.id == "delegation-denial-on-failure" => assert_eq!(
+                case.open.as_deref(),
+                Some("Project admission is private to the project-hooks executable.")
+            ),
+            "open" => assert_eq!(
+                case.open.as_deref(),
+                Some("Unreadable input refusal is private to the project-hooks executable.")
+            ),
+            group => panic!("unknown fixture group: {group}"),
+        }
+    }
+    failures(&fixture);
+    timeouts(&fixture);
+    verdicts(&fixture);
+    locked(&fixture);
+}
+
+#[test]
+fn guard_refusal_survives_held_pipe() {
+    let case = recorded_case("refusal-with-held-pipe");
+    let scratch = Scratch::new();
+    scratch.install_case(&case);
+    let protocol = protocol();
+    scratch.admit(&protocol);
+    let refusal = protocol
+        .cases
+        .iter()
+        .find(|case| case.id == "guard-refusal")
+        .unwrap();
+    fs::write(scratch.project.join("refusal"), &refusal.verdict.stderr).unwrap();
+    assert_eq!(
+        scratch.run(refusal.stdin.as_bytes(), fixture().budget_ms),
+        (2, vec![], refusal.verdict.stderr.as_bytes().to_vec())
+    );
+    thread::sleep(Duration::from_secs(2));
+    assert!(!scratch.project.join("descendant-survived").exists());
+}
+
+#[test]
+fn guard_drops_silent_source_on_return() {
+    let scratch = Scratch::new();
+    scratch.install_case(&recorded_case("silent-source"));
+    let output = invoke(
+        scratch
+            .runner(fixture().budget_ms)
+            .env("FIXTURE_SILENT_SOURCE", "1"),
+        b"",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(!scratch.project.join("failure").exists());
+}
+
+#[test]
+#[ignore = "open: share the worker entry before relaying the unreadable-input refusal"]
+fn guard_refuses_unreadable_source() {
+    let scratch = Scratch::new();
+    scratch.admit(&protocol());
+    fs::copy(WORKER, scratch.bin.join("project-hooks")).unwrap();
+    let run = |command: &mut Command| {
+        let mut child = command
+            .stdin(fs::File::open(&scratch.project).unwrap())
+            .spawn()
+            .unwrap();
+        watched(&mut child, WATCHDOG).unwrap().code()
+    };
+    assert_eq!(
+        run(scratch.command("project-hooks").args(protocol().argv)),
+        Some(2)
+    );
+    assert_eq!(run(&mut scratch.command("guard-launcher")), Some(2));
+}
+
+#[test]
+fn guard_stalled_stdout_preserves_stderr_and_status() {
+    let scratch = Scratch::new();
+    scratch.install_case(&recorded_case("stalled-output"));
+    fs::write(scratch.project.join("event.expected"), vec![0; 1_048_576]).unwrap();
+    let mut child = scratch
+        .command("guard-launcher")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = child.stderr.take().unwrap();
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr.read_to_end(&mut bytes).unwrap();
+        bytes
+    });
+    let status = watched(&mut child, WATCHDOG).unwrap();
+    assert_eq!(status.code(), Some(2));
+    assert_eq!(reader.join().unwrap(), b"independent stderr");
+}
+
+#[test]
+fn guard_linked_launcher_selects_installed_sibling() {
+    let scratch = Scratch::new();
+    scratch.install_case(&recorded_case("linked-launcher"));
+    let alias = scratch.project.join("alias");
+    fs::create_dir(&alias).unwrap();
+    symlink(
+        scratch.bin.join("guard-launcher"),
+        alias.join("guard-launcher"),
+    )
+    .unwrap();
+    let decoy = alias.join("project-hooks");
+    fs::write(
+        &decoy,
+        format!(
+            "#!/bin/sh\nprintf '%s' '{}'; printf alias; exit 2\n",
+            protocol().handshake
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(decoy, fs::Permissions::from_mode(0o700)).unwrap();
+    let result = invoke(
+        &mut scratch.command(alias.join("guard-launcher").to_str().unwrap()),
+        b"{}",
+    );
+    assert_eq!(
+        (result.status.code(), result.stdout),
+        (Some(0), b"installed".to_vec())
+    );
+}
+
+#[test]
+fn guard_records_with_remaining_lock_budget() {
+    let case = recorded_case("record-lock-released");
+    let scratch = Scratch::new();
+    let root = fs::File::open(&scratch.state).unwrap();
+    root.try_lock().unwrap();
+    let mut child = scratch
+        .runner(fixture().budget_ms)
+        .env("FIXTURE_RECORD_BARRIER", "1")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + WATCHDOG;
+    while !scratch.project.join("runner-ready").exists() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(2));
+    }
+    let ready = scratch.project.join("runner-ready").exists();
+    // Release the fixture while the state lock is still held, so the
+    // supervisor meets a held lock and must wait within its remaining budget.
+    let mut release = child.stdin.take().unwrap();
+    let released = release.write_all(b"x");
+    drop(release);
+    thread::sleep(Duration::from_millis(200));
+    drop(root);
+    assert!(watched(&mut child, WATCHDOG).unwrap().success());
+    assert!(ready, "fixture did not reach the recording barrier");
+    released.unwrap();
+    scratch.assert_row(&case);
+}
+
+#[test]
+fn guard_driver_watchdog_stops_hung_fixture() {
+    let mut child = Command::new("/bin/sleep")
+        .arg("3")
+        .env_clear()
+        .spawn()
+        .unwrap();
+    assert_eq!(
+        watched(&mut child, Duration::from_millis(50))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::TimedOut
+    );
+    assert!(child.try_wait().unwrap().is_some());
+}

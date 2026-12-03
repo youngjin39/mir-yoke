@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "default_ms": 7500,
+  "max_reserve_ms": 500,
+  "budget_ms": 1600,
+  "reserve_ms": 400,
+  "handoff_slack_ms": 500,
+  "cases": [
+    {"id":"absent","group":"failure","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch"},
+    {"id":"non-executable","group":"failure","body":"exit 0","class":"failed_launch","reason":"failed_launch","stage":"launch"},
+    {"id":"wrong-handshake","group":"failure","body":"printf 'wrong\\n'; exit 0","class":"missing_capability","reason":"missing_capability","stage":"handshake"},
+    {"id":"marker-prefix","group":"failure","body":"printf '%s-extra\\n' \"$marker\"; exit 0","class":"missing_capability","reason":"missing_capability","stage":"handshake"},
+    {"id":"early-exit","group":"failure","body":"printf 'old worker\\n' >&2; exit 64","class":"missing_capability","reason":"missing_capability","stage":"handshake"},
+    {"id":"status-three","group":"failure","body":"mark; printf 'partial output\\n'; printf 'partial error\\n' >&2; exit 3","class":"failed_launch","reason":"failed_launch","stage":"worker_exit"},
+    {"id":"signal","group":"failure","body":"mark; kill -KILL \"$$\"","class":"failed_launch","reason":"failed_launch","stage":"worker_exit"},
+    {"id":"stdout-overflow","group":"failure","body":"mark; exec /bin/cat flood","class":"failed_launch","reason":"failed_launch","stage":"worker_exit"},
+    {"id":"stderr-overflow","group":"failure","body":"mark; exec /bin/cat flood >&2","class":"failed_launch","reason":"failed_launch","stage":"worker_exit"},
+    {"id":"sleeping","group":"timeout","body":"echo \"$$\" > ready; exec /bin/sleep 3","class":"timeout","reason":"timeout","stage":"deadline"},
+    {"id":"ignores-term","group":"timeout","body":"mark; trap '' TERM; echo \"$$\" > ready; exec /bin/sleep 3","class":"timeout","reason":"timeout","stage":"deadline"},
+    {"id":"blocked-input","group":"timeout","body":"mark; echo \"$$\" > ready; exec /bin/sleep 3","class":"timeout","reason":"timeout","stage":"deadline"},
+    {"id":"locked-state","group":"locked","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch"},
+    {"id":"binary-verdict","group":"verdict","body":"mark; /bin/cat event.expected; printf 'err\\000\\377' >&2; exit 2","class":"verdict","reason":null,"stage":null},
+    {"id":"event-bound","group":"verdict","body":"mark; set -- $(/usr/bin/wc -c); printf '%s\\n' \"$1\"; exit 0","class":"verdict","reason":null,"stage":null},
+    {"id":"refusal-with-held-pipe","group":"repair","body":"mark; /bin/cat >/dev/null; /bin/cat refusal >&2; (/bin/sleep 1.5; : > descendant-survived) & exit 2","class":"verdict","reason":null,"stage":null},
+    {"id":"closed-streams","group":"timeout","body":"mark; echo \"$$\" > ready; exec 1>&- 2>&-; exec /bin/sleep 3","class":"timeout","reason":"timeout","stage":"deadline"},
+    {"id":"silent-source","group":"repair","body":"mark; exit 0","class":"verdict","reason":null,"stage":null},
+    {"id":"stalled-output","group":"repair","body":"mark; /bin/cat event.expected; printf 'independent stderr' >&2; exit 2","class":"verdict","reason":null,"stage":null},
+    {"id":"linked-launcher","group":"repair","body":"mark; printf installed; exit 0","class":"verdict","reason":null,"stage":null},
+    {"id":"record-lock-released","group":"repair","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch"},
+    {"id":"unreadable-source","group":"open","body":null,"class":"verdict","open":"Unreadable input refusal is private to the project-hooks executable.","reason":null,"stage":null},
+    {"id":"delegation-denial-on-failure","group":"open","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch","open":"Project admission is private to the project-hooks executable."}
+  ]
+}
