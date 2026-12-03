@@ -420,7 +420,7 @@ fn c_name(name: &OsStr) -> io::Result<CString> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "embedded null byte"))
 }
 #[cfg(unix)]
-fn opened(descriptor: libc::c_int) -> io::Result<File> {
+pub(crate) fn opened(descriptor: libc::c_int) -> io::Result<File> {
     if descriptor < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -837,8 +837,8 @@ pub(crate) fn mkdir(root: &Path, path: &Path, mode: u32) -> io::Result<()> {
     windows::mkdir(&parent, mode)
 }
 pub(crate) struct Move {
-    source: Parent,
-    destination: Parent,
+    pub(crate) source: Parent,
+    pub(crate) destination: Parent,
 }
 impl Move {
     pub(crate) fn prepare(root: &Path, source: &Path, destination: &Path) -> io::Result<Self> {

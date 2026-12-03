@@ -62,6 +62,7 @@ pub mod executor_hooks;
 pub mod executor_text;
 #[forbid(unsafe_code)]
 pub mod generate_derivatives;
+pub mod guard_supply_state;
 #[forbid(unsafe_code)]
 pub mod init_plan;
 #[forbid(unsafe_code)]

@@ -1,0 +1,327 @@
+{
+  "host_id": "host-a",
+  "account_id": "account-a",
+  "pins": {
+    "target": "fixture-target",
+    "cli_version": "1.2.3",
+    "release_commit": "1111111111111111111111111111111111111111",
+    "expected_package": "2222222222222222222222222222222222222222222222222222222222222222",
+    "expected_native": "3333333333333333333333333333333333333333333333333333333333333333",
+    "registration": "4444444444444444444444444444444444444444444444444444444444444444",
+    "marker_version": "v1"
+  },
+  "key": {
+    "cli": "codex",
+    "entry_class": "clean-settings",
+    "release_id": "r1"
+  },
+  "cases": [
+    {
+      "name": "absent-read",
+      "starting": null,
+      "operation": {
+        "kind": "read"
+      },
+      "result": "ok",
+      "ending": null,
+      "snapshot": {
+        "scopes": [],
+        "evicted_revision": 0,
+        "overflow": false,
+        "schema": "mir.pre-tool-guard@1"
+      }
+    },
+    {
+      "name": "create",
+      "starting": null,
+      "operation": {
+        "kind": "record_failure",
+        "observation": {
+          "failure": {
+            "source": "launcher",
+            "reason": "failed_launch"
+          },
+          "utc_ms": 1700000000000,
+          "timing_ms": 8,
+          "stage": "worker_exit",
+          "os_error": 2,
+          "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+          "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+          "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+          "observed_marker_version": "v1"
+        }
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 1
+    },
+    {
+      "name": "read-canonical",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "read"
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "snapshot": {
+        "evicted_revision": 0,
+        "overflow": false,
+        "schema": "mir.pre-tool-guard@1",
+        "scopes": [
+          {
+            "account_id": "account-a",
+            "created_utc_ms": 1700000000000,
+            "exported": false,
+            "host_id": "host-a",
+            "key": {
+              "cli": "codex",
+              "entry_class": "clean-settings",
+              "release_id": "r1"
+            },
+            "latest_check": null,
+            "pins": {
+              "cli_version": "1.2.3",
+              "expected_native": "3333333333333333333333333333333333333333333333333333333333333333",
+              "expected_package": "2222222222222222222222222222222222222222222222222222222222222222",
+              "marker_version": "v1",
+              "registration": "4444444444444444444444444444444444444444444444444444444444444444",
+              "release_commit": "1111111111111111111111111111111111111111",
+              "target": "fixture-target"
+            },
+            "revision": 1,
+            "rows": [
+              {
+                "class": "failed_launch",
+                "closure": null,
+                "count": 1,
+                "first_utc_ms": 1700000000000,
+                "last_utc_ms": 1700000000000,
+                "latest_reprobe": null,
+                "observed_marker_version": "v1",
+                "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+                "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+                "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+                "open": true,
+                "os_error": 2,
+                "reason": "failed_launch",
+                "revision": 1,
+                "source": "launcher",
+                "stage": "worker_exit",
+                "timing_ms": 8
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "merge",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "record_failure",
+        "observation": {
+          "failure": {
+            "source": "launcher",
+            "reason": "failed_launch"
+          },
+          "utc_ms": 1700000000001,
+          "timing_ms": 8,
+          "stage": "worker_exit",
+          "os_error": 2,
+          "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+          "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+          "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+          "observed_marker_version": "v1"
+        }
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 2,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000001,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 2,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 2
+    },
+    {
+      "name": "stale-passing-reprobe",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 2,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000001,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 2,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "apply_reprobe",
+        "check": {
+          "class": "failed_launch",
+          "observation_revision": 1,
+          "outcome": "pass",
+          "utc_ms": 1700000000010,
+          "receipt_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+          "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+          "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+          "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+          "observed_marker_version": "v1",
+          "host_id": "host-a",
+          "account_id": "account-a",
+          "key": {
+            "cli": "codex",
+            "entry_class": "clean-settings",
+            "release_id": "r1"
+          },
+          "pins": {
+            "target": "fixture-target",
+            "cli_version": "1.2.3",
+            "release_commit": "1111111111111111111111111111111111111111",
+            "expected_package": "2222222222222222222222222222222222222222222222222222222222222222",
+            "expected_native": "3333333333333333333333333333333333333333333333333333333333333333",
+            "registration": "4444444444444444444444444444444444444444444444444444444444444444",
+            "marker_version": "v1"
+          }
+        }
+      },
+      "result": "conflict",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 2,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000001,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 2,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n"
+    },
+    {
+      "name": "launcher-passing-reprobe",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "record_reprobe",
+        "reprobe": {
+          "source": "launcher",
+          "probe": {
+            "class": "failed_launch",
+            "observation_revision": 1,
+            "outcome": "pass",
+            "utc_ms": 1700000000010,
+            "receipt_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+            "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+            "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+            "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+            "observed_marker_version": "v1",
+            "host_id": "host-a",
+            "account_id": "account-a",
+            "key": {
+              "cli": "codex",
+              "entry_class": "clean-settings",
+              "release_id": "r1"
+            },
+            "pins": {
+              "target": "fixture-target",
+              "cli_version": "1.2.3",
+              "release_commit": "1111111111111111111111111111111111111111",
+              "expected_package": "2222222222222222222222222222222222222222222222222222222222222222",
+              "expected_native": "3333333333333333333333333333333333333333333333333333333333333333",
+              "registration": "4444444444444444444444444444444444444444444444444444444444444444",
+              "marker_version": "v1"
+            }
+          }
+        }
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": {\n            \"probe\": {\n              \"account_id\": \"account-a\",\n              \"class\": \"failed_launch\",\n              \"host_id\": \"host-a\",\n              \"key\": {\n                \"cli\": \"codex\",\n                \"entry_class\": \"clean-settings\",\n                \"release_id\": \"r1\"\n              },\n              \"observation_revision\": 1,\n              \"observed_marker_version\": \"v1\",\n              \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"outcome\": \"pass\",\n              \"pins\": {\n                \"cli_version\": \"1.2.3\",\n                \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n                \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n                \"marker_version\": \"v1\",\n                \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n                \"release_commit\": \"1111111111111111111111111111111111111111\",\n                \"target\": \"fixture-target\"\n              },\n              \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n              \"utc_ms\": 1700000000010\n            },\n            \"source\": \"launcher\"\n          },\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 2
+    },
+    {
+      "name": "close",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 1,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "apply_reprobe",
+        "check": {
+          "class": "failed_launch",
+          "observation_revision": 1,
+          "outcome": "pass",
+          "utc_ms": 1700000000010,
+          "receipt_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+          "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+          "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+          "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+          "observed_marker_version": "v1",
+          "host_id": "host-a",
+          "account_id": "account-a",
+          "key": {
+            "cli": "codex",
+            "entry_class": "clean-settings",
+            "release_id": "r1"
+          },
+          "pins": {
+            "target": "fixture-target",
+            "cli_version": "1.2.3",
+            "release_commit": "1111111111111111111111111111111111111111",
+            "expected_package": "2222222222222222222222222222222222222222222222222222222222222222",
+            "expected_native": "3333333333333333333333333333333333333333333333333333333333333333",
+            "registration": "4444444444444444444444444444444444444444444444444444444444444444",
+            "marker_version": "v1"
+          }
+        }
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 2
+    },
+    {
+      "name": "export",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "mark_exported",
+        "revision": 2
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": true,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 3,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 3
+    },
+    {
+      "name": "stale-export",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "mark_exported",
+        "revision": 1
+      },
+      "result": "conflict",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n"
+    },
+    {
+      "name": "reopen",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": true,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 3,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": {\n            \"account_id\": \"account-a\",\n            \"class\": \"failed_launch\",\n            \"host_id\": \"host-a\",\n            \"key\": {\n              \"cli\": \"codex\",\n              \"entry_class\": \"clean-settings\",\n              \"release_id\": \"r1\"\n            },\n            \"observation_revision\": 1,\n            \"observed_marker_version\": \"v1\",\n            \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n            \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n            \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n            \"outcome\": \"pass\",\n            \"pins\": {\n              \"cli_version\": \"1.2.3\",\n              \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"marker_version\": \"v1\",\n              \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"release_commit\": \"1111111111111111111111111111111111111111\",\n              \"target\": \"fixture-target\"\n            },\n            \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n            \"utc_ms\": 1700000000010\n          },\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "record_failure",
+        "observation": {
+          "failure": {
+            "source": "launcher",
+            "reason": "failed_launch"
+          },
+          "utc_ms": 1700000000020,
+          "timing_ms": 8,
+          "stage": "worker_exit",
+          "os_error": 2,
+          "observed_package": "2222222222222222222222222222222222222222222222222222222222222222",
+          "observed_native": "3333333333333333333333333333333333333333333333333333333333333333",
+          "observed_registration": "4444444444444444444444444444444444444444444444444444444444444444",
+          "observed_marker_version": "v1"
+        }
+      },
+      "result": "ok",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 4,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000020,\n          \"last_utc_ms\": 1700000000020,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 4,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "revision": 4
+    },
+    {
+      "name": "corrupt",
+      "starting": "{",
+      "operation": {
+        "kind": "read"
+      },
+      "result": "corrupt",
+      "ending": "{"
+    },
+    {
+      "name": "open-with-qualifying-host-pass",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": {\n            \"probe\": {\n              \"account_id\": \"account-a\",\n              \"class\": \"failed_launch\",\n              \"host_id\": \"host-a\",\n              \"key\": {\n                \"cli\": \"codex\",\n                \"entry_class\": \"clean-settings\",\n                \"release_id\": \"r1\"\n              },\n              \"observation_revision\": 1,\n              \"observed_marker_version\": \"v1\",\n              \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"outcome\": \"pass\",\n              \"pins\": {\n                \"cli_version\": \"1.2.3\",\n                \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n                \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n                \"marker_version\": \"v1\",\n                \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n                \"release_commit\": \"1111111111111111111111111111111111111111\",\n                \"target\": \"fixture-target\"\n              },\n              \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n              \"utc_ms\": 1700000000010\n            },\n            \"source\": \"host_check\"\n          },\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "read"
+      },
+      "result": "corrupt",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": null,\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": {\n            \"probe\": {\n              \"account_id\": \"account-a\",\n              \"class\": \"failed_launch\",\n              \"host_id\": \"host-a\",\n              \"key\": {\n                \"cli\": \"codex\",\n                \"entry_class\": \"clean-settings\",\n                \"release_id\": \"r1\"\n              },\n              \"observation_revision\": 1,\n              \"observed_marker_version\": \"v1\",\n              \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n              \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n              \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n              \"outcome\": \"pass\",\n              \"pins\": {\n                \"cli_version\": \"1.2.3\",\n                \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n                \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n                \"marker_version\": \"v1\",\n                \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n                \"release_commit\": \"1111111111111111111111111111111111111111\",\n                \"target\": \"fixture-target\"\n              },\n              \"receipt_digest\": \"5555555555555555555555555555555555555555555555555555555555555555\",\n              \"utc_ms\": 1700000000010\n            },\n            \"source\": \"host_check\"\n          },\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": true,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n"
+    },
+    {
+      "name": "closed-without-proof",
+      "starting": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n",
+      "operation": {
+        "kind": "read"
+      },
+      "result": "corrupt",
+      "ending": "{\n  \"evicted_revision\": 0,\n  \"overflow\": false,\n  \"schema\": \"mir.pre-tool-guard@1\",\n  \"scopes\": [\n    {\n      \"account_id\": \"account-a\",\n      \"created_utc_ms\": 1700000000000,\n      \"exported\": false,\n      \"host_id\": \"host-a\",\n      \"key\": {\n        \"cli\": \"codex\",\n        \"entry_class\": \"clean-settings\",\n        \"release_id\": \"r1\"\n      },\n      \"latest_check\": {\n        \"outcome\": \"pass\",\n        \"utc_ms\": 1700000000010\n      },\n      \"pins\": {\n        \"cli_version\": \"1.2.3\",\n        \"expected_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n        \"expected_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n        \"marker_version\": \"v1\",\n        \"registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n        \"release_commit\": \"1111111111111111111111111111111111111111\",\n        \"target\": \"fixture-target\"\n      },\n      \"revision\": 2,\n      \"rows\": [\n        {\n          \"class\": \"failed_launch\",\n          \"closure\": null,\n          \"count\": 1,\n          \"first_utc_ms\": 1700000000000,\n          \"last_utc_ms\": 1700000000000,\n          \"latest_reprobe\": null,\n          \"observed_marker_version\": \"v1\",\n          \"observed_native\": \"3333333333333333333333333333333333333333333333333333333333333333\",\n          \"observed_package\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n          \"observed_registration\": \"4444444444444444444444444444444444444444444444444444444444444444\",\n          \"open\": false,\n          \"os_error\": 2,\n          \"reason\": \"failed_launch\",\n          \"revision\": 1,\n          \"source\": \"launcher\",\n          \"stage\": \"worker_exit\",\n          \"timing_ms\": 8\n        }\n      ]\n    }\n  ]\n}\n"
+    }
+  ]
+}
