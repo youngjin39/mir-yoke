@@ -913,3 +913,184 @@ fn check_decision_fixtures(cases: &[Value]) {
         diag("close_done", &format!("gate_pid={gate_pid}"));
     }
 }
+
+// Captured from the standalone binary at 813d653c. The plugin integration test
+// reads the same JSON table so both entrypoints use this frozen oracle.
+const SHARED_VECTORS: &str = r###"
+{
+  "stderr": [
+    "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n",
+    "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+    "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n",
+    "",
+    "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n"
+  ],
+  "cases": [
+    ["force_codex/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}", false, 2, 0],
+    ["force_codex/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["force_codex/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["force_codex/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["force_codex/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 2, 1],
+    ["force_codex/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}", true, 2, 0],
+    ["force_codex/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["force_codex/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["force_codex/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["force_codex/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 2],
+    ["force_claude/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\"}}}", false, 2, 0],
+    ["force_claude/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["force_claude/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["force_claude/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["force_claude/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["force_claude/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\"}}}", true, 2, 0],
+    ["force_claude/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["force_claude/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["force_claude/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["force_claude/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_claude\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["select/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\"}}}", false, 2, 0],
+    ["select/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["select/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["select/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["select/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["select/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\"}}}", true, 2, 0],
+    ["select/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["select/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["select/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["select/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["per_project/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\"}}}", false, 2, 0],
+    ["per_project/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["per_project/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["per_project/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["per_project/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["per_project/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\"}}}", true, 2, 0],
+    ["per_project/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["per_project/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["per_project/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["per_project/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"per_project\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["unrestricted/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\"}}}", false, 2, 0],
+    ["unrestricted/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["unrestricted/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["unrestricted/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["unrestricted/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["unrestricted/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\"}}}", true, 2, 0],
+    ["unrestricted/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["unrestricted/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["unrestricted/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["unrestricted/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"unrestricted\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["user_command_priority/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\"}}}", false, 2, 0],
+    ["user_command_priority/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["user_command_priority/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["user_command_priority/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["user_command_priority/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["user_command_priority/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\"}}}", true, 2, 0],
+    ["user_command_priority/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["user_command_priority/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["user_command_priority/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["user_command_priority/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"user_command_priority\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["obey_user/missing/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\"}}}", false, 2, 0],
+    ["obey_user/malformed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", false, 2, 0],
+    ["obey_user/inexact/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", false, 2, 0],
+    ["obey_user/forbidden/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 0],
+    ["obey_user/allowed/escape=0", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 0, 3],
+    ["obey_user/missing/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\"}}}", true, 2, 0],
+    ["obey_user/malformed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}{", true, 2, 0],
+    ["obey_user/inexact/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"Allowed\"}}}", true, 2, 0],
+    ["obey_user/forbidden/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["obey_user/allowed/escape=1", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"obey_user\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", true, 0, 3],
+    ["Task/'codex:codex-rescue'", "{\"tool_name\":\"Task\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["Agent/'Codex:Codex-Rescue'", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"Codex:Codex-Rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["Task/'  sample:codex-rescue\\t '", "{\"tool_name\":\"Task\",\"tool_input\":{\"subagent_type\":\"  sample:codex-rescue\\t \"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["Agent/'codex-rescue'", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", true, 2, 0],
+    ["absent lock", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"codex:codex-rescue\"}}", null, true, 2, 0],
+    ["malformed event", "{", "{\"policy\":{\"delegation\":{\"mode\":\"select\",\"claude_sub_agent_codex_launch\":\"allowed\"}}}", false, 2, 4],
+    ["ordinary agent uses lock mode without launcher permission", "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"reviewer\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"select\"}}}", false, 0, 3],
+    ["ordinary agent respects force_codex", "{\"tool_name\":\"Task\",\"tool_input\":{\"subagent_type\":\"reviewer\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 2, 1],
+    ["unrelated tool", "{\"tool_name\":\"Read\",\"tool_input\":{\"subagent_type\":\"codex-rescue\"}}", "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\",\"claude_sub_agent_codex_launch\":\"forbidden\"}}}", false, 0, 3]
+  ]
+}
+"###;
+
+#[test]
+fn shared_vectors_match_the_standalone_binary() {
+    let vectors: Value = serde_json::from_str(SHARED_VECTORS).unwrap();
+    for case in vectors["cases"].as_array().unwrap() {
+        let (name, payload, lock, escape, code, stderr): (
+            String,
+            String,
+            Option<String>,
+            bool,
+            i32,
+            usize,
+        ) = serde_json::from_value(case.clone()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        if let Some(lock) = lock {
+            let config = root.path().join("config");
+            fs::create_dir(&config).unwrap();
+            fs::write(config.join("model-routing.lock.json"), lock).unwrap();
+        }
+        let mut command = Command::new(env!("CARGO_BIN_EXE_delegation-gate"));
+        command
+            .current_dir(root.path())
+            .env("HOME", root.path())
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("MIR_SUB_AGENT_POLICY")
+            .env_remove("MIR_R3_FALLBACK")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if escape {
+            command.env("MIR_R3_FALLBACK", "1");
+        }
+        let mut process = CaseProcess::spawn(&mut command);
+        process
+            .child
+            .as_mut()
+            .unwrap()
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.as_bytes())
+            .unwrap();
+        let output = process.output();
+        assert_eq!(output.status.code(), Some(code), "{name}: {output:?}");
+        assert!(output.stdout.is_empty(), "{name}: {output:?}");
+        assert_eq!(
+            output.stderr,
+            vectors["stderr"][stderr].as_str().unwrap().as_bytes(),
+            "{name}",
+        );
+        #[cfg(windows)]
+        reap_directory_holders(root.path(), &mut process, Instant::now() + CLEANUP_TIMEOUT)
+            .unwrap();
+        drop(process);
+        root.close().unwrap();
+    }
+}
+
+#[test]
+fn standalone_delegation_preserves_captured_stream_vector() {
+    // Captured from the standalone binary before the plugin stream repair.
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    fs::create_dir(&config).unwrap();
+    fs::write(
+        config.join("model-routing.lock.json"),
+        r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}}"#,
+    )
+    .unwrap();
+    let input = root.path().join("stdin");
+    fs::write(
+        &input,
+        br#"{"tool_name":"Agent","tool_input":{"subagent_type":"codex:codex-rescue"}}{"tool_name":""}"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_delegation-gate"))
+        .current_dir(root.path())
+        .env_clear()
+        .env("HOME", root.path())
+        .stdin(fs::File::open(input).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}

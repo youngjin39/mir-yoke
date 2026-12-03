@@ -12,7 +12,7 @@ use std::{
     env,
     fs::{self, File},
     io::{self, Read, Write},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{FileTypeExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     thread,
@@ -724,4 +724,496 @@ fn planner_projection_is_unchanged() {
         serde_json::to_string(&PluginDeclaration::parse(ALL.as_bytes()).unwrap()).unwrap(),
         BEFORE
     );
+}
+
+const ROUTING_LOCK: &str = "config/model-routing.lock.json";
+const LOCAL_POLICY: &str = "config/sub-agent-policy.json";
+const LAUNCH_EVENT: &[u8] =
+    br#"{"tool_name":"Agent","tool_input":{"subagent_type":"codex:codex-rescue"}}"#;
+const ALLOWED_LOCK: &str =
+    r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#;
+const FORBIDDEN_LOCK: &str =
+    r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}}"#;
+const LAUNCHER_DENIAL: &str = "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n";
+
+fn delegation_ready_project() -> Replay {
+    let case = cases()
+        .into_iter()
+        .find(|case| case.id == "log-allow")
+        .unwrap();
+    let run = Replay::new(&case);
+    write(&run.project.join(DECLARATION), ALL);
+    run
+}
+
+fn standalone_delegation(project: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_delegation-gate"));
+    command
+        .current_dir(project)
+        .env_clear()
+        .env("HOME", project);
+    command
+}
+
+fn assert_launcher_denial(output: &Output, case: &str) {
+    assert_eq!(output.status.code(), Some(2), "{case}: {output:?}");
+    assert!(output.stdout.is_empty(), "{case}: {output:?}");
+    assert_eq!(output.stderr, LAUNCHER_DENIAL.as_bytes(), "{case}");
+    assert_eq!(
+        output.stderr.iter().filter(|&&byte| byte == b'\n').count(),
+        1
+    );
+}
+
+#[test]
+fn plugin_delegation_matches_the_shared_decision() {
+    // Both tests use the byte-for-byte oracle captured by the standalone test.
+    let (_, table) = include_str!("delegation_gate.rs")
+        .split_once("const SHARED_VECTORS: &str = r###\"")
+        .unwrap();
+    let (table, _) = table.split_once("\"###;").unwrap();
+    let vectors: serde_json::Value = serde_json::from_str(table).unwrap();
+    let run = delegation_ready_project();
+    let lock_path = run.project.join(ROUTING_LOCK);
+    let runtime = run.project.join(".mir/runtime");
+    for case in vectors["cases"].as_array().unwrap() {
+        let (name, payload, lock, escape, code, stderr): (
+            String,
+            String,
+            Option<String>,
+            bool,
+            i32,
+            usize,
+        ) = serde_json::from_value(case.clone()).unwrap();
+        if let Some(lock) = lock {
+            write(&lock_path, lock);
+        } else if lock_path.exists() {
+            fs::remove_file(&lock_path).unwrap();
+        }
+        let expected = vectors["stderr"][stderr].as_str().unwrap();
+        // The slice 2a guard writes telemetry when reached on a ready project.
+        // Prevent telemetry writes for vectors that deliberately reach the guard.
+        // Denial cases leave the telemetry path writable to detect any guard run.
+        let reaches_guard = code == 0 || name == "malformed event";
+        if reaches_guard {
+            write(&runtime, "synthetic telemetry blocker");
+        }
+        let before = snapshot(&run.project);
+        let mut child = command(&run.project, Some(&run.project), true);
+        if escape {
+            child.env("MIR_R3_FALLBACK", "1");
+        }
+        let output = invoke(&mut child, &run.scratch, payload.as_bytes());
+        assert_eq!(output.status.code(), Some(code), "{name}: {output:?}");
+        assert!(output.stdout.is_empty(), "{name}: {output:?}");
+        assert_eq!(output.stderr, expected.as_bytes(), "{name}");
+        assert_eq!(
+            output.stderr.iter().filter(|&&byte| byte == b'\n').count(),
+            usize::from(!expected.is_empty()),
+            "{name}"
+        );
+        assert_eq!(snapshot(&run.project), before, "{name}");
+        if reaches_guard {
+            fs::remove_file(&runtime).unwrap();
+        }
+    }
+}
+
+#[test]
+fn plugin_delegation_ignores_local_grants() {
+    const LOCAL_ALLOW: &str =
+        r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#;
+    for source in ["local", "overlay"] {
+        let run = delegation_ready_project();
+        let project = &run.project;
+        let overlay = run.scratch.join("overlay.json");
+        if source == "local" {
+            write(&project.join(LOCAL_POLICY), LOCAL_ALLOW);
+        } else {
+            write(&project.join(LOCAL_POLICY), r#"{"mode":"force_codex"}"#);
+            write(&overlay, LOCAL_ALLOW);
+        }
+        let direct = || {
+            let mut child = standalone_delegation(project);
+            child.env("MIR_SUB_AGENT_POLICY", &overlay);
+            invoke(&mut child, &run.scratch, LAUNCH_EVENT)
+        };
+        let plugin = || {
+            let mut child = command(project, Some(project), true);
+            child.env("MIR_SUB_AGENT_POLICY", &overlay);
+            invoke(&mut child, &run.scratch, LAUNCH_EVENT)
+        };
+        let before = snapshot(&run.scratch);
+        assert_silent(&direct(), source);
+        assert_launcher_denial(&plugin(), source);
+        assert_eq!(snapshot(&run.scratch), before, "{source}");
+
+        write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
+        let before = snapshot(&run.scratch);
+        assert_launcher_denial(&direct(), source);
+        assert_launcher_denial(&plugin(), source);
+        assert_eq!(snapshot(&run.scratch), before, "{source}");
+
+        write(&project.join(ROUTING_LOCK), ALLOWED_LOCK);
+        write(&project.join(LOCAL_POLICY), r#"{"mode":"force_codex"}"#);
+        write(&overlay, r#"{"mode":"force_codex"}"#);
+        assert_silent(&direct(), source);
+        assert_silent(&plugin(), source);
+        assert!(project.join(INVOCATION).is_file(), "{source}");
+    }
+}
+
+#[test]
+fn plugin_delegation_refuses_bad_locks() {
+    let run = delegation_ready_project();
+    let lock = run.project.join(ROUTING_LOCK);
+    const ORDINARY_EVENT: &[u8] =
+        br#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#;
+    const FORCE_CODEX_DENIAL: &str = "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n";
+
+    let plugin = |case: &str, event: &[u8], escape| {
+        let mut command = command(&run.project, Some(&run.project), true);
+        if escape {
+            command.env("MIR_R3_FALLBACK", "1");
+        }
+        let mut input = tempfile::NamedTempFile::new_in(&run.scratch).unwrap();
+        input.write_all(event).unwrap();
+        let mut child = command
+            .stdin(input.reopen().unwrap())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                child.wait().unwrap();
+                panic!("{case}: plugin blocked while reading the lock");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        child.wait_with_output().unwrap()
+    };
+    let check_structural_denials = |case| {
+        assert_launcher_denial(&plugin(case, LAUNCH_EVENT, true), case);
+        let output = plugin(case, ORDINARY_EVENT, false);
+        assert_eq!(output.status.code(), Some(2), "{case}: {output:?}");
+        assert!(output.stdout.is_empty(), "{case}: {output:?}");
+        assert_eq!(output.stderr, FORCE_CODEX_DENIAL.as_bytes(), "{case}");
+    };
+    let check = |case| {
+        let before = snapshot(&run.scratch);
+        check_structural_denials(case);
+        assert_eq!(snapshot(&run.scratch), before, "{case}");
+    };
+    check("absent");
+    for (case, payload) in [
+        (
+            "duplicate permission",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden","claude_sub_agent_codex_launch":"allowed"}}}"#,
+        ),
+        (
+            "duplicate table",
+            r#"{"policy":{"delegation":{},"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+        ),
+        (
+            "duplicate policy",
+            r#"{"policy":{},"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+        ),
+        (
+            "duplicate unrelated key",
+            r#"{"extra":[{"x":1,"x":2}],"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+        ),
+        (
+            "escaped duplicate permission",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed","claude_sub_agent_codex_la\u0075nch":"allowed"}}}"#,
+        ),
+        (
+            "missing table",
+            r#"{"policy":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+        ),
+        (
+            "flat delegation",
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+        ),
+        (
+            "malformed",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}{"#,
+        ),
+        (
+            "multiple documents",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}{}"#,
+        ),
+    ] {
+        write(&lock, payload);
+        check(case);
+    }
+
+    // A structurally valid policy may still supply an ordinary agent's mode.
+    for (case, payload) in [
+        (
+            "missing key",
+            r#"{"policy":{"delegation":{"mode":"select"}}}"#,
+        ),
+        (
+            "non-string",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":true}}}"#,
+        ),
+        (
+            "unknown value",
+            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allow"}}}"#,
+        ),
+    ] {
+        write(&lock, payload);
+        let before = snapshot(&run.scratch);
+        assert_launcher_denial(&plugin(case, LAUNCH_EVENT, true), case);
+        assert_eq!(snapshot(&run.scratch), before, "{case}");
+    }
+
+    let mut padded = ALLOWED_LOCK.as_bytes().to_vec();
+    padded.resize(65_536, b' ');
+    write(&lock, &padded);
+    assert_silent(
+        &plugin("exactly 65,536 bytes", LAUNCH_EVENT, true),
+        "exactly 65,536 bytes",
+    );
+    padded.push(b' ');
+    write(&lock, &padded);
+    check("65,537 bytes");
+
+    write(&lock, ALLOWED_LOCK);
+    mode(&lock, 0o000);
+    assert_eq!(
+        File::open(&lock).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    check("unreadable");
+    mode(&lock, 0o600);
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    check("directory");
+    fs::remove_dir(&lock).unwrap();
+
+    let before = snapshot(&run.scratch);
+    assert!(
+        Command::new("mkfifo")
+            .arg(&lock)
+            .status()
+            .unwrap()
+            .success()
+    );
+    check_structural_denials("FIFO");
+    assert!(fs::symlink_metadata(&lock).unwrap().file_type().is_fifo());
+    fs::remove_file(&lock).unwrap();
+    assert_eq!(snapshot(&run.scratch), before, "FIFO");
+
+    let target = run.scratch.join("other/config/model-routing.lock.json");
+    write(&target, ALLOWED_LOCK);
+    symlink(&target, &lock).unwrap();
+    check("linked lock");
+    fs::remove_file(&lock).unwrap();
+    fs::remove_dir_all(run.project.join("config")).unwrap();
+    symlink(target.parent().unwrap(), run.project.join("config")).unwrap();
+    check("linked config directory");
+}
+
+#[test]
+fn plugin_delegation_precedes_bootstrap() {
+    let run = delegation_ready_project();
+    let project = &run.project;
+    fs::remove_file(project.join(".mir/bootstrap-receipt.json")).unwrap();
+    let invoke_job = |plugin, escape| {
+        let mut child = command(project, Some(project), plugin);
+        if escape {
+            child.env("MIR_R3_FALLBACK", "1");
+        }
+        invoke(&mut child, &run.scratch, LAUNCH_EVENT)
+    };
+    let direct = invoke_job(false, false);
+    assert_eq!(direct.status.code(), Some(2));
+    assert!(direct.stderr.starts_with(b"[BootstrapGate BLOCK]"));
+
+    let lock = project.join(ROUTING_LOCK);
+    write(&lock, FORBIDDEN_LOCK);
+    let before = snapshot(project);
+    assert_launcher_denial(&invoke_job(true, true), "missing receipt");
+    assert_eq!(snapshot(project), before);
+
+    let mut framed = LAUNCH_EVENT.to_vec();
+    framed.insert(2, 0);
+    assert_launcher_denial(
+        &invoke(
+            &mut command(project, Some(project), true),
+            &run.scratch,
+            &framed,
+        ),
+        "NUL framing",
+    );
+    assert_eq!(snapshot(project), before);
+
+    write(&lock, ALLOWED_LOCK);
+    let before = snapshot(project);
+    let allowed = invoke_job(true, false);
+    assert_eq!(allowed.status, direct.status);
+    assert_eq!(allowed.stdout, direct.stdout);
+    assert_eq!(allowed.stderr, direct.stderr);
+    assert_eq!(snapshot(project), before);
+
+    write(&lock, ALLOWED_LOCK.replace("select", "force_codex"));
+    let before = snapshot(project);
+    let advisory = invoke_job(true, true);
+    assert_eq!(advisory.status, direct.status);
+    assert_eq!(advisory.stdout, direct.stdout);
+    assert_eq!(
+        advisory.stderr,
+        [
+            b"[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n",
+            direct.stderr.as_slice(),
+        ]
+        .concat(),
+    );
+    assert_eq!(snapshot(project), before);
+}
+
+#[test]
+fn plugin_delegation_is_silent_without_admission() {
+    let run = delegation_ready_project();
+    let project = &run.project;
+    write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
+    fs::remove_file(project.join(DECLARATION)).unwrap();
+    let before = snapshot(project);
+    assert_launcher_denial(
+        &invoke(
+            &mut standalone_delegation(project),
+            &run.scratch,
+            LAUNCH_EVENT,
+        ),
+        "standalone would block",
+    );
+    let output = invoke(
+        &mut command(project, Some(project), true),
+        &run.scratch,
+        LAUNCH_EVENT,
+    );
+    assert_silent(&output, "unadmitted delegation");
+    assert_eq!(snapshot(project), before);
+}
+
+#[test]
+fn plugin_delegation_refuses_ambiguous_streams() {
+    const MALFORMED: &[u8] =
+        b"[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n";
+
+    let run = delegation_ready_project();
+    let project = &run.project;
+    write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
+    let invoke_job = |plugin, input: &[u8]| {
+        invoke(
+            &mut command(project, Some(project), plugin),
+            &run.scratch,
+            input,
+        )
+    };
+
+    for subagent in ["codex:codex-rescue", "reviewer"] {
+        let streams = |tool| {
+            let object = |name| {
+                format!(
+                    r#"{{"tool_name":"{name}","tool_input":{{"subagent_type":"{subagent}","command":"printf ok"}}}}"#
+                )
+            };
+            let event = object(tool);
+            [
+                (
+                    "scalar before object",
+                    format!("1 {event}").into_bytes(),
+                    false,
+                ),
+                (
+                    "scalar after object",
+                    format!("{event} 1").into_bytes(),
+                    false,
+                ),
+                (
+                    "array before object",
+                    format!("[]{event}").into_bytes(),
+                    false,
+                ),
+                (
+                    "array after object",
+                    format!("{event}[]").into_bytes(),
+                    false,
+                ),
+                (
+                    "joined names",
+                    format!("{event}{}", object(r"\n")).into_bytes(),
+                    false,
+                ),
+                (
+                    "empty-name object",
+                    format!("{event}{}", object("")).into_bytes(),
+                    false,
+                ),
+                (
+                    "trailing garbage",
+                    format!("{event}xyz").into_bytes(),
+                    false,
+                ),
+                (
+                    "undecodable suffix",
+                    [event.as_bytes(), b"\xff"].concat(),
+                    false,
+                ),
+                (
+                    "guard extraction after NUL framing",
+                    format!(
+                        "{}{}",
+                        event.replacen("tool_name", "tool_\0name", 1),
+                        object("")
+                    )
+                    .into_bytes(),
+                    false,
+                ),
+                // The generic guard cannot extract .tool_name from a top-level
+                // array. It emits its malformed block and writes telemetry.
+                (
+                    "array containing object",
+                    format!("[{event}]").into_bytes(),
+                    true,
+                ),
+            ]
+        };
+
+        for tool in ["Agent", "Task"] {
+            for (case, input, reaches_guard) in streams(tool) {
+                let before = snapshot(project);
+                let output = invoke_job(true, &input);
+                let label = format!("{tool}/{subagent}/{case}");
+                assert_eq!(output.status.code(), Some(2), "{label}: {output:?}");
+                assert!(output.stdout.is_empty(), "{label}: {output:?}");
+                assert_eq!(output.stderr, MALFORMED, "{label}");
+                assert_eq!(
+                    snapshot(project) != before,
+                    reaches_guard,
+                    "{label}: guard telemetry"
+                );
+            }
+        }
+        for (case, input, _) in streams("Bash") {
+            let before = fs::read(project.join(INVOCATION)).unwrap();
+            let direct = invoke_job(false, &input);
+            let after_direct = fs::read(project.join(INVOCATION)).unwrap();
+            assert!(after_direct.starts_with(&before) && after_direct.len() > before.len());
+            let plugin = invoke_job(true, &input);
+            let after_plugin = fs::read(project.join(INVOCATION)).unwrap();
+            assert!(
+                after_plugin.starts_with(&after_direct) && after_plugin.len() > after_direct.len(),
+                "Bash/{subagent}/{case}: guard telemetry"
+            );
+            assert_eq!(plugin.status, direct.status, "Bash/{subagent}/{case}");
+            assert_eq!(plugin.stdout, direct.stdout, "Bash/{subagent}/{case}");
+            assert_eq!(plugin.stderr, direct.stderr, "Bash/{subagent}/{case}");
+        }
+    }
 }

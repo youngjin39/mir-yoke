@@ -549,6 +549,20 @@ fn enabled_phase(config: &[u8], phase: &str) -> Option<bool> {
     Some(phases.iter().any(|p| phase_equals(p, &phase)))
 }
 
+fn tool_documents_and_name(input: &[u8]) -> Option<(Vec<Value>, String)> {
+    let documents = serde_json::Deserializer::from_slice(input)
+        .into_iter::<Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let tool = stream_extract(&documents, false, &["tool_name"])?;
+    Some((documents, tool))
+}
+
+/// Extract the guard's tool name from bytes after Bash command-substitution framing.
+pub(super) fn extract_tool_name(input: &[u8]) -> Option<String> {
+    tool_documents_and_name(input).map(|(_, tool)| tool)
+}
+
 fn policy(
     root: &Path,
     default_cwd: &Path,
@@ -556,14 +570,10 @@ fn policy(
     output: &mut String,
     verify: impl FnOnce() -> u8,
 ) -> Gate {
-    let documents = serde_json::Deserializer::from_slice(input)
-        .into_iter::<Value>()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| block("Malformed PreToolUse payload for filter: .tool_name"))?;
+    let (documents, tool) = tool_documents_and_name(input)
+        .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_name"))?;
     let value = documents.last().unwrap_or(&Value::Null);
     let tin_extract = |keys: &[&str]| stream_extract(&documents, true, keys);
-    let tool = stream_extract(&documents, false, &["tool_name"])
-        .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_name"))?;
     let cwd = stream_extract(&documents, false, &["cwd"])
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default_cwd.to_str().unwrap_or(".").into());

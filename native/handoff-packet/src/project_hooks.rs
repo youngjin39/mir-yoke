@@ -143,6 +143,48 @@ fn run_plugin_pre_tool_use() -> ExitCode {
         eprintln!("[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds {LIMIT} bytes");
         return ExitCode::from(2);
     }
+    use handoff_packet::delegation_policy::{
+        MALFORMED, PermissionSource, decide, is_delegation_tool,
+    };
+    use serde_json::Value;
+    // Match the downstream guard's Bash framing without changing its input.
+    let normalized;
+    let event = if input.contains(&0) {
+        normalized = input
+            .iter()
+            .copied()
+            .filter(|byte| *byte != 0)
+            .collect::<Vec<_>>();
+        normalized.as_slice()
+    } else {
+        input.as_slice()
+    };
+    // Keep single-event framing and scan the original documents when framing leaves a stream.
+    let decision = if serde_json::from_slice::<Value>(event).is_ok() {
+        decide(event, &project, PermissionSource::Plugin)
+    } else if pre_tool_use::extract_tool_name(event)
+        .as_deref()
+        .is_some_and(is_delegation_tool)
+        || serde_json::Deserializer::from_slice(&input)
+            .into_iter::<Value>()
+            .map_while(Result::ok)
+            .any(|document| {
+                document
+                    .get("tool_name")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_delegation_tool)
+            })
+    {
+        Some(MALFORMED)
+    } else {
+        None
+    };
+    if let Some((code, message)) = decision {
+        let _ = io::stderr().write_all(message.as_bytes());
+        if code != 0 {
+            return ExitCode::from(code);
+        }
+    }
     // A relative override still supplies the direct entry's default tool-path base.
     ExitCode::from(pre_tool_use::run_for_project(
         &project,

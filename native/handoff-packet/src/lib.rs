@@ -34,6 +34,7 @@ mod bootstrap_json;
 pub mod bootstrap_state;
 #[forbid(unsafe_code)]
 pub mod codex_binary;
+pub mod delegation_policy;
 #[forbid(unsafe_code)]
 mod digest;
 #[cfg(test)]
