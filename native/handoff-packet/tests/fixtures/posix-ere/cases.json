@@ -1,4 +1,824 @@
 {
+  "boundary": [
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": false,
+          "text": "_x"
+        },
+        {
+          "matches": false,
+          "text": "7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        },
+        {
+          "hex": "c3a978",
+          "matches": true
+        },
+        {
+          "hex": "ff78",
+          "matches": true
+        }
+      ],
+      "name": "following literal",
+      "pattern": "\\bx"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "_x"
+        },
+        {
+          "matches": true,
+          "text": "7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following word class",
+      "pattern": "\\b\\w"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "_x"
+        },
+        {
+          "matches": true,
+          "text": "7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following literal bracket members",
+      "pattern": "\\b[x_7]"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "_x"
+        },
+        {
+          "matches": true,
+          "text": "7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following bracket ranges",
+      "pattern": "\\b[a-zA-Z0-9_]"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": false,
+          "text": "_x"
+        },
+        {
+          "matches": true,
+          "text": "7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following named bracket classes",
+      "pattern": "\\b[[:alnum:][:alpha:][:digit:][:lower:][:upper:][:xdigit:]]"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "_xx"
+        },
+        {
+          "matches": false,
+          "text": "7xx"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following plus",
+      "pattern": "\\bx+"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "_xx"
+        },
+        {
+          "matches": false,
+          "text": "7xx"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following exact interval",
+      "pattern": "\\bx{2}"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "_xx"
+        },
+        {
+          "matches": false,
+          "text": "7xx"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following bounded interval",
+      "pattern": "\\bx{1,2}"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "_xx"
+        },
+        {
+          "matches": false,
+          "text": "7xx"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following open interval",
+      "pattern": "\\bx{2,}"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "y!"
+        },
+        {
+          "matches": true,
+          "text": "!y"
+        },
+        {
+          "matches": true,
+          "text": "!y!"
+        },
+        {
+          "matches": false,
+          "text": "_y"
+        },
+        {
+          "matches": false,
+          "text": "7y"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "following nested alternatives",
+      "pattern": "\\b((x|y)|7z)+"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": false,
+          "text": "x_"
+        },
+        {
+          "matches": false,
+          "text": "x7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        },
+        {
+          "hex": "78c3a9",
+          "matches": true
+        },
+        {
+          "hex": "78ff",
+          "matches": true
+        }
+      ],
+      "name": "preceding literal",
+      "pattern": "x\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "x_"
+        },
+        {
+          "matches": true,
+          "text": "x7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding word class",
+      "pattern": "\\w\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x!"
+        },
+        {
+          "matches": true,
+          "text": "!x"
+        },
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "x_"
+        },
+        {
+          "matches": true,
+          "text": "x7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding word-only bracket",
+      "pattern": "[a-z_[:digit:]]\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "xx_"
+        },
+        {
+          "matches": false,
+          "text": "xx7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding plus",
+      "pattern": "x+\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "xx_"
+        },
+        {
+          "matches": false,
+          "text": "xx7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding exact interval",
+      "pattern": "x{2}\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "xx_"
+        },
+        {
+          "matches": false,
+          "text": "xx7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding bounded interval",
+      "pattern": "x{1,2}\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "xx!"
+        },
+        {
+          "matches": true,
+          "text": "!xx"
+        },
+        {
+          "matches": true,
+          "text": "!xx!"
+        },
+        {
+          "matches": false,
+          "text": "xx_"
+        },
+        {
+          "matches": false,
+          "text": "xx7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding open interval",
+      "pattern": "x{2,}\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "y!"
+        },
+        {
+          "matches": true,
+          "text": "!y"
+        },
+        {
+          "matches": true,
+          "text": "!y!"
+        },
+        {
+          "matches": false,
+          "text": "y_"
+        },
+        {
+          "matches": false,
+          "text": "y7"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "preceding nested alternatives",
+      "pattern": "(z7|(x|y)){1,2}\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "word!"
+        },
+        {
+          "matches": true,
+          "text": "!word"
+        },
+        {
+          "matches": true,
+          "text": "!word!"
+        },
+        {
+          "matches": false,
+          "text": "_word"
+        },
+        {
+          "matches": false,
+          "text": "word7"
+        },
+        {
+          "matches": false,
+          "text": ""
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "literal word on both ends",
+      "pattern": "\\bword\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "alpha!"
+        },
+        {
+          "matches": true,
+          "text": "!beta"
+        },
+        {
+          "matches": true,
+          "text": "!alpha!"
+        },
+        {
+          "matches": false,
+          "text": "_alpha"
+        },
+        {
+          "matches": false,
+          "text": "beta7"
+        },
+        {
+          "matches": false,
+          "text": "7beta"
+        },
+        {
+          "matches": false,
+          "text": "alpha_"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "word-group alternatives at both ends",
+      "pattern": "\\b(alpha|beta)\\b"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "x.tag( tail"
+        },
+        {
+          "matches": true,
+          "text": "!x.mark ("
+        },
+        {
+          "matches": true,
+          "text": "x!mark(!"
+        },
+        {
+          "matches": false,
+          "text": "x_tag("
+        },
+        {
+          "matches": false,
+          "text": "x7mark("
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "interior boundary proved by the following group",
+      "pattern": "x.*\\b(tag|mark)\\s*\\("
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "tag!x!"
+        },
+        {
+          "matches": true,
+          "text": "!mark.x"
+        },
+        {
+          "matches": true,
+          "text": "!tag!x!"
+        },
+        {
+          "matches": false,
+          "text": "tag_x"
+        },
+        {
+          "matches": false,
+          "text": "mark7x"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "interior boundary proved by the preceding group",
+      "pattern": "(tag|mark)\\b.*x"
+    },
+    {
+      "cases": [
+        {
+          "matches": true,
+          "text": "!x!"
+        },
+        {
+          "matches": true,
+          "text": "!y!"
+        },
+        {
+          "matches": true,
+          "text": "y!"
+        },
+        {
+          "matches": true,
+          "text": "!x_"
+        },
+        {
+          "matches": true,
+          "text": "!x7"
+        },
+        {
+          "matches": true,
+          "text": "_y!"
+        },
+        {
+          "matches": true,
+          "text": "7y!"
+        },
+        {
+          "hex": "0a",
+          "matches": false
+        },
+        {
+          "matches": false,
+          "text": "..."
+        }
+      ],
+      "name": "boundaries inside alternation branches",
+      "pattern": "(!\\bx|y\\b!)"
+    }
+  ],
   "escapes": [
     {
       "cases": [
@@ -1510,13 +2330,6 @@
       }
     },
     {
-      "pattern": "\\bword\\b",
-      "reason": "Extension",
-      "subject": {
-        "text": ""
-      }
-    },
-    {
       "pattern": "\\d+",
       "reason": "Extension",
       "subject": {
@@ -1777,9 +2590,163 @@
     },
     {
       "pattern": "\\b",
-      "reason": "Extension",
+      "reason": "AmbiguousEscape",
       "subject": {
         "hex": "0a"
+      }
+    },
+    {
+      "pattern": "!\\b!",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!!"
+      }
+    },
+    {
+      "pattern": "\\b.",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "\\bx?",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "\\bx*",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "\\bx{0,2}",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "x?\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "x*\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "x{0,2}\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "."
+      }
+    },
+    {
+      "pattern": "\\b(x|!)",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "(x|!)\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "\\b[^x]",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "\\b[a-z-]",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "-"
+      }
+    },
+    {
+      "pattern": "\\b[A-z]",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "["
+      }
+    },
+    {
+      "pattern": "\\b[[:alnum:][:punct:]]",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "\\b\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "hex": "0a"
+      }
+    },
+    {
+      "pattern": "\\b^x",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "x$\\b",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\b()x",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "\\b(\\bx)",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "x"
+      }
+    },
+    {
+      "pattern": "x|\\b!",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "!\\b|x",
+      "reason": "AmbiguousEscape",
+      "subject": {
+        "text": "!"
+      }
+    },
+    {
+      "pattern": "(x)\\b?",
+      "reason": "InvalidGrammar",
+      "subject": {
+        "text": "x"
       }
     },
     {

@@ -9,6 +9,7 @@ const DENY_LIST: &str = ".ai-harness/deny-list.yaml";
 
 #[derive(Deserialize)]
 struct Fixture {
+    boundary: Vec<Semantics>,
     escapes: Vec<Semantics>,
     inventory: Vec<Inventory>,
     semantics: Vec<Semantics>,
@@ -124,6 +125,13 @@ fn escapes_match_frozen_answers() {
 }
 
 #[test]
+fn boundary_matches_frozen_answers() {
+    for entry in fixture().boundary {
+        assert_cases(&entry.name, &entry.pattern, &entry.cases);
+    }
+}
+
+#[test]
 fn unsupported_patterns_are_refused() {
     for entry in fixture().unsupported {
         let subject = entry.subject.bytes();
@@ -148,6 +156,7 @@ fn live_grep_agrees_with_frozen_answers() {
     };
 
     let Fixture {
+        boundary,
         escapes,
         inventory,
         semantics,
@@ -160,6 +169,7 @@ fn live_grep_agrees_with_frozen_answers() {
             semantics
                 .iter()
                 .chain(&escapes)
+                .chain(&boundary)
                 .map(|entry| (&entry.name, &entry.pattern, &entry.cases)),
         );
     for (label, pattern, cases) in groups {

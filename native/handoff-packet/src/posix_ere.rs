@@ -73,13 +73,93 @@ impl Matcher {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Position {
-    Start,
-    Alternation,
-    Atom,
-    Quantified,
+#[derive(Clone, Copy)]
+struct WordEdges {
+    starts: bool,
+    ends: bool,
+}
+
+impl WordEdges {
+    const NONE: Self = Self::both(false);
+
+    const fn both(word: bool) -> Self {
+        Self {
+            starts: word,
+            ends: word,
+        }
+    }
+
+    fn across_alternatives(self, other: Self) -> Self {
+        Self {
+            starts: self.starts && other.starts,
+            ends: self.ends && other.ends,
+        }
+    }
+}
+
+// Each branch uses only its own immediate elements as boundary evidence.
+#[derive(Default)]
+struct Group {
+    completed: Option<WordEdges>,
+    branch: Option<WordEdges>,
+    needs_word_start: bool,
+}
+
+impl Group {
+    fn push(&mut self, edges: WordEdges) -> Result<(), Unsupported> {
+        if self.needs_word_start && !edges.starts {
+            return Err(Unsupported::AmbiguousEscape);
+        }
+        self.needs_word_start = false;
+        self.branch = Some(WordEdges {
+            starts: self.branch.map_or(edges.starts, |branch| branch.starts),
+            ends: edges.ends,
+        });
+        Ok(())
+    }
+
+    fn boundary(&mut self) -> Result<(), Unsupported> {
+        // BSD grep can also match at a record edge next to a non-word byte.
+        // A word on either side rules out that case. If the previous element
+        // cannot prove it, defer the check until the next element is complete.
+        let left_proves = self.branch.is_some_and(|branch| branch.ends);
+        self.push(WordEdges::NONE)?;
+        self.needs_word_start = !left_proves;
+        Ok(())
+    }
+
+    fn alternate(&mut self) -> Result<(), Unsupported> {
+        self.completed = Some(self.finish_branch()?);
+        self.branch = None;
+        Ok(())
+    }
+
+    fn finish_branch(&self) -> Result<WordEdges, Unsupported> {
+        if self.needs_word_start {
+            return Err(Unsupported::AmbiguousEscape);
+        }
+        let branch = self.branch.ok_or(Unsupported::InvalidGrammar)?;
+        Ok(self
+            .completed
+            .map_or(branch, |completed| completed.across_alternatives(branch)))
+    }
+
+    fn finish(self) -> Result<WordEdges, Unsupported> {
+        if self.completed.is_none() && self.branch.is_none() {
+            return Ok(WordEdges::NONE);
+        }
+        self.finish_branch()
+    }
+}
+
+enum Element {
+    Atom(WordEdges),
     Anchor,
+    Boundary,
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
 enum Member<'a> {
@@ -94,68 +174,73 @@ struct Translator<'a> {
 
 impl<'a> Translator<'a> {
     fn translate(mut self) -> Result<String, Unsupported> {
-        use Position::{Alternation, Anchor, Atom, Quantified, Start};
+        use Element::{Anchor, Atom, Boundary};
         use Unsupported::InvalidGrammar;
 
-        let mut position = Start;
-        let mut groups = 0;
+        let mut group = Group::default();
+        let mut parents = Vec::new();
         while let Some(byte) = self.next() {
-            position = match byte {
+            let element = match byte {
                 b'(' => {
-                    groups += 1;
+                    parents.push(std::mem::take(&mut group));
                     self.output.push_str("(?:");
-                    Start
+                    continue;
                 }
                 b')' => {
-                    if groups == 0 || position == Alternation {
-                        return Err(InvalidGrammar);
-                    }
-                    groups -= 1;
+                    let parent = parents.pop().ok_or(InvalidGrammar)?;
+                    let edges = std::mem::replace(&mut group, parent).finish()?;
                     self.output.push(')');
-                    Atom
+                    Atom(edges)
                 }
                 b'|' => {
-                    if matches!(position, Start | Alternation) {
-                        return Err(InvalidGrammar);
-                    }
+                    group.alternate()?;
                     self.output.push('|');
-                    Alternation
+                    continue;
                 }
                 b'^' | b'$' => {
                     self.output
                         .push_str(if byte == b'^' { r"\A" } else { r"\z" });
                     Anchor
                 }
-                b'*' | b'+' | b'?' | b'{' => {
-                    if position != Atom {
-                        return Err(InvalidGrammar);
-                    }
-                    if byte == b'{' {
-                        self.interval()?;
-                    } else {
-                        self.output.push(char::from(byte));
-                    }
-                    Quantified
-                }
+                b'*' | b'+' | b'?' | b'{' => return Err(InvalidGrammar),
                 b'.' => {
                     self.output.push('.');
-                    Atom
+                    Atom(WordEdges::NONE)
                 }
-                b'[' => {
-                    self.bracket()?;
-                    Atom
-                }
+                b'[' => Atom(WordEdges::both(self.bracket()?)),
                 b'\\' => self.escape()?,
                 literal => {
                     self.literal(literal);
-                    Atom
+                    Atom(WordEdges::both(is_word(literal)))
                 }
             };
+            match element {
+                Atom(edges) => group.push(self.quantify(edges)?)?,
+                Anchor => group.push(WordEdges::NONE)?,
+                Boundary => group.boundary()?,
+            }
         }
-        if groups != 0 || position == Alternation {
+        if !parents.is_empty() {
             return Err(InvalidGrammar);
         }
+        group.finish()?;
         Ok(self.output)
+    }
+
+    fn quantify(&mut self, edges: WordEdges) -> Result<WordEdges, Unsupported> {
+        let min = match self.input.first().copied() {
+            Some(byte @ (b'*' | b'+' | b'?')) => {
+                self.next();
+                self.output.push(char::from(byte));
+                u16::from(byte == b'+')
+            }
+            Some(b'{') => {
+                self.next();
+                self.interval()?
+            }
+            _ => 1,
+        };
+        Ok(if min == 0 { WordEdges::NONE } else { edges })
     }
 
     fn next(&mut self) -> Option<u8> {
@@ -178,36 +263,38 @@ impl<'a> Translator<'a> {
         let _ = write!(self.output, "\\x{byte:02x}");
     }
 
-    fn escape(&mut self) -> Result<Position, Unsupported> {
-        use Position::{Anchor, Atom};
+    fn escape(&mut self) -> Result<Element, Unsupported> {
+        use Element::{Anchor, Atom, Boundary};
+
+        let unproven_atom = Atom(WordEdges::NONE);
 
         let byte = self.next().ok_or(Unsupported::InvalidGrammar)?;
-        let (translated, position) = match byte {
+        let (translated, element) = match byte {
             b'.' | b'[' | b'\\' | b'*' | b'^' | b'$' | b'+' | b'?' | b'(' | b')' | b'|' | b'{' => {
                 self.literal(byte);
-                return Ok(Atom);
+                return Ok(unproven_atom);
             }
-            b's' => ("[[:space:]]", Atom),
-            b'S' => ("[^[:space:]]", Atom),
-            b'w' => ("[[:alnum:]_]", Atom),
-            b'W' => ("[^[:alnum:]_]", Atom),
+            b's' => ("[[:space:]]", unproven_atom),
+            b'S' => ("[^[:space:]]", unproven_atom),
+            b'w' => ("[[:alnum:]_]", Atom(WordEdges::both(true))),
+            b'W' => ("[^[:alnum:]_]", unproven_atom),
             b'<' => (r"\b{start}", Anchor),
             b'>' => (r"\b{end}", Anchor),
-            // BSD grep's \b matches even at non-word record edges.
             b'b' | b'B' if matches!(self.input.first(), Some(b'*' | b'+' | b'?' | b'{')) => {
                 return Err(Unsupported::InvalidGrammar);
             }
+            b'b' => (r"(?-u:\b)", Boundary),
             b'1'..=b'9' => return Err(Unsupported::Backreference),
-            b'b' | b'B' | b'd' | b'D' | b'A' | b'G' | b'p' | b'P' | b'Z' | b'z' => {
+            b'B' | b'd' | b'D' | b'A' | b'G' | b'p' | b'P' | b'Z' | b'z' => {
                 return Err(Unsupported::Extension);
             }
             _ => return Err(Unsupported::AmbiguousEscape),
         };
         self.output.push_str(translated);
-        Ok(position)
+        Ok(element)
     }
 
-    fn interval(&mut self) -> Result<(), Unsupported> {
+    fn interval(&mut self) -> Result<u16, Unsupported> {
         use Unsupported::InvalidGrammar;
         let min = self.bound()?.ok_or(InvalidGrammar)?;
         let comma = self.consume(b',');
@@ -223,7 +310,7 @@ impl<'a> Translator<'a> {
             }
         }
         self.output.push('}');
-        Ok(())
+        Ok(min)
     }
 
     fn bound(&mut self) -> Result<Option<u16>, Unsupported> {
@@ -239,17 +326,19 @@ impl<'a> Translator<'a> {
         Ok(value)
     }
 
-    fn bracket(&mut self) -> Result<(), Unsupported> {
+    fn bracket(&mut self) -> Result<bool, Unsupported> {
         use Unsupported::InvalidGrammar;
         self.output.push('[');
-        if self.consume(b'^') {
+        let negated = self.consume(b'^');
+        if negated {
             self.output.push('^');
         }
+        let mut all_word = true;
         let mut first = true;
         loop {
             if !first && self.consume(b']') {
                 self.output.push(']');
-                return Ok(());
+                return Ok(!negated && all_word);
             }
             let member = self.member()?;
             if !first && matches!(member, Member::Byte(b'-')) && !self.input.starts_with(b"]") {
@@ -264,13 +353,21 @@ impl<'a> Translator<'a> {
                 if end < start {
                     return Err(InvalidGrammar);
                 }
+                all_word &= (start..=end).all(is_word);
                 self.literal(start);
                 self.output.push('-');
                 self.literal(end);
             } else {
                 match member {
-                    Member::Byte(byte) => self.literal(byte),
+                    Member::Byte(byte) => {
+                        all_word &= is_word(byte);
+                        self.literal(byte);
+                    }
                     Member::Named(name) => {
+                        all_word &= matches!(
+                            name,
+                            "alnum" | "alpha" | "digit" | "lower" | "upper" | "xdigit"
+                        );
                         let _ = write!(self.output, "[:{name}:]");
                     }
                 }
