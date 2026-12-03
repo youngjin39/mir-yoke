@@ -26,7 +26,7 @@ use std::{
 
 // The release smoke reads this literal to check the full capabilities output.
 // Plugin v2 serves `plugin <job>` for the nine names in PLUGIN_JOBS.
-const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\n";
+const CAPABILITIES: &str = "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\nmir-project-hooks-plugin-pre-tool-use-v1\n";
 
 fn response(args: &[OsString]) -> (u8, &'static str, &'static str) {
     if args.iter().any(|arg| arg == "--mir-warmup") {
@@ -344,8 +344,14 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if let [mode, job] = args.as_slice()
         && mode == "plugin"
-        && job == "pre-tool-use"
+        && (job == "pre-tool-use" || job == "pre-tool-use-worker-v1")
     {
+        if job == "pre-tool-use-worker-v1" {
+            let mut stdout = io::stdout().lock();
+            let _ = stdout
+                .write_all(b"mir-project-hooks-plugin-pre-tool-use-v1\n")
+                .and_then(|()| stdout.flush());
+        }
         return run_plugin_pre_tool_use();
     }
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
@@ -577,7 +583,7 @@ mod tests {
             response(&["capabilities".into()]),
             (
                 0,
-                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\n",
+                "mir-project-hooks-v1\nmir-project-hooks-compact-v1\nmir-project-hooks-tdd-v1\nmir-project-hooks-post-edit-v1\nmir-project-hooks-prompt-v1\nmir-project-hooks-stop-v1\nmir-project-hooks-session-start-v1\nmir-project-hooks-session-start-v2\nmir-project-hooks-post-edit-memory-sync-v1\nmir-project-hooks-pre-commit-v1\nmir-project-hooks-pre-tool-use-v1\nmir-project-hooks-tool-contract-v1\nmir-project-hooks-plugin-v1\nmir-project-hooks-plugin-v2\nmir-project-hooks-plugin-pre-tool-use-v1\n",
                 ""
             )
         );

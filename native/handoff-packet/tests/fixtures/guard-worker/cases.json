@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "argv": [
+    "plugin",
+    "pre-tool-use-worker-v1"
+  ],
+  "handshake": "mir-project-hooks-plugin-pre-tool-use-v1\n",
+  "verdict_statuses": {
+    "0": "Allow or continue, including an advisory or an unadmitted project.",
+    "2": "Strict refusal, including guard or bootstrap failure, delegation denial, malformed input, and unreadable or oversized stdin."
+  },
+  "old_worker": {
+    "status": 64,
+    "stdout": "",
+    "stderr": "project-hooks: unknown subcommand\n"
+  },
+  "admitted_setup": {
+    "harness/project-hooks.json": "{\"schema_version\":4,\"delivery\":\"plugin\",\"jobs\":[\"pre-tool-use\"],\"except\":[]}",
+    ".mir/bootstrap-receipt.json": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}",
+    "config/bootstrap-adoption.json": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}",
+    "docs/evidence.md": "sample\n",
+    ".mir/runtime": "synthetic telemetry blocker"
+  },
+  "cases": [
+    {
+      "id": "unadmitted",
+      "admitted": false,
+      "stdin": "{",
+      "verdict": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "allow",
+      "admitted": true,
+      "stdin": "{\"tool_name\":\"Read\",\"tool_input\":{}}",
+      "verdict": {
+        "status": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "id": "guard-refusal",
+      "admitted": true,
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"\"}}",
+      "verdict": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "[PreToolUse BLOCK] Empty file path payload\n"
+      }
+    },
+    {
+      "id": "delegation-denial",
+      "admitted": true,
+      "stdin": "{\"tool_name\":\"Agent\",\"tool_input\":{\"subagent_type\":\"reviewer\"}}",
+      "verdict": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
+      }
+    },
+    {
+      "id": "malformed",
+      "admitted": true,
+      "stdin": "{",
+      "verdict": {
+        "status": 2,
+        "stdout": "",
+        "stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n"
+      }
+    }
+  ]
+}
