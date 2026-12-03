@@ -1,0 +1,3789 @@
+[
+  {
+    "name": "malformed JSON",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "invalid UTF-8",
+    "group": "frames",
+    "send": [
+      {
+        "hex": "ff0a"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "missing final LF",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{\"version\":1,\"request\":{\"op\":\"mode\"}}"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "frame"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "blank line",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "trailing JSON",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{} {}\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "duplicate key",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{\"version\":1,\"version\":1,\"request\":{\"op\":\"mode\"}}\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "duplicate nested key",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{\"version\":1,\"request\":{\"op\":\"bytes\",\"approval_id\":\"x\",\"copy\":\"staged\",\"tree\":{\"root\":\"2f\",\"plugin_paths\":{\"a\":\"\",\"\\u0061\":\"\"}}}}\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "unknown operation",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "unknown"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "unknown request field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "mode",
+          "extra": false
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "unknown top-level field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        },
+        "extra": false
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "unknown nested field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "x",
+          "copy": "staged",
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {},
+            "extra": 0
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "missing field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {}
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "missing nullable tag proof field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/v1": {
+              "tag": "v1",
+              "annotated": true,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "wrong type",
+    "group": "frames",
+    "send": [
+      {
+        "version": "1",
+        "request": {
+          "op": "mode"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "non-object",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "[]\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "wrong version",
+    "group": "frames",
+    "send": [
+      {
+        "version": 2,
+        "request": {
+          "op": "mode"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "version"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "wrong copy",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "x",
+          "copy": "other",
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "invalid path encoding",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "x",
+          "copy": "staged",
+          "tree": {
+            "root": "2F",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "oversized line",
+    "group": "frames",
+    "send": [
+      {
+        "pad_to": 1048577,
+        "value": {
+          "version": 1,
+          "request": {
+            "op": "bytes",
+            "approval_id": "x",
+            "copy": "staged",
+            "tree": {
+              "root": "2f",
+              "plugin_paths": {}
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "frame"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "exact line limit",
+    "group": "frames",
+    "send": [
+      {
+        "pad_to": 1048576,
+        "value": {
+          "version": 1,
+          "request": {
+            "op": "unknown"
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "closed descriptor",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            }
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "root_fd"
+      }
+    ],
+    "exit": 0,
+    "executable": true
+  },
+  {
+    "name": "descriptor is pipe",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 0,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            }
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "root_fd"
+      }
+    ],
+    "exit": 0,
+    "executable": true
+  },
+  {
+    "name": "commit is second",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "x",
+          "copy": "staged",
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {},
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "approval_id"
+      },
+      {
+        "reason": "invalid_wire",
+        "member": "commit"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "commit has trailing input",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {},
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "commit"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "all persistent operations",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "admit",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "published",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "cache",
+          "tree": {
+            "root": "@cache",
+            "plugin_paths": {
+              "mir-lifecycle-hooks": ""
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "result": {
+          "mode": "converted",
+          "account_home": "@home",
+          "state_root": "@state",
+          "capability_home": "@capability"
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          }
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      },
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "legacy mode",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "result": {
+          "mode": "legacy",
+          "account_home": null,
+          "state_root": null,
+          "capability_home": null
+        }
+      },
+      {
+        "reason": "missing",
+        "member": "host-mode"
+      }
+    ],
+    "exit": 0,
+    "setup": "legacy"
+  },
+  {
+    "name": "live git unavailable",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "admit",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "unsupported",
+        "member": "tag_transport"
+      },
+      {
+        "reason": "unsupported",
+        "member": "tag_transport"
+      },
+      {
+        "result": {
+          "mode": "converted",
+          "account_home": "@home",
+          "state_root": "@state",
+          "capability_home": "@capability"
+        }
+      }
+    ],
+    "exit": 0,
+    "setup": "live_git"
+  },
+  {
+    "name": "active ignores selection",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      },
+      {
+        "reason": "missing",
+        "member": "selected-approval"
+      }
+    ],
+    "exit": 0,
+    "setup": "remove_selection"
+  },
+  {
+    "name": "candidate differs",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "registration_union"
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "lossless non UTF-8 path",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      }
+    ],
+    "exit": 0,
+    "setup": "non_utf8_export",
+    "requires_non_utf8_filename": true
+  },
+  {
+    "name": "size changes",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "assets.mir.size"
+      }
+    ],
+    "exit": 0,
+    "setup": "asset_size"
+  },
+  {
+    "name": "hash changes",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "assets.mir.sha256"
+      }
+    ],
+    "exit": 0,
+    "setup": "asset_hash"
+  },
+  {
+    "name": "source tree changes",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "plugin_trees.fixture-tools"
+      }
+    ],
+    "exit": 0,
+    "setup": "tree_hash"
+  },
+  {
+    "name": "receipt differs",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v9",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "missing asset refuses without path",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "assets.mir"
+      }
+    ],
+    "exit": 0,
+    "setup": "remove_asset"
+  },
+  {
+    "name": "record missing",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "record"
+      }
+    ],
+    "exit": 0,
+    "setup": "remove_record"
+  },
+  {
+    "name": "marker invalid",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "mode"
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "host-mode"
+      }
+    ],
+    "exit": 0,
+    "setup": "bad_marker"
+  },
+  {
+    "name": "commit rechecks approved bytes",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "result": {
+          "approval_id": "@id"
+        }
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "commit validates admitted identity",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@other_ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "state_root"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit rejects non-directory",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@regular_fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "root_fd"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit sees replaced root before missing selection",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "state_root"
+      }
+    ],
+    "exit": 0,
+    "setup": "replace_state",
+    "uid_calls": 1,
+    "host_calls": 1,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit sees changed selection",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "selected-approval"
+      }
+    ],
+    "exit": 0,
+    "setup": "change_selection"
+  },
+  {
+    "name": "commit sees changed pointer",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "capability-home"
+      }
+    ],
+    "exit": 0,
+    "setup": "change_pointer"
+  },
+  {
+    "name": "commit uses saved proof",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {},
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit rehashes final bytes",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "assets.mir.sha256"
+      }
+    ],
+    "exit": 0,
+    "setup": "asset_hash"
+  },
+  {
+    "name": "positional envelope",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "[1,{\"op\":\"mode\"}]\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "duplicate operation",
+    "group": "frames",
+    "send": [
+      {
+        "raw": "{\"version\":1,\"request\":{\"op\":\"mode\",\"op\":\"mode\"}}\n"
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "unknown exact proof field",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/v1": {
+              "tag": "v1",
+              "annotated": true,
+              "peeled_commit": null,
+              "lightweight_target_type": null,
+              "extra": false
+            }
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "positional tag proof",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 2147483647,
+          "root_identity": {
+            "device": 0,
+            "inode": 0
+          },
+          "approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "capability_home": "2f",
+          "inputs": {
+            "export_tree": "2f",
+            "lock_path": "2f",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/v1": [
+              "v1",
+              true,
+              null,
+              null
+            ]
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "preview and admit refuse relative lock before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "6c6f636b",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "admit",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "6c6f636b",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "lock"
+      },
+      {
+        "reason": "invalid",
+        "member": "lock"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "published copy lacks approved plugins",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "published",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "unknown cache plugin",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "cache",
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "unknown": ""
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0
+  },
+  {
+    "name": "copy is an object",
+    "group": "frames",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "x",
+          "copy": {
+            "staged": null
+          },
+          "tree": {
+            "root": "2f",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "executable": true
+  },
+  {
+    "name": "commit refuses foreign owner before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "root_fd"
+      }
+    ],
+    "exit": 0,
+    "setup": "foreign_owner",
+    "uid_calls": 1,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "mixed exact tag and branch proofs",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            },
+            "refs/heads/fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "exact tag name must match proof",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            },
+            "refs/tags/different": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "exact tag key must be a well-formed ref",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            },
+            "refs/tags/fixture..tag": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "fixture..tag"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid_wire",
+        "member": "request"
+      }
+    ],
+    "exit": 2,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses relative lock before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "6c6f636b",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "lock"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses relative lock before invalid descriptor",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": 0,
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "6c6f636b",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "lock"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "bytes and active refuse relative tree before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "staged",
+          "tree": {
+            "root": "2e",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      },
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "2e",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "plugin_trees"
+      },
+      {
+        "reason": "invalid",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "preview refuses parent plugin path before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "2e2e",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "plugin_trees.fixture-tools"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses malformed fetched commit before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "c",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "export_commit"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "preview refuses malformed origin before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "preview",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "x",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "provider"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "admit refuses malformed origin before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "admit",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "x",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "provider"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses malformed origin before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "x",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "provider"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "bytes refuses empty trees before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "bytes",
+          "approval_id": "@id",
+          "copy": "cache",
+          "tree": {
+            "root": "@cache",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses empty trees before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses empty trees before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {}
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses empty receipt provider before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "provider"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses malformed receipt provider before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "x",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "provider"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses empty receipt release kind before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "release_kind"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses unknown receipt release kind before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "other",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_kind"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses empty receipt release tag before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses malformed receipt release tag before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "bad ref",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses native tag on stable receipt before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "native-aaaaaaaaaaaa",
+            "release_kind": "stable",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses stable tag on native receipt before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "v4.2-fixture",
+            "release_kind": "native-prerelease",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "active refuses native tag for wrong source commit before host access",
+    "group": "scratch",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "active",
+          "approval_id": "@id",
+          "receipt": {
+            "provider": "https://github.com/fixture-lab/fixture-provider.git",
+            "release_tag": "native-bbbbbbbbbbbb",
+            "release_kind": "native-prerelease",
+            "export_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "source_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "release_tag"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses published subset before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "missing",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses extra published plugin before host access",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "mismatch",
+        "member": "plugin_trees"
+      }
+    ],
+    "exit": 0,
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses public root before UID lookup",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "state_root"
+      }
+    ],
+    "exit": 0,
+    "setup": "public_root",
+    "uid_calls": 0,
+    "host_calls": 0,
+    "tag_calls": 0
+  },
+  {
+    "name": "commit refuses mismatched process UIDs",
+    "group": "commit",
+    "send": [
+      {
+        "version": 1,
+        "request": {
+          "op": "commit",
+          "root_fd": "@fd",
+          "root_identity": {
+            "device": "@dev",
+            "inode": "@ino"
+          },
+          "approval_id": "@id",
+          "capability_home": "@capability",
+          "inputs": {
+            "export_tree": "@export",
+            "lock_path": "@lock",
+            "actual_origin": "https://github.com/fixture-lab/fixture-provider.git",
+            "fetched_commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "registration_union": [
+              "mir-lifecycle-hooks",
+              "fixture-tools"
+            ],
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
+          },
+          "tree": {
+            "root": "@materialized",
+            "plugin_paths": {
+              "fixture-extra": "666978747572652d6578747261",
+              "fixture-tools": "666978747572652d746f6f6c73",
+              "mir-lifecycle-hooks": "6d69722d6c6966656379636c652d686f6f6b73"
+            }
+          }
+        }
+      }
+    ],
+    "replies": [
+      {
+        "reason": "invalid",
+        "member": "account_id"
+      }
+    ],
+    "exit": 0,
+    "setup": "mismatched_uids",
+    "uid_calls": 1,
+    "host_calls": 0,
+    "tag_calls": 0
+  }
+]

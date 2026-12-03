@@ -635,7 +635,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/python-allowlist.json",
-      "sha256": "b71cdd5e8f5af1621841d21ebd4fca678d18691e0493db4e574ccd8f5295bc7e"
+      "sha256": "ac7967b81f55ac64b8f0a9483e846f44579113d32715e3ce5895ae60b2e36416"
     },
     {
       "classification": "reference",
@@ -10528,6 +10528,12 @@
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
+      "path": "src/mir/core/capabilities/host_approval_client.py",
+      "sha256": "3cb82d70630ac61e891fdc60be0f4597b298f65b2e80d67e7f4e3f8c49de171d"
+    },
+    {
+      "classification": "optional-consumer-tool",
+      "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
       "sha256": "ab4006698db6fbf0ce56d507a8282bc8546b929cb008d8f32761bc24375eac82"
     },
@@ -11266,8 +11272,20 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/stand-in.py",
+      "sha256": "5471e19630c35ec64e1552a2ec0b2846d83a3c9c52b36f115d34130681980304"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/fixtures/host-release-approval/windows-approved.json",
       "sha256": "9f9da19538d34b038a107fc7b89f9ce3e38c0fa465842248ec44f74b9e8b882a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/wire-cases.json",
+      "sha256": "bd4468da8c1711198172091efc37f50b3d87e5410f9e4202faeec17c1ed0292b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11980,8 +11998,14 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/test_host_approval_client.py",
+      "sha256": "d2b41b8fd23a1b314ddc34527f4f1c1e35cebd8f6d7868bdf3f43be93217aa14"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/test_host_release_approval.py",
-      "sha256": "b0f8cc96e19e7f5ae03542ea89a85b7982bc3623b8cae8e95685510bc4457df6"
+      "sha256": "65a34e68add1fd56fce6594b5be2fea8e1446c7c3ec8003d7054f578f9a38942"
     },
     {
       "classification": "template-maintainer-tool",
