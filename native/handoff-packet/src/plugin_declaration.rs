@@ -36,6 +36,8 @@ enum PluginJobs {
 pub struct PluginDeclaration {
     pub(crate) jobs: [JobDelivery; PLUGIN_JOBS.len()],
     pub(crate) unknown: Vec<String>,
+    #[serde(skip)]
+    pre_tool_use: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -80,7 +82,15 @@ impl PluginDeclaration {
                     && !except.contains(job),
             }),
             unknown,
+            pre_tool_use: jobs
+                .as_ref()
+                .is_none_or(|jobs| jobs.contains("pre-tool-use"))
+                && !except.contains("pre-tool-use"),
         })
+    }
+
+    pub fn serves_pre_tool_use(&self) -> bool {
+        self.pre_tool_use
     }
 
     pub fn serves(&self, job: &str) -> bool {

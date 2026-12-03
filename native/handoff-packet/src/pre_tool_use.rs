@@ -566,7 +566,13 @@ fn enabled_phase(config: &[u8], phase: &str) -> Option<bool> {
     Some(phases.iter().any(|p| phase_equals(p, &phase)))
 }
 
-fn policy(root: &Path, input: &[u8], output: &mut String) -> Gate {
+fn policy(
+    root: &Path,
+    default_cwd: &Path,
+    input: &[u8],
+    output: &mut String,
+    verify: impl FnOnce() -> u8,
+) -> Gate {
     let documents = serde_json::Deserializer::from_slice(input)
         .into_iter::<Value>()
         .collect::<Result<Vec<_>, _>>()
@@ -577,7 +583,7 @@ fn policy(root: &Path, input: &[u8], output: &mut String) -> Gate {
         .ok_or_else(|| block("Malformed PreToolUse payload for filter: .tool_name"))?;
     let cwd = stream_extract(&documents, false, &["cwd"])
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| root.to_str().unwrap_or(".").into());
+        .unwrap_or_else(|| default_cwd.to_str().unwrap_or(".").into());
     let tin = &value["tool_input"];
     if delegated() {
         if matches!(tool.as_str(), "apply_patch" | "ApplyPatch") {
@@ -665,7 +671,7 @@ fn policy(root: &Path, input: &[u8], output: &mut String) -> Gate {
             )?
         {
             // Preserve continuation order without spawning a second shell hook.
-            if crate::pre_commit_verification::run() != 0 {
+            if verify() != 0 {
                 return Err(block("pre-commit verification failed for code changes"));
             }
         }
@@ -868,12 +874,21 @@ pub fn run() -> u8 {
     );
     let mut input = Vec::new();
     let _ = io::stdin().read_to_end(&mut input);
+    run_for_project(&root, &root, input, crate::pre_commit_verification::run)
+}
+
+pub fn run_for_project(
+    root: &Path,
+    default_cwd: &Path,
+    mut input: Vec<u8>,
+    verify: impl FnOnce() -> u8,
+) -> u8 {
     // Bash command substitution strips trailing LF before all consumers.
     while input.last() == Some(&b'\n') {
         input.pop();
     }
     input.retain(|b| *b != 0);
-    let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, &root);
+    let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
     if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());
         if code != 2 {
@@ -883,7 +898,7 @@ pub fn run() -> u8 {
     }
     let started = Instant::now();
     let mut output = String::new();
-    let code = match policy(&root, &input, &mut output) {
+    let code = match policy(root, default_cwd, &input, &mut output, verify) {
         Ok(()) => 0,
         Err(message) => {
             output.push_str(&message);
@@ -891,7 +906,7 @@ pub fn run() -> u8 {
         }
     };
     let _ = io::stderr().write_all(output.as_bytes());
-    crate::checkpoint::telemetry(&root, "pre-tool-use", i32::from(code), started);
+    crate::checkpoint::telemetry(root, "pre-tool-use", i32::from(code), started);
     code
 }
 

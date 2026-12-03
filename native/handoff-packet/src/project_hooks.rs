@@ -21,7 +21,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{Command, ExitCode},
 };
 
 // The release smoke reads this literal to check the full capabilities output.
@@ -111,12 +111,65 @@ fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'
     Ok(Some(bytes))
 }
 
-fn plugin_opted_in(project: &Path, job: &str) -> bool {
+fn plugin_declaration(project: &Path) -> Option<PluginDeclaration> {
     read_harness_object(project, "project-hooks.json")
         .ok()
         .flatten()
         .and_then(|bytes| PluginDeclaration::parse(&bytes))
-        .is_some_and(|declaration| declaration.serves(job))
+}
+
+fn plugin_opted_in(project: &Path, job: &str) -> bool {
+    plugin_declaration(project).is_some_and(|declaration| declaration.serves(job))
+}
+
+fn run_plugin_pre_tool_use() -> ExitCode {
+    let Some(root) = plugin_project() else {
+        return ExitCode::SUCCESS;
+    };
+    let Ok(project) = root.canonicalize() else {
+        return ExitCode::SUCCESS;
+    };
+    if !project.is_dir()
+        || !plugin_declaration(&project)
+            .is_some_and(|declaration| declaration.serves_pre_tool_use())
+    {
+        return ExitCode::SUCCESS;
+    }
+
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let mut input = Vec::new();
+    let read = io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut input);
+    if read.is_err() || input.len() > LIMIT {
+        eprintln!("[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds {LIMIT} bytes");
+        return ExitCode::from(2);
+    }
+    // A relative override still supplies the direct entry's default tool-path base.
+    ExitCode::from(pre_tool_use::run_for_project(
+        &project,
+        &root,
+        input,
+        || plugin_pre_commit_verification(&project),
+    ))
+}
+
+fn plugin_pre_commit_verification(project: &Path) -> u8 {
+    if env::var_os("CLAUDE_PROJECT_DIR").is_some_and(|root| !root.is_empty())
+        || env::current_dir().is_ok_and(|cwd| cwd == project)
+    {
+        return pre_commit_verification::run();
+    }
+
+    // The verifier defaults to its process CWD. Only an inferred root outside
+    // that CWD needs the existing native entry with a child-specific CWD.
+    match env::current_exe().and_then(|exe| {
+        Command::new(exe)
+            .arg("pre-commit-verification")
+            .current_dir(project)
+            .status()
+    }) {
+        Ok(status) if status.success() => 0,
+        _ => 2,
+    }
 }
 
 fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str)> {
@@ -247,6 +300,12 @@ fn write_compact_output(stdout: &str) -> ExitCode {
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [mode, job] = args.as_slice()
+        && mode == "plugin"
+        && job == "pre-tool-use"
+    {
+        return run_plugin_pre_tool_use();
+    }
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"
         && let Some(&job) = PLUGIN_JOBS.iter().find(|&&job| command == job)
