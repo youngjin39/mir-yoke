@@ -1,15 +1,15 @@
 {
-  "source_commit": "9203a0170e372427c419fa7ff31b6af0ad4388c5",
+  "source_commit": "c4c3f7904acc4a496569be5ade4b0b52fbd5b487",
   "targets": {
     "aarch64-apple-darwin": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-9203a0170e37/mir-aarch64-apple-darwin",
-      "sha256": "ca20a1a8d07de753b544f17772fe14dcda9b02a58170da78b453366b96a6672a",
-      "size": 5893440
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-c4c3f7904acc/mir-aarch64-apple-darwin",
+      "sha256": "62b3d35bef592f13a293181a6e6ac6064da6e615a89642fe793f5c127b8fb87c",
+      "size": 6075664
     },
     "x86_64-apple-darwin": {
-      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-9203a0170e37/mir-x86_64-apple-darwin",
-      "sha256": "73b92d04c047b2b06cf8d6d0c0ed286718c03e9e972d88c5fd9e46c4fc9ac1c3",
-      "size": 6687720
+      "url": "https://github.com/youngjin39/mir-yoke/releases/download/native-c4c3f7904acc/mir-x86_64-apple-darwin",
+      "sha256": "64e784ff11fa2965887cd11c09b8e89439e1c5366a4d1d8e80d8cc6a0ee5c493",
+      "size": 6917720
     }
   }
 }
