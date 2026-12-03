@@ -5645,7 +5645,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/derivatives/nested/README",
-      "sha256": "ec0f259e7342cb307d0f41a3c00a1a71ef25b9460875b794ae8e2bc80d4424de"
+      "sha256": "ac350bd76ab72beb6f1647a9d82d92b475d2c99db88e7d713a578e03a3b384cc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -5692,12 +5692,6 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/.codex/hooks/lib/relative-link",
-      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/derivatives/nested/expected/AGENTS.md",
       "sha256": "3f52f1c1f055e93bd99cc4ad41ea0a7e0b0c409f3307d034394fe5ec05173559"
     },
@@ -5734,6 +5728,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/links.json",
+      "sha256": "46d9df84f7f2beff2939671b1903f65ef256499f0963d42270e9417f1b8f185f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/agents/README.md",
       "sha256": "2b410131e054f3fca20c05f8a62eb691c261abd31156d81822e997b1c3a34c98"
     },
@@ -5759,12 +5759,6 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/hooks/lib/bin/example",
-      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "native/handoff-packet/tests/fixtures/derivatives/nested/project/.claude/hooks/lib/relative-link",
       "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
     },
     {
@@ -8183,13 +8177,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives.rs",
-      "sha256": "4c254faed80f84de8e43a0cc37c7cd0d50799d6de6aa8b4613e3158e1ebc56b6"
+      "sha256": "69831f4ac84fc16ab19d871c1e1da98ffe04944f62be65fc3edb66b3c38f54cd"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_in_place.rs",
-      "sha256": "b83d89f3c9fcf25afc2533c321f84108352664567ab9c95c8f691d566b56937d"
+      "sha256": "37cfff22d62ec03b6616fcd6c0b2ea131e1b58243d40a6ef477dcbbef7a115b4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11543,7 +11537,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_security.py",
-      "sha256": "2628d69b9bc7c8134a7a20e05f3255687fb10fc7e4b08df01610d9e88b707587"
+      "sha256": "b7abd94dd0fedae0ddb26a8f3c0decb9ecb497dbe7097d3bc8c41b5ad94ba6f6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11807,7 +11801,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_generate_derivatives_native_parity.py",
-      "sha256": "d165b71cb1124b900ccca2b472258fbb2c34a8ed3ce5e0fc56a9693ccf2296a8"
+      "sha256": "66ff5b28fad55d09044f5bd6e0a14c46f274bedd082f8cbde55ba025521b662d"
     },
     {
       "classification": "template-maintainer-tool",

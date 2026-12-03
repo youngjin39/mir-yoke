@@ -1,0 +1,10 @@
+{
+  "project": {
+    ".claude/hooks/lib/dangling-link": "absent",
+    ".claude/hooks/lib/relative-link": "bin/example"
+  },
+  "expected": {
+    ".codex/hooks/lib/dangling-link": "absent",
+    ".codex/hooks/lib/relative-link": "bin/example"
+  }
+}

@@ -85,18 +85,33 @@ fn scratch() -> tempfile::TempDir {
 }
 
 fn fixture_copy(scratch: &Path, name: &str) -> PathBuf {
-    let project = scratch.join("project");
-    let input = Path::new(FIXTURES).join(name).join("project");
-    assert!(
-        Command::new("cp")
-            .args(["-pR"])
-            .arg(input)
-            .arg(&project)
-            .status()
-            .unwrap()
-            .success()
-    );
-    project
+    let fixture = Path::new(FIXTURES).join(name);
+    let sides: &[_] = if name == "nested" {
+        &["project", "expected"]
+    } else {
+        &["project"]
+    };
+    for side in sides {
+        assert!(
+            Command::new("cp")
+                .arg("-pR")
+                .arg(fixture.join(side))
+                .arg(scratch.join(side))
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    if name == "nested" {
+        let links: BTreeMap<String, BTreeMap<PathBuf, PathBuf>> =
+            serde_json::from_slice(&fs::read(fixture.join("links.json")).unwrap()).unwrap();
+        for side in sides {
+            for (path, target) in &links[*side] {
+                symlink(target, scratch.join(side).join(path)).unwrap();
+            }
+        }
+    }
+    scratch.join("project")
 }
 
 fn invocation(project: &Path) -> Command {
@@ -185,6 +200,19 @@ fn in_place_equals_output_root_tree() {
                 || MIRRORS.iter().any(|mirror| path.starts_with(mirror))
         });
         assert_tree(actual, expected, name);
+        if name == "nested" {
+            let library = ".codex/hooks/lib";
+            let frozen = tree(&scratch.path().join("expected").join(library));
+            assert_eq!(
+                frozen
+                    .values()
+                    .filter(|entry| matches!(entry, Entry::Link(..)))
+                    .count(),
+                2,
+                "nested fixture must exercise both links"
+            );
+            assert_tree(tree(&project.join(library)), frozen, name);
+        }
     }
 }
 

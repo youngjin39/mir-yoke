@@ -1180,7 +1180,7 @@ def test_adr89_pending_peer_catchup_uses_receipt_bound_candidate_config(
     runner = runtime_runner(home / "active", codex_home)
     source_b = tmp_path / "provider-b"
     shutil.copytree(
-        ROOT, source_b, symlinks=True,
+        ROOT, source_b,
         ignore=shutil.ignore_patterns(
             ".git", ".venv", ".pytest_cache", "__pycache__", "target",
             ".env*", "secrets", "*.db*", "*.sqlite*",
@@ -1232,7 +1232,7 @@ def test_adr89_rollback_restores_provider_with_its_prior_bound_config(
     runner = runtime_runner(home / "active", codex_home)
     source_b = tmp_path / "provider-b"
     shutil.copytree(
-        ROOT, source_b, symlinks=True,
+        ROOT, source_b,
         ignore=shutil.ignore_patterns(
             ".git", ".venv", ".pytest_cache", "__pycache__", "target",
             ".env*", "secrets", "*.db*", "*.sqlite*",

@@ -1,6 +1,7 @@
 """Compare the native output tree with the unchanged portable generator."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -117,10 +118,25 @@ def test_profile_native_parity(binary, tmp_path, fixture, profile):
     assert_output_parity(binary, tmp_path, FIXTURES / fixture, extra)
 
 
+def copy_project(fixture, project):
+    shutil.copytree(fixture / "project", project, symlinks=True)
+    if fixture.name != "nested":
+        return None
+    expected = project.with_name("expected")
+    shutil.copytree(fixture / "expected", expected, symlinks=True)
+    links = json.loads((fixture / "links.json").read_text(encoding="ascii"))
+    for side, root in (("project", project), ("expected", expected)):
+        for path, target in links[side].items():
+            (root / path).symlink_to(target)
+    library = tree(expected / ".codex/hooks/lib")
+    assert sum(stat.S_ISLNK(mode) for mode, _ in library.values()) == 2
+    return library
+
+
 def assert_output_parity(binary, tmp_path, fixture, extra=None):
     tmp_path = tmp_path.resolve()
     project = tmp_path / "project"
-    shutil.copytree(fixture / "project", project, symlinks=True)
+    expected_library = copy_project(fixture, project)
     (project / "scripts").mkdir(exist_ok=True)
     shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
     if fixture.name == "profile-git-bash":
@@ -169,6 +185,8 @@ def assert_output_parity(binary, tmp_path, fixture, extra=None):
         return
     assert not native.stderr
     assert tree(native_out) == tree(python_out)
+    if expected_library is not None:
+        assert tree(native_out / ".codex/hooks/lib") == expected_library
 
 
 def test_portable_generator_removes_obsolete_mirrors(tmp_path):
@@ -249,7 +267,7 @@ def test_in_place_native_parity(binary, tmp_path, fixture, scenario):
     tmp_path = tmp_path.resolve()
     python_project = tmp_path / "python"
     native_project = tmp_path / "native"
-    shutil.copytree(FIXTURES / fixture / "project", python_project, symlinks=True)
+    expected_library = copy_project(FIXTURES / fixture, python_project)
     (python_project / GENERATOR).parent.mkdir(exist_ok=True)
     shutil.copy2(ROOT / GENERATOR, python_project / GENERATOR)
     if scenario == "no library":
@@ -285,3 +303,5 @@ def test_in_place_native_parity(binary, tmp_path, fixture, scenario):
     else:
         assert native.returncode == 0, native.stderr
         assert tree(native_project) == tree(python_project)
+        if expected_library is not None:
+            assert tree(native_project / ".codex/hooks/lib") == expected_library

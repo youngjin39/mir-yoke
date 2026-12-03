@@ -151,21 +151,61 @@ fn fixture_inventory_is_complete() {
     assert_eq!(actual, expected);
 }
 
+fn copy_nested_fixture(fixture: &Path, scratch: &Path) {
+    let links: BTreeMap<String, BTreeMap<PathBuf, PathBuf>> =
+        serde_json::from_slice(&fs::read(fixture.join("links.json")).unwrap()).unwrap();
+    fs::create_dir(scratch).unwrap();
+    for side in ["project", "expected"] {
+        let copy = scratch.join(side);
+        assert!(
+            Command::new("cp")
+                .arg("-pR")
+                .arg(fixture.join(side))
+                .arg(&copy)
+                .status()
+                .unwrap()
+                .success()
+        );
+        for (path, target) in &links[side] {
+            symlink(target, copy.join(path)).unwrap();
+        }
+    }
+}
+
 #[test]
 fn frozen_trees_match_and_repeat() {
     let scratch = scratch();
     for &name in SUCCESS_CASES {
         let fixture = Path::new(FIXTURES).join(name);
-        let project = fixture.join("project");
-        let expected = fixture.join("expected");
+        let case = scratch.path().join(name);
+        let input = if name == "nested" {
+            copy_nested_fixture(&fixture, &case);
+            &case
+        } else {
+            &fixture
+        };
+        let project = input.join("project");
+        let expected = input.join("expected");
         let readme = fs::read_to_string(fixture.join("README")).unwrap();
         let before = tree(&project);
-        let first = scratch.path().join(name).join("first");
+        let first = case.join("first");
         let second = first.with_file_name("second");
         fs::create_dir_all(&second).unwrap();
         success(invoke(&project, &first));
         success(invoke(&project, &second));
         let mut frozen = tree(&expected);
+        if name == "nested" {
+            for entries in [&before, &frozen] {
+                assert_eq!(
+                    entries
+                        .values()
+                        .filter(|entry| matches!(entry, Entry::Link(..)))
+                        .count(),
+                    2,
+                    "nested fixture must exercise both links"
+                );
+            }
+        }
         if readme.contains("Frozen UTF-8 scalars:") {
             for entry in frozen.values_mut() {
                 if let Entry::File(_, bytes) = entry {
