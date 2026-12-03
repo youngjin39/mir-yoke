@@ -11543,7 +11543,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_security.py",
-      "sha256": "b7abd94dd0fedae0ddb26a8f3c0decb9ecb497dbe7097d3bc8c41b5ad94ba6f6"
+      "sha256": "2628d69b9bc7c8134a7a20e05f3255687fb10fc7e4b08df01610d9e88b707587"
     },
     {
       "classification": "template-maintainer-tool",
