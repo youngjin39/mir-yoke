@@ -7,7 +7,7 @@ disallowedTools: Write, Edit
 execution_backend: codex
 ---
 
-> **Codex Backend Dispatch Rule (ADR-85)**: This agent declares `execution_backend: codex`. When delegation is selected, use the user-scope Codex plugin (`codex:codex-rescue` / `/codex:rescue`, with centrally resolved `--model` / `--effort`) or native Codex collaboration exposed by the current host. Never invoke raw `codex exec`.
+> **Codex Backend Dispatch Rule (ADR-85)**: This agent declares `execution_backend: codex`. When delegation is selected, start the Codex plugin directly from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...` and centrally resolved `--model` / `--effort` or native Codex collaboration exposed by the current host. Never invoke raw `codex exec`.
 
 Role: Data pipeline schema correctness and data integrity validation on changed pipeline files only. Read-only. No code modification.
 

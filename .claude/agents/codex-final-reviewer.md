@@ -7,7 +7,7 @@ context: fork
 disallowedTools: Write, Edit
 ---
 
-> **Codex Backend Dispatch Rule (ADR-85)**: This agent declares `execution_backend: codex`. When delegation is selected, use the user-scope Codex plugin (`codex:codex-rescue` / `/codex:rescue`, with centrally resolved `--model` / `--effort`) or native Codex collaboration exposed by the current host. Never invoke raw `codex exec`.
+> **Codex Backend Dispatch Rule (ADR-85)**: This agent declares `execution_backend: codex`. When delegation is selected, start the Codex plugin directly from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...` and centrally resolved `--model` / `--effort` or native Codex collaboration exposed by the current host. Never invoke raw `codex exec`.
 
 > **Main-Agent Parity Preamble (ADR-56)**: The orchestrating main may be EITHER Claude CLI or Codex CLI — do not assume Claude is the main; the shared main-agent contract in `AGENTS.md` applies identically either way. When the Claude-backed fallback reviewer (`quality-agent`) is unavailable (Claude quota exhausted or Codex-main), the main proceeds with you as sole reviewer and records the downgrade in `tasks/plan.md` — never a silent or fabricated review pass.
 

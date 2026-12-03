@@ -117,8 +117,9 @@ See `docs/decisions/role-policy.md` and `.mir/repo-profile.toml` for the binding
 - A missing preferred Codex plugin lane is a lane limitation, not a task blocker when a safe direct, native, or manual path remains. Never use raw `codex exec` fallback.
 - **Model/effort routing (CLI-agnostic — ADR-67 priority schema)**: before any Codex sub-agent call, resolve the model and reasoning effort for the task's TDD category through `scripts/mir.sh policy resolve --category <cat>` and pass the returned `model` and `reasoning_effort` explicitly. Routes come from the Harness-generated `config/model-routing.lock.json` `policy` (never edit; the host policy is only a fallback when the lock is absent). A null field is a missing Harness key to report, not an inherited default. Hooks do not inject native routing, so resolve and pass it consistently across supported collaboration lanes. `mir executor … --dispatch` resolves the same routing internally.
 - **Claude-to-Codex plugin lane (ADR-69/85 amendment)**:
-  - Use the user-scope `codex:codex-rescue` / `/codex:rescue` plugin with centrally resolved
-    `--model` / `--effort`; keep investigation or review bounded and read-only.
+  - Start Codex directly from the shell tool with
+    `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`
+    and centrally resolved `--model` / `--effort`. Keep investigation or review bounded and read-only.
   - Work in another repository requires a current user instruction naming that single target and
     scope; open a target-local session and obey that repository's contract.
   - Continue an existing conversation through the host's supported continuation operation instead
