@@ -1,0 +1,20 @@
+{
+  "declarations": {
+    "all": {"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": []},
+    "explicit": {"schema_version": 4, "delivery": "plugin", "jobs": ["pre-tool-use"], "except": []},
+    "except": {"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": ["pre-tool-use"]},
+    "explicit-except": {"schema_version": 4, "delivery": "plugin", "jobs": ["pre-tool-use"], "except": ["pre-tool-use"]},
+    "unselected-except": {"schema_version": 4, "delivery": "plugin", "jobs": ["stop-audit"], "except": ["pre-tool-use"]},
+    "unselected": {"schema_version": 4, "delivery": "plugin", "jobs": [], "except": []},
+    "invalid": {"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": ["pre-tool-use", "pre-tool-use"]}
+  },
+  "group": {
+    "matcher": "^(Bash|apply_patch|Edit|Write)$",
+    "hooks": [{"type": "command", "timeout": 30}]
+  },
+  "commands": {
+    "claude": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-tool-use.sh\"",
+    "codex": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" bash \"$project_root/.claude/hooks/pre-tool-use.sh\""
+  },
+  "stop": [{"hooks": [{"type": "command", "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/mir-stop.sh\""}]}]
+}

@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod apply;
 mod convert;
@@ -22,6 +22,7 @@ const WRAPPER: &str = "scripts/mir.sh";
 const STARTER: &str = "HARNESS.md";
 const LOCAL_SETTINGS: &str = ".claude/settings.local.json";
 const DELIVERY_SETTINGS: &[&str] = &[GENERATED[0], GENERATED[1], LOCAL_SETTINGS];
+const GUARD_SCRIPT: &str = ".claude/hooks/pre-tool-use.sh";
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct InitPlan {
@@ -360,19 +361,37 @@ pub fn plan_for_host(
     let record = read_file(target, Path::new(KIT));
     let kit_marker_present = plan.channels.iter().any(|channel| channel.marker == KIT);
     let opt_in = matches!(record, Ok(None)) || (record.is_err() && !kit_marker_present);
+    let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
+    let central = bytes == Some(CENTRAL);
+    let parsed = bytes.and_then(PluginDeclaration::parse);
+    let selected = parsed
+        .as_ref()
+        .is_some_and(PluginDeclaration::serves_pre_tool_use);
+    // A new declaration selects the same guard even when CLI options except other jobs.
+    let selects_after_conversion = selected
+        || (matches!(declaration, Ok(None))
+            && PluginDeclaration::parse(CENTRAL)
+                .is_some_and(|declaration| declaration.serves_pre_tool_use()));
+    // This name is outside the nine-job projection. When it appears there and is
+    // unserved, the declaration must explicitly except it.
+    let excepted = !selected
+        && parsed
+            .as_ref()
+            .is_some_and(|declaration| declaration.unknown.iter().any(|job| job == "pre-tool-use"));
     if has_project {
-        let bytes = declaration.as_ref().ok().and_then(|bytes| bytes.as_deref());
-        let central = bytes == Some(CENTRAL);
-        plan.declared = bytes
-            .filter(|&bytes| bytes != CENTRAL)
-            .and_then(PluginDeclaration::parse);
+        plan.declared = parsed.filter(|_| !central);
         plan.managed = managed_copies(target, plan.declared.is_some(), opt_in);
         if central || plan.declared.is_some() {
             plan.attention =
                 duplicate_delivery(target, DELIVERY_SETTINGS, plan.declared.as_ref(), &[]);
         }
     }
-    plan.conversion = Some(convert::convert(
+    let guards = if selects_after_conversion || excepted {
+        local_guard_registrations(target)
+    } else {
+        Vec::new()
+    };
+    let mut conversion = convert::convert(
         target,
         record,
         kit_marker_present,
@@ -380,9 +399,92 @@ pub fn plan_for_host(
         except,
         console_available,
         &mut plan,
-    ));
+    );
+    if selects_after_conversion && !guards.is_empty() {
+        conversion.state = "refused";
+        conversion.operations.clear();
+        conversion
+            .refusals
+            .extend(
+                guards
+                    .iter()
+                    .copied()
+                    .chain([DECLARATION])
+                    .map(|path| Refusal {
+                        code: "double-pre-tool-guard",
+                        path: Some(path.into()),
+                        detail: None,
+                    }),
+            );
+    } else if excepted && !guards.is_empty() {
+        retain_guard_registrations(&mut conversion, &guards, guard_target(target).as_deref());
+    }
+    plan.conversion = Some(conversion);
     plan.managed.sort_by_key(|copy| copy.path);
     plan
+}
+
+fn local_guard_registrations(root: &Path) -> Vec<&'static str> {
+    if !guard_script_present(root) {
+        return Vec::new();
+    }
+    let git_root = root
+        .join(".git")
+        .symlink_metadata()
+        .is_ok_and(|entry| entry.is_dir() || entry.is_file());
+    DELIVERY_SETTINGS
+        .iter()
+        .filter_map(|&path| {
+            let bytes = read_file(root, Path::new(path)).ok()??;
+            registrations::published_guard_registered(&bytes, path == GENERATED[1], git_root)?
+                .then_some(path)
+        })
+        .collect()
+}
+
+fn guard_script_present(root: &Path) -> bool {
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    root.join(GUARD_SCRIPT).canonicalize().is_ok_and(|script| {
+        script.starts_with(&root) && script.metadata().is_ok_and(|entry| entry.is_file())
+    })
+}
+
+/// The guard script's resolved path relative to the project, when it resolves inside it.
+fn guard_target(root: &Path) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    let script = root.join(GUARD_SCRIPT).canonicalize().ok()?;
+    script.strip_prefix(&root).ok().map(Path::to_path_buf)
+}
+
+fn retain_guard_registrations(conversion: &mut Conversion, guards: &[&str], target: Option<&Path>) {
+    // A whole-file Kit deletion also subsumes edits to its dependencies, and no
+    // operation may change the file a retained guard link resolves to.
+    if let Some(operation) = conversion.operations.iter().find(|operation| {
+        (operation.op == "delete" && guards.contains(&operation.path))
+            || target.is_some_and(|target| Path::new(operation.path) == target)
+    }) {
+        conversion.refusals.push(Refusal {
+            code: "reference",
+            path: Some(operation.path.into()),
+            detail: None,
+        });
+        conversion.state = "refused";
+        conversion.operations.clear();
+        return;
+    }
+    // Keep the hook tree intact because retained commands may have indirect dependencies.
+    let hooks = Path::new(".claude/hooks");
+    conversion.operations.retain(|operation| {
+        let path = Path::new(operation.path);
+        !guards.contains(&operation.path)
+            && !(operation.op == "delete" && path.starts_with(hooks))
+            && !(operation.op == "prune" && (path.starts_with(hooks) || hooks.starts_with(path)))
+    });
+    if conversion.state == "convertible" && conversion.operations.is_empty() {
+        conversion.state = "converted";
+    }
 }
 
 fn managed_copies(target: &Path, declared: bool, opt_in: bool) -> Vec<ManagedCopy> {

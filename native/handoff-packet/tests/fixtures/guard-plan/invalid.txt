@@ -1,0 +1,6 @@
+case: existing
+route: restructure
+git: none
+managed: harness/project-hooks.json changed
+conversion: refused
+refusal: declaration-changed harness/project-hooks.json

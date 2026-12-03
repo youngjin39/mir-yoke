@@ -2309,7 +2309,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "7aa0a10e78524f543b128edced89a333b5739b2bfb729d75cbad97d008a9e64a"
+      "sha256": "fd04c9b7027b78cda19a98dd7692d9fd286a2b7ff27d499c47add0239c59da28"
     },
     {
       "classification": "reference",
@@ -3353,7 +3353,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
-      "sha256": "76036c5d12ad6b470ac4a1c3954331997b2d402059d16820e42b22cf89ef345e"
+      "sha256": "717fb93f4a06e50ae9525613693e30af523620340d8ae5fdc6f5348903820fce"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3377,7 +3377,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/registrations.rs",
-      "sha256": "391c6f8508a28c664c7ae4617a319bbf65b29177ae9869aa6d6ba2073bda11d8"
+      "sha256": "00c62567abf00c350248b2c8d548b0f3f7564237daa7322bd8c799b9b907eae1"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7120,6 +7120,54 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/README.md",
+      "sha256": "2ef9a1ca7b58fb8230e001309af2fd5a7ef47870597dff080acfde6d2960d1d1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/absent.json",
+      "sha256": "26a3de6e217c770b9f052d1a2f883388c6a22dfe7bdeb4ac96e09ad9e0a1ef3a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/absent.txt",
+      "sha256": "00cb10d31a7ee02482c2f414f7dc8d8766e57b971e0d886a325165e0962611f6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/entries.json",
+      "sha256": "1337df8facdaa42740e774aeb441f5fae2d39a125e2d51400cea9d85c6a4c0d7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/invalid.json",
+      "sha256": "eba75fc4544781de5d8574e21dd84f0934c734d8cc57ad1d841088270b8a2e43"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/invalid.txt",
+      "sha256": "b148f5bf407815ae885770269671df462fa2f9fab7105675c9e44ca8c5ef9c35"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/unselected.json",
+      "sha256": "d0b5794dee148c3795de0a74d757258fc7c26b24345d7d40230331643062688e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/guard-plan/unselected.txt",
+      "sha256": "80b59aaf025430c1fef629f4fc81bde0a45e38dcc44840c4e8a911285b6f5863"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/guard-state/README.md",
       "sha256": "ce80a65424eae7b9d6339f231e8faa62c213d86a598966a67e0668780b90135c"
     },
@@ -8262,6 +8310,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_launcher.rs",
       "sha256": "e94a897f4dac52f9e97e7b5439ee7def85ee388571f9eaf9f4c9086d815160ed"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/guard_plan.rs",
+      "sha256": "b94cb37b9fb4db09f9fdd4d7ec8ec4d57d535dbf696d18e75df80518e3a00491"
     },
     {
       "classification": "template-maintainer-tool",

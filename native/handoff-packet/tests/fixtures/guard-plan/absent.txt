@@ -1,0 +1,7 @@
+case: empty
+route: new-project
+git: none
+conversion: convertible
+operation: mkdir harness
+operation: write harness/project-hooks.json
+operation: write .gitignore

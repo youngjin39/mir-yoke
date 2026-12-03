@@ -1,0 +1,1 @@
+{"schema":"mir.init-plan@1","case":"existing","reason":null,"git":"none","route":"restructure","channels":[],"managed":[{"path":"harness/project-hooks.json","state":"changed"}],"attention":[],"conversion":{"state":"refused","operations":[],"refusals":[{"code":"declaration-changed","path":"harness/project-hooks.json"}],"notes":[]}}

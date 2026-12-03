@@ -1,0 +1,15 @@
+case: existing
+route: restructure
+git: none
+managed: harness/project-hooks.json declared
+declared: pre-compact not-served
+declared: post-compact not-served
+declared: compact-resume not-served
+declared: stop-audit not-served
+declared: stop-failure-audit not-served
+declared: prompt-submit not-served
+declared: session-end not-served
+declared: post-edit-check not-served
+declared: post-edit-memory-sync not-served
+conversion: convertible
+operation: write .gitignore

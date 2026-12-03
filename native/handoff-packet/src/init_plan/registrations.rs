@@ -170,6 +170,91 @@ pub(super) const JOBS: [Job; crate::plugin_declaration::PLUGIN_JOBS.len()] = [
     ),
 ];
 
+const CLAUDE_GUARD_COMMANDS: &[&str] = &[
+    // 71149b38
+    r#"bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-tool-use.sh""#,
+    // a3634c32
+    "bash .claude/hooks/pre-tool-use.sh",
+    // 72882eb6
+    ".claude/hooks/pre-tool-use.sh",
+];
+const CODEX_GIT_ROOT_PREFIX: &str = r#"project_root="$(git rev-parse --show-toplevel)""#;
+const CODEX_GUARD_COMMANDS: &[&str] = &[
+    // 71149b38
+    concat!(
+        r#"project_root="$(git rev-parse --show-toplevel)" && "#,
+        r#"CLAUDE_PROJECT_DIR="$project_root" bash "$project_root/.claude/hooks/pre-tool-use.sh""#,
+    ),
+    // a3634c32 and 72882eb6
+    ".claude/hooks/pre-tool-use.sh",
+];
+
+pub(super) fn published_guard_registered(
+    bytes: &[u8],
+    codex: bool,
+    git_root: bool,
+) -> Option<bool> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let _: Value = serde_json::from_str(text).ok()?;
+    let reader = Reader(text);
+    let root = reader
+        .entries(reader.skip_whitespace(0)..text.len(), b'{')
+        .ok()?;
+    let events = reader.entries(unique_value(&root, "hooks")?, b'{').ok()?;
+    let commands = if codex {
+        CODEX_GUARD_COMMANDS
+    } else {
+        CLAUDE_GUARD_COMMANDS
+    };
+    Some(["PreToolUse", "PermissionRequest"].iter().any(|event| {
+        unique_value(&events, event)
+            .and_then(|span| reader.entries(span, b'[').ok())
+            .is_some_and(|groups| {
+                groups.iter().any(|group| {
+                    published_guard_group(&reader, group, commands, git_root) == Some(true)
+                })
+            })
+    }))
+}
+
+fn unique_value(entries: &[Entry], key: &str) -> Option<Range<usize>> {
+    let mut matching = entries
+        .iter()
+        .filter(|entry| entry.key.as_deref() == Some(key));
+    let value = &matching.next()?.value;
+    matching.next().is_none().then(|| value.clone())
+}
+
+fn published_guard_group(
+    reader: &Reader<'_>,
+    group: &Entry,
+    commands: &[&str],
+    git_root: bool,
+) -> Option<bool> {
+    let fields = reader.entries(group.value.clone(), b'{').ok()?;
+    let matcher = reader.string(&unique_value(&fields, "matcher")?)?;
+    if matcher != "^(Bash|apply_patch|Edit|Write)$" {
+        return Some(false);
+    }
+    let actions = reader.entries(unique_value(&fields, "hooks")?, b'[').ok()?;
+    Some(actions.iter().any(|action| {
+        let Ok(fields) = reader.entries(action.value.clone(), b'{') else {
+            return false;
+        };
+        let Some(command) = reader.field(&fields, "command") else {
+            return false;
+        };
+        first_duplicate(&fields).is_none()
+            && reader.field(&fields, "type").as_deref() == Some("command")
+            && commands.contains(&command.as_str())
+            && (git_root || !command.starts_with(CODEX_GIT_ROOT_PREFIX))
+            && fields
+                .iter()
+                .filter(|entry| entry.key.as_deref().is_some_and(command_field))
+                .all(|entry| reader.string(&entry.value).as_deref() == Some(command.as_str()))
+    }))
+}
+
 pub(super) fn remove<'a>(bytes: &'a [u8], job: &str) -> Edit<'a> {
     remove_many(bytes, &[job])
 }

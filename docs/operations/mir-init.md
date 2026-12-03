@@ -124,6 +124,7 @@ runs a project's generator.
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
 | `reference` | A retained regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. Opt-in also checks regular files directly in `.claude/hooks/` and `.claude/hooks/_lib/`, and `.claude/settings.local.json`, for the names of scripts being removed. The first matching line is reported. The Kit renderer itself is excluded. |
+| `double-pre-tool-guard` | The declaration, or the central declaration a project without one would receive, selects the `pre-tool-use` job while a published local guard registration of `.claude/hooks/pre-tool-use.sh` is present. The plan names each registration path and the declaration path and has no operation. A declaration that excepts `pre-tool-use` keeps the local guard: the conversion then deletes and prunes nothing under `.claude/hooks/`, and refuses with `reference` when an operation would change the file the guard resolves to. |
 
 Opt-in reports the following path notes when applicable.
 
