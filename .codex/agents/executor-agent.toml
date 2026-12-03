@@ -57,9 +57,8 @@ scripts/mir.sh executor execute --background --dispatch \
 
 ### Read-only / non-mutating work → plugin/native routing (nothing to merge)
 
-Claude-main investigation/review starts Codex directly from the shell tool with
-`node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`
-and `--model` / `--effort` from the central routing policy. Codex-main breadth uses only
+Claude-main investigation/review uses the user-scope `codex:codex-rescue` / `/codex:rescue`
+plugin with `--model` / `--effort` from the central routing policy. Codex-main breadth uses only
 the native collaboration operations exposed by the current host and follows the active policy for
 model, reasoning effort, context inheritance, concurrency, reuse, and lifecycle handling. It does
 not assume a tool-loading step or fixed call sequence.

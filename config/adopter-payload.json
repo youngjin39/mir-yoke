@@ -65,7 +65,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/codex-final-reviewer.md",
-      "sha256": "191993880680b55c95344bd1bd94f46af97054cb6438d1828820bcfb0f348713"
+      "sha256": "f6c02f5513d00d239ccbe8e41a3d819739bb97ff0f48860692dbb0bf1106344d"
     },
     {
       "classification": "reference",
@@ -83,7 +83,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/executor-agent.md",
-      "sha256": "6475435d6e2cd3d29555ae6c94d7bfcca5faed6f6ef16beeb461f1489a9ac2bb"
+      "sha256": "3fd6462d94d39bf9a99757e63f3c09b5788818afe3493c19b272cbbc0aaaa8c6"
     },
     {
       "classification": "reference",
@@ -95,7 +95,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/main-orchestrator.md",
-      "sha256": "eeff677086b4d9cdf7dc5a6cfdb2841ff30a2d841621740fdf73f92d35f328b0"
+      "sha256": "0c62b867733667756e22fa307c81152ec406933e1d15a1d2f5af711a89a78b08"
     },
     {
       "classification": "reference",
@@ -107,7 +107,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/pipeline-validator.md",
-      "sha256": "f690b5ebb80b9e876ff52d06c4966ea925493facf10bee1e434713fcaf0cf467"
+      "sha256": "3f77862d1c09954a9b13a7e3228477d7c13e442d16bb5474cca094664845bde7"
     },
     {
       "classification": "reference",
@@ -317,7 +317,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/codex-final-reviewer.toml",
-      "sha256": "ed9f7d71300c777eb0c463f6f2f7dc53ad21fc7d7d6948907ad4896f5d4b703f"
+      "sha256": "123f6d3b913f66bbcfe6c70e6ba24629067e54f15b388d3f40d826c068f7cfdd"
     },
     {
       "classification": "reference",
@@ -335,7 +335,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/executor-agent.toml",
-      "sha256": "5898f5f964210202b2c0be01e162f20b4583e5a20e4ad8cb3d3e916882fa1bfa"
+      "sha256": "15a886da88072368b6b1ac78ff3ce5b7fa8c2c36957151fdb64e04340714992c"
     },
     {
       "classification": "reference",
@@ -347,7 +347,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/main-orchestrator.toml",
-      "sha256": "78cefedf97b02eed6b464c16db157e678965d4e8bbf139c451527685facd7747"
+      "sha256": "dcdfe6de3230310936f519f900167e877eff0749ed91d257507536d1b0f59cd0"
     },
     {
       "classification": "reference",
@@ -359,7 +359,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/pipeline-validator.toml",
-      "sha256": "59a02cfe623925eb1db2f973c9cf5c0ed8932ae2292c053932d62f3bec37b8c0"
+      "sha256": "efb1939ded3a2b023f9e6123b17f53fa09d4d2342f5f31680b0733004b1713a6"
     },
     {
       "classification": "reference",
