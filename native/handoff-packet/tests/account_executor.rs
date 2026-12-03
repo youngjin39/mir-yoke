@@ -1590,6 +1590,18 @@ int stat64(const char *path, struct stat64 *buf) {
 "#,
     );
 
+    // The probe has to reach the child processes of the entry. Where the loader also keeps the injection for
+    // the system git and that git cannot start with it, the run would fail for a reason outside this test.
+    let git_starts = fixture
+        .command("/usr/bin/git")
+        .arg("--version")
+        .env(query_probe_variable(), &library)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !git_starts {
+        eprintln!("skipped: the system git does not start with the probe injected on this host");
+        return;
+    }
     let actual = fixture
         .provider(fixture.invocation(&fixture.project, EXECUTE))
         .env("FIXTURE_HOOK", &hook)
