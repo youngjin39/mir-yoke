@@ -24,6 +24,462 @@ const SUPPLY_IMAGE_BYTES: u64 = 268_435_456;
 pub const BACKGROUND_CHILD: &str = "--account-background-child";
 const SCOPE_REFUSAL: &str = "mir executor: account project scope refused\n";
 
+const SUPPLY_REFUSAL: &str =
+    "mir: account executor unavailable; sync Mir capabilities for this account\n";
+
+/// Staged account dispatch failures. The account entry does not call these gates yet.
+#[derive(Debug)]
+pub enum DispatchGateError {
+    Supply,
+    Scope,
+    Compatibility,
+    Brief(crate::executor_target_policy::PolicyFailure),
+    Policy(String),
+    Provider(crate::executor_dispatch_provider::Error),
+}
+
+impl DispatchGateError {
+    /// Fixed account entry output for refusals. Native diagnostics retain their payload.
+    pub fn refusal_output(&self) -> Option<(String, String, i32)> {
+        match self {
+            Self::Supply => Some((String::new(), SUPPLY_REFUSAL.into(), 127)),
+            Self::Scope => Some(scope_output()),
+            Self::Compatibility => {
+                Some((String::new(), compatibility_text("execute --dispatch"), 2))
+            }
+            Self::Brief(_) | Self::Policy(_) | Self::Provider(_) => None,
+        }
+    }
+}
+
+/// Receipt pin retained between preflight and each provider spawn.
+#[derive(Debug)]
+pub struct VerifiedCodex {
+    home: PathBuf,
+    path: PathBuf,
+    size: u64,
+    digest: String,
+    uid: u32,
+}
+
+#[cfg(test)]
+type ProviderHook = fn(&Path, &str);
+
+#[cfg(test)]
+thread_local! {
+    static PROVIDER_HOOK: std::cell::Cell<Option<ProviderHook>> = const { std::cell::Cell::new(None) };
+}
+
+impl VerifiedCodex {
+    /// Verify supply and provisioned provider state before any job effect.
+    pub fn verify(home: &Path) -> Result<Self, DispatchGateError> {
+        let bin = home
+            .join(CONSOLE)
+            .parent()
+            .ok_or(DispatchGateError::Supply)?
+            .to_owned();
+        if !home.is_absolute() || !account_console::real_directory(&bin) || !unlocked(home) {
+            return Err(DispatchGateError::Supply);
+        }
+        let receipt = (|| {
+            let bytes = read_bounded(
+                open_regular(&home.join("active.json"))?,
+                "active.json",
+                SUPPLY_RECEIPT_BYTES,
+            )
+            .ok()?;
+            account_receipt(home, &bytes)
+        })()
+        .ok_or(DispatchGateError::Supply)?;
+        let target = target_triple().ok_or(DispatchGateError::Supply)?;
+        let (size, digest) =
+            artifact_pin(&receipt, "codex", &target).ok_or(DispatchGateError::Supply)?;
+        let uid = account_uid(home).ok_or(DispatchGateError::Supply)?;
+        let provider = Self {
+            home: home.to_owned(),
+            path: bin.join("codex"),
+            size,
+            digest: digest.into(),
+            uid,
+        };
+        provider.check_home()?;
+        provider.recheck()?;
+        Ok(provider)
+    }
+
+    pub(crate) fn recheck(&self) -> Result<(), DispatchGateError> {
+        if !unlocked(&self.home)
+            || !self
+                .path
+                .parent()
+                .is_some_and(account_console::real_directory)
+        {
+            return Err(DispatchGateError::Supply);
+        }
+        #[cfg(test)]
+        if let Some(hook) = PROVIDER_HOOK.with(std::cell::Cell::get) {
+            hook(&self.path, "open");
+        }
+        // Every component from / is opened without following a link; the leaf opens from that held parent.
+        let held = crate::adoption_fs::parent(&self.home, &self.path)
+            .map_err(|_| DispatchGateError::Supply)?;
+        let file = held.open_file().map_err(|_| DispatchGateError::Supply)?;
+        let metadata = file.metadata().map_err(|_| DispatchGateError::Supply)?;
+        let size = metadata.len();
+        if !metadata.is_file()
+            || size > SUPPLY_IMAGE_BYTES
+            || size != self.size
+            || metadata.nlink() != 1
+            || metadata.mode() & 0o111 == 0
+            || !executor_process_unix::path_access(&self.path, libc::X_OK)
+        {
+            return Err(DispatchGateError::Supply);
+        }
+        let mut bytes = Vec::new();
+        file.take(size + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| DispatchGateError::Supply)?;
+        if bytes.len() as u64 != size
+            || !native_executable(&bytes)
+            || crate::digest::sha256(&bytes) != self.digest
+        {
+            return Err(DispatchGateError::Supply);
+        }
+        #[cfg(test)]
+        if let Some(hook) = PROVIDER_HOOK.with(std::cell::Cell::get) {
+            hook(&self.path, "final");
+        }
+        // Pathname exec can race after this stat until kernel path resolution.
+        // Same-length in-place writes can also change the image before that point.
+        if held.verify_parent(&self.home, &self.path).is_err()
+            || !fs::symlink_metadata(&self.path).is_ok_and(|current| {
+                current.is_file()
+                    && current.nlink() == 1
+                    && current.dev() == metadata.dev()
+                    && current.ino() == metadata.ino()
+                    && current.len() == size
+                    && current.mode() == metadata.mode()
+            })
+        {
+            return Err(DispatchGateError::Supply);
+        }
+        Ok(())
+    }
+
+    fn check_home(&self) -> Result<PathBuf, DispatchGateError> {
+        let home = self.home.join("provider-home");
+        for directory in [&home, &home.join(".codex")] {
+            if !fs::symlink_metadata(directory).is_ok_and(|metadata| {
+                metadata.is_dir() && metadata.uid() == self.uid && metadata.mode() & 0o022 == 0
+            }) {
+                return Err(DispatchGateError::Supply);
+            }
+        }
+        Ok(home)
+    }
+
+    pub(crate) fn command(
+        &self,
+        job_tree: &Path,
+        events: &Path,
+        session: &str,
+    ) -> Result<Command, DispatchGateError> {
+        let home = self.check_home()?;
+        let tmp = job_tree.join(".mir-dispatch/tmp");
+        if dispatch_file(job_tree, events)? != events
+            || fs::symlink_metadata(events).is_ok_and(|entry| entry.nlink() != 1)
+            || !account_console::real_directory(&tmp)
+            || !mutation_parent_allowed(&tmp, job_tree)
+        {
+            return Err(DispatchGateError::Scope);
+        }
+        let mut command = Command::new(&self.path);
+        command
+            .arg("app-server")
+            .current_dir(job_tree)
+            .env_clear()
+            .env("PATH", SYSTEM_PATH)
+            .env("LC_ALL", "C")
+            .env("CODEX_HOME", home.join(".codex"))
+            .env("HOME", home)
+            .env("TMPDIR", tmp)
+            .env("MIR_CODEX_SESSION_ID", session)
+            .env("CODEX_EVENTS_FILE", events);
+        Ok(command)
+    }
+}
+
+fn native_executable(bytes: &[u8]) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        match bytes.get(..4) {
+            Some([0xca, 0xfe, 0xba, 0xbe]) => fat_macho(bytes, false, 20),
+            Some([0xbe, 0xba, 0xfe, 0xca]) => fat_macho(bytes, true, 20),
+            Some([0xca, 0xfe, 0xba, 0xbf]) => fat_macho(bytes, false, 32),
+            Some([0xbf, 0xba, 0xfe, 0xca]) => fat_macho(bytes, true, 32),
+            _ => thin_macho(bytes),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        elf_executable(bytes)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = bytes;
+        false
+    }
+}
+
+/// An executable or shared ELF image with a nonempty program-header table inside the file.
+#[cfg(any(target_os = "linux", test))]
+fn elf_executable(bytes: &[u8]) -> bool {
+    let (wide, header) = match bytes.get(..7) {
+        Some([0x7f, b'E', b'L', b'F', 1, 1 | 2, 1]) => (false, 52),
+        Some([0x7f, b'E', b'L', b'F', 2, 1 | 2, 1]) => (true, 64),
+        _ => return false,
+    };
+    if bytes.len() < header {
+        return false;
+    }
+    let little = bytes[5] == 1;
+    let number = |range: std::ops::Range<usize>| {
+        let mut field = [0; 8];
+        let part = &bytes[range];
+        if little {
+            field[..part.len()].copy_from_slice(part);
+            u64::from_le_bytes(field)
+        } else {
+            field[8 - part.len()..].copy_from_slice(part);
+            u64::from_be_bytes(field)
+        }
+    };
+    let (offset, entry, count) = if wide {
+        (number(32..40), number(54..56), number(56..58))
+    } else {
+        (number(28..32), number(42..44), number(44..46))
+    };
+    matches!(number(16..18), 2 | 3)
+        && entry > 0
+        && count > 0
+        && entry
+            .checked_mul(count)
+            .and_then(|table| table.checked_add(offset))
+            .is_some_and(|end| end <= bytes.len() as u64)
+}
+
+#[cfg(target_os = "macos")]
+fn thin_macho(bytes: &[u8]) -> bool {
+    let (little, minimum) = match bytes.get(..4) {
+        Some([0xfe, 0xed, 0xfa, 0xce]) => (false, 28),
+        Some([0xce, 0xfa, 0xed, 0xfe]) => (true, 28),
+        Some([0xfe, 0xed, 0xfa, 0xcf]) => (false, 32),
+        Some([0xcf, 0xfa, 0xed, 0xfe]) => (true, 32),
+        _ => return false,
+    };
+    // An executable needs load commands, and they must lie inside the image.
+    bytes.len() >= minimum
+        && macho_number(&bytes[12..16], little) == 2
+        && macho_number(&bytes[16..20], little) > 0
+        && (minimum as u64)
+            .checked_add(macho_number(&bytes[20..24], little))
+            .is_some_and(|end| end > minimum as u64 && end <= bytes.len() as u64)
+}
+
+#[cfg(target_os = "macos")]
+fn macho_number(bytes: &[u8], little: bool) -> u64 {
+    let mut field = [0; 8];
+    if little {
+        field[..bytes.len()].copy_from_slice(bytes);
+        u64::from_le_bytes(field)
+    } else {
+        field[8 - bytes.len()..].copy_from_slice(bytes);
+        u64::from_be_bytes(field)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn fat_macho(bytes: &[u8], little: bool, entry_size: usize) -> bool {
+    let Some(count) = bytes.get(4..8) else {
+        return false;
+    };
+    let count = macho_number(count, little) as usize;
+    if count == 0 || count > (bytes.len() - 8) / entry_size {
+        return false;
+    }
+    let table_end = 8 + count * entry_size;
+    let width = if entry_size == 20 { 4 } else { 8 };
+    bytes[8..table_end].chunks_exact(entry_size).all(|entry| {
+        let offset = macho_number(&entry[8..8 + width], little) as usize;
+        let size = macho_number(&entry[8 + width..8 + 2 * width], little) as usize;
+        offset >= table_end
+            && offset
+                .checked_add(size)
+                .and_then(|end| bytes.get(offset..end))
+                .is_some_and(thin_macho)
+    })
+}
+
+/// Open a selected checkout input through held directory descriptors.
+pub(crate) fn read_dispatch_input(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+    limit_message: &str,
+) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
+    bounded_dispatch_input(root, path, limit, limit_message, || {})
+}
+
+fn bounded_dispatch_input(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+    limit_message: &str,
+    before_open: impl FnOnce(),
+) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
+    use crate::{adoption_fs::parent, executor_brief_profile::io_failure};
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| DispatchGateError::Scope)?;
+    let mut parts = relative.components().peekable();
+    let mut checked = root.to_owned();
+    let root_marker = root.join(".git");
+    let anchor = parent(root, &root_marker).map_err(|_| DispatchGateError::Scope)?;
+    let mut markers = Vec::new();
+    while let Some(component) = parts.next() {
+        match component {
+            Component::Normal(name) => {
+                checked.push(name);
+                if parts.peek().is_some() {
+                    let marker = checked.join(".git");
+                    match parent(root, &marker) {
+                        Ok(held)
+                            if held
+                                .identity()
+                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+                        {
+                            markers.push((marker, held));
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                        _ => return Err(DispatchGateError::Scope),
+                    }
+                }
+            }
+            Component::CurDir => (),
+            Component::ParentDir if checked != root => {
+                checked.pop();
+            }
+            _ => return Err(DispatchGateError::Scope),
+        }
+    }
+    let held = parent(root, &checked).map_err(|_| DispatchGateError::Scope)?;
+    before_open();
+    let io_error = |error| DispatchGateError::Brief(io_failure(error, &checked));
+    let opened = held.open_file();
+    anchor
+        .verify_parent(root, &root_marker)
+        .map_err(|_| DispatchGateError::Scope)?;
+    held.verify_parent(root, &checked)
+        .map_err(|_| DispatchGateError::Scope)?;
+    for (marker, directory) in markers {
+        directory
+            .verify_parent(root, &marker)
+            .map_err(|_| DispatchGateError::Scope)?;
+        if !directory
+            .identity()
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            return Err(DispatchGateError::Scope);
+        }
+    }
+    let file = match opened {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+            return Err(DispatchGateError::Scope);
+        }
+        Err(error) => return Err(io_error(error)),
+    };
+    if !file.metadata().map_err(io_error)?.is_file() {
+        return Err(DispatchGateError::Scope);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 > limit {
+        return Err(DispatchGateError::Brief(
+            crate::executor_target_policy::PolicyFailure {
+                kind: "ValueError".into(),
+                message: limit_message.into(),
+                stderr: None,
+            },
+        ));
+    }
+    Ok(Some((checked, bytes)))
+}
+
+fn account_uid(home: &Path) -> Option<u32> {
+    // The fixed system command reports the real UID independently of caller variables.
+    let output = Command::new("/usr/bin/id")
+        .arg("-ru")
+        .env_clear()
+        .env("PATH", SYSTEM_PATH)
+        .env("LC_ALL", "C")
+        .env("MIR_CAPABILITY_HOME", home)
+        .env("HOME", home.join("provider-home"))
+        .env("TMPDIR", home)
+        .output()
+        .ok()?;
+    output.status.success().then_some(())?;
+    std::str::from_utf8(&output.stdout)
+        .ok()?
+        .trim_end()
+        .parse()
+        .ok()
+}
+
+/// Check every traversed directory below the root, including before any '..'.
+/// The caller handles the leaf and whether it may be absent.
+pub(crate) fn dispatch_file(root: &Path, path: &Path) -> Result<PathBuf, DispatchGateError> {
+    if !root.is_absolute() || !account_console::real_directory(root) {
+        return Err(DispatchGateError::Scope);
+    }
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| DispatchGateError::Scope)?;
+    let mut components = relative.components().peekable();
+    let mut checked = root.to_owned();
+    while let Some(component) = components.next() {
+        match component {
+            Component::Normal(name) => {
+                checked.push(name);
+                if components.peek().is_some() {
+                    match fs::symlink_metadata(&checked) {
+                        Ok(metadata) if metadata.is_dir() && git_marker_missing(&checked) => (),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                        _ => return Err(DispatchGateError::Scope),
+                    }
+                } else {
+                    match fs::symlink_metadata(&checked) {
+                        Ok(metadata) if metadata.is_file() => return Ok(checked),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            return Ok(checked);
+                        }
+                        _ => return Err(DispatchGateError::Scope),
+                    }
+                }
+            }
+            Component::CurDir => (),
+            Component::ParentDir if checked != root => {
+                checked.pop();
+            }
+            _ => return Err(DispatchGateError::Scope),
+        }
+    }
+    Err(DispatchGateError::Scope)
+}
+
 fn supply_refused() -> ! {
     eprintln!("mir: account executor unavailable; sync Mir capabilities for this account");
     process::exit(127)
@@ -122,6 +578,19 @@ fn unlocked(home: &Path) -> bool {
 }
 
 fn artifact_row<'a>(receipt: &'a Value, name: &str, target: &str) -> Option<(u64, &'a str)> {
+    artifact_pin_with_diagnostics(receipt, name, target, true)
+}
+
+fn artifact_pin<'a>(receipt: &'a Value, name: &str, target: &str) -> Option<(u64, &'a str)> {
+    artifact_pin_with_diagnostics(receipt, name, target, false)
+}
+
+fn artifact_pin_with_diagnostics<'a>(
+    receipt: &'a Value,
+    name: &str,
+    target: &str,
+    diagnostics: bool,
+) -> Option<(u64, &'a str)> {
     let artifact = &receipt["native_artifacts"][name];
     if artifact["plugin"].as_str()? != PLUGIN
         || artifact["install_path"].as_str()? != format!("bin/{name}")
@@ -131,7 +600,11 @@ fn artifact_row<'a>(receipt: &'a Value, name: &str, target: &str) -> Option<(u64
     let row = &artifact["targets"][target];
     let size = row["size"].as_u64()?;
     if size > SUPPLY_IMAGE_BYTES {
-        return supply_bound(Err(file_limit(name, SUPPLY_IMAGE_BYTES)));
+        return if diagnostics {
+            supply_bound(Err(file_limit(name, SUPPLY_IMAGE_BYTES)))
+        } else {
+            None
+        };
     }
     let digest = row["sha256"].as_str()?;
     (size > 0 && lowercase_hex(digest, 64)).then_some((size, digest))
@@ -165,13 +638,7 @@ fn verified_query(home: &Path, console: &Path) -> Option<PathBuf> {
         "active.json",
         SUPPLY_RECEIPT_BYTES,
     ))?;
-    let receipt: Value = serde_json::from_slice(&receipt).ok()?;
-    if receipt["schema_version"].as_u64()? != 2
-        || !lowercase_hex(receipt["commit"].as_str()?, 40)
-        || receipt["materialized_root"].as_str()? != home.join("active").to_str()?
-    {
-        return None;
-    }
+    let receipt = account_receipt(home, &receipt)?;
     let target = target_triple()?;
     let console_row = artifact_row(&receipt, "mir", &target)?;
     let query_row = artifact_row(&receipt, "executor-query", &target)?;
@@ -184,6 +651,14 @@ fn verified_query(home: &Path, console: &Path) -> Option<PathBuf> {
         return None;
     }
     Some(query)
+}
+
+fn account_receipt(home: &Path, bytes: &[u8]) -> Option<Value> {
+    let receipt: Value = serde_json::from_slice(bytes).ok()?;
+    (receipt["schema_version"].as_u64()? == 2
+        && lowercase_hex(receipt["commit"].as_str()?, 40)
+        && receipt["materialized_root"].as_str()? == home.join("active").to_str()?)
+    .then_some(receipt)
 }
 
 /// Replace an account-shaped console with its verified sibling. Other paths return.
@@ -579,4 +1054,184 @@ pub(crate) fn sweep_legacy_hooks(config: &[u8], local_hook: bool) -> Result<bool
         ));
     }
     Ok(*enabled)
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[test]
+    fn elf_image_needs_program_headers_in_bounds() {
+        let mut image = vec![0; 64 + 56];
+        image[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);
+        image[16] = 2;
+        image[32] = 64;
+        image[54] = 56;
+        image[56] = 1;
+        assert!(elf_executable(&image));
+        assert!(!elf_executable(&image[..64]));
+        image[56] = 0;
+        assert!(!elf_executable(&image));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macho_image_needs_load_commands_in_bounds() {
+        let mut image = vec![0; 32 + 16];
+        image[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+        image[12] = 2;
+        image[16] = 1;
+        image[20] = 16;
+        assert!(thin_macho(&image));
+        assert!(!thin_macho(&image[..32]));
+        image[16] = 0;
+        assert!(!thin_macho(&image));
+        image[16] = 1;
+        image[20] = 0;
+        assert!(!thin_macho(&image));
+    }
+    use crate::executor_policy::{AgentReadError, AgentReader, Policy, agent_route_with_reader};
+    use std::os::unix::fs::symlink;
+
+    fn scratch() -> tempfile::TempDir {
+        let directory = tempfile::tempdir().unwrap();
+        assert!(
+            directory
+                .path()
+                .canonicalize()
+                .unwrap()
+                .ancestors()
+                .all(git_marker_missing)
+        );
+        directory
+    }
+
+    #[test]
+    fn account_selected_agent_refuses_growth_and_replacement_at_open() {
+        use crate::executor_brief_profile::ACCOUNT_BRIEF_LIMIT;
+
+        for change in ["growth", "leaf link", "parent replacement"] {
+            let scratch = scratch();
+            let root = scratch.path().canonicalize().unwrap();
+            let agents = root.join(".claude/agents");
+            let agent = agents.join("sample-agent.md");
+            fs::create_dir_all(&agents).unwrap();
+            let definition = "---\nexecution_backend: claude\n---\nSample.\n";
+            let other = root.join("other.md");
+            fs::write(&agent, definition).unwrap();
+            fs::write(&other, definition).unwrap();
+            let reader = |path: &Path| {
+                assert_eq!(path, agent);
+                bounded_dispatch_input(&root, path, ACCOUNT_BRIEF_LIMIT, "agent too large", || {
+                    match change {
+                        "growth" => fs::OpenOptions::new()
+                            .write(true)
+                            .open(&agent)
+                            .unwrap()
+                            .set_len(ACCOUNT_BRIEF_LIMIT + 1)
+                            .unwrap(),
+                        "leaf link" => {
+                            fs::remove_file(&agent).unwrap();
+                            symlink(&other, &agent).unwrap();
+                        }
+                        _ => {
+                            fs::rename(&agents, root.join("old-agents")).unwrap();
+                            fs::create_dir(&agents).unwrap();
+                            fs::write(&agent, definition).unwrap();
+                        }
+                    }
+                })
+                .map(|input| input.map(|(_, bytes)| bytes))
+                .map_err(AgentReadError::Account)
+            };
+            let error = agent_route_with_reader(
+                &root,
+                "sample-agent",
+                &Policy::resolve(&json!({})),
+                AgentReader::Account(&reader),
+            )
+            .map_err(AgentReadError::account_error)
+            .unwrap_err();
+            if change == "growth" {
+                assert!(
+                    matches!(error, DispatchGateError::Brief(error) if error.message == "agent too large")
+                );
+            } else {
+                assert!(
+                    matches!(error, DispatchGateError::Scope),
+                    "{change}: {error:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn account_provider_refuses_ancestor_link_at_open() {
+        let scratch = scratch();
+        let home = scratch.path().canonicalize().unwrap();
+        let bin = home.join("bin");
+        fs::create_dir(&bin).unwrap();
+        let path = bin.join("codex");
+        fs::copy("/usr/bin/true", &path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let provider = VerifiedCodex {
+            uid: 0,
+            home,
+            path,
+            size: bytes.len() as u64,
+            digest: crate::digest::sha256(&bytes),
+        };
+        assert!(provider.recheck().is_ok());
+        // The bin component becomes a link to the same directory before the open, then before the final check.
+        fn at_open(path: &Path, stage: &str) {
+            if stage == "open" {
+                link_bin(path);
+            }
+        }
+        fn at_final(path: &Path, stage: &str) {
+            if stage == "final" {
+                link_bin(path);
+            }
+        }
+        fn link_bin(path: &Path) {
+            let bin = path.parent().unwrap();
+            let moved = bin.with_file_name("bin-moved");
+            fs::rename(bin, &moved).unwrap();
+            symlink(&moved, bin).unwrap();
+        }
+        for hook in [at_open as ProviderHook, at_final] {
+            let bin = provider.path.parent().unwrap();
+            if fs::symlink_metadata(bin).unwrap().is_symlink() {
+                fs::remove_file(bin).unwrap();
+                fs::rename(bin.with_file_name("bin-moved"), bin).unwrap();
+            }
+            assert!(provider.recheck().is_ok());
+            PROVIDER_HOOK.with(|cell| cell.set(Some(hook)));
+            let result = provider.recheck();
+            PROVIDER_HOOK.with(|cell| cell.set(None));
+            assert!(matches!(result, Err(DispatchGateError::Supply)));
+        }
+    }
+
+    #[test]
+    fn account_provider_rejects_wrong_home_owner() {
+        let scratch = scratch();
+        let home = scratch.path().canonicalize().unwrap();
+        let provider_home = home.join("provider-home");
+        fs::create_dir_all(provider_home.join(".codex")).unwrap();
+        let mut provider = VerifiedCodex {
+            uid: fs::metadata(&provider_home).unwrap().uid(),
+            home,
+            path: PathBuf::new(),
+            size: 0,
+            digest: String::new(),
+        };
+        assert_eq!(provider.check_home().unwrap(), provider_home);
+        // Model an owner mismatch without requiring chown privileges.
+        provider.uid ^= 1;
+        assert!(matches!(
+            provider.check_home(),
+            Err(DispatchGateError::Supply)
+        ));
+    }
 }

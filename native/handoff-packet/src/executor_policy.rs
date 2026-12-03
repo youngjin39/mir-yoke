@@ -326,7 +326,7 @@ pub(crate) fn load_data(
     Ok(overlay.map(|o| merge(&local, &o)).unwrap_or(local))
 }
 
-fn validate_agent_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_agent_name(name: &str) -> Result<(), String> {
     let valid = regex::Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").map_err(|e| e.to_string())?;
     if !valid.is_match(name) {
         return Err(format!("invalid target_agent: {}", python_repr(name)));
@@ -384,21 +384,94 @@ fn read_only_agent(name: &str, fields: &BTreeMap<String, String>) -> bool {
             tools.contains(&"Write") && tools.contains(&"Edit")
         })
 }
-fn agent_text(path: &Path) -> Result<String, String> {
-    // Python's text reader normalizes newlines before parsing and hashing.
-    fs::read_to_string(path)
-        .map(|s| s.replace("\r\n", "\n").replace('\r', "\n"))
-        .map_err(|e| e.to_string())
+pub(crate) enum AgentReadError {
+    Policy(String),
+    #[cfg(unix)]
+    Account(crate::account_executor::DispatchGateError),
+}
+
+impl From<String> for AgentReadError {
+    fn from(message: String) -> Self {
+        Self::Policy(message)
+    }
+}
+
+impl From<&str> for AgentReadError {
+    fn from(message: &str) -> Self {
+        Self::Policy(message.into())
+    }
+}
+
+impl AgentReadError {
+    pub(crate) fn legacy_message(self) -> String {
+        match self {
+            Self::Policy(message) => message,
+            #[cfg(unix)]
+            Self::Account(_) => unreachable!("the legacy reader returns policy errors"),
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn account_error(self) -> crate::account_executor::DispatchGateError {
+        match self {
+            Self::Policy(message) => crate::account_executor::DispatchGateError::Policy(message),
+            Self::Account(error) => error,
+        }
+    }
+}
+
+pub(crate) type ReadAgent<'a> = dyn Fn(&Path) -> Result<Option<Vec<u8>>, AgentReadError> + 'a;
+
+#[derive(Clone, Copy)]
+pub(crate) enum AgentReader<'a> {
+    Legacy,
+    Account(&'a ReadAgent<'a>),
+}
+
+impl AgentReader<'_> {
+    fn text(self, path: &Path) -> Result<Option<(String, Option<String>)>, AgentReadError> {
+        let (text, raw_hash) = match self {
+            Self::Legacy if path.is_file() => {
+                (fs::read_to_string(path).map_err(|e| e.to_string())?, None)
+            }
+            Self::Legacy => return Ok(None),
+            Self::Account(read) => {
+                let Some(raw) = read(path)? else {
+                    return Ok(None);
+                };
+                let hash = crate::digest::sha256(&raw);
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut raw.as_slice(), &mut text)
+                    .map_err(|e| e.to_string())?;
+                (text, Some(hash))
+            }
+        };
+        // Native text parsing normalizes newlines. The legacy hash does too.
+        Ok(Some((
+            text.replace("\r\n", "\n").replace('\r', "\n"),
+            raw_hash,
+        )))
+    }
 }
 /// Local routes win, while repository read-only constraints still apply.
-pub fn narrow_agent_route(root: &Path, name: &str, mut route: Value) -> Result<Value, String> {
+pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
+    narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
+        .map_err(AgentReadError::legacy_message)
+}
+
+pub(crate) fn narrow_agent_route_with_reader(
+    root: &Path,
+    name: &str,
+    mut route: Value,
+    reader: AgentReader<'_>,
+) -> Result<Value, AgentReadError> {
     validate_agent_name(name)?;
     let definition = root
         .join(".claude")
         .join("agents")
         .join(format!("{name}.md"));
-    let fields = if definition.is_file() {
-        agent_fields(&agent_text(&definition)?)?.0
+    let fields = if let Some((text, _)) = reader.text(&definition)? {
+        agent_fields(&text)?.0
     } else {
         BTreeMap::new()
     };
@@ -413,11 +486,21 @@ pub fn agent_route(
     name: &str,
     policy: &Policy,
 ) -> Result<(Option<Value>, String), String> {
+    agent_route_with_reader(root, name, policy, AgentReader::Legacy)
+        .map_err(AgentReadError::legacy_message)
+}
+
+pub(crate) fn agent_route_with_reader(
+    root: &Path,
+    name: &str,
+    policy: &Policy,
+    reader: AgentReader<'_>,
+) -> Result<(Option<Value>, String), AgentReadError> {
     validate_agent_name(name)?;
     let mut definition = std::path::PathBuf::from(".claude")
         .join("agents")
         .join(format!("{name}.md"));
-    if !root.join(&definition).is_file() {
+    let Some((mut text, mut raw_hash)) = reader.text(&root.join(&definition))? else {
         return Ok((
             None,
             format!(
@@ -425,18 +508,14 @@ pub fn agent_route(
                 python_repr(name)
             ),
         ));
-    }
-    let mut text = agent_text(&root.join(&definition))?;
+    };
     let (fields, mut instructions) = agent_fields(&text)?;
     let backend = fields
         .get("execution_backend")
         .map(String::as_str)
         .unwrap_or("");
     if !matches!(backend, "codex" | "claude") {
-        return Err(format!(
-            "agent {} has no executable backend",
-            python_repr(name)
-        ));
+        return Err(format!("agent {} has no executable backend", python_repr(name)).into());
     }
     let readonly = read_only_agent(name, &fields);
     let mut sandbox = readonly.then_some("read-only".to_owned());
@@ -450,9 +529,10 @@ pub fn agent_route(
         let codex_definition = std::path::PathBuf::from(".codex")
             .join("agents")
             .join(format!("{name}.toml"));
-        if root.join(&codex_definition).is_file() {
+        if let Some((codex_text, codex_hash)) = reader.text(&root.join(&codex_definition))? {
             definition = codex_definition;
-            text = agent_text(&root.join(&definition))?;
+            text = codex_text;
+            raw_hash = codex_hash;
             let parsed: toml::Value = text.parse::<toml::Value>().map_err(|e| e.to_string())?;
             if let Some(value) = parsed
                 .get("developer_instructions")
@@ -499,7 +579,8 @@ pub fn agent_route(
         if !criteria.is_object() {
             return Err(format!(
                 "model-routing lock `agent_criteria[{name}]` must be a JSON object"
-            ));
+            )
+            .into());
         }
         let category = criteria
             .get("category")
@@ -512,7 +593,7 @@ pub fn agent_route(
     Ok((
         Some(
             json!({"target_agent":name,"execution_backend":backend,"model":model,
-        "reasoning_effort":effort,"definition_path":definition.to_str().ok_or("agent path is not UTF-8")?.replace('\\', "/"),"definition_sha256":crate::digest::sha256(text.as_bytes()),
+        "reasoning_effort":effort,"definition_path":definition.to_str().ok_or("agent path is not UTF-8")?.replace('\\', "/"),"definition_sha256":raw_hash.unwrap_or_else(|| crate::digest::sha256(text.as_bytes())),
         "base_instructions":instructions,"sandbox":sandbox}),
         ),
         String::new(),

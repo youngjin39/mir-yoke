@@ -45,6 +45,10 @@ impl Fixture {
     fn new() -> Self {
         let tree = tempfile::tempdir().unwrap();
         let root = tree.path().canonicalize().unwrap();
+        assert!(root.ancestors().all(|parent| matches!(
+            fs::symlink_metadata(parent.join(".git")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        )));
         let home = root.join("capabilities");
         let project = root.join("project");
         let bin = home.join(BIN);
@@ -2819,4 +2823,874 @@ fn account_sweep_reaps_timed_out_git() {
         .unwrap();
     assert!(!check.status.success(), "Git child is still present: {pid}");
     sweep_bound(output, "git", "10 seconds");
+}
+
+mod dispatch_gate {
+    use super::*;
+    use handoff_packet::{
+        account_executor::{DispatchGateError, VerifiedCodex},
+        executor_brief_profile::prepare_account_brief,
+        executor_dispatch_provider::{
+            AccountCodexRun, CodexRequest, account_agent_route, account_codex_attempt,
+        },
+        executor_local::LocalConfig,
+        executor_policy::Policy,
+    };
+    use std::{collections::BTreeMap, time::Duration};
+
+    const COMPATIBILITY: &str = "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n";
+    const LIMIT: usize = 1_048_576;
+    const SAMPLE: &str = r#"{"version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent","user_intent":"Sample request","expanded_goal":"  Sample goal.  ","owned_scope":["src"],"verification_ids":["git-diff-check"],"stop_conditions":["done"],"resume_state_ref":"tasks/dispatch/sample/first.json","source_refs":{"task_spec":"spec.md","phase":"phase.md"}}"#;
+    const PROVIDER: &str = r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+extern char **environ;
+int main(int argc, char **argv) {
+    if (argc != 2 || strcmp(argv[1], "app-server")) return 99;
+    const char *tmp = getenv("TMPDIR");
+    char *cwd = getcwd(NULL, 0);
+    if (!tmp || !cwd || chdir(tmp)) return 98;
+    FILE *env = fopen("provider-env", "w"), *wire = fopen("provider-wire", "w");
+    if (!env || !wire) return 97;
+    fprintf(env, "%s\n", cwd);
+    free(cwd);
+    for (char **entry = environ; *entry; ++entry) fprintf(env, "%s\n", *entry);
+    fclose(env);
+    char *line = NULL;
+    size_t capacity = 0;
+    while (getline(&line, &capacity, stdin) != -1) {
+        fputs(line, wire);
+        fflush(wire);
+        if (strstr(line, "\"method\":\"initialize\""))
+            puts("{\"id\":1,\"result\":{\"userAgent\":\"sample-provider/1\"}}");
+        if (strstr(line, "\"method\":\"thread/start\""))
+            puts("{\"id\":2,\"result\":{\"thread\":{\"id\":\"sample-thread\"}}}");
+        if (strstr(line, "\"method\":\"turn/start\"")) {
+            puts("{\"id\":3,\"result\":{\"turn\":{\"id\":\"sample-turn\"}}}");
+            puts("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"sample-thread\",\"turn\":{\"id\":\"sample-turn\",\"status\":\"completed\",\"items\":[{\"id\":\"sample-item\",\"type\":\"agentMessage\",\"text\":\"sample output\"}]}}}");
+        }
+        fflush(stdout);
+    }
+    free(line);
+    fclose(wire);
+    return 0;
+}
+"#;
+
+    #[test]
+    fn synthetic_project_pin_is_restored_on_each_call() {
+        let fixture = Fixture::new();
+        let pin = fixture.pin_query();
+        let expected = fs::read(&pin).unwrap();
+        fs::write(&pin, b"changed pin").unwrap();
+        assert!(
+            fs::read(fixture.pin_query()).unwrap() == expected,
+            "a second call must restore the synthetic query bytes"
+        );
+    }
+
+    fn provision(fixture: &Fixture) -> (PathBuf, Value) {
+        let codex = fixture.home.join(BIN).join("codex");
+        let file = fixture.root.join("provider.c");
+        fs::write(&file, PROVIDER).unwrap();
+        let output = fixture
+            .command("/usr/bin/cc")
+            .arg(file)
+            .arg("-o")
+            .arg(&codex)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        fs::create_dir_all(fixture.home.join("provider-home/.codex")).unwrap();
+        fs::create_dir_all(fixture.project.join(".mir-dispatch/tmp")).unwrap();
+        let mut receipt = fixture.receipt();
+        let bytes = fs::read(&codex).unwrap();
+        receipt["native_artifacts"]["codex"] = json!({
+            "plugin":"mir-lifecycle-hooks", "install_path":"bin/codex",
+            "targets":{(target_triple().unwrap()):{"size":bytes.len(),"sha256":sha256_bytes(&bytes)}}
+        });
+        fixture.write_receipt(&receipt);
+        (codex, receipt)
+    }
+
+    fn refused<T>(result: Result<T, DispatchGateError>, code: i32, stderr: &str) {
+        assert_eq!(
+            result.err().expect("expected a refusal").refusal_output(),
+            Some((String::new(), stderr.to_owned(), code))
+        );
+    }
+
+    fn run(
+        root: &Path,
+        provider: &VerifiedCodex,
+        request: &CodexRequest<'_>,
+        backend: &str,
+        approvals: Option<&str>,
+        session: &str,
+    ) -> Result<handoff_packet::executor_dispatch::CodexAttempt, DispatchGateError> {
+        account_codex_attempt(
+            provider,
+            root,
+            request,
+            &AccountCodexRun {
+                backend,
+                approvals,
+                session,
+                events: &request.cwd.join(".mir-dispatch/events.jsonl"),
+                initialize_timeout: Duration::from_secs(5),
+                kill_timeout: Duration::from_secs(1),
+            },
+            &mut |_| {},
+        )
+    }
+
+    #[test]
+    fn account_provider_rejects_unpinned_or_changed_binary() {
+        let fixture = Fixture::new();
+        fixture.decoys();
+        let (codex, receipt) = provision(&fixture);
+        let target = target_triple().unwrap();
+        let verify = || VerifiedCodex::verify(&fixture.home);
+        for (field, invalid) in [("size", json!(1)), ("sha256", json!("0".repeat(64)))] {
+            let mut changed = receipt.clone();
+            changed["native_artifacts"]["codex"]["targets"][&target][field] = invalid;
+            fixture.write_receipt(&changed);
+            refused(verify(), 127, SUPPLY);
+        }
+        let mut missing = receipt.clone();
+        missing["native_artifacts"]
+            .as_object_mut()
+            .unwrap()
+            .remove("codex");
+        fixture.write_receipt(&missing);
+        refused(verify(), 127, SUPPLY);
+        let output = fixture_child(&fixture, "unpinned")
+            .env("CODEX_BIN", fixture.root.join("path/codex"))
+            .output()
+            .unwrap();
+        assert_fixture_child_passed(&output);
+        fixture.untouched();
+        fixture.write_receipt(&receipt);
+        refused(
+            VerifiedCodex::verify(Path::new("relative-capabilities")),
+            127,
+            SUPPLY,
+        );
+
+        let backup = fixture.root.join("codex-copy");
+        fs::rename(&codex, &backup).unwrap();
+        symlink(&backup, &codex).unwrap();
+        refused(verify(), 127, SUPPLY);
+        fs::remove_file(&codex).unwrap();
+        fs::rename(&backup, &codex).unwrap();
+        fs::set_permissions(&codex, fs::Permissions::from_mode(0o644)).unwrap();
+        refused(verify(), 127, SUPPLY);
+        fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let provider = verify().unwrap();
+        let request = CodexRequest::new("Sample goal.", &fixture.project);
+        for name in ["sample-attempt", "sample-review"] {
+            let original = fs::read(&codex).unwrap();
+            let mut changed = original.clone();
+            *changed.last_mut().unwrap() ^= 1;
+            fs::write(&codex, changed).unwrap();
+            refused(
+                run(&fixture.project, &provider, &request, "codex", None, name),
+                127,
+                SUPPLY,
+            );
+            fs::write(&codex, original).unwrap();
+        }
+        assert!(!fixture.project.join(".mir-dispatch/events.jsonl").exists());
+    }
+
+    #[test]
+    fn account_provider_rejects_pinned_script_and_hard_link() {
+        let fixture = Fixture::new();
+        let (codex, mut receipt) = provision(&fixture);
+        let alias = fixture.root.join("provider-alias");
+        fs::hard_link(&codex, &alias).unwrap();
+        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+        fs::remove_file(alias).unwrap();
+        let script = b"#!/bin/sh\nexit 0\n";
+        fs::write(codex, script).unwrap();
+        receipt["native_artifacts"]["codex"]["targets"][target_triple().unwrap()] =
+            json!({"size":script.len(),"sha256":sha256_bytes(script)});
+        fixture.write_receipt(&receipt);
+        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+    }
+
+    #[test]
+    fn account_provider_rejects_linked_supply_ancestor() {
+        let fixture = Fixture::new();
+        provision(&fixture);
+        for path in [&fixture.home, &fixture.home.join(BIN)] {
+            let moved = fixture.root.join("moved");
+            fs::rename(path, &moved).unwrap();
+            symlink(&moved, path).unwrap();
+            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+            fs::remove_file(path).unwrap();
+            fs::rename(moved, path).unwrap();
+        }
+    }
+
+    fn fixture_child(fixture: &Fixture, mode: &str) -> Command {
+        let mut child = fixture.command(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--ignored",
+                "--exact",
+                "dispatch_gate::account_provider_fixture_child",
+            ])
+            .env("MIR_SYNTHETIC_CHILD_MODE", mode);
+        child
+    }
+
+    fn assert_fixture_child_passed(output: &Output) {
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "subprocess-only fixture entry"]
+    fn account_provider_fixture_child() {
+        let mode = std::env::var("MIR_SYNTHETIC_CHILD_MODE").unwrap();
+        assert!(matches!(mode.as_str(), "unpinned" | "environment"));
+        let cwd = std::env::current_dir().unwrap();
+        let scratch = std::env::temp_dir();
+        assert!(
+            scratch == cwd.join("tmp")
+                && scratch.canonicalize().unwrap() == scratch
+                && scratch.ancestors().all(|parent| matches!(
+                    fs::symlink_metadata(parent.join(".git")),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                )),
+            "child requires canonical fixture scratch"
+        );
+        // Each child creates its own fixture and compiles the provider it may run.
+        let fixture = Fixture::new();
+        assert_eq!(fixture.root.parent(), Some(scratch.as_path()));
+        provision(&fixture);
+        if mode == "unpinned" {
+            // The caller binary and the project pin are present and must not be consulted.
+            assert!(std::env::var_os("CODEX_BIN").is_some());
+            fixture.decoys();
+            fixture.write_receipt(&fixture.receipt());
+            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+            fixture.untouched();
+            return;
+        }
+        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+        let request = CodexRequest::new("Sample goal.", &fixture.project);
+        let attempt = run(
+            &fixture.project,
+            &provider,
+            &request,
+            "codex",
+            None,
+            "sample-review",
+        )
+        .unwrap();
+        assert_eq!(attempt.exit_code, 0, "{:?}", attempt.stderr);
+        assert_eq!(attempt.stdout, "sample output");
+        let tmp = fixture.project.join(".mir-dispatch/tmp");
+        let observed = fs::read_to_string(tmp.join("provider-env")).unwrap();
+        let mut lines = observed.lines();
+        assert_eq!(lines.next(), fixture.project.to_str());
+        let home = fixture.home.join("provider-home");
+        let config = home.join(".codex");
+        let expected = BTreeMap::from([
+            ("PATH", "/usr/bin:/bin".to_owned()),
+            ("LC_ALL", "C".into()),
+            ("HOME", home.display().to_string()),
+            ("CODEX_HOME", config.display().to_string()),
+            ("TMPDIR", tmp.display().to_string()),
+            ("MIR_CODEX_SESSION_ID", "sample-review".into()),
+            (
+                "CODEX_EVENTS_FILE",
+                fixture
+                    .project
+                    .join(".mir-dispatch/events.jsonl")
+                    .display()
+                    .to_string(),
+            ),
+        ]);
+        assert_eq!(lines.clone().count(), expected.len());
+        assert_eq!(
+            lines
+                .map(|line| line.split_once('=').unwrap())
+                .collect::<BTreeMap<_, _>>(),
+            expected
+                .iter()
+                .map(|(k, v)| (*k, v.as_str()))
+                .collect::<BTreeMap<_, _>>()
+        );
+        fixture.untouched();
+    }
+
+    #[test]
+    fn account_provider_child_rejects_nonfixture_scratch() {
+        let fixture = Fixture::new();
+        let link = fixture.root.join("tmp-link");
+        symlink(fixture.root.join("tmp"), &link).unwrap();
+        let output = fixture_child(&fixture, "environment")
+            .env("TMPDIR", link)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout)
+                .contains("child requires canonical fixture scratch"),
+            "{output:?}"
+        );
+    }
+
+    #[test]
+    fn account_provider_child_env_is_closed() {
+        let fixture = Fixture::new();
+        fixture.decoys();
+        fixture.stub(&fixture.root.join("path/claude"));
+        provision(&fixture);
+        let output = fixture_child(&fixture, "environment")
+            .env("CODEX_HOME", fixture.root.join("decoy"))
+            .env("CODEX_BIN", fixture.root.join("path/codex"))
+            .env("CLAUDE_BIN", fixture.root.join("path/claude"))
+            .env("GIT_DIR", "decoy-git-dir")
+            .env("GIT_CONFIG_COUNT", "0")
+            .env("DYLD_LIBRARY_PATH", fixture.root.join("decoy"))
+            .env("LD_LIBRARY_PATH", fixture.root.join("decoy"))
+            .env("SAMPLE_CREDENTIAL", "fake")
+            .output()
+            .unwrap();
+        assert_fixture_child_passed(&output);
+        let home = fixture.home.join("provider-home");
+        let config = home.join(".codex");
+        let verify = || VerifiedCodex::verify(&fixture.home);
+        let verified = verify().unwrap();
+        for directory in [home, config] {
+            let backup = fixture.root.join("directory-backup");
+            fs::rename(&directory, &backup).unwrap();
+            refused(verify(), 127, SUPPLY);
+            let request = CodexRequest::new("Sample goal.", &fixture.project);
+            refused(
+                run(
+                    &fixture.project,
+                    &verified,
+                    &request,
+                    "codex",
+                    None,
+                    "sample-review",
+                ),
+                127,
+                SUPPLY,
+            );
+            assert!(!directory.exists());
+            symlink(&backup, &directory).unwrap();
+            refused(verify(), 127, SUPPLY);
+            assert!(fs::symlink_metadata(&directory).unwrap().is_symlink());
+            fs::remove_file(&directory).unwrap();
+            fs::rename(&backup, &directory).unwrap();
+            for mode in [0o775, 0o757] {
+                fs::set_permissions(&directory, fs::Permissions::from_mode(mode)).unwrap();
+                refused(verify(), 127, SUPPLY);
+                assert_eq!(
+                    fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
+                    mode
+                );
+            }
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[test]
+    fn account_provider_refuses_unsupported_route() {
+        let fixture = Fixture::new();
+        provision(&fixture);
+        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+        let mut request = CodexRequest::new("Sample goal.", &fixture.project);
+        for backend in ["claude", "alternate"] {
+            refused(
+                run(
+                    &fixture.project,
+                    &provider,
+                    &request,
+                    backend,
+                    None,
+                    "sample-attempt",
+                ),
+                2,
+                COMPATIBILITY,
+            );
+        }
+        for approvals in ["never", "on-request"] {
+            refused(
+                run(
+                    &fixture.project,
+                    &provider,
+                    &request,
+                    "codex",
+                    Some(approvals),
+                    "sample-attempt",
+                ),
+                2,
+                COMPATIBILITY,
+            );
+        }
+        let danger = json!({"sandbox":"danger-full-access"});
+        request.agent_route = Some(&danger);
+        refused(
+            run(
+                &fixture.project,
+                &provider,
+                &request,
+                "codex",
+                None,
+                "sample-attempt",
+            ),
+            2,
+            COMPATIBILITY,
+        );
+        request.agent_route = None;
+        fixture.set_authorization(r#"{"codex_sandbox_default":"danger-full-access"}"#);
+        refused(
+            run(
+                &fixture.project,
+                &provider,
+                &request,
+                "codex",
+                None,
+                "sample-attempt",
+            ),
+            2,
+            COMPATIBILITY,
+        );
+        fixture.set_authorization(
+            r#"{"codex_sandbox_default":"danger-full-access","timeout_seconds_range":[1,2]}"#,
+        );
+        request.timeout = Some(Duration::from_secs(3));
+        refused(
+            run(
+                &fixture.project,
+                &provider,
+                &request,
+                "codex",
+                None,
+                "sample-attempt",
+            ),
+            2,
+            COMPATIBILITY,
+        );
+        assert!(!fixture.project.join(".mir-dispatch/events.jsonl").exists());
+    }
+
+    fn local(profile: Value, mut config: Value) -> LocalConfig {
+        config["native_policy"] = json!({"version":1,"brief_profile":profile});
+        LocalConfig::parse(&config.to_string()).unwrap()
+    }
+
+    #[test]
+    fn account_dispatch_brief_is_bounded_and_digest_bound() {
+        let fixture = Fixture::new();
+        let root = &fixture.project;
+        let brief = root.join("brief.json");
+        let options = json!({"dispatch_brief":"brief.json"});
+        let bounded = local(json!({"name":"base_v1","input_limit_bytes":512}), json!({}));
+        let default = local(json!({"name":"base_v1"}), json!({}));
+        let prepare =
+            |args: &Value, config: &LocalConfig| prepare_account_brief(root, root, args, config);
+        for (limit, config) in [(512, &bounded), (LIMIT, &default)] {
+            let mut raw = SAMPLE.as_bytes().to_vec();
+            raw.resize(limit, b' ');
+            fs::write(&brief, &raw).unwrap();
+            let checked = prepare(&options, config).unwrap();
+            raw.push(b' ');
+            fs::write(&brief, &raw).unwrap();
+            assert_eq!(checked.prompt(), "Sample goal.");
+            assert_eq!(checked.sha256(), sha256_bytes(&raw[..limit]));
+            assert!(
+                matches!(prepare(&options, config), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+            );
+        }
+
+        fs::write(&brief, SAMPLE).unwrap();
+        for (key, value) in [
+            ("dispatch_brief", Value::Null),
+            ("codex_args", json!("sample override")),
+            ("codex_args_file", json!("arguments.txt")),
+            ("artifacts_dir", json!("elsewhere")),
+            ("allow_harness_self_modify", json!(true)),
+            ("use_async", json!(true)),
+            ("resume_job_id", json!("sample-job")),
+            ("resume_dispatch_id", json!("sample-attempt")),
+        ] {
+            let mut args = options.clone();
+            args[key] = value;
+            refused(prepare(&args, &default), 2, COMPATIBILITY);
+        }
+        refused(
+            prepare(&json!({"codex_args":"prompt"}), &default),
+            2,
+            COMPATIBILITY,
+        );
+        refused(
+            prepare(&json!({"codex_args_file":"arguments.txt"}), &default),
+            2,
+            COMPATIBILITY,
+        );
+        for name in [
+            "capability_v1",
+            "closed_verifier_v2",
+            "execution_v1",
+            "development_packet_v1",
+        ] {
+            refused(
+                prepare(&options, &local(json!({"name":name}), json!({}))),
+                2,
+                COMPATIBILITY,
+            );
+        }
+        refused(prepare(&options, &LocalConfig::default()), 2, COMPATIBILITY);
+        let v1 = SAMPLE
+            .replace("\"version\":2", "\"version\":1")
+            .replace("verification_ids", "verification_commands");
+        for old in [
+            v1.clone(),
+            v1.replace("\"version\":1,", ""),
+            SAMPLE.replace("\"version\":2", "\"version\":1"),
+            SAMPLE.replace("\"version\":2,", ""),
+        ] {
+            fs::write(&brief, old).unwrap();
+            refused(prepare(&options, &default), 2, COMPATIBILITY);
+        }
+        fs::write(&brief, SAMPLE.replace("Sample goal.", "")).unwrap();
+        assert!(
+            matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.message == "DispatchBrief expanded_goal must be non-empty")
+        );
+        for (invalid, kind) in [
+            ("[]".to_owned(), "TypeError"),
+            ("1e400".to_owned(), "TypeError"),
+            (
+                SAMPLE.replace("\"version\":2", "\"version\":null"),
+                "ValidationError",
+            ),
+        ] {
+            fs::write(&brief, invalid).unwrap();
+            assert!(
+                matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.kind == kind)
+            );
+        }
+        fs::write(&brief, b"\xff").unwrap();
+        assert!(
+            matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.kind == "UnicodeDecodeError")
+        );
+
+        fs::write(&brief, SAMPLE).unwrap();
+        let lower = local(
+            json!({"name":"base_v1","input_limit_bytes":4096}),
+            json!({"input_limit_bytes":100}),
+        );
+        assert!(
+            matches!(prepare(&options, &lower), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+        );
+        let negative = local(
+            json!({"name":"base_v1","input_bound":"expanded_goal"}),
+            json!({"input_limit_bytes":-1}),
+        );
+        assert!(
+            matches!(prepare(&options, &negative), Err(DispatchGateError::Brief(error)) if error.message == "delegated input exceeds -1 bytes (16); refusing rather than truncating"),
+            "{:?}",
+            prepare(&options, &negative).err()
+        );
+        symlink(&brief, root.join("linked.json")).unwrap();
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join(".git"), "synthetic marker").unwrap();
+        fs::write(nested.join("brief.json"), SAMPLE).unwrap();
+        symlink(&nested, root.join("linked-dir")).unwrap();
+        for path in [
+            "linked.json",
+            "linked-dir/brief.json",
+            "nested/brief.json",
+            "nested/../brief.json",
+            "../outside.json",
+        ] {
+            refused(prepare(&json!({"dispatch_brief":path}), &default), 2, SCOPE);
+        }
+
+        let agent = root.join(".claude/agents/sample-agent.md");
+        fs::create_dir_all(agent.parent().unwrap()).unwrap();
+        let policy = Policy::resolve(&json!({}));
+        let route = || account_agent_route(root, "sample-agent", &policy, None, None, None, None);
+        symlink(&brief, &agent).unwrap();
+        refused(route(), 2, SCOPE);
+        fs::remove_file(&agent).unwrap();
+        fs::write(&agent, " ".repeat(LIMIT + 1)).unwrap();
+        assert!(
+            matches!(route(), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+        );
+        fs::write(root.join(".claude/.git"), "synthetic marker").unwrap();
+        refused(route(), 2, SCOPE);
+    }
+
+    #[test]
+    fn account_route_reads_only_selected_definitions() {
+        let fixture = Fixture::new();
+        let root = &fixture.project;
+        let claude = root.join(".claude/agents/sample-agent.md");
+        let codex = root.join(".codex/agents/sample-agent.toml");
+        for path in [&claude, &codex] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+        }
+        let definition = b"---\r\nexecution_backend: claude\r\ndisallowedTools: [Write, Edit]\r\n---\r\nSample.\r\n";
+        fs::write(&claude, definition).unwrap();
+        symlink(&claude, &codex).unwrap();
+        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
+            "source":"claude","criteria":"default","backend":"codex","sandbox":"unset","invalid_lock":"empty"
+        }}}"#).unwrap().native_policy().unwrap().unwrap();
+        let policy = Policy::resolve(&json!({}));
+        for (selection, backend) in [(None, "claude"), (Some(&native), "codex")] {
+            let (route, _) =
+                account_agent_route(root, "sample-agent", &policy, selection, None, None, None)
+                    .unwrap();
+            let route = route.unwrap();
+            assert_eq!(route["execution_backend"], backend);
+            assert_eq!(route["sandbox"], "read-only");
+            assert_eq!(route["definition_sha256"], sha256_bytes(definition));
+        }
+
+        fs::remove_file(&codex).unwrap();
+        fs::write(&codex, "developer_instructions = 'Sample.'").unwrap();
+        fs::remove_file(&claude).unwrap();
+        symlink(&codex, &claude).unwrap();
+        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
+            "source":"codex","criteria":"default","backend":"codex","sandbox":"read_only","invalid_lock":"empty"
+        }}}"#).unwrap().native_policy().unwrap().unwrap();
+        refused(
+            account_agent_route(
+                root,
+                "sample-agent",
+                &policy,
+                Some(&native),
+                None,
+                None,
+                None,
+            ),
+            2,
+            SCOPE,
+        );
+
+        // The double opt-in route hashes normalized newlines, as the legacy reader does.
+        fs::remove_file(&codex).unwrap();
+        fs::write(&codex, "developer_instructions = 'Sample.'\r\n").unwrap();
+        fs::remove_file(&claude).unwrap();
+        fs::write(&claude, definition).unwrap();
+        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
+            "source":"codex","criteria":"default","backend":"codex","sandbox":"double_opt_in","invalid_lock":"empty"
+        }}}"#).unwrap().native_policy().unwrap().unwrap();
+        let (route, _) = account_agent_route(
+            root,
+            "sample-agent",
+            &policy,
+            Some(&native),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            route.unwrap()["definition_sha256"],
+            sha256_bytes(b"developer_instructions = 'Sample.'\n")
+        );
+
+        // An absent declarative definition falls back before the lock is parsed.
+        fs::remove_file(&codex).unwrap();
+        fs::create_dir_all(root.join("config")).unwrap();
+        fs::write(root.join("config/model-routing.lock.json"), "{").unwrap();
+        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
+            "source":"codex","criteria":"default","backend":"codex","sandbox":"read_only","invalid_lock":"error"
+        }}}"#).unwrap().native_policy().unwrap().unwrap();
+        let (route, _) = account_agent_route(
+            root,
+            "sample-agent",
+            &policy,
+            Some(&native),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(route.unwrap()["execution_backend"], "claude");
+    }
+
+    #[test]
+    fn account_route_invalid_agent_keeps_native_diagnostic() {
+        let fixture = Fixture::new();
+        let policy = Policy::resolve(&json!({}));
+        let name = "sample\u{00a0}agent";
+        let native = handoff_packet::executor_policy::agent_route(&fixture.project, name, &policy)
+            .unwrap_err();
+        assert_eq!(native, "invalid target_agent: 'sample\u{00a0}agent'");
+        assert!(matches!(
+            account_agent_route(&fixture.project, name, &policy, None, None, None, None),
+            Err(DispatchGateError::Policy(error)) if error == native
+        ));
+    }
+
+    #[test]
+    fn account_dispatch_brief_and_transport_match_native() {
+        let plain = local(json!({"name":"base_v1"}), json!({}));
+        let policy = Policy::resolve(&json!({}));
+        let options = json!({"dispatch_brief":"brief.json"});
+        for (goal, definition) in [
+            ("  Sample goal.  ", None),
+            (
+                " \tSample \u{2603}\nsecond line.\r\n ",
+                Some(
+                    "---\nexecution_backend: codex\ndisallowedTools: [Write, Edit]\n---\nSample instructions.\n",
+                ),
+            ),
+        ] {
+            let fixture = Fixture::new();
+            fixture.decoys();
+            let root = &fixture.project;
+            let (codex, _) = provision(&fixture);
+            let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+            let commit = fixture
+                .command("/usr/bin/git")
+                .current_dir(root)
+                .args([
+                    "-c",
+                    "user.name=Sample",
+                    "-c",
+                    "user.email=sample@example.invalid",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    "Synthetic seed",
+                ])
+                .output()
+                .unwrap();
+            assert!(commit.status.success(), "{commit:?}");
+            let mut seed: Value = serde_json::from_str(SAMPLE).unwrap();
+            seed["expanded_goal"] = json!(goal);
+            if let Some(definition) = definition {
+                let agent = root.join(".claude/agents/sample-agent.md");
+                fs::create_dir_all(agent.parent().unwrap()).unwrap();
+                fs::write(&agent, definition).unwrap();
+            }
+            let brief_path = root.join("brief.json");
+            fs::write(&brief_path, seed.to_string()).unwrap();
+            let native = plain.native_policy().unwrap().unwrap();
+            let rejection = native.brief_profile.unwrap().load(&brief_path).unwrap_err();
+            assert!(
+                rejection.message.contains("verification_commands"),
+                "{rejection:?}"
+            );
+
+            // The legacy native route's plain brief path accepts this v2 file
+            // and feeds the stripped goal to both rendering and transport.
+            let routing = fixture.root.join("routing.json");
+            let policy_warning = "[mir policy] unresolved mode: sample-parity-policy; using select";
+            fs::write(&routing, r#"{"mode":"sample-parity-policy"}"#).unwrap();
+            assert_eq!(routing.canonicalize().unwrap(), routing);
+            assert!(fs::symlink_metadata(&routing).unwrap().is_file());
+            assert!(!root.join("config/model-routing.lock.json").exists());
+            let pin = fixture.root.join("parity-query");
+            fs::copy(env!("CARGO_BIN_EXE_executor-query"), &pin).unwrap();
+            let output = fixture
+                .command(pin)
+                .current_dir(root)
+                .arg("--home-root")
+                .arg(root)
+                .args([
+                    "execute",
+                    "--dispatch",
+                    "--dispatch-brief=brief.json",
+                    "--no-expect-changes",
+                    "--model=sample-model",
+                    "--reasoning-effort=medium",
+                ])
+                .env("MIR_SUB_AGENT_POLICY", &routing)
+                .env("CODEX_BIN", &codex)
+                .env("MIR_CODEX_MAIN", "1")
+                .env("MIR_EXECUTOR_PYTHON", fixture.root.join("path/python"))
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert_eq!(
+                output.stdout,
+                b"[DISPATCH] status=completed attempts=1 fell_back=False reason=None\n\
+                  [FINALIZE] action=blocked reason='no-verification-commands (fail-closed)' merged=[]\n"
+            );
+            let stderr = if definition.is_some() {
+                format!("{policy_warning}\n{policy_warning}\n")
+            } else {
+                format!(
+                    "[mir_executor] warning: no definition for target agent 'sample-agent'; dispatching without an agent route\n{policy_warning}\n"
+                )
+            };
+            assert_eq!(output.stderr, stderr.as_bytes(), "{output:?}");
+            let expected = fs::read(fixture.root.join("tmp/provider-wire"))
+                .unwrap_or_else(|error| panic!("{error}: {output:?}"));
+            let messages: Vec<_> = expected
+                .split(|&byte| byte == b'\n')
+                .filter(|line| !line.is_empty())
+                .map(|line| serde_json::from_slice::<Value>(line).unwrap())
+                .collect();
+            let message = |method| {
+                messages
+                    .iter()
+                    .find(|item| item["method"] == method)
+                    .unwrap()
+            };
+            message("initialize");
+            message("turn/start");
+            let thread = message("thread/start");
+            assert_eq!(
+                thread["params"]["sandbox"],
+                if definition.is_some() {
+                    "read-only"
+                } else {
+                    "workspace-write"
+                }
+            );
+            let job_tree = Path::new(thread["params"]["cwd"].as_str().unwrap());
+            assert!(job_tree.starts_with(fixture.root.join("tmp")));
+            let artifacts: Vec<_> = fs::read_dir(root.join("tasks/dispatch"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            assert_eq!(artifacts.len(), 1);
+            let legacy_prompt = fs::read(artifacts[0].join("brief.md")).unwrap();
+
+            let checked = prepare_account_brief(root, root, &options, &plain).unwrap();
+            assert_eq!(checked.prompt().as_bytes(), legacy_prompt);
+            let (route, _) = account_agent_route(
+                root,
+                checked.target_agent(),
+                &policy,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let tmp = job_tree.join(".mir-dispatch/tmp");
+            fs::create_dir_all(&tmp).unwrap();
+            let mut request = CodexRequest::new(checked.prompt(), job_tree);
+            request.agent_route = route.as_ref();
+            request.model = Some("sample-model");
+            request.reasoning_effort = Some("medium");
+            let attempt = run(root, &provider, &request, "codex", None, "sample-attempt").unwrap();
+            assert_eq!(attempt.exit_code, 0, "{:?}", attempt.stderr);
+            assert_eq!(fs::read(tmp.join("provider-wire")).unwrap(), expected);
+            fixture.untouched();
+        }
+    }
 }

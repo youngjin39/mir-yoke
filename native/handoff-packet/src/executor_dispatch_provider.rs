@@ -15,6 +15,108 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+use crate::{
+    account_executor::{DispatchGateError, VerifiedCodex, dispatch_file, read_dispatch_input},
+    executor_brief_profile::ACCOUNT_BRIEF_LIMIT,
+    executor_policy::{AgentReadError, AgentReader},
+    executor_target_policy::NativePolicy,
+};
+
+/// Inputs shared by account worker and reviewer invocations.
+#[cfg(unix)]
+pub struct AccountCodexRun<'a> {
+    pub backend: &'a str,
+    pub approvals: Option<&'a str>,
+    pub session: &'a str,
+    pub events: &'a Path,
+    pub initialize_timeout: Duration,
+    pub kill_timeout: Duration,
+}
+
+/// Validate the effective lane and options before the caller enters job scope.
+#[cfg(unix)]
+pub fn account_codex_options(
+    root: &Path,
+    request: &CodexRequest<'_>,
+    backend: &str,
+    approvals: Option<&str>,
+) -> std::result::Result<CallOptions, DispatchGateError> {
+    if backend != "codex" || approvals.is_some() {
+        return Err(DispatchGateError::Compatibility);
+    }
+    dispatch_file(root, &root.join("config/mir-executor.local.json"))?;
+    let local = LocalConfig::load(root)
+        .map_err(|error| DispatchGateError::Provider(Error::Local(error)))?;
+    let sandbox = effective_sandbox(&local, request).map_err(DispatchGateError::Provider)?;
+    if sandbox == "danger-full-access" {
+        return Err(DispatchGateError::Compatibility);
+    }
+    validate_timeouts(&local, request).map_err(DispatchGateError::Provider)?;
+    build_codex_options(request, sandbox).map_err(DispatchGateError::Provider)
+}
+
+/// Reverify the pinned executable at the last boundary before the native transport spawns.
+#[cfg(unix)]
+pub fn account_codex_attempt(
+    provider: &VerifiedCodex,
+    root: &Path,
+    request: &CodexRequest<'_>,
+    run: &AccountCodexRun<'_>,
+    teardown: &mut dyn FnMut(bool),
+) -> std::result::Result<CodexAttempt, DispatchGateError> {
+    let options = account_codex_options(root, request, run.backend, run.approvals)?;
+    let command = provider.command(request.cwd, run.events, run.session)?;
+    provider.recheck()?;
+    codex_attempt_with_teardown(
+        command,
+        options,
+        run.initialize_timeout,
+        run.kill_timeout,
+        Some(run.events),
+        teardown,
+    )
+    .map_err(DispatchGateError::Provider)
+}
+
+/// Resolve with the native selection rules and a checked reader for selected definitions.
+#[cfg(unix)]
+pub fn account_agent_route(
+    root: &Path,
+    name: &str,
+    policy: &Policy,
+    native: Option<&NativePolicy>,
+    requested: Option<&str>,
+    slug: Option<&str>,
+    declared: Option<&str>,
+) -> std::result::Result<(Option<Value>, String), DispatchGateError> {
+    executor_policy::validate_agent_name(name).map_err(DispatchGateError::Policy)?;
+    dispatch_file(root, &root.join("config/model-routing.lock.json"))?;
+    dispatch_file(root, &root.join("config/mir-executor.local.json"))?;
+    let read = |path: &Path| {
+        read_dispatch_input(
+            root,
+            path,
+            ACCOUNT_BRIEF_LIMIT,
+            &format!("agent definition exceeds {ACCOUNT_BRIEF_LIMIT} bytes"),
+        )
+        .map(|input| input.map(|(_, bytes)| bytes))
+        .map_err(AgentReadError::Account)
+    };
+    let reader = AgentReader::Account(&read);
+    if let Some(selection) = native.and_then(|policy| policy.agent_route.as_ref())
+        && let Some(route) = selection
+            .resolve_with_reader(root, name, policy, requested, slug, declared, reader)
+            .map_err(AgentReadError::account_error)?
+    {
+        return executor_policy::narrow_agent_route_with_reader(root, name, route, reader)
+            .map(|route| (Some(route), String::new()))
+            .map_err(AgentReadError::account_error);
+    }
+    executor_policy::agent_route_with_reader(root, name, policy, reader)
+        .map_err(AgentReadError::account_error)
+}
+
 pub const CLAUDE_PROMPT: &str = "Read the task brief at .mir-dispatch/brief.md and implement it fully in this worktree. Do not edit tasks/plan.md.";
 pub const CODEX_BASE_INSTRUCTIONS: &str = "You are a code-implementation sub-agent in an isolated git worktree for the Mir harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify only files inside this worktree, never edit tasks/plan.md, follow existing code style and structure, keep changes minimal and scoped to the brief, when tests are specified make them pass. Report a concise summary of what you changed.";
 
@@ -76,11 +178,20 @@ impl<'a> CodexRequest<'a> {
 /// Build dispatch defaults separately from the transport's general-purpose defaults.
 pub fn codex_call_options(root: &Path, request: &CodexRequest<'_>) -> Result<CallOptions> {
     let local = LocalConfig::load(root).map_err(Error::Local)?;
+    validate_timeouts(&local, request)?;
+    build_codex_options(request, effective_sandbox(&local, request)?)
+}
+
+fn validate_timeouts(local: &LocalConfig, request: &CodexRequest<'_>) -> Result<()> {
     for timeout in [request.timeout, request.stall_timeout] {
         local
             .validate_timeout(timeout.map(|d| json!(d.as_secs_f64())).as_ref())
             .map_err(Error::Local)?;
     }
+    Ok(())
+}
+
+fn effective_sandbox<'a>(local: &'a LocalConfig, request: &'a CodexRequest<'_>) -> Result<&'a str> {
     let route_sandbox = request
         .agent_route
         .and_then(|route| route["sandbox"].as_str())
@@ -100,6 +211,10 @@ pub fn codex_call_options(root: &Path, request: &CodexRequest<'_>) -> Result<Cal
     ) {
         return Err(Error::Policy("invalid codex_sandbox_default".into()));
     }
+    Ok(sandbox)
+}
+
+fn build_codex_options(request: &CodexRequest<'_>, sandbox: &str) -> Result<CallOptions> {
     let cwd = request
         .cwd
         .to_str()

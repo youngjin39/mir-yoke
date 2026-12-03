@@ -12,6 +12,202 @@ use std::{
     path::Path,
 };
 
+#[cfg(unix)]
+pub(crate) const ACCOUNT_BRIEF_LIMIT: u64 = 1_048_576;
+
+#[cfg(unix)]
+use crate::account_executor::{DispatchGateError, read_dispatch_input};
+
+#[cfg(unix)]
+#[derive(Debug)]
+pub struct AccountBrief {
+    path: std::path::PathBuf,
+    prompt: String,
+    sha256: String,
+    target_agent: String,
+}
+
+#[cfg(unix)]
+impl AccountBrief {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn prompt(&self) -> &str {
+        &self.prompt
+    }
+
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
+    pub fn target_agent(&self) -> &str {
+        &self.target_agent
+    }
+}
+
+/// Prepare the brief from effective options without consulting a bridge or the job store.
+#[cfg(unix)]
+pub fn prepare_account_brief(
+    root: &Path,
+    cwd: &Path,
+    args: &Value,
+    local: &LocalConfig,
+) -> Result<AccountBrief, DispatchGateError> {
+    prepare_account_brief_with_reader(root, cwd, args, local, read_account_brief)
+}
+
+#[cfg(unix)]
+fn prepare_account_brief_with_reader(
+    root: &Path,
+    cwd: &Path,
+    args: &Value,
+    local: &LocalConfig,
+    read: impl FnOnce(&Path, &Path, u64) -> Result<CheckedAccountBrief, DispatchGateError>,
+) -> Result<AccountBrief, DispatchGateError> {
+    if [
+        "codex_args",
+        "codex_args_file",
+        "artifacts_dir",
+        "resume_job_id",
+        "resume_dispatch_id",
+        "approval_policy",
+        "approvals",
+    ]
+    .iter()
+    .any(|key| !args[key].is_null())
+        || args["allow_harness_self_modify"] == true
+        || args["use_async"] == true
+    {
+        return Err(DispatchGateError::Compatibility);
+    }
+    let path = crate::executor_admission::from_path_value(&args["dispatch_brief"])
+        .filter(|path| !path.as_os_str().is_empty())
+        .ok_or(DispatchGateError::Compatibility)?;
+    let policy = local
+        .native_policy()
+        .map_err(local_failure)
+        .map_err(DispatchGateError::Brief)?;
+    let profile = policy
+        .as_ref()
+        .and_then(|policy| policy.brief_profile.as_ref())
+        .filter(|profile| profile.contract == Contract::BaseV1)
+        .ok_or(DispatchGateError::Compatibility)?;
+    let local_limit = match local.raw().get("input_limit_bytes") {
+        Some(Value::Bool(value)) if *value || profile.goal_bound => Some(u64::from(*value)),
+        // A negative goal bound is left to the native comparison and its diagnostic.
+        Some(Value::Number(number)) if profile.goal_bound => {
+            number.as_f64().filter(|n| *n >= 0.0).map(|n| n as u64)
+        }
+        Some(Value::Number(number)) => number.as_u64().filter(|n| *n > 0),
+        _ => None,
+    };
+    let limit = [profile.input_limit_bytes, local_limit]
+        .into_iter()
+        .flatten()
+        .fold(ACCOUNT_BRIEF_LIMIT, u64::min);
+    read(root, &cwd.join(path), limit)?.prepare(profile, local, limit)
+}
+
+#[cfg(unix)]
+struct CheckedAccountBrief {
+    path: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+#[cfg(unix)]
+fn read_account_brief(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+) -> Result<CheckedAccountBrief, DispatchGateError> {
+    let (path, bytes) = read_dispatch_input(
+        root,
+        path,
+        limit,
+        "DispatchBrief input exceeds configured input_limit_bytes",
+    )?
+    .ok_or_else(|| {
+        DispatchGateError::Brief(read_failure(
+            std::io::Error::from_raw_os_error(libc::ENOENT),
+            path,
+        ))
+    })?;
+    Ok(CheckedAccountBrief { path, bytes })
+}
+
+#[cfg(unix)]
+impl CheckedAccountBrief {
+    fn prepare(
+        self,
+        profile: &BriefProfile,
+        local: &LocalConfig,
+        limit: u64,
+    ) -> Result<AccountBrief, DispatchGateError> {
+        let (payload, reprs) = profile
+            .decode_bytes(&self.bytes)
+            .map_err(DispatchGateError::Brief)?;
+        let version = payload.get("version").and_then(|value| {
+            integer(
+                value,
+                reprs
+                    .values
+                    .get(&vec!["version".into()])
+                    .map(String::as_str),
+            )
+            .ok()
+        });
+        // A number decoded to a tagged object is not a mapping; the validator reports it.
+        let mapping = payload.is_object()
+            && issue(Vec::new(), "", "", &payload, &reprs)
+                .input_type
+                .is_none();
+        if version == Some(json!(1)) || (mapping && payload.get("version").is_none()) {
+            return Err(DispatchGateError::Compatibility);
+        }
+        let validated = profile
+            .validate(&payload, &reprs, true)
+            .map_err(DispatchGateError::Brief)?;
+        let goal = validated["expanded_goal"].as_str().unwrap_or_default();
+        profile
+            .bound_text_with(goal, local)
+            .map_err(DispatchGateError::Brief)?;
+        let prompt = account_prompt(goal, limit)?;
+        let target_agent = validated["target_agent"].as_str().unwrap_or_default();
+        if target_agent.trim().is_empty() {
+            return Err(DispatchGateError::Brief(failure(
+                "ValueError",
+                "DispatchBrief target_agent must be a non-empty string",
+            )));
+        }
+        Ok(AccountBrief {
+            path: self.path,
+            prompt: prompt.to_owned(),
+            sha256: crate::digest::sha256(&self.bytes),
+            target_agent: target_agent.into(),
+        })
+    }
+}
+
+#[cfg(unix)]
+fn account_prompt(goal: &str, limit: u64) -> Result<&str, DispatchGateError> {
+    // This is the native dispatch prompt and render fallback for base_v1.
+    let prompt = goal.trim();
+    if prompt.is_empty() {
+        return Err(DispatchGateError::Brief(failure(
+            "ValueError",
+            "DispatchBrief expanded_goal must be non-empty",
+        )));
+    }
+    if prompt.len() as u64 > limit {
+        return Err(DispatchGateError::Brief(failure(
+            "ValueError",
+            "DispatchBrief rendered prompt exceeds configured input_limit_bytes",
+        )));
+    }
+    Ok(prompt)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Contract {
     BaseV1,
@@ -83,6 +279,12 @@ impl BriefProfile {
             return Ok(());
         }
         let config = LocalConfig::load(root).map_err(local_failure)?;
+        self.bound_text_with(text, &config)
+    }
+    fn bound_text_with(&self, text: &str, config: &LocalConfig) -> Result<(), PolicyFailure> {
+        if !self.goal_bound {
+            return Ok(());
+        }
         let limit = config
             .raw()
             .get("input_limit_bytes")
@@ -158,6 +360,10 @@ impl BriefProfile {
         Ok((value, crate::digest::sha256(&bytes)))
     }
     pub fn validate_bytes(&self, bytes: &[u8]) -> Result<Value, PolicyFailure> {
+        let (payload, reprs) = self.decode_bytes(bytes)?;
+        self.validate(&payload, &reprs, false)
+    }
+    fn decode_bytes(&self, bytes: &[u8]) -> Result<(Value, InputReprs), PolicyFailure> {
         if self
             .input_limit_bytes
             .is_some_and(|limit| bytes.len() as u64 > limit)
@@ -191,9 +397,14 @@ impl BriefProfile {
             .value(&[]);
             (payload, reprs)
         };
-        self.validate(&payload, &reprs)
+        Ok((payload, reprs))
     }
-    fn validate(&self, payload: &Value, reprs: &InputReprs) -> Result<Value, PolicyFailure> {
+    fn validate(
+        &self,
+        payload: &Value,
+        reprs: &InputReprs,
+        account_v2: bool,
+    ) -> Result<Value, PolicyFailure> {
         let root_type = issue(Vec::new(), "", "", payload, reprs).input_type;
         let Some(data) = payload.as_object().filter(|_| root_type.is_none()) else {
             return Err(failure(
@@ -214,7 +425,7 @@ impl BriefProfile {
         }
         let mut output = Map::new();
         let mut issues = Vec::new();
-        let typed = self.contract == Contract::ClosedVerifierV2;
+        let typed = self.contract == Contract::ClosedVerifierV2 || account_v2;
         let mut fields = vec![
             "version",
             "task_id",
@@ -246,7 +457,14 @@ impl BriefProfile {
             match *key {
                 "version" => match value {
                     None => {
-                        output.insert((*key).into(), json!(if typed { 2 } else { 1 }));
+                        output.insert(
+                            (*key).into(),
+                            json!(if self.contract == Contract::ClosedVerifierV2 {
+                                2
+                            } else {
+                                1
+                            }),
+                        );
                     }
                     Some(value) if reprs.invalid_strings.contains(&location) => {
                         issues.push(issue(location, "Input should be a valid string, unable to parse raw data as a unicode string", "string_unicode", value, reprs));
@@ -477,6 +695,82 @@ impl BriefProfile {
 }
 fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
+}
+
+#[cfg(all(test, unix))]
+mod account_tests {
+    use super::*;
+
+    #[test]
+    fn account_dispatch_brief_rendered_limit() {
+        for limit in [512, 1_048_576] {
+            let goal = "x".repeat(limit);
+            assert_eq!(account_prompt(&goal, limit as u64).unwrap(), goal);
+            let over = format!("{goal}x");
+            assert!(
+                matches!(account_prompt(&over, limit as u64), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+            );
+        }
+    }
+
+    #[test]
+    fn account_prepare_enforces_rendered_limit() {
+        // Leave JSON overhead outside this check so the raw gate cannot mask it.
+        let root = Path::new("/sample-checkout");
+        let options = json!({"dispatch_brief":"brief.json"});
+        let local = LocalConfig::parse(
+            r#"{"input_limit_bytes":512,"native_policy":{"version":1,"brief_profile":{"name":"base_v1"}}}"#,
+        )
+        .unwrap();
+        for length in [512, 513] {
+            let prepared = prepare_account_brief_with_reader(
+                root,
+                root,
+                &options,
+                &local,
+                |_, path, limit| {
+                    assert_eq!(limit, 512);
+                    let bytes = serde_json::to_vec(&json!({
+                    "version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent",
+                    "user_intent":"Sample request","expanded_goal":"x".repeat(length),"owned_scope":["src"],
+                    "verification_ids":["git-diff-check"],"stop_conditions":["done"],
+                    "resume_state_ref":"tasks/dispatch/sample/first.json",
+                    "source_refs":{"task_spec":"spec.md","phase":"phase.md"}
+                })).unwrap();
+                    Ok(CheckedAccountBrief {
+                        path: path.to_owned(),
+                        bytes,
+                    })
+                },
+            );
+            if length == 512 {
+                assert_eq!(prepared.unwrap().prompt().len(), length);
+            } else {
+                assert!(matches!(prepared, Err(DispatchGateError::Brief(error))
+                    if error.message == "DispatchBrief rendered prompt exceeds configured input_limit_bytes"));
+            }
+        }
+    }
+
+    #[test]
+    fn account_dispatch_brief_digest_survives_replacement_between_read_and_render() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        assert!(root.ancestors().all(|path| {
+            fs::symlink_metadata(path.join(".git"))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        }));
+        let path = root.join("brief.json");
+        let raw = br#"{"version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent","user_intent":"Sample request","expanded_goal":"original goal","owned_scope":["src"],"verification_ids":["git-diff-check"],"stop_conditions":["done"],"resume_state_ref":"tasks/dispatch/sample/first.json","source_refs":{"task_spec":"spec.md","phase":"phase.md"}}"#;
+        fs::write(&path, raw).unwrap();
+        let local = LocalConfig::default();
+        let profile = BriefProfile::parse(&json!({"name":"base_v1"})).unwrap();
+        let checked = read_account_brief(&root, &path, 512).unwrap();
+        fs::write(&path, b"replacement bytes").unwrap();
+        let brief = checked.prepare(&profile, &local, 512).unwrap();
+        assert_eq!(brief.prompt(), "original goal");
+        assert_eq!(brief.sha256(), crate::digest::sha256(raw));
+    }
 }
 fn failure(kind: &str, message: impl Into<String>) -> PolicyFailure {
     PolicyFailure {
