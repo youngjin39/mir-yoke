@@ -1,6 +1,9 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
-use handoff_packet::posix_ere;
+use handoff_packet::{
+    plugin_pre_tool_entry::{stream_extract, tool_documents_and_name},
+    posix_ere,
+};
 use serde_json::Value;
 use std::{
     env, fs,
@@ -29,42 +32,6 @@ fn raw(value: &Value) -> String {
         _ => serde_json::to_string_pretty(value).unwrap_or_default(),
     };
     text.replace('\0', "").trim_end_matches('\n').to_owned()
-}
-// jq processes JSON document streams and keeps the final input's status.
-fn stream_extract(documents: &[Value], nested: bool, keys: &[&str]) -> Option<String> {
-    let mut output = String::new();
-    let mut success = false;
-    for document in documents {
-        if !document.is_object() && !document.is_null() {
-            success = false;
-            continue;
-        }
-        let container = if nested {
-            &document["tool_input"]
-        } else {
-            document
-        };
-        if !container.is_object() && !container.is_null() {
-            success = false;
-            continue;
-        }
-        let value = keys
-            .iter()
-            .map(|key| &container[*key])
-            .find(|v| !v.is_null() && **v != false)
-            .unwrap_or_else(|| {
-                keys.last()
-                    .map(|key| &container[*key])
-                    .unwrap_or(&Value::Null)
-            });
-        success = !value.is_null() && *value != false;
-        match value {
-            Value::String(s) => output.push_str(s),
-            other => output.push_str(&serde_json::to_string_pretty(other).unwrap_or_default()),
-        }
-        output.push('\n');
-    }
-    success.then(|| output.replace('\0', "").trim_end_matches('\n').to_owned())
 }
 fn posix(subject: &str, pattern: &str) -> Result<bool, posix_ere::Unsupported> {
     posix_ere::compile(pattern).map(|matcher| matcher.matches(subject.as_bytes()))
@@ -547,20 +514,6 @@ fn enabled_phase(config: &[u8], phase: &str) -> Option<bool> {
         .map(|p| p.get("phase"))
         .collect::<Option<Vec<_>>>()?;
     Some(phases.iter().any(|p| phase_equals(p, &phase)))
-}
-
-fn tool_documents_and_name(input: &[u8]) -> Option<(Vec<Value>, String)> {
-    let documents = serde_json::Deserializer::from_slice(input)
-        .into_iter::<Value>()
-        .collect::<Result<Vec<_>, _>>()
-        .ok()?;
-    let tool = stream_extract(&documents, false, &["tool_name"])?;
-    Some((documents, tool))
-}
-
-/// Extract the guard's tool name from bytes after Bash command-substitution framing.
-pub(super) fn extract_tool_name(input: &[u8]) -> Option<String> {
-    tool_documents_and_name(input).map(|(_, tool)| tool)
 }
 
 fn policy(

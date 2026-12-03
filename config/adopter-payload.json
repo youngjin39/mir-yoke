@@ -3329,7 +3329,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_launcher.rs",
-      "sha256": "2632e83e3ad31c85264d759d4cf9cc6a59ae5e417de578fce5de9eff1b71bc30"
+      "sha256": "5189dde14a872a18aaed1dab2185ef27619b1e900f06fa8eb48193ba06c51856"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3893,7 +3893,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/plugin_pre_tool_entry.rs",
-      "sha256": "3e79ecbddfcd9afd4d72f7b87be7a3d9936b01e557d7472536193b45514c8209"
+      "sha256": "4b1ba8a238cb5dade1d3673987cb0740fe023f4d0151ef1cb5f02459fca16e39"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3953,13 +3953,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "4cc372759026b45ac9ae04eccb06f532c337e6d46350f1f8d81015c39ca6303d"
+      "sha256": "a4913678300289e2633bd332ff9ed474bde956f655b029846f1e04e8728b0b79"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/project_hooks.rs",
-      "sha256": "ccd90e95ec45faed5919d25d12d7f69c2dd702b9cc7b0b0b6cf43d8aac5012d7"
+      "sha256": "733894efd2d4232cee148423c5a0f9bd9b8f6ac3bb30829450b8b29bb6db3fbe"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7109,13 +7109,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/guard-launcher/README.md",
-      "sha256": "3787af7c0fcb81a49ebd4ba982d060a169891577f795b68f9be95175d28be249"
+      "sha256": "eacf51278d1d92df0f280c138c2da814a51aea7d5953478b37b82a0cfc4e67df"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/guard-launcher/outcomes.json",
-      "sha256": "ee3125ed0ad5f3e52d719972532deb7cb53adf8edd2791c4b675848400c53d21"
+      "sha256": "0714800c986f2526ec3737dd61819d9bdac8b0ae9040529e0623f69051a9d232"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8309,7 +8309,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_launcher.rs",
-      "sha256": "e94a897f4dac52f9e97e7b5439ee7def85ee388571f9eaf9f4c9086d815160ed"
+      "sha256": "94080d642dd11ec3be189861f8ecfc6b0c78969d76d0b3f4081beee2c311659e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8747,7 +8747,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/plugin_pre_tool_entry.rs",
-      "sha256": "d71c536a7c64517c82ae9b15f06e69797093b73dc68dcb8ab0a98455dd4306e0"
+      "sha256": "1b5b9322f2720b0fe286d3ae0fcc9f81ddff45d95948110fe593812653f82da4"
     },
     {
       "classification": "template-maintainer-tool",

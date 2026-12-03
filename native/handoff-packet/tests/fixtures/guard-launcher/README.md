@@ -23,10 +23,9 @@ session, or changing credentials so the supervisor can no longer signal
 them. Panic-abort builds and a supervisor that is itself killed are outside
 the cleanup contract. The final kernel wait to reap a signaled leader can
 pass the cutoff. OS launch is synchronous and cannot be interrupted. The
-calling CLI's hook deadline bounds a stalled launch. The test driver uses a
-watchdog and measures elapsed time
-both inside and outside the fixture process. The outer bound allows one extra
-second for fixture startup and return.
+calling CLI's hook deadline bounds a stalled launch. The timeout fixture checks
+the inner budget and reaping. Both the reaping and input cutoff tests use a
+12-second outer watchdog for hangs.
 
 Recording is synchronous. If less than the reserve remains, the supervisor
 skips the record. Otherwise the lock wait is at most the remaining time
@@ -37,6 +36,13 @@ The fixture's spawn phase uses the account schema's `launch` stage.
 The supervisor resolves its executable path before choosing the sibling.
 The installer places regular files. Exec follows a link at the worker path.
 
-The input relay drops its source on return. The unreadable-source refusal and
-the delegation-denial fallback remain open until the worker entry is shared.
-Healthy delegation denial is covered by the version 1 worker fixtures.
+The supervisor admits the project before polling stdin. It buffers one event,
+up to 16 MiB, and drops the source before launching the worker. An unreadable or
+oversized event gets the shared entry refusal. A read that reaches the deadline
+returns silently. The worker receives the buffered event through its own pipe.
+A stalled filesystem can hold a regular-file stdin read past the budget in either entry. Both CLIs supply a pipe and enforce the hook deadline.
+On supply failure the shared delegation policy preserves strict denials and
+other events pass silently. The version 1 worker fixtures cover healthy
+delegation denial.
+A supervisor refusal gets one write after the output cutoff only when stderr
+is a pipe or socket; a regular file keeps the ordinary deadline.

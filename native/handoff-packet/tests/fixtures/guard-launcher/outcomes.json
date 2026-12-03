@@ -27,7 +27,7 @@
     {"id":"stalled-output","group":"repair","body":"mark; /bin/cat event.expected; printf 'independent stderr' >&2; exit 2","class":"verdict","reason":null,"stage":null},
     {"id":"linked-launcher","group":"repair","body":"mark; printf installed; exit 0","class":"verdict","reason":null,"stage":null},
     {"id":"record-lock-released","group":"repair","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch"},
-    {"id":"unreadable-source","group":"open","body":null,"class":"verdict","open":"Unreadable input refusal is private to the project-hooks executable.","reason":null,"stage":null},
-    {"id":"delegation-denial-on-failure","group":"open","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch","open":"Project admission is private to the project-hooks executable."}
+    {"id":"unreadable-source","group":"repair","body":null,"class":"verdict","reason":null,"stage":null},
+    {"id":"delegation-denial-on-failure","group":"repair","body":null,"class":"failed_launch","reason":"failed_launch","stage":"launch"}
   ]
 }

@@ -193,7 +193,7 @@ fn main() -> ExitCode {
     {
         return plugin_pre_tool_entry::run(
             job == "pre-tool-use-worker-v1",
-            pre_tool_use::extract_tool_name,
+            plugin_pre_tool_entry::extract_tool_name,
             |project, root, input| {
                 pre_tool_use::run_for_project(project, root, input, || {
                     plugin_pre_commit_verification(project)

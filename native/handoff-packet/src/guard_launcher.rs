@@ -1,5 +1,5 @@
 //! Unregistered supervisor for the sibling pre-tool guard worker.
-//! The supervisor owns the nonblocking relay and reaps the leader after signaling
+//! The supervisor reads one event before launch and reaps the leader after signaling
 //! its original group and PID. Cleanup on unwind requires panic unwinding.
 //! Descendants that leave the group or start a new session, panic-abort builds,
 //! and a supervisor that is itself killed are outside the cleanup contract.
@@ -45,10 +45,11 @@ pub struct Failure {
     pub handshake_seen: bool,
 }
 
-/// The input file is the sole reader of the upstream event stream.
+/// Admit the project and consume at most one event from the supplied input.
 pub fn supervise(input: File, budget: Duration, record: Option<Record<'_>>) -> Outcome {
     #[cfg(unix)]
-    return unix::supervise(input, budget, std::time::Instant::now(), record);
+    return unix::supervise_current(|| Ok(input), budget, std::time::Instant::now(), record)
+        .unwrap_or_else(Outcome::Verdict);
     #[cfg(not(unix))]
     {
         let _ = (input, budget, record);
@@ -69,22 +70,25 @@ mod unix {
     use crate::{
         executor_process_unix::{available, nonblocking, poll},
         guard_supply_state::{self, FailureSource, MarkerVersion, Observation},
+        plugin_pre_tool_entry::{
+            EVENT_READ_REFUSAL, admit_current_project, delegation_decision, extract_tool_name,
+            read_event,
+        },
     };
     use std::{
         env,
         io::{self, Read, Write},
         os::{
-            fd::{AsFd, AsRawFd, RawFd},
-            unix::process::CommandExt,
+            fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
+            unix::{fs::FileTypeExt, process::CommandExt},
         },
+        path::PathBuf,
         process::{Child, Command, ExitStatus, Stdio},
         thread,
         time::{Instant, SystemTime},
     };
 
     const MARKER: &[u8] = b"mir-project-hooks-plugin-pre-tool-use-v1\n";
-    // The worker reads up to 16 MiB plus one byte to detect oversize input.
-    const EVENT_BYTES: usize = 16 * 1024 * 1024 + 1;
     const STREAM_BYTES: usize = 1_048_576;
     const CHUNK_BYTES: usize = 8192;
     const POLL_INTERVAL: Duration = Duration::from_millis(1);
@@ -137,7 +141,7 @@ mod unix {
     }
 
     // A duplicated descriptor shares its status flags with the caller's fd.
-    // Borrow it exclusively while relaying and restore the flags on every exit.
+    // Restore the caller's flags when the supervisor stops using the descriptor.
     struct NonblockingFile {
         file: File,
         flags: libc::c_int,
@@ -164,6 +168,31 @@ mod unix {
             if self.flags & libc::O_NONBLOCK == 0 {
                 // SAFETY: self.file still owns the live descriptor.
                 unsafe { libc::fcntl(self.file.as_raw_fd(), libc::F_SETFL, self.flags) };
+            }
+        }
+    }
+
+    struct EventSource {
+        input: NonblockingFile,
+        start: Instant,
+        budget: Duration,
+    }
+
+    impl Read for EventSource {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let mut fds = [interest(Some(self.input.file.as_raw_fd()), libc::POLLIN)];
+            loop {
+                let time = remaining(self.start, self.budget);
+                if time.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                poll_for(&mut fds, time)?;
+                if fds[0].revents != 0 && !remaining(self.start, self.budget).is_zero() {
+                    match self.input.file.read(buffer) {
+                        Err(error) if is_retryable(&error) => {}
+                        result => return result,
+                    }
+                }
             }
         }
     }
@@ -236,66 +265,37 @@ mod unix {
         }
     }
 
-    struct Relay {
-        input: NonblockingFile,
+    struct WorkerInput<'a> {
         pipe: Option<std::process::ChildStdin>,
-        buffer: [u8; CHUNK_BYTES],
-        pending: std::ops::Range<usize>,
-        unread: usize,
+        bytes: &'a [u8],
     }
 
-    impl Relay {
-        fn new(input: File, pipe: std::process::ChildStdin) -> io::Result<Self> {
+    impl<'a> WorkerInput<'a> {
+        fn new(pipe: std::process::ChildStdin, bytes: &'a [u8]) -> io::Result<Self> {
             nonblocking(pipe.as_raw_fd())?;
             Ok(Self {
-                input: NonblockingFile::new(input)?,
-                pipe: Some(pipe),
-                buffer: [0; CHUNK_BYTES],
-                pending: 0..0,
-                unread: EVENT_BYTES,
+                pipe: (!bytes.is_empty()).then_some(pipe),
+                bytes,
             })
         }
 
-        fn source(&self, handshaken: bool) -> Option<RawFd> {
-            (handshaken && self.pipe.is_some() && self.pending.is_empty())
-                .then(|| self.input.file.as_raw_fd())
-        }
-
-        fn sink(&self) -> Option<RawFd> {
+        fn fd(&self, handshaken: bool) -> Option<RawFd> {
             self.pipe
                 .as_ref()
-                .filter(|_| !self.pending.is_empty())
+                .filter(|_| handshaken)
                 .map(AsRawFd::as_raw_fd)
-        }
-
-        fn read(&mut self) {
-            match self
-                .input
-                .file
-                .read(&mut self.buffer[..self.unread.min(CHUNK_BYTES)])
-            {
-                Ok(0) => self.pipe = None,
-                Ok(count) => {
-                    self.pending = 0..count;
-                    self.unread -= count;
-                }
-                Err(error) if is_retryable(&error) => {}
-                // Shared worker entry is needed to return the unreadable-input refusal.
-                Err(_) => self.pipe = None,
-            }
         }
 
         fn write(&mut self) {
             if let Some(pipe) = &mut self.pipe {
-                match pipe.write(&self.buffer[self.pending.clone()]) {
+                match pipe.write(self.bytes) {
                     Ok(count) if count != 0 => {
-                        self.pending.start += count;
-                        if self.pending.is_empty() && self.unread == 0 {
+                        self.bytes = &self.bytes[count..];
+                        if self.bytes.is_empty() {
                             self.pipe = None;
                         }
                     }
                     Err(error) if is_retryable(&error) => {}
-                    // An unadmitted worker can close stdin without reading the event.
                     _ => self.pipe = None,
                 }
             }
@@ -311,7 +311,7 @@ mod unix {
 
     fn collect(
         worker: &mut Worker,
-        input: File,
+        input: &[u8],
         start: Instant,
         budget: Duration,
         mut probe: impl FnMut(&Child) -> io::Result<bool>,
@@ -328,8 +328,8 @@ mod unix {
             Capture::new(child.stdout.take().ok_or_else(missing)?, 0).map_err(Failure::spawn)?;
         let mut stderr = Capture::new(child.stderr.take().ok_or_else(missing)?, MARKER.len())
             .map_err(Failure::spawn)?;
-        let mut input =
-            Relay::new(input, child.stdin.take().ok_or_else(missing)?).map_err(Failure::spawn)?;
+        let mut input = WorkerInput::new(child.stdin.take().ok_or_else(missing)?, input)
+            .map_err(Failure::spawn)?;
 
         let mut stderr_failed = false;
         let timed_out = loop {
@@ -345,11 +345,11 @@ mod unix {
             if time.is_zero() {
                 break true;
             }
+            let handshaken = stdout.handshaken();
             let mut fds = [
                 interest(stdout.fd(), libc::POLLIN),
                 interest(stderr.fd(), libc::POLLIN),
-                interest(input.source(stdout.handshaken()), libc::POLLIN),
-                interest(input.sink(), libc::POLLOUT),
+                interest(input.fd(handshaken), libc::POLLOUT),
             ];
             poll_for(&mut fds, time.min(POLL_INTERVAL)).map_err(|_| Failure::worker_exit())?;
             if fds[0].revents != 0
@@ -375,10 +375,7 @@ mod unix {
             if stdout.handshaken() && stderr_failed {
                 return Err(Failure::worker_exit());
             }
-            if fds[2].revents != 0 {
-                input.read();
-            }
-            if fds[3].revents != 0 {
+            if fds[2].revents != 0 || (!handshaken && stdout.handshaken()) {
                 input.write();
             }
         };
@@ -649,12 +646,8 @@ mod unix {
             .spawn()
     }
 
-    fn run_worker(input: File, start: Instant, total: Duration) -> Result<Verdict, Failure> {
-        run_with_launch(input, start, total, start_worker)
-    }
-
     fn run_with_launch(
-        input: File,
+        input: &[u8],
         start: Instant,
         total: Duration,
         launch: impl FnOnce() -> io::Result<Child>,
@@ -705,38 +698,107 @@ mod unix {
         duration.as_millis().try_into().unwrap_or(u64::MAX)
     }
 
-    pub(super) fn supervise(
-        input: File,
+    pub(super) fn supervise_current(
+        input: impl FnOnce() -> io::Result<File>,
         budget: Duration,
         start: Instant,
         record: Option<Record<'_>>,
-    ) -> Outcome {
-        match run_worker(input, start, budget) {
-            Ok(verdict) => Outcome::Verdict(verdict),
+    ) -> Result<Outcome, Verdict> {
+        supervise(
+            || admit_current_project().map(|(project, _)| project),
+            input,
+            start_worker,
+            budget,
+            start,
+            record,
+        )
+    }
+
+    // The error branch carries a refusal produced here, with its own delivery rule.
+    fn supervise(
+        admit: impl FnOnce() -> Option<PathBuf>,
+        input: impl FnOnce() -> io::Result<File>,
+        launch: impl FnOnce() -> io::Result<Child>,
+        budget: Duration,
+        start: Instant,
+        record: Option<Record<'_>>,
+    ) -> Result<Outcome, Verdict> {
+        let Some(project) = admit() else {
+            return Ok(Outcome::Verdict(entry_verdict((0, ""))));
+        };
+        let event = input()
+            .and_then(NonblockingFile::new)
+            .map_err(|_| EVENT_READ_REFUSAL)
+            .and_then(|input| {
+                read_event(EventSource {
+                    input,
+                    start,
+                    budget,
+                })
+            });
+        if remaining(start, budget).is_zero() {
+            return Ok(Outcome::Verdict(entry_verdict((0, ""))));
+        }
+        let input = match event {
+            Ok(input) => input,
+            Err(refusal) => return Err(entry_verdict(refusal)),
+        };
+        match run_with_launch(&input, start, budget, launch) {
+            Ok(verdict) => Ok(Outcome::Verdict(verdict)),
             Err(failure) => {
                 if let Some(record) = record {
                     record_failure(record, &failure, start, budget);
                 }
-                // The worker's full project admission is private to its binary.
-                Outcome::SupplyFailure(failure)
+                if let Some(refusal) = delegation_decision(&input, &project, extract_tool_name)
+                    .filter(|(status, _)| *status != 0)
+                {
+                    return Err(entry_verdict(refusal));
+                }
+                Ok(Outcome::SupplyFailure(failure))
             }
+        }
+    }
+
+    fn entry_verdict((status, stderr): (u8, &str)) -> Verdict {
+        Verdict {
+            status: i32::from(status),
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
         }
     }
 
     pub(super) fn run_cli() -> ExitCode {
         let start = Instant::now();
-        let Ok(input) = io::stdin().as_fd().try_clone_to_owned() else {
-            return ExitCode::SUCCESS;
+        let input = || io::stdin().as_fd().try_clone_to_owned().map(File::from);
+        let outcome = supervise_current(input, DEFAULT_BUDGET, start, None);
+        ExitCode::from(relay(
+            outcome,
+            io::stdout().as_fd(),
+            io::stderr().as_fd(),
+            start,
+            DEFAULT_BUDGET,
+        ) as u8)
+    }
+
+    fn relay(
+        outcome: Result<Outcome, Verdict>,
+        stdout: BorrowedFd<'_>,
+        stderr: BorrowedFd<'_>,
+        start: Instant,
+        budget: Duration,
+    ) -> i32 {
+        let (verdict, own_refusal) = match outcome {
+            Ok(Outcome::Verdict(verdict)) => (verdict, false),
+            Err(refusal) => (refusal, true),
+            _ => return 0,
         };
-        let Outcome::Verdict(verdict) = supervise(File::from(input), DEFAULT_BUDGET, start, None)
-        else {
-            return ExitCode::SUCCESS;
-        };
-        let status = ExitCode::from(verdict.status as u8);
         let mut sinks = [
-            Sink::new(io::stdout().as_fd(), &verdict.stdout),
-            Sink::new(io::stderr().as_fd(), &verdict.stderr),
+            Sink::new(stdout, &verdict.stdout),
+            Sink::new(stderr, &verdict.stderr),
         ];
+        if own_refusal && sinks[1].is_stream() {
+            sinks[1].write();
+        }
         loop {
             let mut fds = sinks
                 .each_ref()
@@ -744,10 +806,10 @@ mod unix {
             if fds.iter().all(|fd| fd.fd < 0) {
                 break;
             }
-            let time = remaining(start, DEFAULT_BUDGET);
+            let time = remaining(start, budget);
             if time.is_zero()
                 || poll_for(&mut fds, time).is_err()
-                || remaining(start, DEFAULT_BUDGET).is_zero()
+                || remaining(start, budget).is_zero()
             {
                 break;
             }
@@ -760,7 +822,7 @@ mod unix {
         let [stdout, stderr] = sinks;
         drop(stderr);
         drop(stdout);
-        status
+        verdict.status
     }
 
     struct Sink<'a> {
@@ -769,7 +831,7 @@ mod unix {
     }
 
     impl<'a> Sink<'a> {
-        fn new(fd: std::os::fd::BorrowedFd<'_>, bytes: &'a [u8]) -> Self {
+        fn new(fd: BorrowedFd<'_>, bytes: &'a [u8]) -> Self {
             let target = if bytes.is_empty() {
                 None
             } else {
@@ -785,6 +847,15 @@ mod unix {
                 .as_ref()
                 .filter(|_| !self.bytes.is_empty())
                 .map(|target| target.file.as_raw_fd())
+        }
+
+        // Only a pipe or socket honours O_NONBLOCK on write; a regular file on a
+        // stalled filesystem could hold the launcher past the deadline.
+        fn is_stream(&self) -> bool {
+            self.target
+                .as_ref()
+                .and_then(|target| target.file.metadata().ok())
+                .is_some_and(|meta| meta.file_type().is_fifo() || meta.file_type().is_socket())
         }
 
         fn write(&mut self) {
@@ -803,7 +874,120 @@ mod unix {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use std::path::Path;
+        use crate::plugin_pre_tool_entry::admit_project;
+        use std::{
+            fs,
+            io::Seek,
+            os::{fd::OwnedFd, unix::net::UnixStream},
+            path::Path,
+        };
+
+        fn admitted_project() -> tempfile::TempDir {
+            let project = tempfile::tempdir().unwrap();
+            let harness = project.path().join("harness");
+            fs::create_dir(&harness).unwrap();
+            fs::write(
+                harness.join("project-hooks.json"),
+                r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-tool-use"],"except":[]}"#,
+            )
+            .unwrap();
+            project
+        }
+
+        #[test]
+        fn supervisor_input_setup_error_refuses_without_worker() {
+            let project = admitted_project();
+            let root = project.path();
+            let marker = root.join("worker-started");
+            let refusal = supervise(
+                || admit_project(Some(root.as_os_str()), root),
+                || Err(io::Error::other("synthetic input setup error")),
+                || {
+                    fs::write(&marker, b"started").unwrap();
+                    Err(io::ErrorKind::NotFound.into())
+                },
+                DEFAULT_BUDGET,
+                Instant::now(),
+                None,
+            )
+            .expect_err("input setup error must produce a supervisor refusal");
+            assert_eq!(refusal.status, 2);
+            assert!(refusal.stdout.is_empty());
+            assert_eq!(
+                refusal.stderr,
+                b"[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds 16777216 bytes\n"
+            );
+            assert!(!marker.exists());
+        }
+
+        #[test]
+        fn supervisor_refusals_reach_stream_stderr_after_output_cutoff() {
+            let project = admitted_project();
+            let root = project.path();
+            for (event, expected) in [
+                (None, EVENT_READ_REFUSAL.1),
+                (
+                    Some(b"1 {\"tool_\0name\":\"Agent\"}".as_slice()),
+                    crate::delegation_policy::MALFORMED.1,
+                ),
+            ] {
+                let outcome = || {
+                    supervise(
+                        || admit_project(Some(root.as_os_str()), root),
+                        || {
+                            let event = event.ok_or(io::ErrorKind::InvalidInput)?;
+                            let mut file = tempfile::tempfile()?;
+                            file.write_all(event)?;
+                            file.rewind()?;
+                            Ok(file)
+                        },
+                        || Err(io::ErrorKind::NotFound.into()),
+                        DEFAULT_BUDGET,
+                        Instant::now(),
+                        None,
+                    )
+                };
+                let stdout = tempfile::tempfile().unwrap();
+                let (mut reader, writer) = UnixStream::pair().unwrap();
+                let file = tempfile::tempfile().unwrap();
+                let refused = |outcome, stderr: BorrowedFd<'_>| {
+                    relay(
+                        outcome,
+                        stdout.as_fd(),
+                        stderr,
+                        Instant::now(),
+                        Duration::ZERO,
+                    )
+                };
+                assert_eq!(refused(outcome(), writer.as_fd()), 2);
+                drop(writer);
+                let mut bytes = Vec::new();
+                reader.read_to_end(&mut bytes).unwrap();
+                assert_eq!(bytes, expected.as_bytes());
+                // A regular file may block on a stalled filesystem: no write after cutoff.
+                assert_eq!(refused(outcome(), file.as_fd()), 2);
+                assert_eq!(file.metadata().unwrap().len(), 0);
+                assert_eq!(stdout.metadata().unwrap().len(), 0);
+            }
+        }
+
+        #[test]
+        fn supervisor_input_cutoff_does_not_consume_ready_bytes() {
+            let (reader, mut writer) = UnixStream::pair().unwrap();
+            writer.write_all(b"x").unwrap();
+            let mut source = EventSource {
+                input: NonblockingFile::new(File::from(OwnedFd::from(reader))).unwrap(),
+                start: Instant::now(),
+                budget: Duration::ZERO,
+            };
+            let mut byte = [0];
+            assert_eq!(
+                source.read(&mut byte).unwrap_err().kind(),
+                io::ErrorKind::TimedOut
+            );
+            source.input.file.read_exact(&mut byte).unwrap();
+            assert_eq!(byte, *b"x");
+        }
 
         fn shell(script: &str) -> Command {
             let mut command = Command::new("/bin/sh");
@@ -815,10 +999,6 @@ mod unix {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             command
-        }
-
-        fn input() -> File {
-            tempfile::tempfile().unwrap()
         }
 
         #[allow(unsafe_code)]
@@ -845,7 +1025,7 @@ mod unix {
                 .unwrap();
             let mut worker = Worker::new(child, start, Duration::from_secs(1));
             wait_for(|| exited(worker.child.as_ref().unwrap()).unwrap());
-            let verdict = collect(&mut worker, input(), start, Duration::ZERO, exited).unwrap();
+            let verdict = collect(&mut worker, b"", start, Duration::ZERO, exited).unwrap();
             assert_eq!(
                 (verdict.status, verdict.stdout, verdict.stderr),
                 (2, vec![], b"refusal".to_vec())
@@ -870,7 +1050,7 @@ mod unix {
                     .unwrap(),
             );
             let mut worker = Worker::new(child, start, Duration::from_secs(3));
-            let verdict = collect(&mut worker, input(), start, Duration::ZERO, |child| {
+            let verdict = collect(&mut worker, b"", start, Duration::ZERO, |child| {
                 // Commit the live result before releasing the fixture. It
                 // exits before cleanup acts on that last probe.
                 let live_probe = exited(child)?;
@@ -893,7 +1073,7 @@ mod unix {
             let pid = child.id();
             let mut worker = Worker::new(child, start, Duration::from_secs(3));
             let mut calls = 0;
-            let failure = collect(&mut worker, input(), start, Duration::ZERO, |_| {
+            let failure = collect(&mut worker, b"", start, Duration::ZERO, |_| {
                 calls += 1;
                 assert_eq!(calls, 1, "a second probe bypassed the cutoff");
                 Err(io::ErrorKind::Interrupted.into())
@@ -1147,29 +1327,28 @@ mod unix {
                 .unwrap();
             let mut worker = Worker::new(child, start, Duration::from_secs(2));
             let failure =
-                collect(&mut worker, input(), start, Duration::from_secs(1), exited).unwrap_err();
+                collect(&mut worker, b"", start, Duration::from_secs(1), exited).unwrap_err();
             assert_eq!(failure.class, LauncherFailure::MissingCapability);
             assert!(!failure.handshake_seen);
         }
 
         #[test]
         fn guard_checks_budget_around_launch() {
-            let result = run_with_launch(input(), Instant::now(), Duration::ZERO, || {
+            let result = run_with_launch(b"", Instant::now(), Duration::ZERO, || {
                 panic!("spent budget started a worker")
             });
             assert_eq!(result.unwrap_err().class, LauncherFailure::Timeout);
 
             let mut pid = None;
-            let result =
-                run_with_launch(input(), Instant::now(), Duration::from_millis(80), || {
-                    let child = shell("printf '%s' \"$1\"; exit 2")
-                        .arg(std::str::from_utf8(MARKER).unwrap())
-                        .spawn()?;
-                    pid = Some(child.id());
-                    wait_for(|| exited(&child).unwrap());
-                    thread::sleep(Duration::from_millis(85));
-                    Ok(child)
-                });
+            let result = run_with_launch(b"", Instant::now(), Duration::from_millis(80), || {
+                let child = shell("printf '%s' \"$1\"; exit 2")
+                    .arg(std::str::from_utf8(MARKER).unwrap())
+                    .spawn()?;
+                pid = Some(child.id());
+                wait_for(|| exited(&child).unwrap());
+                thread::sleep(Duration::from_millis(85));
+                Ok(child)
+            });
             let failure = result.unwrap_err();
             assert_eq!(failure.class, LauncherFailure::Timeout);
             assert!(!failure.handshake_seen);

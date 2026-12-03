@@ -20,6 +20,7 @@ use std::{
 };
 
 const CURRENT: &str = env!("CARGO_BIN_EXE_project-hooks");
+const SUPERVISOR: &str = env!("CARGO_BIN_EXE_guard-launcher");
 const BASELINE: &str = "plugin-pre-tool-entry-baseline";
 const PLUGIN: &str = "pre-tool-use";
 const DECLARATION: &str = "harness/project-hooks.json";
@@ -281,7 +282,9 @@ fn command(binary: &Path, scratch: &Path, cwd: &Path, job: &str) -> Command {
         .env("PATH", "")
         .env("LC_ALL", "C")
         .env("TZ", "UTC");
-    if job == "capabilities" {
+    if binary == Path::new(SUPERVISOR) {
+        assert_eq!(job, PLUGIN);
+    } else if job == "capabilities" {
         child.arg(job);
     } else {
         child.args(["plugin", job]);
@@ -646,6 +649,79 @@ fn admission_and_read_are_available_in_process() {
     );
 }
 
+fn compare_event_cases(
+    compare: &mut Compare,
+    protocol: &Protocol,
+    frozen: &Cases<FrozenCase>,
+    job: &str,
+) {
+    for case in &protocol.cases {
+        compare.replay(&format!("{job}/protocol/{}", case.id), |binary, root| {
+            if case.admitted {
+                admit(protocol, root);
+            }
+            let output = invoke(
+                command(binary, root, root, job).env("CLAUDE_PROJECT_DIR", root),
+                case.stdin.as_bytes(),
+            );
+            (output, snapshot(root))
+        });
+    }
+    check_admission_and_read(compare, protocol, job);
+    for case in &frozen.cases {
+        compare.replay(&format!("{job}/guard/{}", case.id), |binary, scratch| {
+            let hooks = if binary == Path::new(SUPERVISOR) {
+                Path::new(CURRENT)
+            } else {
+                binary
+            };
+            let copies = prepare_case(case, scratch, hooks);
+            let cwd = PathBuf::from(expand(&case.cwd, scratch));
+            let root = PathBuf::from(expand(&case.root, scratch));
+            let project = cwd.join(&root).canonicalize().unwrap();
+            let relative = project.strip_prefix(scratch).unwrap();
+            write(
+                &project.join(DECLARATION),
+                &protocol.admitted_setup[Path::new(DECLARATION)],
+            );
+            let before = snapshot(scratch);
+            let mut child = command(binary, scratch, &cwd, job);
+            child
+                .env("CLAUDE_PROJECT_DIR", root)
+                .env("PATH", scratch.join("tools"))
+                .env("TMPDIR", scratch.join("tmp"))
+                .envs(
+                    case.env
+                        .iter()
+                        .map(|(key, value)| (key, expand(value, scratch))),
+                );
+            let output = invoke(&mut child, case.stdin.expand(scratch).as_bytes());
+            let mut after = snapshot(scratch);
+            normalize(relative, &copies, &before, &mut after);
+            (output, after)
+        });
+    }
+    check_delegation(compare, protocol, job);
+    check_streams(compare, protocol, job);
+}
+
+#[test]
+fn supervisor_matches_baseline_comparator_inputs() {
+    let mut compare = Compare {
+        temp: tempfile::tempdir().unwrap(),
+        binaries: [CURRENT.into(), SUPERVISOR.into()],
+        count: 0,
+    };
+    let protocol = serde_json::from_str(include_str!("fixtures/guard-worker/cases.json")).unwrap();
+    let frozen =
+        serde_json::from_str(include_str!("fixtures/pre-tool-use-live/cases.json")).unwrap();
+    compare_event_cases(&mut compare, &protocol, &frozen, PLUGIN);
+    println!(
+        "{} direct/supervisor comparisons, 0 differences",
+        compare.count
+    );
+}
+
 // One-time proof of the move: it needs the executable built from the commit before it,
 // placed beside the test's executable under the name in BASELINE. Run with --ignored.
 #[test]
@@ -669,49 +745,7 @@ fn plugin_entry_move_keeps_every_byte() {
         serde_json::from_str(include_str!("fixtures/pre-tool-use-live/cases.json")).unwrap();
 
     for job in [PLUGIN, worker.as_str()] {
-        for case in &protocol.cases {
-            compare.replay(&format!("{job}/protocol/{}", case.id), |binary, root| {
-                if case.admitted {
-                    admit(&protocol, root);
-                }
-                let output = invoke(
-                    command(binary, root, root, job).env("CLAUDE_PROJECT_DIR", root),
-                    case.stdin.as_bytes(),
-                );
-                (output, snapshot(root))
-            });
-        }
-        check_admission_and_read(&mut compare, &protocol, job);
-        for case in &frozen.cases {
-            compare.replay(&format!("{job}/guard/{}", case.id), |binary, scratch| {
-                let copies = prepare_case(case, scratch, binary);
-                let cwd = PathBuf::from(expand(&case.cwd, scratch));
-                let root = PathBuf::from(expand(&case.root, scratch));
-                let project = cwd.join(&root).canonicalize().unwrap();
-                let relative = project.strip_prefix(scratch).unwrap();
-                write(
-                    &project.join(DECLARATION),
-                    &protocol.admitted_setup[Path::new(DECLARATION)],
-                );
-                let before = snapshot(scratch);
-                let mut child = command(binary, scratch, &cwd, job);
-                child
-                    .env("CLAUDE_PROJECT_DIR", root)
-                    .env("PATH", scratch.join("tools"))
-                    .env("TMPDIR", scratch.join("tmp"))
-                    .envs(
-                        case.env
-                            .iter()
-                            .map(|(key, value)| (key, expand(value, scratch))),
-                    );
-                let output = invoke(&mut child, case.stdin.expand(scratch).as_bytes());
-                let mut after = snapshot(scratch);
-                normalize(relative, &copies, &before, &mut after);
-                (output, after)
-            });
-        }
-        check_delegation(&mut compare, &protocol, job);
-        check_streams(&mut compare, &protocol, job);
+        compare_event_cases(&mut compare, &protocol, &frozen, job);
     }
 
     for admitted in [true, false] {

@@ -127,18 +127,78 @@ fn admit_root(root: &Path) -> Option<PathBuf> {
     Some(project)
 }
 
+pub(crate) fn admit_current_project() -> Option<(PathBuf, PathBuf)> {
+    let root = plugin_project()?;
+    Some((admit_root(&root)?, root))
+}
+
+pub(crate) const EVENT_READ_REFUSAL: (u8, &str) = (
+    2,
+    "[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds 16777216 bytes\n",
+);
+
 /// Read one bounded event, returning the exact refusal status and stderr bytes on failure.
 pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
     const LIMIT: usize = 16 * 1024 * 1024;
     let mut input = Vec::new();
     let read = reader.take(LIMIT as u64 + 1).read_to_end(&mut input);
     if read.is_err() || input.len() > LIMIT {
-        return Err((
-            2,
-            "[PreToolUse BLOCK] PreToolUse payload unreadable or exceeds 16777216 bytes\n",
-        ));
+        return Err(EVENT_READ_REFUSAL);
     }
     Ok(input)
+}
+
+// jq processes JSON document streams and keeps the final input's status.
+#[doc(hidden)]
+pub fn stream_extract(documents: &[Value], nested: bool, keys: &[&str]) -> Option<String> {
+    let mut output = String::new();
+    let mut success = false;
+    for document in documents {
+        if !document.is_object() && !document.is_null() {
+            success = false;
+            continue;
+        }
+        let container = if nested {
+            &document["tool_input"]
+        } else {
+            document
+        };
+        if !container.is_object() && !container.is_null() {
+            success = false;
+            continue;
+        }
+        let value = keys
+            .iter()
+            .map(|key| &container[*key])
+            .find(|v| !v.is_null() && **v != false)
+            .unwrap_or_else(|| {
+                keys.last()
+                    .map(|key| &container[*key])
+                    .unwrap_or(&Value::Null)
+            });
+        success = !value.is_null() && *value != false;
+        match value {
+            Value::String(s) => output.push_str(s),
+            other => output.push_str(&serde_json::to_string_pretty(other).unwrap_or_default()),
+        }
+        output.push('\n');
+    }
+    success.then(|| output.replace('\0', "").trim_end_matches('\n').to_owned())
+}
+
+#[doc(hidden)]
+pub fn tool_documents_and_name(input: &[u8]) -> Option<(Vec<Value>, String)> {
+    let documents = serde_json::Deserializer::from_slice(input)
+        .into_iter::<Value>()
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    let tool = stream_extract(&documents, false, &["tool_name"])?;
+    Some((documents, tool))
+}
+
+/// Extract the guard's tool name from bytes after Bash command-substitution framing.
+pub fn extract_tool_name(input: &[u8]) -> Option<String> {
+    tool_documents_and_name(input).map(|(_, tool)| tool)
 }
 
 /// Apply the plugin framing before asking the shared delegation policy for a verdict.
@@ -194,10 +254,7 @@ pub fn run(
             .write_all(b"mir-project-hooks-plugin-pre-tool-use-v1\n")
             .and_then(|()| stdout.flush());
     }
-    let Some(root) = plugin_project() else {
-        return ExitCode::SUCCESS;
-    };
-    let Some(project) = admit_root(&root) else {
+    let Some((project, root)) = admit_current_project() else {
         return ExitCode::SUCCESS;
     };
 
