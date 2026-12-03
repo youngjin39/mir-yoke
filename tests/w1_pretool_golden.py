@@ -18,6 +18,14 @@ EXISTING = [
     if r["family"] == ".claude/hooks/pre-tool-use.sh"
 ]
 
+# Exact native results for the frozen records that inject a failing grep.
+NATIVE_MATCHER_OUTCOMES = {
+    "pre-tool-use:matcher-built-in-failure": (0, b""),
+    "pre-tool-use:matcher-deny-failure": (
+        2, b"[PreToolUse BLOCK] deny-list[badmatch] path: matcher\n"
+    ),
+}
+
 RETIRED_VALIDATOR_CASES = {
     "commit-then-validator",
     "contract-missing-field",
@@ -76,6 +84,23 @@ def with_reference_helpers(record: dict) -> dict:
         if helper not in envelope["copies"] and "project/" + helper not in envelope["setup"]:
             envelope["copies"].append(helper)
     return envelope
+
+
+def with_native_matcher_outcome(record: dict, expected: dict) -> dict:
+    if record["id"] not in NATIVE_MATCHER_OUTCOMES:
+        return expected
+    exit_code, stderr = NATIVE_MATCHER_OUTCOMES[record["id"]]
+    result = copy.deepcopy(expected)
+    result["stderr"] = base64.b64encode(stderr).decode()
+    if exit_code != expected["exit"]:
+        result["exit"] = exit_code
+        log = result["delta"][".mir/runtime/hook-invocations.jsonl"]
+        row = json.loads(base64.b64decode(log["base64"]))
+        assert row["exit_code"] == expected["exit"]
+        row["exit_code"] = exit_code
+        text = json.dumps(row, separators=(",", ":")) + "\n"
+        log["base64"] = base64.b64encode(text.encode()).decode()
+    return result
 
 
 def replay(record: dict, root: Path, native: Path | None = None) -> dict:

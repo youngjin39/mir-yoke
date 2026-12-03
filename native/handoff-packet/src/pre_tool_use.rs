@@ -1,5 +1,6 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
+use handoff_packet::posix_ere;
 use serde_json::Value;
 use std::{
     env, fs,
@@ -65,23 +66,8 @@ fn stream_extract(documents: &[Value], nested: bool, keys: &[&str]) -> Option<St
     }
     success.then(|| output.replace('\0', "").trim_end_matches('\n').to_owned())
 }
-// Retain POSIX ERE behavior and error status rather than approximate it with Rust regex.
-fn posix(subject: &str, pattern: &str) -> Result<bool, ()> {
-    let mut child = Command::new("grep")
-        .args(["-qE", pattern])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| ())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(subject.as_bytes());
-    }
-    match child.wait().map_err(|_| ())?.code() {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
-        _ => Err(()),
-    }
+fn posix(subject: &str, pattern: &str) -> Result<bool, posix_ere::Unsupported> {
+    posix_ere::compile(pattern).map(|matcher| matcher.matches(subject.as_bytes()))
 }
 fn safety(subject: &str, pattern: &str) -> Result<bool, String> {
     posix(subject, pattern).map_err(|_| block("safety pattern matching failed"))
@@ -144,14 +130,11 @@ fn deny(root: &Path, subject: &str, label: &str, output: &mut String) -> Gate {
             continue;
         }
         let pattern = pattern.replace("\\\\", "\\");
-        posix("", &pattern).map_err(|_| {
+        if !posix(subject, &pattern).map_err(|_| {
             block(format!(
                 "deny-list[{id}] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml"
             ))
-        })?;
-        if !posix(subject, &pattern)
-            .map_err(|_| block(format!("deny-list[{id}] matching failed")))?
-        {
+        })? {
             continue;
         }
         let message = format!("deny-list[{id}] {label}: {reason}");

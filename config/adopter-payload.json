@@ -3917,7 +3917,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "d53dc9d6da5f76d8bb3e018ea8f17e9c6fa14dc6be781b0ddac4cda36d73bc7e"
+      "sha256": "94df9b09aca97e4de0bda7d94c4f4601120a5d75b3e1c3b6829bb0ab499f8bf5"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7175,13 +7175,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/README.md",
-      "sha256": "e1ff3a2f53f8abfc7256c1a922156c5c7ad42b37483ef2e65746acf7657af8a8"
+      "sha256": "310c63d1019fd2a59499c7e227f6d03aa046bb3631dbd4bc7a341a2ec684f808"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/cases.json",
-      "sha256": "350a2371da177a25013c09887210ceec77e8e7a3d1f703216da83aa31c285c06"
+      "sha256": "d21d50d816f6e1b80f119e5bec755276ba8d97d57a7c804dd722050b2902b79f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8645,7 +8645,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_plugin_pre_tool_use.rs",
-      "sha256": "fe0f6640fa5b52b86746472172f38433bef11f080d095b48b075ee7063785cca"
+      "sha256": "27a7067802b42bcc864d8f91b87c94eba5379034093d446404e6393141440bab"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8657,7 +8657,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_pre_tool_use.rs",
-      "sha256": "07324ce6843b7427654ccc9ef6874070b6ed4336cffda2e7476c67f579561208"
+      "sha256": "43d48a159ede39a8b0de252b91d80bb21ccebd6028a4f7ae9ce35b8fd9845dcc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12119,7 +12119,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_pre_tool_use_native.py",
-      "sha256": "669d3a970228506087859c478fad24a84ddc127257812a6ac0bf14d3601dd0c1"
+      "sha256": "4d474fb6321eebeb1ef2f5696f409290ae4c80b1d5c1ba13dc3cc16f1c00aeea"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12701,7 +12701,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/w1_pretool_golden.py",
-      "sha256": "7437e1000a80c5b4f530943fb64c89c443420493879358115907c8b0c9e8dd62"
+      "sha256": "223eef6f3a25e596acd85f45e5d276a3e1c6b384fba4430935848850a07a0463"
     },
     {
       "classification": "template-maintainer-tool",

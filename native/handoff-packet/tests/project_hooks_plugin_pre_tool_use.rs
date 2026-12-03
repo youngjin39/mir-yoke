@@ -549,6 +549,35 @@ fn plugin_pre_tool_use_matches_the_direct_entry() {
 }
 
 #[test]
+fn plugin_entry_starts_no_grep() {
+    let case = cases()
+        .into_iter()
+        .find(|case| case.id == "deny-patch-raw")
+        .unwrap();
+    let run = Replay::new(&case);
+    write(&run.project.join(DECLARATION), ONLY);
+    let marker = run.scratch.join("grep-started");
+    let path = run.scratch.join("marker-tools");
+    let grep = path.join("grep");
+    write(&grep, "#!/bin/sh\n: > \"$GREP_MARKER\"\nexit 2\n");
+    mode(&grep, 0o755);
+    let output = invoke(
+        run.command(&case, &run.project, Some(&run.project), true)
+            .env("PATH", path)
+            .env("GREP_MARKER", &marker),
+        &run.scratch,
+        run.input(&case).as_bytes(),
+    );
+    assert!(!marker.exists(), "{}: grep marker appeared", case.id);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"[PreToolUse BLOCK] deny-list[patch] path: fixture rule\n"
+    );
+}
+
+#[test]
 fn plugin_pre_tool_use_uses_the_admitted_root() {
     let case = cases()
         .into_iter()

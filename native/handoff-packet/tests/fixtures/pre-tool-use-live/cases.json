@@ -1506,6 +1506,21 @@
       "env": {},
       "family": "Bash input and matcher failure",
       "id": "bash-matcher-failure",
+      "native": {
+        "stderr": "",
+        "exit": 0,
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "The injected failing grep no longer affects the native entry because it matches the pattern in process.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -4756,6 +4771,10 @@
       "env": {},
       "family": "deny list",
       "id": "deny-match-failure",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] deny-list[bad-match] bash: fixture rule\n"
+      },
+      "native_differs": "The injected failing grep no longer affects the native entry because it matches the pattern in process.",
       "omit": [],
       "root": "@TMP@/project",
       "setup": {
@@ -6339,6 +6358,631 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"docs/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-space-match",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: space\n  pattern: '^printf\\s+sample$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[space] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-space-miss",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: space\n  pattern: '^printf\\s+sample$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf samples\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-match",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word\n  pattern: '^printf \\w+$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[word] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample_1\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-miss",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word\n  pattern: '^printf \\w+$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample-1\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-start-match",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word-start\n  pattern: '\\<sample'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[word-start] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-start-miss",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word-start\n  pattern: '\\<sample'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf xsample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-end-match",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word-end\n  pattern: 'sample\\>'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[word-end] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-word-end-miss",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: word-end\n  pattern: 'sample\\>'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf samplex\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-boundary-match",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: boundary\n  pattern: '\\bsample\\b'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[boundary] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-escape-boundary-miss",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: boundary\n  pattern: '\\bsample\\b'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf xsample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-refuses-digit",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] deny-list[strict-digit] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml\n",
+        "exit": 2,
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        }
+      },
+      "native_differs": "The matcher refuses the implementation-specific digit escape.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: strict-digit\n  pattern: '^printf \\d$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-refuses-boundary",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] deny-list[strict-boundary] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml\n"
+      },
+      "native_differs": "The matcher requires an adjacent guaranteed word byte for this boundary escape.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: strict-boundary\n  pattern: '\\b'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[strict-boundary] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-refuses-quantifier",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] deny-list[strict-quantifier] is not a usable POSIX regex; fix .ai-harness/deny-list.yaml\n"
+      },
+      "native_differs": "The matcher refuses a doubled quantifier.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: strict-quantifier\n  pattern: '^printf sample+?$'\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[strict-quantifier] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "deny list",
+      "id": "deny-first-block-before-invalid",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.ai-harness/deny-list.yaml": {
+          "mode": 420,
+          "text": "- id: first\n  pattern: '^printf sample$'\n  severity: block\n  reason: fixture rule\n- id: later\n  pattern: '['\n  severity: block\n  reason: fixture rule\n"
+        },
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "mode": 493,
+            "directory": true
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[first] bash: fixture rule\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf sample\"}}"
     }
   ],
   "sources": {

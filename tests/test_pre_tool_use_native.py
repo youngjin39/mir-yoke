@@ -14,9 +14,11 @@ from w1_pretool_golden import (
     EXISTING,
     FROZEN,
     HELPER_ABSENCE_RECORDS,
+    NATIVE_MATCHER_OUTCOMES,
     RECORDS,
     RETIRED_VALIDATOR_RECORDS,
     replay,
+    with_native_matcher_outcome,
     with_reference_helpers,
 )
 
@@ -46,6 +48,10 @@ def test_pre_tool_use_oracle_provenance():
         "pre-tool-use:bootstrap-helper-broken",
         "pre-tool-use:commit-impl-missing-tdd",
     }
+    assert NATIVE_MATCHER_OUTCOMES.keys() == {
+        r["id"] for r in EXISTING + RECORDS if "tools/grep" in r["setup"]
+    }
+    assert NATIVE_MATCHER_OUTCOMES.keys() <= {r["id"] for r in HELPER_ABSENCE_RECORDS}
     assert len(RECORDS) == 133
     assert len(HELPER_ABSENCE_RECORDS) == 120
     assert all("tool-presence diagnostic" in r["retired_native_reason"]
@@ -113,7 +119,9 @@ def test_pre_tool_use_capability_is_advertised_after_parity(pre_tool_use_native)
 def test_native_policy_without_retired_helpers(record, tmp_path, pre_tool_use_native):
     # Re-exercise retired diagnostics against the unmodified reference with helpers.
     # Native still receives the original helper-free setup.
-    expected = replay(with_reference_helpers(record), tmp_path / "reference")
+    expected = with_native_matcher_outcome(
+        record, replay(with_reference_helpers(record), tmp_path / "reference")
+    )
     assert replay(record, tmp_path / "native", pre_tool_use_native) == expected, record["id"]
 
 

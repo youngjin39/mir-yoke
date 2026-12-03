@@ -369,10 +369,25 @@ fn normalize_changed(path: &str, mut entry: Value, prior: Option<&Value>, scratc
     entry
 }
 
-fn run_case(case: &Case, shell: bool) -> Expected {
+fn run_case(case: &Case, shell: bool, forbid_grep: bool) -> Expected {
     let temp = tempfile::tempdir().unwrap();
     let scratch = temp.path().canonicalize().unwrap();
     let mut command = prepare(case, &scratch, shell);
+    let marker = scratch.join("grep-started");
+    if forbid_grep {
+        let grep = scratch.join("tools/grep");
+        // Replace the default symlink and any fixture-provided grep stub.
+        for path in [&grep, &scratch.join("tools/system-grep")] {
+            if path.is_symlink() || path.is_file() {
+                fs::remove_file(path).unwrap();
+            }
+        }
+        executable::write(&grep, "#!/bin/sh\n: > \"$GREP_MARKER\"\nexit 2\n").unwrap();
+        mode(&grep, 0o755);
+        command
+            .env("PATH", scratch.join("tools"))
+            .env("GREP_MARKER", &marker);
+    }
     let project = PathBuf::from(expand(&case.cwd, &scratch)).join(expand(&case.root, &scratch));
     assert!(project.canonicalize().unwrap().starts_with(&scratch));
     let before = snapshot(&project);
@@ -394,6 +409,7 @@ fn run_case(case: &Case, shell: bool) -> Expected {
         .stdin(Stdio::from(fs::File::open(stdin).unwrap()))
         .output()
         .unwrap();
+    assert!(!marker.exists(), "{}: grep marker appeared", case.id);
     let after = snapshot(&project);
     Expected {
         exit: output.status.code().unwrap(),
@@ -417,10 +433,10 @@ fn run_case(case: &Case, shell: bool) -> Expected {
     }
 }
 
-fn replay(cases: &[Case], shell: bool) {
+fn replay(cases: &[Case], shell: bool, forbid_grep: bool) {
     let mut failures = Vec::new();
     for case in cases {
-        let observed = run_case(case, shell);
+        let observed = run_case(case, shell, forbid_grep);
         let expected = case.expected(shell);
         if observed != expected {
             failures.push(format!(
@@ -434,7 +450,12 @@ fn replay(cases: &[Case], shell: bool) {
 
 #[test]
 fn native_matches_frozen_cases() {
-    replay(&fixture().cases, false);
+    replay(&fixture().cases, false, false);
+}
+
+#[test]
+fn native_starts_no_grep() {
+    replay(&fixture().cases, false, true);
 }
 
 #[test]
@@ -469,7 +490,7 @@ fn live_shell_matches_frozen_cases() {
             "{name}"
         );
     }
-    replay(&fixture.cases, true);
+    replay(&fixture.cases, true, false);
 }
 
 #[test]
