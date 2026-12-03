@@ -1,2 +1,5 @@
 # Check out every file byte-identical to its blob on every OS (package digests hash raw bytes).
 * -text
+# Expected outputs and inputs of the native derivative generator are compared byte for byte; their blank last
+# lines and carriage returns are test data, not whitespace errors.
+native/handoff-packet/tests/fixtures/derivatives/** -whitespace

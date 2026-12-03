@@ -401,7 +401,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".gitattributes",
-      "sha256": "9477d3de9a8dbc9cd92ddd00f8a44eadfd2dae0b805bbc657cef8b78dc118b28"
+      "sha256": "4c861748a6b5ea4800be273c4884572ec4f34811db2cfee68fcafd54e8e642ea"
     },
     {
       "classification": "template-maintainer-tool",
