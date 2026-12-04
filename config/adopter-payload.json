@@ -3281,7 +3281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_worktree.rs",
-      "sha256": "87fbf8c7cc6db06cdbd128eedad87c38ff2bb9dd69e2cae38ade17227ea35198"
+      "sha256": "f26bc16d643cee0ccc94e6e2e32264eb569d9e3bbf314bd9fd499d3be64fd214"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7433,7 +7433,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "ef294cda0a2a1875af2fd9d997bc67b7ae8727749442a87b28467e4de4abf4d8"
+      "sha256": "8411d47be14b256be110db3c923b655c96444cee6dc560312b63b6deb73528dd"
     },
     {
       "classification": "template-maintainer-tool",

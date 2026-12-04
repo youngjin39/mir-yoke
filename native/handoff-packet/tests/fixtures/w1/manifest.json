@@ -35,7 +35,7 @@
     "templates/common-harness/.claude/hooks/pre-compact.sh": "92d4c8bc0dea1cd66ed6bf73a0d2929969f58b8c4985aa0e5874d2f8bdf6d721",
     "plugins/mir-lifecycle-hooks/hooks/windows_hook.py": "0cb3d7f8e798958464ca45b62a8164fd87a6e96e98181be847d1c4b064a27021",
     "native/handoff-packet/src/executor_transport.rs": "b305e3ce542b8d21a52b3a93c794ade8822ea62af0d2606c73d8d6d76f058a56",
-    "native/handoff-packet/src/executor_worktree.rs": "87fbf8c7cc6db06cdbd128eedad87c38ff2bb9dd69e2cae38ade17227ea35198",
+    "native/handoff-packet/src/executor_worktree.rs": "f26bc16d643cee0ccc94e6e2e32264eb569d9e3bbf314bd9fd499d3be64fd214",
     "native/handoff-packet/src/delegation_gate.rs": "377f84804f6d0f3aeb3e263872d6b54d1cbe81fa65d32eb25e8641149065ba67",
     "native/handoff-packet/src/executor_command_hooks.rs": "b132f4d1166f7920ad907ff19657210a7a538c92ea9fd87961ac8f7f662971aa",
     "native/handoff-packet/src/executor_target_policy.rs": "63e1d7d7f2539fa669eabaa8ced6bc3d7ffb2a4910eb93e7d951b92fad815b07",

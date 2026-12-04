@@ -2297,44 +2297,95 @@ mod account_worktree {
         Ok((identity, original))
     }
 
-    fn check_git_files(dir: &Path, names: &[&str], scan: &mut AccountScan) -> AccountResult<()> {
+    enum GitFiles<'a> {
+        Named(&'a [&'a str]),
+        TopLevel,
+        Registrations { invoking: &'a Path, slot: &'a Path },
+    }
+
+    fn check_git_files(
+        dir: &Path,
+        files: GitFiles<'_>,
+        scan: &mut AccountScan,
+    ) -> AccountResult<()> {
         match fs::symlink_metadata(dir) {
             Ok(metadata) if metadata.is_dir() => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    && !matches!(files, GitFiles::TopLevel) =>
+            {
+                return Ok(());
+            }
             _ => return Err(AccountWorktreeFailure::Unsafe(dir.to_owned())),
         }
-        for name in names {
-            let path = dir.join(name);
+        if let GitFiles::Registrations { slot, .. } = files
+            && path_exists(slot)?
+        {
+            return Err(AccountWorktreeFailure::Collision(slot.to_owned()));
+        }
+        let mut check = |path: PathBuf| {
+            let charge = |scan: &mut AccountScan| {
+                scan.entry(dir)
+                    .map_err(|_| AccountWorktreeFailure::Unsafe(path.clone()))
+            };
+            if let GitFiles::Registrations { invoking, .. } = files {
+                charge(scan)?;
+                return if path == invoking {
+                    Ok(())
+                } else {
+                    check_git_files(&path, GitFiles::TopLevel, scan)
+                };
+            }
             match fs::symlink_metadata(&path) {
-                Ok(metadata) if metadata.is_file() && metadata.nlink() == 1 => {
-                    scan.entry(dir)
-                        .map_err(|_| AccountWorktreeFailure::Unsafe(path))?;
+                Ok(metadata)
+                    if (metadata.is_dir() && matches!(files, GitFiles::TopLevel))
+                        || (metadata.is_file() && metadata.nlink() == 1) =>
+                {
+                    charge(scan)
                 }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                _ => return Err(AccountWorktreeFailure::Unsafe(path)),
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        && matches!(files, GitFiles::Named(_)) =>
+                {
+                    Ok(())
+                }
+                _ => Err(AccountWorktreeFailure::Unsafe(path)),
+            }
+        };
+        if let GitFiles::Named(names) = files {
+            for name in names {
+                check(dir.join(name))?;
+            }
+        } else {
+            for entry in fs::read_dir(dir)? {
+                check(entry?.path())?;
             }
         }
         Ok(())
     }
 
-    fn check_git_inputs(common: &Path, git_dir: &Path) -> AccountResult<()> {
+    fn check_git_inputs(common: &Path, git_dir: &Path, slot: &Path) -> AccountResult<()> {
         let mut scan = AccountScan::new();
+        check_git_files(common, GitFiles::TopLevel, &mut scan)?;
         check_git_files(
-            common,
-            &["HEAD", "packed-refs", "config", "shallow"],
+            &common.join("info"),
+            GitFiles::Named(&["grafts", "attributes"]),
             &mut scan,
         )?;
-        check_git_files(&common.join("info"), &["grafts", "attributes"], &mut scan)?;
+        check_git_files(
+            &common.join("worktrees"),
+            GitFiles::Registrations {
+                invoking: git_dir,
+                slot,
+            },
+            &mut scan,
+        )?;
         let mut trees = vec![
             (common.join("objects"), GitMetadataTree::Objects),
             (common.join("refs"), GitMetadataTree::Refs),
         ];
         if git_dir != common {
-            check_git_files(
-                git_dir,
-                &["HEAD", "commondir", "gitdir", "index"],
-                &mut scan,
-            )?;
+            check_git_files(git_dir, GitFiles::TopLevel, &mut scan)?;
             trees.push((git_dir.join("refs"), GitMetadataTree::Refs));
         }
         for (path, tree) in trees {
@@ -2574,13 +2625,13 @@ mod account_worktree {
                     return Err(AccountWorktreeFailure::Collision(path.clone()));
                 }
             }
-            for path in [&admin, &reflog, &lock_slot(&reference)] {
+            for path in [&reflog, &lock_slot(&reference)] {
                 if path_exists(path)? {
                     return Err(AccountWorktreeFailure::Collision(path.clone()));
                 }
             }
 
-            check_git_inputs(&common.path, &git_dir)?;
+            check_git_inputs(&common.path, &git_dir, &admin)?;
             let mut git = Git {
                 tree: root,
                 dir: &git_dir,
@@ -3019,7 +3070,7 @@ mod account_worktree_tests {
     }
 
     #[test]
-    fn account_dispatch_scans_only_the_invoking_linked_admin() {
+    fn account_dispatch_refuses_linked_admin_index_symlink() {
         let seed = Seed::new();
         let linked = seed.temp.path().join("linked");
         seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
@@ -3027,7 +3078,7 @@ mod account_worktree_tests {
         let canary = seed.temp.path().join("index-canary");
         fs::rename(admin.join("index"), &canary).unwrap();
         symlink(&canary, admin.join("index")).unwrap();
-        let before = fs::read(&canary).unwrap();
+        let before = fs::read(admin.join("index")).unwrap();
 
         let error = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap_err();
         assert!(matches!(
@@ -3037,9 +3088,71 @@ mod account_worktree_tests {
         assert!(error.left.is_empty());
         assert!(!linked.join(".mir").exists());
 
-        // The linked admin is out of scope when the main checkout invokes the allocator.
-        create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+        assert!(matches!(
+            error.cause,
+            AccountWorktreeFailure::Unsafe(path) if path == admin.join("index")
+        ));
+        assert!(error.left.is_empty() && !seed.root.join(".mir").exists());
         assert_eq!(fs::read(&canary).unwrap(), before);
+    }
+
+    #[test]
+    fn account_dispatch_refuses_root_ref_links_before_writes() {
+        for symbolic in [true, false] {
+            let seed = Seed::new();
+            let git = seed.root.join(".git");
+            let oid = seed.git(&["rev-parse", "HEAD"]);
+            let path = if symbolic {
+                let branch = seed.git(&["symbolic-ref", "HEAD"]);
+                fs::write(git.join(branch), b"ref: ORIG_HEAD\n").unwrap();
+                git.join("ORIG_HEAD")
+            } else {
+                git.join(&oid)
+            };
+            let canary = seed.temp.path().join("outside");
+            let contents = format!("{oid}\n");
+            write_new(&canary, &contents);
+            symlink(&canary, &path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), contents.as_bytes());
+            let before = snapshot(&git);
+
+            let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+            assert!(matches!(error.cause, AccountWorktreeFailure::Unsafe(found) if found == path));
+            assert!(error.left.is_empty() && !seed.root.join(".mir").exists());
+            assert_eq!(snapshot(&git), before);
+            assert_eq!(fs::read(&canary).unwrap(), contents.as_bytes());
+        }
+    }
+
+    #[test]
+    fn account_dispatch_checks_sibling_registration_before_writes() {
+        let seed = Seed::new();
+        let linked = seed.temp.path().join("sibling");
+        seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        let git = seed.root.join(".git");
+        let gitdir = git.join("worktrees/sibling/gitdir");
+        let canary = seed.temp.path().join("outside-gitdir");
+        fs::rename(&gitdir, &canary).unwrap();
+        symlink(&canary, &gitdir).unwrap();
+        let contents = fs::read(&canary).unwrap();
+        assert_eq!(fs::read(&gitdir).unwrap(), contents);
+        let before = snapshot(&git);
+
+        let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+        assert!(matches!(error.cause, AccountWorktreeFailure::Unsafe(path) if path == gitdir));
+        assert!(error.left.is_empty() && !seed.root.join(".mir").exists());
+        assert_eq!(snapshot(&git), before);
+        assert_eq!(fs::read(&canary).unwrap(), contents);
+
+        fs::remove_file(&gitdir).unwrap();
+        fs::rename(&canary, &gitdir).unwrap();
+        write_new(
+            git.join("ORIG_HEAD"),
+            seed.git(&["rev-parse", "HEAD"]) + "\n",
+        );
+        write_new(git.join("FETCH_HEAD"), b"");
+        create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
     }
 
     #[test]
