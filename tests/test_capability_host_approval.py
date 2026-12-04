@@ -524,6 +524,16 @@ def test_converted_rejects_every_protected_scratch_root(preview, monkeypatch, lo
     )
 
 
+def test_converted_skips_empty_temp_variables_like_the_standard_library(preview, monkeypatch):
+    helper = preview.client()
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, "")
+    # An empty value resolves to the working directory; the standard library skips it.
+    monkeypatch.setattr(os, "getcwd", lambda: str(preview.project))
+    result = preview.manager(helper).check()
+    assert result.get("member") != "scratch-parent"
+
+
 def test_converted_passes_selected_scratch_parent_explicitly(preview, monkeypatch):
     calls = []
 

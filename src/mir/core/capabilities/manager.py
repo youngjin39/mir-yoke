@@ -3120,7 +3120,7 @@ class CapabilityManager:
                 )
                 protected = tuple(root.resolve() for root in roots)
                 for name in ("TMPDIR", "TEMP", "TMP"):
-                    if (value := os.environ.get(name)) is not None:
+                    if value := os.environ.get(name):
                         candidate = Path(value).resolve()
                         if any(candidate.is_relative_to(root) for root in protected):
                             return {**refusal, "member": "scratch-parent"}
