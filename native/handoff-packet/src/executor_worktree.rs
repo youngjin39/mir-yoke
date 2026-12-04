@@ -1690,3 +1690,1887 @@ mod artifact_diagnostic_tests {
         assert_eq!(error, format!("[Errno 21] Is a directory: {fd}"));
     }
 }
+
+#[cfg(all(test, unix))]
+mod account_worktree {
+    use super::*;
+    use crate::adoption_fs::{
+        Parent, VerifierDirectory, close_descriptors_on_exec, parent, set_mode,
+    };
+    use crate::executor_process_unix::{nonblocking, signal_group};
+    use crate::executor_sweep::{AccountScan, GitMetadataTree, scan_git_metadata};
+    use std::{
+        fs::File,
+        os::{
+            fd::AsRawFd,
+            unix::{ffi::OsStrExt, fs::MetadataExt, process::CommandExt},
+        },
+        process::{ExitStatus, Stdio},
+        time::{Duration, Instant},
+    };
+
+    const GIT: &str = "/usr/bin/git";
+    const METADATA_LIMIT: usize = 1024 * 1024;
+
+    type AccountResult<T> = std::result::Result<T, AccountWorktreeFailure>;
+
+    #[derive(Debug)]
+    pub(super) enum AccountWorktreeFailure {
+        Collision(PathBuf),
+        Compatibility(&'static str),
+        Unsafe(PathBuf),
+        Timeout(&'static str),
+        Git(&'static str, Option<i32>),
+        Io(io::Error),
+        Evidence(Error),
+    }
+
+    impl fmt::Display for AccountWorktreeFailure {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Collision(path) => {
+                    write!(f, "dispatch destination exists: {}", path.display())
+                }
+                Self::Compatibility(reason) => {
+                    write!(f, "dispatch requires compatibility: {reason}")
+                }
+                Self::Unsafe(path) => write!(f, "unsafe dispatch path: {}", path.display()),
+                Self::Timeout(action) => write!(f, "git {action} timed out"),
+                Self::Git(action, code) => write!(f, "git {action} failed ({code:?})"),
+                Self::Io(error) => error.fmt(f),
+                Self::Evidence(error) => error.fmt(f),
+            }
+        }
+    }
+
+    impl From<io::Error> for AccountWorktreeFailure {
+        fn from(error: io::Error) -> Self {
+            Self::Io(error)
+        }
+    }
+
+    impl From<Error> for AccountWorktreeFailure {
+        fn from(error: Error) -> Self {
+            Self::Evidence(error)
+        }
+    }
+
+    #[derive(Debug)]
+    pub(super) struct AccountWorktreeError {
+        pub(super) cause: AccountWorktreeFailure,
+        // Named slots that may contain residue, including objects moved from those slots.
+        pub(super) left: Vec<PathBuf>,
+    }
+
+    #[derive(Debug)]
+    pub(super) struct CheckedWorktree {
+        pub(super) path: PathBuf,
+        pub(super) scratch: PathBuf,
+        pub(super) branch: String,
+        pub(super) base_commit: String,
+        pub(super) identities: (Identity, Identity),
+    }
+
+    #[derive(Default)]
+    pub(super) struct AccountWorktreeSeams<'a> {
+        pub(super) foreign_device: Option<PathBuf>,
+        pub(super) add_program: Option<PathBuf>,
+        pub(super) add_timeout: Option<Duration>,
+        pub(super) before_write: Option<&'a dyn Fn()>,
+        pub(super) after_add_spawn: Option<&'a dyn Fn(u32)>,
+        pub(super) after_add: Option<&'a dyn Fn(&Path)>,
+        pub(super) after_checkout: Option<&'a dyn Fn(&Path)>,
+        pub(super) before_evidence: Option<&'a dyn Fn(&Path)>,
+    }
+
+    fn exists(entry: &Parent) -> io::Result<bool> {
+        match entry.identity() {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn path_exists(path: &Path) -> io::Result<bool> {
+        match parent(Path::new("/"), path).and_then(|entry| entry.identity()) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn lock_slot(path: &Path) -> PathBuf {
+        let mut lock = path.as_os_str().to_owned();
+        lock.push(".lock");
+        PathBuf::from(lock)
+    }
+
+    fn metadata_bytes(entry: &Parent, path: &Path) -> AccountResult<Vec<u8>> {
+        let file = entry.open_file()?;
+        let info = file.metadata()?;
+        if !info.is_file() || info.nlink() != 1 {
+            return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+        }
+        let mut bytes = Vec::new();
+        file.take(METADATA_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > METADATA_LIMIT {
+            return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+        }
+        Ok(bytes)
+    }
+
+    fn metadata_path(base: &Path, content: &[u8], prefix: &[u8]) -> AccountResult<PathBuf> {
+        let value = content
+            .strip_prefix(prefix)
+            .map(|value| value.strip_suffix(b"\n").unwrap_or(value))
+            .filter(|value| !value.is_empty() && !value.contains(&b'\n') && !value.contains(&0))
+            .ok_or_else(|| AccountWorktreeFailure::Unsafe(base.to_owned()))?;
+        let supplied = Path::new(OsStr::from_bytes(value));
+        let mut resolved = if supplied.is_absolute() {
+            PathBuf::from("/")
+        } else {
+            base.to_owned()
+        };
+        for part in supplied.components() {
+            match part {
+                Component::Normal(name) => {
+                    resolved.push(name);
+                    parent(&resolved, &resolved.join(".git"))?;
+                }
+                Component::ParentDir if resolved.pop() => {}
+                Component::RootDir | Component::CurDir => {}
+                _ => return Err(AccountWorktreeFailure::Unsafe(base.to_owned())),
+            }
+        }
+        Ok(resolved)
+    }
+
+    struct Directory {
+        path: PathBuf,
+        descriptor: File,
+        creation: Option<VerifierDirectory>,
+    }
+
+    impl Directory {
+        fn child(&self, name: &str) -> io::Result<Parent> {
+            Ok(Parent {
+                directory: self.descriptor.try_clone()?,
+                name: name.into(),
+            })
+        }
+
+        fn read(&self, name: &str) -> AccountResult<Vec<u8>> {
+            metadata_bytes(&self.child(name)?, &self.path.join(name))
+        }
+
+        fn verify(&self) -> AccountResult<()> {
+            if let Some(creation) = &self.creation {
+                creation
+                    .verify_visible(Path::new("/"), &self.path)
+                    .map_err(|_| AccountWorktreeFailure::Unsafe(self.path.clone()))?;
+            }
+            self.child(".git")?
+                .verify_parent(&self.path, &self.path.join(".git"))
+                .map_err(|_| AccountWorktreeFailure::Unsafe(self.path.clone()))
+        }
+
+        fn identity(&self) -> AccountResult<Identity> {
+            self.verify()?;
+            self.child(".")?
+                .object_identity(true)?
+                .ok_or_else(|| AccountWorktreeFailure::Unsafe(self.path.clone()))
+        }
+    }
+
+    struct Fences<'a> {
+        device: u64,
+        owner: u32,
+        foreign_device: Option<&'a Path>,
+    }
+
+    impl Fences<'_> {
+        fn device(&self, path: &Path, info: &fs::Metadata) -> AccountResult<()> {
+            if info.dev() != self.device || self.foreign_device == Some(path) {
+                return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+            }
+            Ok(())
+        }
+
+        fn open(
+            &self,
+            entry: &Parent,
+            path: PathBuf,
+            check_marker: bool,
+            creation: Option<VerifierDirectory>,
+        ) -> AccountResult<Directory> {
+            let descriptor = entry.open_file()?;
+            let info = descriptor.metadata()?;
+            self.device(&path, &info)?;
+            if !info.is_dir()
+                || info.uid() != self.owner
+                || info.mode() & 0o022 != 0
+                || (creation.is_some() && info.mode() & 0o7777 != 0o700)
+            {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            let held = Directory {
+                path,
+                descriptor,
+                creation,
+            };
+            if check_marker {
+                for marker in [
+                    ".git", ".giT", ".gIt", ".gIT", ".Git", ".GiT", ".GIt", ".GIT",
+                ] {
+                    if exists(&held.child(marker)?)? {
+                        return Err(AccountWorktreeFailure::Unsafe(held.path));
+                    }
+                }
+            }
+            held.verify()?;
+            Ok(held)
+        }
+
+        fn at(&self, path: &Path) -> AccountResult<Directory> {
+            self.open(&parent(Path::new("/"), path)?, path.to_owned(), false, None)
+        }
+
+        fn admit_child(
+            &self,
+            dir: Option<&Directory>,
+            name: &str,
+        ) -> AccountResult<Option<Directory>> {
+            let Some(dir) = dir else { return Ok(None) };
+            let entry = dir.child(name)?;
+            exists(&entry)?
+                .then(|| self.open(&entry, dir.path.join(name), true, None))
+                .transpose()
+        }
+
+        fn ensure(
+            &self,
+            dir: &Directory,
+            name: &str,
+            admitted: Option<Directory>,
+            left: &mut Vec<PathBuf>,
+        ) -> AccountResult<Directory> {
+            admitted.map_or_else(|| self.create(dir, name, left), Ok)
+        }
+
+        fn create(
+            &self,
+            dir: &Directory,
+            name: &str,
+            left: &mut Vec<PathBuf>,
+        ) -> AccountResult<Directory> {
+            dir.verify()?;
+            let entry = dir.child(name)?;
+            let path = dir.path.join(name);
+            // The landed primitive can fail after mkdir; retain the attempted slot.
+            left.push(path.clone());
+            let creation = entry.create_verifier_directory(&entry.name)?;
+            creation.set_private_mode()?;
+            self.open(&entry, path, true, Some(creation))
+        }
+    }
+
+    fn current_uid(root: &Path) -> AccountResult<u32> {
+        close_descriptors_on_exec()?;
+        let output = Command::new("/usr/bin/id")
+            .current_dir(root)
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("-u")
+            .stdin(Stdio::null())
+            .output()?;
+        std::str::from_utf8(&output.stdout)
+            .ok()
+            .filter(|_| output.status.success())
+            .and_then(|text| text.trim().parse().ok())
+            .ok_or(AccountWorktreeFailure::Compatibility(
+                "cannot determine directory owner",
+            ))
+    }
+
+    fn git_output<R: Read>(
+        pipe: &mut R,
+        bytes: &mut Vec<u8>,
+        deadline: Instant,
+        action: &'static str,
+    ) -> AccountResult<()> {
+        let mut buffer = [0; 8192];
+        loop {
+            if Instant::now() >= deadline {
+                return Err(AccountWorktreeFailure::Timeout(action));
+            }
+            let read = pipe.read(&mut buffer);
+            if Instant::now() >= deadline {
+                return Err(AccountWorktreeFailure::Timeout(action));
+            }
+            match read {
+                Ok(0) => return Ok(()),
+                Ok(count) if bytes.len() + count <= METADATA_LIMIT => {
+                    bytes.extend(&buffer[..count])
+                }
+                Ok(_) => return Err(io::Error::other("Git output exceeded limit").into()),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    fn poll_git_output(
+        mut stdout: impl Read,
+        mut stderr: impl Read,
+        mut try_wait: impl FnMut() -> io::Result<Option<ExitStatus>>,
+        deadline: Instant,
+        action: &'static str,
+    ) -> AccountResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let mut errors = Vec::new();
+        loop {
+            if Instant::now() >= deadline {
+                return Err(AccountWorktreeFailure::Timeout(action));
+            }
+            git_output(&mut stdout, &mut bytes, deadline, action)?;
+            git_output(&mut stderr, &mut errors, deadline, action)?;
+            if let Some(status) = try_wait()? {
+                git_output(&mut stdout, &mut bytes, deadline, action)?;
+                git_output(&mut stderr, &mut errors, deadline, action)?;
+                return if status.success() {
+                    Ok(bytes)
+                } else {
+                    Err(AccountWorktreeFailure::Git(action, status.code()))
+                };
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn account_dispatch_git_drains_stderr_after_exit() {
+        use std::{cell::Cell, os::unix::process::ExitStatusExt};
+
+        struct LateStderr<'a> {
+            exited: &'a Cell<bool>,
+            prefix: io::Take<io::Repeat>,
+            tail: &'static [u8],
+        }
+
+        impl Read for LateStderr<'_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.exited.get() {
+                    return self.tail.read(buffer);
+                }
+                match self.prefix.read(buffer)? {
+                    0 => Err(io::ErrorKind::WouldBlock.into()),
+                    count => Ok(count),
+                }
+            }
+        }
+
+        let exited = Cell::new(false);
+        let result = poll_git_output(
+            io::empty(),
+            LateStderr {
+                exited: &exited,
+                prefix: io::repeat(b'x').take(METADATA_LIMIT as u64),
+                tail: b"x",
+            },
+            || {
+                exited.set(true);
+                Ok(Some(ExitStatus::from_raw(0)))
+            },
+            Instant::now() + Duration::from_secs(10),
+            "test drain",
+        );
+        assert!(
+            matches!(&result, Err(AccountWorktreeFailure::Io(error))
+                if error.to_string() == "Git output exceeded limit"),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn account_dispatch_git_output_deadline() {
+        struct SlowByte(Instant);
+
+        impl Read for SlowByte {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                std::thread::sleep(self.0.saturating_duration_since(Instant::now()));
+                buffer[0] = 0;
+                Ok(1)
+            }
+        }
+
+        let mut bytes = vec![0; METADATA_LIMIT];
+        let deadline = Instant::now() + Duration::from_millis(20);
+        let result = git_output(&mut SlowByte(deadline), &mut bytes, deadline, "test drain");
+        assert!(
+            matches!(result, Err(AccountWorktreeFailure::Timeout("test drain"))),
+            "{result:?}"
+        );
+    }
+
+    pub(super) struct Git<'a> {
+        pub(super) tree: &'a Path,
+        pub(super) dir: &'a Path,
+        pub(super) home: Option<&'a Path>,
+        pub(super) seams: &'a AccountWorktreeSeams<'a>,
+    }
+
+    impl Git<'_> {
+        pub(super) fn run(
+            &self,
+            action: &'static str,
+            args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+        ) -> AccountResult<Vec<u8>> {
+            let is_add = action == "worktree add";
+            let program = if is_add {
+                self.seams.add_program.as_deref().unwrap_or(Path::new(GIT))
+            } else {
+                Path::new(GIT)
+            };
+            if !fs::symlink_metadata(program)?.is_file()
+                || !crate::executor_process_unix::path_access(program, libc::X_OK)
+            {
+                return Err(AccountWorktreeFailure::Unsafe(program.to_owned()));
+            }
+            let limit = if is_add {
+                self.seams.add_timeout.unwrap_or(Duration::from_secs(60))
+            } else {
+                Duration::from_secs(10)
+            };
+            let mut command = Command::new(program);
+            command.env_clear().envs([
+                ("PATH", "/usr/bin:/bin"),
+                ("LC_ALL", "C"),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_TERMINAL_PROMPT", "0"),
+                ("GIT_NO_REPLACE_OBJECTS", "1"),
+                ("GIT_ATTR_NOSYSTEM", "1"),
+                ("GIT_OPTIONAL_LOCKS", "0"),
+            ]);
+            if let Some(home) = self.home {
+                command.env("HOME", home);
+            }
+            command
+                .current_dir(self.tree)
+                .args([
+                    OsStr::new("--git-dir"),
+                    self.dir.as_os_str(),
+                    OsStr::new("--work-tree"),
+                    self.tree.as_os_str(),
+                ])
+                .args([
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "submodule.recurse=false",
+                    "-c",
+                    "checkout.workers=1",
+                ])
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .process_group(0);
+            close_descriptors_on_exec()?;
+            // Synchronous spawn and teardown (including kernel wait) are outside the enforceable polling timeout.
+            let mut child = command.spawn()?;
+            if is_add && let Some(after_spawn) = self.seams.after_add_spawn {
+                after_spawn(child.id());
+            }
+            let deadline = Instant::now() + limit;
+            let result = (|| {
+                let stdout = child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("missing Git stdout"))?;
+                let stderr = child
+                    .stderr
+                    .take()
+                    .ok_or_else(|| io::Error::other("missing Git stderr"))?;
+                nonblocking(stdout.as_raw_fd())?;
+                nonblocking(stderr.as_raw_fd())?;
+                poll_git_output(stdout, stderr, || child.try_wait(), deadline, action)
+            })();
+            if result.is_err() {
+                signal_group(&child, libc::SIGKILL);
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            result
+        }
+
+        fn head(&self) -> AccountResult<Vec<u8>> {
+            self.run(
+                "rev-parse HEAD",
+                ["rev-parse", "--verify", "--end-of-options", "HEAD"],
+            )
+        }
+    }
+
+    fn checkout_metadata(
+        fence: &Fences<'_>,
+        root: &Directory,
+    ) -> AccountResult<(Directory, PathBuf)> {
+        let marker = root.path.join(".git");
+        let entry = root.child(".git")?;
+        if entry.object_identity(true)?.is_some() {
+            let common = fence.open(&entry, marker.clone(), false, None)?;
+            if exists(&common.child("commondir")?)? {
+                return Err(AccountWorktreeFailure::Unsafe(marker));
+            }
+            return Ok((common, marker));
+        }
+        let git_dir = metadata_path(&root.path, &root.read(".git")?, b"gitdir: ")?;
+        let admin = fence.at(&git_dir)?;
+        if !exists(&admin.child("commondir")?)? {
+            return Ok((admin, git_dir));
+        }
+        let common = metadata_path(&git_dir, &admin.read("commondir")?, b"")?;
+        if git_dir.parent() != Some(common.join("worktrees").as_path())
+            || admin.read("gitdir")?.strip_suffix(b"\n") != Some(marker.as_os_str().as_bytes())
+        {
+            return Err(AccountWorktreeFailure::Unsafe(git_dir));
+        }
+        Ok((fence.at(&common)?, git_dir))
+    }
+
+    fn check_config(
+        git: &Git<'_>,
+        common: &Directory,
+    ) -> AccountResult<(Option<Identity>, Vec<u8>)> {
+        let config = common.path.join("config");
+        let entry = common.child("config")?;
+        let identity = entry.identity()?;
+        let original = metadata_bytes(&entry, &config)?;
+        if entry.identity()? != identity {
+            return Err(AccountWorktreeFailure::Unsafe(config));
+        }
+        let keys = git.run(
+            "config",
+            [
+                OsStr::new("config"),
+                OsStr::new("--file"),
+                config.as_os_str(),
+                OsStr::new("--no-includes"),
+                OsStr::new("--null"),
+                OsStr::new("--name-only"),
+                OsStr::new("--list"),
+            ],
+        )?;
+        for key in keys.split(|byte| *byte == 0) {
+            let key = key.to_ascii_lowercase();
+            if [b"filter.".as_slice(), b"include.", b"includeif.", b"lfs."]
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+                || matches!(
+                    key.as_slice(),
+                    b"core.sshcommand"
+                        | b"core.gitproxy"
+                        | b"core.attributesfile"
+                        | b"core.sparsecheckout"
+                        | b"core.sparsecheckoutcone"
+                        | b"index.sparse"
+                )
+                || (key.starts_with(b"extensions.") && key != b"extensions.objectformat")
+                || (key.starts_with(b"remote.") && key.ends_with(b".promisor"))
+            {
+                return Err(AccountWorktreeFailure::Compatibility(
+                    "unsupported local Git config",
+                ));
+            }
+        }
+        common.verify()?;
+        if entry.identity()? != identity || metadata_bytes(&entry, &config)? != original {
+            return Err(AccountWorktreeFailure::Unsafe(config));
+        }
+        Ok((identity, original))
+    }
+
+    fn check_git_files(dir: &Path, names: &[&str], scan: &mut AccountScan) -> AccountResult<()> {
+        match fs::symlink_metadata(dir) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            _ => return Err(AccountWorktreeFailure::Unsafe(dir.to_owned())),
+        }
+        for name in names {
+            let path = dir.join(name);
+            match fs::symlink_metadata(&path) {
+                Ok(metadata) if metadata.is_file() && metadata.nlink() == 1 => {
+                    scan.entry(dir)
+                        .map_err(|_| AccountWorktreeFailure::Unsafe(path))?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                _ => return Err(AccountWorktreeFailure::Unsafe(path)),
+            }
+        }
+        Ok(())
+    }
+
+    fn check_git_inputs(common: &Path, git_dir: &Path) -> AccountResult<()> {
+        let mut scan = AccountScan::new();
+        check_git_files(
+            common,
+            &["HEAD", "packed-refs", "config", "shallow"],
+            &mut scan,
+        )?;
+        check_git_files(&common.join("info"), &["grafts", "attributes"], &mut scan)?;
+        let mut trees = vec![
+            (common.join("objects"), GitMetadataTree::Objects),
+            (common.join("refs"), GitMetadataTree::Refs),
+        ];
+        if git_dir != common {
+            check_git_files(
+                git_dir,
+                &["HEAD", "commondir", "gitdir", "index"],
+                &mut scan,
+            )?;
+            trees.push((git_dir.join("refs"), GitMetadataTree::Refs));
+        }
+        for (path, tree) in trees {
+            if !matches!(scan_git_metadata(&path, tree, &mut scan), Ok(true)) {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_git_parents(fence: &Fences<'_>, common: &Directory) -> AccountResult<()> {
+        for suffix in [
+            "worktrees",
+            "refs/heads/mir-dispatch",
+            "refs/heads",
+            "refs",
+            "logs/refs/heads/mir-dispatch",
+            "logs/refs/heads",
+            "logs/refs",
+            "logs",
+        ] {
+            let path = common.path.join(suffix);
+            if path_exists(&path)? {
+                fence.at(&path)?;
+            }
+        }
+        for suffix in [
+            "objects/info/alternates",
+            "objects/info/http-alternates",
+            "reftable",
+        ] {
+            if path_exists(&common.path.join(suffix))? {
+                return Err(AccountWorktreeFailure::Compatibility(
+                    "unsupported Git storage",
+                ));
+            }
+        }
+        for suffix in ["objects", "objects/info", "objects/pack"] {
+            let path = common.path.join(suffix);
+            if suffix == "objects" || path_exists(&path)? {
+                let held = fence.at(&path)?;
+                if suffix == "objects/pack" {
+                    for entry in fs::read_dir(&path)? {
+                        if Path::new(&entry?.file_name()).extension()
+                            == Some(OsStr::new("promisor"))
+                        {
+                            return Err(AccountWorktreeFailure::Compatibility(
+                                "unsupported promisor pack",
+                            ));
+                        }
+                    }
+                    held.verify()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_registration(tree: &Directory, admin: &Directory) -> AccountResult<()> {
+        tree.verify()?;
+        admin.verify()?;
+        let marker = tree.path.join(".git");
+        if tree
+            .read(".git")?
+            .strip_prefix(b"gitdir: ")
+            .and_then(|name| name.strip_suffix(b"\n"))
+            != Some(admin.path.as_os_str().as_bytes())
+            || admin.read("gitdir")?.strip_suffix(b"\n") != Some(marker.as_os_str().as_bytes())
+            || admin.read("commondir")? != b"../..\n"
+        {
+            return Err(AccountWorktreeFailure::Unsafe(tree.path.clone()));
+        }
+        Ok(())
+    }
+
+    fn write_evidence_file(
+        fence: &Fences<'_>,
+        dir: &Directory,
+        name: &str,
+        existed: bool,
+        mut content: impl Read,
+        mode: u32,
+    ) -> AccountResult<()> {
+        let path = dir.path.join(name);
+        dir.verify()?;
+        let entry = dir.child(name)?;
+        let mut file = if existed {
+            entry.open_private(false)?
+        } else {
+            match entry.create(&entry.name, 0o600) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Err(AccountWorktreeFailure::Collision(path));
+                }
+                result => result?,
+            }
+        };
+        let info = file.metadata()?;
+        fence.device(&path, &info)?;
+        if !info.is_file() || info.nlink() != 1 || info.uid() != fence.owner {
+            return Err(AccountWorktreeFailure::Unsafe(path));
+        }
+        set_mode(&file, mode)?;
+        file.set_len(0)?;
+        io::copy(&mut content, &mut file)?;
+        Ok(())
+    }
+
+    fn write_evidence(
+        fence: &Fences<'_>,
+        local_mir: &Directory,
+        tree: &Directory,
+        brief: &str,
+        status: &Value,
+        before_evidence: Option<&dyn Fn(&Path)>,
+        left: &mut Vec<PathBuf>,
+    ) -> AccountResult<()> {
+        let profile = local_mir.child("repo-profile.toml")?;
+        let profile = if exists(&profile)? {
+            let input = profile.open_file()?;
+            let info = input.metadata()?;
+            info.is_file().then_some((input, info.mode() & 0o7777))
+        } else {
+            None
+        };
+        // Observe checkout occupancy before the seam. Absent leaves must be created exclusively.
+        let existed = |parent: Option<&Directory>, name: &str| match parent {
+            Some(dir) => exists(&dir.child(name)?),
+            None => Ok(false),
+        };
+        let profile_existed = profile.is_some()
+            && existed(
+                fence.admit_child(Some(tree), ".mir")?.as_ref(),
+                "repo-profile.toml",
+            )?;
+        let dispatch = fence.admit_child(Some(tree), ".mir-dispatch")?;
+        let brief_existed = existed(dispatch.as_ref(), "brief.md")?;
+        let status_existed = existed(dispatch.as_ref(), "status.json")?;
+        if let Some(before_evidence) = before_evidence {
+            before_evidence(&tree.path);
+        }
+        tree.verify()?;
+        if let Some((input, mode)) = profile {
+            let dir = fence.ensure(tree, ".mir", fence.admit_child(Some(tree), ".mir")?, left)?;
+            write_evidence_file(
+                fence,
+                &dir,
+                "repo-profile.toml",
+                profile_existed,
+                input,
+                mode,
+            )?;
+            dir.verify()?;
+        }
+        let dispatch = fence.ensure(
+            tree,
+            ".mir-dispatch",
+            fence.admit_child(Some(tree), ".mir-dispatch")?,
+            left,
+        )?;
+        let brief = redact_secret_like_content(brief)?;
+        let status = crate::executor_ledger_json::render(
+            r#"{"dispatch_id":null,"state":null,"base_commit":null}"#,
+            &redact_structured_value(status)?,
+        )
+        .map_err(Error::Invalid)?;
+        let write = |name, existed, text: &str| {
+            write_evidence_file(fence, &dispatch, name, existed, text.as_bytes(), 0o600)
+        };
+        write("brief.md", brief_existed, &brief)?;
+        write("status.json", status_existed, &status)?;
+        dispatch.verify()
+    }
+
+    pub(super) fn create_account_dispatch_worktree(
+        root: &Path,
+        id: &str,
+        brief: &str,
+    ) -> std::result::Result<CheckedWorktree, AccountWorktreeError> {
+        allocate_account_worktree(root, id, brief, &AccountWorktreeSeams::default())
+    }
+
+    pub(super) fn allocate_account_worktree(
+        root: &Path,
+        id: &str,
+        brief: &str,
+        seams: &AccountWorktreeSeams<'_>,
+    ) -> std::result::Result<CheckedWorktree, AccountWorktreeError> {
+        let mut left = Vec::new();
+        let result = (|| {
+            if id.len() != 32
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err(AccountWorktreeFailure::Compatibility(
+                    "invalid dispatch attempt ID",
+                ));
+            }
+            if !root.is_absolute()
+                || root.canonicalize()?.as_os_str() != root.as_os_str()
+                || root.as_os_str().as_bytes().contains(&b'\n')
+            {
+                return Err(AccountWorktreeFailure::Unsafe(root.to_owned()));
+            }
+            let entry = parent(Path::new("/"), root)?;
+            let descriptor = entry.open_file()?;
+            let fence = Fences {
+                device: descriptor.metadata()?.dev(),
+                owner: current_uid(root)?,
+                foreign_device: seams.foreign_device.as_deref(),
+            };
+            fence.device(root, &descriptor.metadata()?)?;
+            let root_dir = Directory {
+                path: root.to_owned(),
+                descriptor,
+                creation: None,
+            };
+            root_dir.verify()?;
+            let (common, git_dir) = checkout_metadata(&fence, &root_dir)?;
+            let branch = format!("mir-dispatch/{id}");
+            let refname = format!("refs/heads/{branch}");
+            let reference = common.path.join(&refname);
+            let reflog = common.path.join("logs").join(&refname);
+            let admin = common.path.join("worktrees").join(id);
+            let tree_path = root.join(".mir/dispatch-worktrees").join(id);
+            let scratch_path = root.join(".mir/dispatch-verify").join(id);
+            let mir = fence.admit_child(Some(&root_dir), ".mir")?;
+            let trees = fence.admit_child(mir.as_ref(), "dispatch-worktrees")?;
+            let verify = fence.admit_child(mir.as_ref(), "dispatch-verify")?;
+            for (dir, path) in [
+                (trees.as_ref(), &tree_path),
+                (verify.as_ref(), &scratch_path),
+            ] {
+                if let Some(dir) = dir
+                    && exists(&dir.child(id)?)?
+                {
+                    return Err(AccountWorktreeFailure::Collision(path.clone()));
+                }
+            }
+            for path in [&admin, &reflog, &lock_slot(&reference)] {
+                if path_exists(path)? {
+                    return Err(AccountWorktreeFailure::Collision(path.clone()));
+                }
+            }
+
+            check_git_inputs(&common.path, &git_dir)?;
+            let mut git = Git {
+                tree: root,
+                dir: &git_dir,
+                home: None,
+                seams,
+            };
+            check_git_parents(&fence, &common)?;
+            let config = check_config(&git, &common)?;
+            let layout = git.run(
+                "rev-parse layout",
+                [
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--show-toplevel",
+                    "--absolute-git-dir",
+                    "--git-common-dir",
+                ],
+            )?;
+            let expected_layout = [root, git_dir.as_path(), &common.path]
+                .into_iter()
+                .flat_map(|path| path.as_os_str().as_bytes().iter().copied().chain(*b"\n"))
+                .collect::<Vec<_>>();
+            if layout != expected_layout {
+                return Err(AccountWorktreeFailure::Unsafe(root.to_owned()));
+            }
+            match git.run("show-ref", ["show-ref", "--exists", &refname]) {
+                Ok(_) => return Err(AccountWorktreeFailure::Collision(reference)),
+                Err(AccountWorktreeFailure::Git("show-ref", Some(2))) => {}
+                Err(error) => return Err(error),
+            }
+            let head = git.head()?;
+            let base = std::str::from_utf8(&head)
+                .ok()
+                .and_then(|text| text.strip_suffix('\n'))
+                .filter(|base| {
+                    [40, 64].contains(&base.len())
+                        && base.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+                .ok_or_else(|| AccountWorktreeFailure::Unsafe(root.to_owned()))?;
+            if check_config(&git, &common)? != config
+                || checkout_metadata(&fence, &root_dir)?.1 != git_dir
+            {
+                return Err(AccountWorktreeFailure::Unsafe(common.path));
+            }
+            if let Some(before_write) = seams.before_write {
+                before_write();
+            }
+            let mir = fence.ensure(&root_dir, ".mir", mir, &mut left)?;
+            let trees = fence.ensure(&mir, "dispatch-worktrees", trees, &mut left)?;
+            let verify = fence.ensure(&mir, "dispatch-verify", verify, &mut left)?;
+            let scratch = fence.create(&verify, id, &mut left)?;
+            let home = fence.create(&scratch, "home", &mut left)?;
+            let tree = fence.create(&trees, id, &mut left)?;
+            home.verify()?;
+            tree.verify()?;
+            git.home = Some(&home.path);
+            for slot in [&admin, &reference, &reflog] {
+                left.push(slot.clone());
+                left.push(lock_slot(slot));
+            }
+            git.run(
+                "worktree add",
+                [
+                    OsStr::new("worktree"),
+                    OsStr::new("add"),
+                    OsStr::new("--no-checkout"),
+                    OsStr::new("-b"),
+                    OsStr::new(&branch),
+                    tree.path.as_os_str(),
+                    OsStr::new(base),
+                ],
+            )?;
+
+            if let Some(after_add) = seams.after_add {
+                after_add(&tree.path);
+            }
+            let admin = fence.at(&admin)?;
+            let linked = Git {
+                tree: &tree.path,
+                dir: &admin.path,
+                ..git
+            };
+            let check_linked = || {
+                check_registration(&tree, &admin)?;
+                if linked.head()? != head
+                    || linked.run("symbolic-ref", ["symbolic-ref", "HEAD"])?
+                        != format!("{refname}\n").as_bytes()
+                {
+                    return Err(AccountWorktreeFailure::Unsafe(tree.path.clone()));
+                }
+                check_registration(&tree, &admin)
+            };
+            check_linked()?;
+            linked.run("read-tree", ["read-tree", "-u", "--reset", "HEAD"])?;
+            if let Some(after_checkout) = seams.after_checkout {
+                after_checkout(&tree.path);
+            }
+            check_linked()?;
+            write_evidence(
+                &fence,
+                &mir,
+                &tree,
+                brief,
+                &json!({"dispatch_id": id, "state": "created", "base_commit": base}),
+                seams.before_evidence,
+                &mut left,
+            )?;
+            let identities = (tree.identity()?, scratch.identity()?);
+            Ok(CheckedWorktree {
+                path: tree.path,
+                scratch: scratch.path,
+                branch,
+                base_commit: base.to_owned(),
+                identities,
+            })
+        })();
+        result.map_err(|cause| AccountWorktreeError { cause, left })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod account_worktree_tests {
+    use super::{account_worktree::*, *};
+    #[allow(dead_code)]
+    mod fixture {
+        include!("../tests/account_worktree.rs");
+    }
+    use fixture::{BRANCH, BRIEF, ID, Seed, snapshot, write_new};
+    use std::cell::Cell;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+    #[test]
+    fn account_dispatch_worktree_and_scratch_are_contained() {
+        let output = fixture::child_command(module_path!(), "containment_child", false)
+            .env("FIXTURE_COLLISION", "1")
+            .output()
+            .unwrap();
+        fixture::passed_once(&output);
+    }
+
+    #[test]
+    fn containment_child() {
+        if std::env::var_os("FIXTURE_COLLISION").is_none() {
+            return;
+        }
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(handle.path, seed.tree());
+        assert_eq!(handle.scratch, seed.scratch());
+        assert_eq!(
+            handle.identities,
+            (
+                directory_identity(&handle.path).unwrap(),
+                directory_identity(&handle.scratch).unwrap()
+            )
+        );
+        assert_eq!(handle.branch, BRANCH);
+        assert_eq!(handle.base_commit, seed.git(&["rev-parse", "HEAD"]));
+        for path in [
+            seed.root.join(".mir"),
+            seed.tree().parent().unwrap().to_owned(),
+            seed.scratch().parent().unwrap().to_owned(),
+            seed.scratch(),
+            seed.scratch().join("home"),
+        ] {
+            assert_eq!(
+                fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+
+        for collision in ["worktree", "scratch", "branch", "packed", "admin", "reflog"] {
+            let seed = Seed::new();
+            let path = seed.occupy(collision);
+            let before = snapshot(&seed.root);
+            let metadata_before = snapshot(&seed.root.join(".git"));
+            let wrote = Cell::new(false);
+            let seams = AccountWorktreeSeams {
+                before_write: Some(&|| wrote.set(true)),
+                ..Default::default()
+            };
+            let error =
+                allocate_account_worktree(&seed.root, ID, BRIEF, &seams).expect_err(collision);
+            assert!(!wrote.get(), "{collision} reached the write boundary");
+            assert_eq!(
+                snapshot(&seed.root.join(".git")),
+                metadata_before,
+                "{collision}"
+            );
+            assert!(
+                matches!(error.cause, AccountWorktreeFailure::Collision(_)),
+                "{collision}: {error:?}"
+            );
+            assert!(error.left.is_empty());
+            assert_eq!(snapshot(&seed.root), before, "{collision}");
+            if matches!(collision, "worktree" | "scratch" | "admin") {
+                assert_eq!(fs::read(path.join("canary")).unwrap(), b"foreign");
+            }
+        }
+        for bad in ["", "0123456789ABCDEF0123456789abcdef", "../other"] {
+            let seed = Seed::new();
+            assert!(create_account_dispatch_worktree(&seed.root, bad, BRIEF).is_err());
+            assert!(!seed.root.join(".mir").exists());
+        }
+        let seed = Seed::new();
+        let linked = seed.temp.path().join("linked");
+        seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        let handle = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap();
+        assert_eq!(handle.path, linked.join(".mir/dispatch-worktrees").join(ID));
+        assert_eq!(handle.scratch, linked.join(".mir/dispatch-verify").join(ID));
+        assert!(seed.admin().is_dir());
+
+        let seed = Seed::separate();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(handle.path, seed.tree());
+        assert_eq!(
+            seed.git_text(Some(&handle.path), &["symbolic-ref", "HEAD"]),
+            format!("refs/heads/{BRANCH}")
+        );
+        fixture::child_completed();
+    }
+
+    #[test]
+    fn account_dispatch_worktree_refuses_unsafe_metadata() {
+        for level in [".mir", ".mir/dispatch-worktrees", ".mir/dispatch-verify"] {
+            for kind in ["link", "marker"] {
+                let seed = Seed::new();
+                let path = seed.root.join(level);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                let outside = seed.temp.path().join("outside");
+                fs::create_dir(&outside).unwrap();
+                if kind == "link" {
+                    symlink(&outside, &path).unwrap();
+                } else {
+                    fs::create_dir(&path).unwrap();
+                    write_new(path.join(".GIT"), b"marker");
+                }
+                let before = snapshot(&seed.root);
+                assert!(
+                    create_account_dispatch_worktree(&seed.root, ID, BRIEF).is_err(),
+                    "{level}: {kind}"
+                );
+                assert_eq!(snapshot(&seed.root), before);
+                assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+            }
+        }
+
+        let seed = Seed::new();
+        let mir = seed.root.join(".mir");
+        fs::create_dir(&mir).unwrap();
+        fs::set_permissions(&mir, fs::Permissions::from_mode(0o770)).unwrap();
+        assert!(create_account_dispatch_worktree(&seed.root, ID, BRIEF).is_err());
+        assert_eq!(fs::read_dir(mir).unwrap().count(), 0);
+
+        let seed = Seed::new();
+        fs::create_dir_all(seed.tree().parent().unwrap()).unwrap();
+        let before = snapshot(&seed.root);
+        let seams = AccountWorktreeSeams {
+            foreign_device: seed.tree().parent().map(Path::to_owned),
+            ..Default::default()
+        };
+        assert!(allocate_account_worktree(&seed.root, ID, BRIEF, &seams).is_err());
+        assert_eq!(snapshot(&seed.root), before);
+    }
+
+    #[test]
+    fn account_dispatch_storage_and_config_precede_writes() {
+        for (key, value) in [
+            ("filter.x.smudge", "missing-filter"),
+            ("include.path", "absent-config"),
+            ("includeIf.gitdir:synthetic.path", "absent-config"),
+            ("core.sshCommand", "missing-ssh"),
+            ("core.gitProxy", "missing-proxy"),
+            ("lfs.url", "local-fixture"),
+            ("extensions.worktreeConfig", "false"),
+            ("extensions.refStorage", "reftable"),
+            ("extensions.partialClone", "fixture"),
+            ("remote.fixture.promisor", "false"),
+            ("alternates", ""),
+            ("http-alternates", ""),
+            ("promisor-pack", ""),
+        ] {
+            let seed = Seed::new();
+            let git = seed.root.join(".git");
+            seed.unsupported_metadata(key, value);
+            let before = snapshot(&git);
+            let wrote = Cell::new(false);
+            let seams = AccountWorktreeSeams {
+                before_write: Some(&|| wrote.set(true)),
+                ..Default::default()
+            };
+            let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+            assert!(
+                matches!(error.cause, AccountWorktreeFailure::Compatibility(_)),
+                "{key}: {error:?}"
+            );
+            assert!(!wrote.get(), "{key} reached the write boundary");
+            assert!(error.left.is_empty());
+            assert_eq!(snapshot(&git), before);
+            assert!(!seed.root.join(".mir").exists());
+        }
+    }
+
+    #[test]
+    fn account_dispatch_refuses_configured_attributes_before_writes() {
+        let seed = Seed::new();
+        let attributes = seed.temp.path().join("attributes");
+        let rules = b"nested/text text eol=crlf\n";
+        write_new(&attributes, rules);
+        seed.git(&[
+            "config",
+            "core.attributesFile",
+            attributes.to_str().unwrap(),
+        ]);
+        let git = seed.root.join(".git");
+        let before = snapshot(&git);
+        let wrote = Cell::new(false);
+        let seams = AccountWorktreeSeams {
+            before_write: Some(&|| wrote.set(true)),
+            ..Default::default()
+        };
+
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        assert!(matches!(
+            error.cause,
+            AccountWorktreeFailure::Compatibility("unsupported local Git config")
+        ));
+        assert!(!wrote.get());
+        assert!(error.left.is_empty());
+        assert!(!seed.root.join(".mir").exists());
+        assert_eq!(snapshot(&git), before);
+        assert_eq!(fs::read(attributes).unwrap(), rules);
+    }
+
+    #[test]
+    fn account_dispatch_refuses_sparse_checkout_before_writes() {
+        let seed = Seed::new();
+        seed.git(&["config", "core.sparseCheckout", "true"]);
+        let git = seed.root.join(".git");
+        let before = snapshot(&git);
+
+        let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+        assert!(matches!(
+            error.cause,
+            AccountWorktreeFailure::Compatibility("unsupported local Git config")
+        ));
+        assert!(error.left.is_empty() && !seed.root.join(".mir").exists());
+        assert_eq!(snapshot(&git), before);
+    }
+
+    #[test]
+    fn account_dispatch_accepts_deep_remote_reflog() {
+        let seed = Seed::new();
+        let reference = "refs/remotes/origin/feat/topic";
+        seed.git(&["update-ref", "--create-reflog", reference, "HEAD"]);
+        let log = seed.root.join(".git/logs").join(reference);
+        assert!(log.is_file());
+        let before = fs::read(&log).unwrap();
+        // An unrelated reflog entry must stay outside admission.
+        symlink(&log, log.with_file_name("unrelated")).unwrap();
+
+        create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(fs::read(log).unwrap(), before);
+    }
+
+    #[test]
+    fn account_dispatch_accepts_deep_loose_ref() {
+        let seed = Seed::new();
+        let reference = "refs/heads/a/b/c/d/e";
+        seed.git(&[
+            "-c",
+            "core.logAllRefUpdates=false",
+            "update-ref",
+            reference,
+            "HEAD",
+        ]);
+        assert!(seed.root.join(".git").join(reference).is_file());
+        assert!(!seed.root.join(".git/logs").join(reference).exists());
+
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(seed.git(&["rev-parse", reference]), handle.base_commit);
+    }
+
+    #[test]
+    fn account_dispatch_refuses_symlinked_git_tree_roots_before_writes() {
+        for member in ["refs", "objects/pack"] {
+            let seed = Seed::new();
+            let git = seed.root.join(".git");
+            let path = git.join(member);
+            let outside = seed.temp.path().join("outside");
+            fs::rename(&path, &outside).unwrap();
+            symlink(&outside, &path).unwrap();
+            let before = snapshot(&git);
+            let canary = snapshot(&outside);
+
+            let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+            assert!(
+                matches!(error.cause, AccountWorktreeFailure::Unsafe(_))
+                    || (member == "refs"
+                        && matches!(&error.cause, AccountWorktreeFailure::Io(err)
+                            if err.kind() == io::ErrorKind::NotADirectory)),
+                "{member}: {error:?}"
+            );
+            assert!(error.left.is_empty(), "{member}: {error:?}");
+            assert!(!seed.root.join(".mir").exists(), "{member}");
+            assert_eq!(snapshot(&git), before, "{member}");
+            assert_eq!(snapshot(&outside), canary, "{member}");
+        }
+    }
+
+    #[test]
+    fn account_dispatch_refuses_symlinked_object_fanout_before_writes() {
+        let seed = Seed::new();
+        let blob = seed.git(&["rev-parse", "HEAD:tracked"]);
+        let fanout = seed.root.join(".git/objects").join(&blob[..2]);
+        let outside = seed.temp.path().join("outside-objects");
+        fs::rename(&fanout, &outside).unwrap();
+        symlink(&outside, &fanout).unwrap();
+        assert!(outside.join(&blob[2..]).is_file());
+        let canary = snapshot(&outside);
+        let metadata = snapshot(&seed.root.join(".git"));
+
+        let wrote = Cell::new(false);
+        let seams = AccountWorktreeSeams {
+            before_write: Some(&|| wrote.set(true)),
+            ..Default::default()
+        };
+        let result = allocate_account_worktree(&seed.root, ID, BRIEF, &seams);
+        assert!(!wrote.get(), "symlinked fan-out reached the write boundary");
+        let error = result.unwrap_err();
+        assert!(matches!(error.cause, AccountWorktreeFailure::Unsafe(_)));
+        assert!(error.left.is_empty());
+        assert!(!seed.root.join(".mir").exists());
+        assert_eq!(snapshot(&outside), canary);
+        assert_eq!(snapshot(&seed.root.join(".git")), metadata);
+    }
+
+    #[test]
+    fn account_dispatch_scans_only_the_invoking_linked_admin() {
+        let seed = Seed::new();
+        let linked = seed.temp.path().join("linked");
+        seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        let admin = seed.root.join(".git/worktrees/linked");
+        let canary = seed.temp.path().join("index-canary");
+        fs::rename(admin.join("index"), &canary).unwrap();
+        symlink(&canary, admin.join("index")).unwrap();
+        let before = fs::read(&canary).unwrap();
+
+        let error = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap_err();
+        assert!(matches!(
+            error.cause,
+            AccountWorktreeFailure::Unsafe(path) if path == admin.join("index")
+        ));
+        assert!(error.left.is_empty());
+        assert!(!linked.join(".mir").exists());
+
+        // The linked admin is out of scope when the main checkout invokes the allocator.
+        create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(fs::read(&canary).unwrap(), before);
+    }
+
+    #[test]
+    fn account_dispatch_refuses_linked_refs_root_and_packed_refs_links() {
+        let seed = Seed::new();
+        let linked = seed.temp.path().join("linked");
+        seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        let refs = seed.root.join(".git/worktrees/linked/refs");
+        let outside = seed.temp.path().join("outside-refs");
+        let _ = fs::rename(&refs, &outside);
+        fs::create_dir_all(&outside).unwrap();
+        symlink(&outside, &refs).unwrap();
+        let error = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap_err();
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Unsafe(path) if path == &refs),
+            "{error:?}"
+        );
+        assert!(error.left.is_empty() && !linked.join(".mir").exists());
+        fs::remove_file(&refs).unwrap();
+
+        seed.git(&["pack-refs", "--all"]);
+        let packed = seed.root.join(".git/packed-refs");
+        let moved = seed.temp.path().join("packed-refs");
+        fs::rename(&packed, &moved).unwrap();
+        symlink(&moved, &packed).unwrap();
+        let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Unsafe(path) if path == &packed),
+            "{error:?}"
+        );
+        assert!(error.left.is_empty() && !seed.root.join(".mir").exists());
+    }
+
+    #[test]
+    fn account_dispatch_refuses_stale_ref_lock_before_writes() {
+        let seed = Seed::new();
+        let lock = seed
+            .root
+            .join(".git/refs/heads")
+            .join(format!("{BRANCH}.lock"));
+        fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        write_new(&lock, b"stale ref lock");
+        let metadata = snapshot(&seed.root.join(".git"));
+
+        let error = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap_err();
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Collision(path) if path == &lock),
+            "{error:?}"
+        );
+        assert!(error.left.is_empty());
+        assert!(!seed.root.join(".mir").exists());
+        assert_eq!(snapshot(&seed.root.join(".git")), metadata);
+    }
+
+    #[test]
+    fn account_dispatch_skips_stale_foreign_ref_lock() {
+        let seed = Seed::new();
+        let lock = seed
+            .root
+            .join(".git/refs/heads/mir-dispatch/fedcba9876543210fedcba9876543210.lock");
+        fs::create_dir_all(lock.parent().unwrap()).unwrap();
+        let canary = seed.temp.path().join("foreign-lock");
+        write_new(&canary, b"stale foreign lock");
+        // A second link distinguishes skipping from admitting it as a ref file.
+        fs::hard_link(&canary, &lock).unwrap();
+
+        create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(fs::metadata(&lock).unwrap().nlink(), 2);
+        assert_eq!(fs::read(&lock).unwrap(), b"stale foreign lock");
+    }
+
+    #[test]
+    fn account_dispatch_git_is_closed() {
+        let child = fixture::child_command(module_path!(), "closed_git_child", true)
+            .env("FIXTURE_CLOSED_GIT", "1")
+            .output()
+            .unwrap();
+        fixture::passed_once(&child);
+    }
+
+    #[test]
+    fn closed_git_child() {
+        if std::env::var_os("FIXTURE_CLOSED_GIT").is_none() {
+            return;
+        }
+        fixture::assert_closed_decoys();
+        let seed = Seed::new();
+        let (base, markers) = seed.prepare_closed_git();
+        let probe = seed.closed_git_probe();
+        let root = &seed.root;
+        let seams = AccountWorktreeSeams {
+            add_program: Some(probe.clone()),
+            ..Default::default()
+        };
+        Git {
+            tree: root,
+            dir: &root.join(".git"),
+            home: None,
+            seams: &seams,
+        }
+        .run("worktree add", std::iter::empty::<&str>())
+        .unwrap();
+        // Each negative invocation keeps the other paths internally consistent.
+        for (cwd, flag, git_dir) in [
+            (root.as_path(), "-C", root.clone()),
+            (seed.temp.path(), "--git-dir", seed.temp.path().join(".git")),
+        ] {
+            let status = Command::new(&probe)
+                .env_clear()
+                .current_dir(cwd)
+                .arg(flag)
+                .arg(git_dir)
+                .arg("--work-tree")
+                .arg(cwd)
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(1), "probe accepted {flag} in {cwd:?}");
+        }
+        let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+        assert_eq!(handle.base_commit, base);
+        assert_eq!(
+            fs::read(handle.path.join("tracked")).unwrap(),
+            b"original\0bytes\n"
+        );
+        assert!(handle.path.join("tracked-link").is_symlink());
+        assert_eq!(
+            markers.map(|marker| marker.exists()),
+            [false, false],
+            "post-index-change and reference-transaction markers"
+        );
+        fixture::child_completed();
+    }
+
+    #[test]
+    fn account_dispatch_leaves_active_submodule_unpopulated() {
+        let seed = Seed::new();
+        let module = Seed::new();
+        let oid = module.git(&["rev-parse", "HEAD"]);
+        seed.git(&[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "--name",
+            "lib",
+            "--",
+            module.root.to_str().unwrap(),
+            "deps/lib",
+        ]);
+        seed.git(&["commit", "-qm", "active gitlink"]);
+        seed.git(&["config", "submodule.lib.active", "true"]);
+        seed.git(&["config", "submodule.recurse", "true"]);
+        seed.git(&["config", "submodule.propagateBranches", "true"]);
+
+        assert!(seed.root.join("deps/lib/.git").is_file());
+        assert!(seed.root.join(".git/modules/lib").is_dir());
+        let module_refs = || {
+            seed.git(&[
+                "--git-dir=.git/modules/lib",
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+            ])
+        };
+        let before = module_refs();
+        assert!(!before.is_empty());
+
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        assert_eq!(
+            fs::read_dir(handle.path.join("deps/lib")).unwrap().count(),
+            0
+        );
+        assert_eq!(
+            seed.git_text(
+                Some(&handle.path),
+                &["ls-files", "--stage", "--", "deps/lib"]
+            ),
+            format!("160000 {oid} 0\tdeps/lib")
+        );
+        assert_eq!(module_refs(), before);
+    }
+
+    #[test]
+    fn account_dispatch_git_timeout() {
+        let seed = Seed::new();
+        let pid = Cell::new(None);
+        let lock = seed
+            .root
+            .join(".git/refs/heads")
+            .join(format!("{BRANCH}.lock"));
+        fs::create_dir(lock.parent().unwrap()).unwrap();
+        let after_spawn = |child_pid| {
+            pid.set(Some(libc::pid_t::try_from(child_pid).unwrap()));
+            write_new(&lock, b"");
+        };
+        let seams = AccountWorktreeSeams {
+            add_program: Some(seed.script("stall", "exec /bin/sleep 3\n")),
+            add_timeout: Some(std::time::Duration::from_secs(1)),
+            after_add_spawn: Some(&after_spawn),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        assert!(
+            matches!(error.cause, AccountWorktreeFailure::Timeout("worktree add")),
+            "{error:?}"
+        );
+        let pid = pid
+            .get()
+            .expect("after-add-spawn callback must record the PID");
+        assert!(!crate::executor_process_unix::process_alive(pid).unwrap());
+        for path in [seed.tree(), seed.scratch(), seed.admin(), lock.clone()] {
+            assert!(error.left.contains(&path), "{error:?}");
+        }
+        assert!(seed.tree().is_dir());
+        assert!(seed.scratch().is_dir());
+        assert!(lock.is_file());
+    }
+
+    #[test]
+    fn account_dispatch_worktree_parity() {
+        let output = fixture::child_command(module_path!(), "legacy_parity_child", false)
+            .env("FIXTURE_PARITY", "1")
+            .output()
+            .unwrap();
+        fixture::passed_once(&output);
+    }
+
+    #[test]
+    fn legacy_parity_child() {
+        if std::env::var_os("FIXTURE_PARITY").is_none() {
+            return;
+        }
+        fixture::assert_legacy_environment();
+        let account = Seed::new();
+        account.tracked_evidence();
+        let legacy = Seed::new();
+        legacy.tracked_evidence();
+        let legacy_handle = create_dispatch_worktree(
+            &legacy.root,
+            ID,
+            "HEAD",
+            BRIEF,
+            Some(&legacy.root.join(".mir/dispatch-worktrees")),
+        )
+        .unwrap();
+        let handle = create_account_dispatch_worktree(&account.root, ID, BRIEF).unwrap();
+        assert_eq!(handle.path, account.tree());
+        assert_eq!(snapshot(&handle.path), snapshot(&legacy_handle.path));
+        for (seed, tree) in [(&account, &handle.path), (&legacy, &legacy_handle.path)] {
+            assert!(seed.admin().join("index").is_file());
+            assert_eq!(
+                seed.git_text(Some(tree), &["rev-parse", "HEAD"]),
+                handle.base_commit
+            );
+            assert_eq!(
+                seed.git_text(Some(tree), &["symbolic-ref", "--short", "HEAD"]),
+                handle.branch
+            );
+            assert_eq!(
+                fs::read(tree.join(".mir/repo-profile.toml")).unwrap(),
+                b"fixture profile\n"
+            );
+            for (path, mode) in [
+                ("executable", 0o755),
+                (".mir/repo-profile.toml", 0o640),
+                (".mir-dispatch/brief.md", 0o600),
+                (".mir-dispatch/status.json", 0o600),
+            ] {
+                assert_eq!(fs::metadata(tree.join(path)).unwrap().mode() & 0o777, mode);
+            }
+        }
+        assert_eq!(handle.branch, BRANCH);
+        assert!(handle.scratch.is_dir());
+        assert!(!legacy.scratch().exists());
+        fixture::child_completed();
+    }
+
+    #[test]
+    fn account_dispatch_worktree_post_check() {
+        let seed = Seed::new();
+        let outside = seed.temp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        write_new(outside.join("canary"), b"foreign");
+        let moved = seed.temp.path().join("moved");
+        let swap = |path: &Path| {
+            fs::rename(path, &moved).unwrap();
+            symlink(&outside, path).unwrap();
+        };
+        let seams = AccountWorktreeSeams {
+            after_add: Some(&swap),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        assert!(
+            matches!(error.cause, AccountWorktreeFailure::Unsafe(_)),
+            "{error:?}"
+        );
+        assert!(error.left.contains(&seed.tree()));
+        assert!(seed.tree().is_symlink());
+        assert_eq!(fs::read(outside.join("canary")).unwrap(), b"foreign");
+        assert!(!outside.join(".mir-dispatch").exists());
+        assert!(!moved.join(".mir-dispatch").exists());
+    }
+
+    #[test]
+    fn account_dispatch_evidence_refuses_replaced_tree() {
+        let seed = Seed::new();
+        let moved = seed.temp.path().join("moved");
+        let swap = |path: &Path| {
+            fs::rename(path, &moved).unwrap();
+            fs::create_dir_all(path.join(".mir-dispatch")).unwrap();
+            write_new(path.join(".mir-dispatch/brief.md"), b"foreign");
+        };
+        let seams = AccountWorktreeSeams {
+            before_evidence: Some(&swap),
+            ..Default::default()
+        };
+        assert!(allocate_account_worktree(&seed.root, ID, BRIEF, &seams).is_err());
+        assert_eq!(
+            fs::read(seed.tree().join(".mir-dispatch/brief.md")).unwrap(),
+            b"foreign"
+        );
+        assert!(!moved.join(".mir-dispatch").exists());
+    }
+
+    #[test]
+    fn account_dispatch_refuses_writable_checkout_evidence_dir() {
+        for parent in [".mir-dispatch", ".mir"] {
+            let child = fixture::child_command(module_path!(), "writable_evidence_child", false);
+            let output = Command::new("/bin/sh")
+                .env_clear()
+                .current_dir("/")
+                .args(["-ec", "(umask 0002; exec \"$@\")", "fixture"])
+                .arg(child.get_program())
+                .args(child.get_args())
+                .env("FIXTURE_WRITABLE_EVIDENCE", parent)
+                .output()
+                .unwrap();
+            fixture::passed_once(&output);
+        }
+    }
+
+    #[test]
+    fn writable_evidence_child() {
+        let Some(parent) = std::env::var_os("FIXTURE_WRITABLE_EVIDENCE") else {
+            return;
+        };
+        let seed = Seed::new();
+        seed.tracked_evidence();
+        // Isolate the checked-out dispatch parent from other mode checks.
+        let owner_write = |path: &Path| {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        owner_write(&seed.root.join(".mir"));
+        let git = seed.root.join(".git");
+        for dir in [
+            "",
+            "refs",
+            "refs/heads",
+            "logs",
+            "logs/refs",
+            "logs/refs/heads",
+            "objects",
+            "objects/info",
+            "objects/pack",
+        ] {
+            owner_write(&git.join(dir));
+        }
+        let admit_admin = |_: &Path| owner_write(&seed.admin());
+        // Keep the parent under test writable and make the other one safe.
+        let admit_profile = |tree: &Path| {
+            let other = if parent == ".mir" {
+                ".mir-dispatch"
+            } else {
+                ".mir"
+            };
+            owner_write(&tree.join(other));
+        };
+        let seams = AccountWorktreeSeams {
+            after_add: Some(&admit_admin),
+            after_checkout: Some(&admit_profile),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        let refused = seed.tree().join(&parent);
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Unsafe(path) if *path == refused),
+            "{error:?}"
+        );
+        for path in [seed.tree(), seed.admin()] {
+            assert!(error.left.contains(&path) && path.is_dir(), "{error:?}");
+        }
+        for (path, expected) in [
+            (".mir-dispatch/brief.md", b"tracked brief".as_slice()),
+            (".mir-dispatch/status.json", b"tracked status"),
+            (".mir/repo-profile.toml", b"tracked profile"),
+        ] {
+            assert_eq!(
+                fs::read(seed.tree().join(path)).unwrap(),
+                expected,
+                "{path}"
+            );
+        }
+        fixture::child_completed();
+    }
+
+    #[test]
+    fn account_dispatch_evidence_refuses_late_leaf() {
+        let seed = Seed::new();
+        let occupy = |tree: &Path| {
+            let dir = tree.join(".mir-dispatch");
+            fs::create_dir(&dir).unwrap();
+            write_new(dir.join("brief.md"), b"canary");
+        };
+        let seams = AccountWorktreeSeams {
+            before_evidence: Some(&occupy),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        let tree = seed.tree();
+        let brief = tree.join(".mir-dispatch/brief.md");
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Collision(path) if *path == brief),
+            "{error:?}"
+        );
+        for path in [&tree, &seed.admin()] {
+            assert!(error.left.contains(path) && path.is_dir(), "{error:?}");
+        }
+        assert_eq!(fs::read(brief).unwrap(), b"canary");
+    }
+
+    #[test]
+    fn account_dispatch_post_check_retains_registration() {
+        let seed = Seed::new();
+        let alternative = seed.git(&["commit-tree", "HEAD^{tree}", "-m", "alternative"]);
+        let branch = seed.root.join(".git/refs/heads").join(BRANCH);
+        let swap = |tree: &Path| {
+            write_new(tree.join("foreign"), b"canary");
+            fs::write(&branch, format!("{alternative}\n")).unwrap();
+        };
+        let seams = AccountWorktreeSeams {
+            after_add: Some(&swap),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        assert!(
+            matches!(error.cause, AccountWorktreeFailure::Unsafe(_)),
+            "{error:?}"
+        );
+        assert!(error.left.contains(&branch));
+        assert!(seed.tree().exists(), "{error:?}");
+        assert_eq!(fs::read(seed.tree().join("foreign")).unwrap(), b"canary");
+        assert!(seed.admin().exists());
+        assert!(seed.scratch().exists());
+        assert_eq!(seed.git(&["rev-parse", BRANCH]), alternative);
+    }
+
+    #[test]
+    fn account_dispatch_refuses_branch_drift_after_checkout() {
+        let seed = Seed::new();
+        let alternative = seed.git(&["commit-tree", "HEAD^{tree}", "-m", "alternative"]);
+        let branch = seed.root.join(".git/refs/heads").join(BRANCH);
+        let drift = |tree: &Path| {
+            assert!(tree.join("tracked").is_file());
+            fs::write(&branch, format!("{alternative}\n")).unwrap();
+        };
+        let seams = AccountWorktreeSeams {
+            after_checkout: Some(&drift),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        let tree = seed.tree();
+        assert!(
+            matches!(&error.cause, AccountWorktreeFailure::Unsafe(path) if path == &tree),
+            "{error:?}"
+        );
+        let scratch = seed.scratch();
+        for path in [
+            tree.clone(),
+            seed.admin(),
+            branch,
+            scratch.join("home"),
+            scratch,
+        ] {
+            assert!(error.left.contains(&path) && path.exists(), "{error:?}");
+        }
+        assert_eq!(seed.git(&["rev-parse", BRANCH]), alternative);
+        assert!(!tree.join(".mir-dispatch").exists());
+    }
+
+    #[test]
+    fn account_dispatch_failed_checkout_retains_registration() {
+        let seed = Seed::new();
+        let base = seed.invalid_checkout_base();
+        let tree = seed.tree();
+        let admin = seed.admin();
+        let branch = seed.root.join(".git/refs/heads").join(BRANCH);
+        let scratch = seed.scratch();
+        let home = scratch.join("home");
+        let residue = || {
+            (
+                snapshot(&tree),
+                fs::read(tree.join(".git")).unwrap(),
+                snapshot(&admin),
+                fs::read(&branch).unwrap(),
+            )
+        };
+        let registered = Cell::new(None);
+        let capture = |_: &Path| registered.set(Some(residue()));
+        let seams = AccountWorktreeSeams {
+            after_add: Some(&capture),
+            ..Default::default()
+        };
+        let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+        assert!(
+            tree.is_dir() && admin.is_dir() && branch.is_file(),
+            "checkout discarded registration: {error:?}"
+        );
+        assert!(
+            matches!(
+                error.cause,
+                AccountWorktreeFailure::Git("read-tree", Some(128))
+            ),
+            "{error:?}"
+        );
+        assert!(scratch.is_dir() && home.is_dir());
+        for path in [&tree, &admin, &branch, &scratch, &home] {
+            assert!(error.left.contains(path), "{error:?}");
+        }
+        let registered = registered.into_inner().expect("registration succeeded");
+        assert!(registered.0.is_empty());
+        assert_eq!(registered.3, format!("{base}\n").as_bytes());
+        assert_eq!(residue(), registered);
+    }
+}

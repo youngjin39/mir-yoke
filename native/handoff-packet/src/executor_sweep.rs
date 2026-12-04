@@ -801,7 +801,7 @@ impl AccountScan {
         Self { entries: 0 }
     }
 
-    fn entry(&mut self, directory: &Path) -> Result<()> {
+    pub(crate) fn entry(&mut self, directory: &Path) -> Result<()> {
         self.entries += 1;
         if self.entries > 10_000 {
             return Err(format!(
@@ -821,16 +821,64 @@ impl AccountScan {
 }
 
 #[cfg(unix)]
-fn scan_git_metadata(
+#[derive(Clone, Copy)]
+pub(crate) enum GitMetadataTree {
+    Sweep {
+        omit_registrations: bool,
+    },
+    #[cfg(test)]
+    Objects,
+    #[cfg(test)]
+    Refs,
+}
+
+#[cfg(unix)]
+pub(crate) fn scan_git_metadata(
     path: &Path,
-    omit_registrations: bool,
+    tree: GitMetadataTree,
+    scan: &mut AccountScan,
+) -> Result<bool> {
+    if !matches!(tree, GitMetadataTree::Sweep { .. }) {
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_dir() => scan.entry(path)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+            _ => return Ok(false),
+        }
+    }
+    let object_files = match tree {
+        #[cfg(test)]
+        GitMetadataTree::Objects => true,
+        _ => false,
+    };
+    scan_git_metadata_entries(path, tree, object_files, scan, 0)
+}
+
+#[cfg(unix)]
+fn scan_git_metadata_entries(
+    path: &Path,
+    tree: GitMetadataTree,
     object_files: bool,
     scan: &mut AccountScan,
     depth: usize,
 ) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
 
-    scan.depth(path, depth)?;
+    let sweep = matches!(tree, GitMetadataTree::Sweep { .. });
+    if sweep {
+        scan.depth(path, depth)?;
+    }
+    let omit_registrations = depth == 0
+        && matches!(
+            tree,
+            GitMetadataTree::Sweep {
+                omit_registrations: true
+            }
+        );
+    let transient_refs = match tree {
+        #[cfg(test)]
+        GitMetadataTree::Refs => true,
+        _ => false,
+    };
     let Ok(entries) = fs::read_dir(path) else {
         return Ok(false);
     };
@@ -841,7 +889,8 @@ fn scan_git_metadata(
         };
         let name = entry.file_name();
         // Even with optional locks disabled, status refreshes a shared index's mtime.
-        if depth == 0
+        if sweep
+            && depth == 0
             && name
                 .as_encoded_bytes()
                 .get(..b"sharedindex.".len())
@@ -849,17 +898,23 @@ fn scan_git_metadata(
         {
             return Ok(false);
         }
-        if omit_registrations && name == "worktrees" {
+        if (omit_registrations && name == "worktrees")
+            || (transient_refs && name.as_encoded_bytes().ends_with(b".lock"))
+        {
             continue;
         }
         let path = entry.path();
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            return Ok(false);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if transient_refs && error.kind() == std::io::ErrorKind::NotFound => {
+                continue;
+            }
+            Err(_) => return Ok(false),
         };
         if metadata.is_dir() {
             let object_files =
                 (omit_registrations && name == "objects") || (object_files && name != "info");
-            if !scan_git_metadata(&path, false, object_files, scan, depth + 1)? {
+            if !scan_git_metadata_entries(&path, tree, object_files, scan, depth + 1)? {
                 return Ok(false);
             }
         } else if !metadata.is_file() || (!object_files && metadata.nlink() != 1) {
@@ -903,7 +958,13 @@ fn local_git_head(head: &str) -> bool {
 pub(crate) fn account_git_allowed(repo: &Path, scan: &mut AccountScan) -> Result<bool> {
     let git = repo.join(".git");
     if !real_directory(&git)
-        || !scan_git_metadata(&git, true, false, scan, 0)?
+        || !scan_git_metadata(
+            &git,
+            GitMetadataTree::Sweep {
+                omit_registrations: true,
+            },
+            scan,
+        )?
         || !real_directory(&git.join("objects"))
         || !real_directory(&git.join("refs"))
         || !git_entry_missing(&git.join("commondir"))
@@ -1016,7 +1077,13 @@ fn account_worktree(
     let name = registration.file_name().and_then(|name| name.to_str());
     if !name.is_some_and(|name| !name.contains(['\r', '\n']))
         || !real_directory(registration)
-        || !scan_git_metadata(registration, false, false, scan, 0)?
+        || !scan_git_metadata(
+            registration,
+            GitMetadataTree::Sweep {
+                omit_registrations: false,
+            },
+            scan,
+        )?
     {
         return Ok(None);
     }
