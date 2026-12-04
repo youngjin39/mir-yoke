@@ -237,7 +237,7 @@ def place_artifacts(root: Path, plugin: str, records: dict, *, target=None) -> N
 
 
 @contextmanager
-def source_tree(root: Path, plugin: str, records: dict, *, target=None):
+def source_tree(root: Path, plugin: str, records: dict, *, target=None, validate_only=False):
     """Verify present artifacts, then expose the original strict source-tree view.
 
     Only declared files are removed. Ancestors are pruned only when empty, so every
@@ -312,7 +312,7 @@ def source_tree(root: Path, plugin: str, records: dict, *, target=None):
                     }, indent=2) + "\n"
         elif metadata.exists():
             raise ValueError("native artifact metadata has no installed artifact")
-    if not present:
+    if validate_only or not present:
         yield root
         return
     # Keep symlinks as links: the strict source validator must still reject them.

@@ -1,0 +1,18 @@
+{
+  "mode": {
+    "legacy": {"result": {"mode": "legacy", "account_home": null, "state_root": null, "capability_home": null}},
+    "invalid": {"reason": "invalid", "member": "host-mode"},
+    "missing": {"reason": "missing", "member": "capability-home"},
+    "mismatch": {"reason": "mismatch", "member": "account_id"},
+    "unsupported": {"reason": "unsupported", "member": "platform"},
+    "invalid_wire": {"reason": "invalid_wire", "member": "version"}
+  },
+  "preview": {
+    "approved": {"result": {"approval_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+    "invalid": {"reason": "invalid", "member": "selected-approval"},
+    "missing": {"reason": "missing", "member": "registration_union"},
+    "mismatch": {"reason": "mismatch", "member": "provider"},
+    "unsupported": {"reason": "unsupported", "member": "tag_transport"},
+    "invalid_wire": {"reason": "invalid_wire", "member": "request"}
+  }
+}

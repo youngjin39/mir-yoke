@@ -10517,7 +10517,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/config.py",
-      "sha256": "99e8286fef0dc9cc76e95e9ea864a175026b0c855a564e09b1a4648cd3373ac3"
+      "sha256": "4f51fdec37c02e4921b27249a5b5aa54f7de60b29756a4feea5f276448d07362"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10535,7 +10535,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "ab4006698db6fbf0ce56d507a8282bc8546b929cb008d8f32761bc24375eac82"
+      "sha256": "d7cc715089f88c0b9c6d71256728a7d53d6a0d25b754724e0ffb7fc4187d8cc9"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10547,7 +10547,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/native.py",
-      "sha256": "40eabb7c2727c514d70fe9528279492b2bbe9de25065f9af755923e5f7f37faa"
+      "sha256": "494534a7b37c4ae4bf4499d7856c22983fcdc6b3d95b9a4af0b567276922565e"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11272,8 +11272,14 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/fixtures/host-release-approval/preview-cases.json",
+      "sha256": "cf84dad14f1681e6600c7ff66a27b14d0c14589ac533732ff3047a200d728fc6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/fixtures/host-release-approval/stand-in.py",
-      "sha256": "5471e19630c35ec64e1552a2ec0b2846d83a3c9c52b36f115d34130681980304"
+      "sha256": "70868a5af2ef631468a3add0aaea734cd2abd270e800084d85e18b02b26a66cd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11662,6 +11668,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/test_capability_host_approval.py",
+      "sha256": "6f66a3de06c2a7bc7b3c670a605f2b7b1c1042a08d342d36d5b08d69175a24d4"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/test_capability_legacy_080.py",
       "sha256": "6e38806d3cb2bbe5dbaa92f1ca31a3806da4eba82e59364307d6163ff68809ca"
     },
@@ -12005,7 +12017,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_release_approval.py",
-      "sha256": "65a34e68add1fd56fce6594b5be2fea8e1446c7c3ec8003d7054f578f9a38942"
+      "sha256": "0f86fdabab5f9dc0cd192f2c614b043e6c846c9f2d65f6fd65e30556c71ea120"
     },
     {
       "classification": "template-maintainer-tool",

@@ -30,7 +30,8 @@ FIXTURE_HASHES = {
     "README.md": "0e045f6f7cd7c15b15d9f311624f5fe4cfc5281ed16c4320d1005eea3c0f31cd",
     "cases.json": "943ad3f9a9e00d520d65e36aa965302d46a257b955c3a733ba26126175360b20",
     "mac-approved.json": "c21e40d82b0913b3f6e2c363b2ac1118dc7322e904f1baad2ea6022959c7bdd7",
-    "stand-in.py": "5471e19630c35ec64e1552a2ec0b2846d83a3c9c52b36f115d34130681980304",
+    "preview-cases.json": "cf84dad14f1681e6600c7ff66a27b14d0c14589ac533732ff3047a200d728fc6",
+    "stand-in.py": "70868a5af2ef631468a3add0aaea734cd2abd270e800084d85e18b02b26a66cd",
     "windows-approved.json": "9f9da19538d34b038a107fc7b89f9ce3e38c0fa465842248ec44f74b9e8b882a",
     "wire-cases.json": "bd4468da8c1711198172091efc37f50b3d87e5410f9e4202faeec17c1ed0292b",
 }

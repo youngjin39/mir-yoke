@@ -1,0 +1,1181 @@
+"""Exercise manager previews through the pinned v1 stand-in with synthetic homes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+
+import pytest
+
+from mir.core.capabilities import manager as module
+from mir.core.capabilities import native
+from mir.core.capabilities.config import (
+    _COMMAND_DELIVERY,
+    _PLUGIN_COMPONENT_POLICY,
+    _PROJECT_INTEGRATIONS,
+    CapabilityConfigError,
+    load_capability_config,
+)
+from mir.core.capabilities.host_approval_client import HostApprovalClient, ProvenHostAbsence
+from mir.core.capabilities.manager import CapabilityError, CapabilityManager, GitClient
+from tests.test_host_approval_client import scenario as scenario
+
+FIXTURES = Path(__file__).parent / "fixtures" / "host-release-approval"
+CASES = json.loads((FIXTURES / "preview-cases.json").read_bytes())
+ORIGIN = "https://github.com/fixture-lab/fixture-provider.git"
+FETCH_ORIGIN = "https://github.com/fixture-lab/fixture-fetch.git"
+NEXT_ORIGIN = "https://github.com/fixture-lab/fixture-next.git"
+LOCKED, ACTIVE, REMOTE = ("a" * 40, "b" * 40, "c" * 40)
+LOCK = ".mir/capability-lock.json"
+CONFIG = "config/capability-sources.json"
+CORE = "mir-core"
+PEER = "fixture-peer"
+COMMAND = ".claude/commands/fixture.md"
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX verifier transport")
+
+
+def put(root, relative, value):
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value) if not isinstance(value, str) else value)
+    return path
+
+
+def provider(root, *, origin=ORIGIN, selected=CORE):
+    profiles = ["code_app", "hybrid_pipeline", "infra_runtime", "content_workspace"]
+    agents = [f".claude/agents/fixture-{index}.md" for index in range(len(profiles))]
+    plugins = {name: {"path": f"plugins/{name}", "skills": [name]} for name in (CORE, PEER)}
+    for agent in agents:
+        put(root, agent, "# Fixture agent\n")
+    for runtime in ("claude", "codex"):
+        entries = []
+        for name, plugin in plugins.items():
+            manifest = {"name": name, "version": "1.0.0"}
+            source = f"./{plugin['path']}"
+            entry = {"name": name, "source": source, "version": "1.0.0"}
+            if runtime == "codex":
+                manifest["skills"] = "./skills/"
+                entry = {
+                    "name": name,
+                    "source": {"source": "local", "path": source},
+                    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                }
+            put(root, f"{plugin['path']}/.{runtime}-plugin/plugin.json", manifest)
+            put(root, f"{plugin['path']}/skills/{name}/SKILL.md", "# Fixture\n")
+            entries.append(entry)
+        marketplace = ".claude-plugin" if runtime == "claude" else ".agents/plugins"
+        put(root, f"{marketplace}/marketplace.json", {"name": "mir-yoke", "plugins": entries})
+    put(root, LOCK, {})
+    return put(
+        root,
+        CONFIG,
+        {
+            "schema_version": 1,
+            "source": {"url": origin, "ref": "main"},
+            "plugins": plugins,
+            "agents": {"allowlist": agents},
+            "profiles": {
+                "aliases": {"default": profiles[0]},
+                "packs": {
+                    name: {"plugins": list(dict.fromkeys((CORE, selected))), "agents": [agent]}
+                    for name, agent in zip(profiles, agents, strict=True)
+                },
+            },
+            "required_project_paths": ["AGENTS.md"],
+            "runtime_support": {
+                "supported": ["claude-code", "codex-cli", "codex-desktop"],
+                "unsupported": {"codex-ide-extension": "fixture"},
+            },
+            "policy": {"activation_required_runtimes": ["codex-cli-desktop"]},
+        },
+    )
+
+
+def schema4(root, *, hooks=False, malformed_ack=False):
+    config = json.loads((root / CONFIG).read_bytes())
+    config["schema_version"] = 4
+    for metadata in config["plugins"].values():
+        metadata["package_kind"] = "skills"
+    if hooks:
+        config["plugins"][PEER].update(
+            package_kind="skills-hooks",
+            hooks=["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"],
+        )
+        plugin = root / "plugins" / PEER
+        put(plugin, "hooks/hooks.json", module._HOOKS_SCHEMA)
+        launcher = Path(__file__).resolve().parents[1] / (
+            "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
+        )
+        shutil.copyfile(launcher, plugin / "hooks/windows_hook.py")
+    if malformed_ack:
+        config["active_package_digest_acknowledgements"] = {PEER: "bad"}
+    config["plugin_component_policy"] = _PLUGIN_COMPONENT_POLICY
+    config["project_integrations"] = _PROJECT_INTEGRATIONS
+    config["commands"] = {"delivery": _COMMAND_DELIVERY, "allowlist": {COMMAND: f"{CORE}:{CORE}"}}
+    config["agents"]["provider_local"] = []
+    config["policy"]["activation_required_runtimes"].insert(0, "claude-code")
+    for pack in config["profiles"]["packs"].values():
+        pack["commands"] = [COMMAND]
+    put(root, COMMAND, "# Fixture command\n")
+    for required in (
+        "config/project-hooks.json",
+        ".claude/settings.json",
+        ".codex/hooks.json",
+        ".codex/config.toml",
+    ):
+        config["required_project_paths"].append(required)
+        put(root, required, "")
+    return put(root, CONFIG, config)
+
+
+def snapshot(root, *, exclude=None):
+    entries = {}
+    for path in (root, *sorted(root.rglob("*"))):
+        if exclude is not None and path.is_relative_to(exclude):
+            continue
+        info = path.lstat()
+        contents = (
+            os.readlink(path)
+            if path.is_symlink()
+            else path.read_bytes()
+            if stat.S_ISREG(info.st_mode)
+            else None
+        )
+        entries[path.relative_to(root)] = (
+            info.st_mode,
+            info.st_ino,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+            contents,
+        )
+    return entries
+
+
+class Preview:
+    def __init__(self, root, export_root):
+        self.root = root
+        self.outside = root.with_name("outside")
+        self.outside.mkdir()
+        self.sentinel = put(self.outside, "sentinel", "outside export\n")
+        self.account = root / "account"
+        self.state = self.account / "state"
+        self.capability = root / "capability"
+        self.project = root / "project"
+        self.provider = root / "provider"
+        self.next_provider = root / "next-provider"
+        self.export_root = export_root
+        self.scratch = export_root / "export"
+        self.control = root / "control"
+        for directory in (self.state, self.capability, self.control, self.project):
+            directory.mkdir(parents=True)
+        config = provider(self.provider)
+        put(self.project, CONFIG, config.read_text())
+        put(self.project, "AGENTS.md", "# Fixture\n")
+        provider(self.next_provider, origin=NEXT_ORIGIN, selected=PEER)
+        self.helper = self.control / "verifier"
+        self.helper.write_bytes(b"#!./py -BIS\n" + (FIXTURES / "stand-in.py").read_bytes())
+        self.helper.chmod(0o700)
+        (self.control / "py").symlink_to(sys.executable)
+        self.pin = hashlib.sha256(self.helper.read_bytes()).hexdigest()
+        self.fetches = []
+        self.resolutions = []
+        self.environments = []
+        self.after_fetch = lambda: None
+        self.fetched = {}
+        self.git_executables = []
+
+    def snapshot(self):
+        return snapshot(self.root.parent, exclude=self.export_root)
+
+    @contextmanager
+    def tempdir(self, *, prefix, dir=None):
+        assert prefix == "mir-capability-check-"
+        assert dir is None or dir == self.export_root
+        self.scratch.mkdir()
+        try:
+            yield str(self.scratch)
+        finally:
+            shutil.rmtree(self.scratch)
+
+    def run(self, args, *, cwd, env, **kwargs):
+        self.git_executables.append(args[0])
+        self.environments.append(env)
+        if args[1] == "ls-remote":
+            if args[0] == "/usr/bin/git":
+                assert cwd == Path("/")
+        else:
+            assert cwd.is_relative_to(self.scratch)
+        if "GIT_TRACE" in env:
+            Path(env["GIT_TRACE"]).write_text("trace\n")
+        if "GIT_DIR" in env:
+            Path(env["GIT_DIR"]).write_text("git dir\n")
+        output = ""
+        if args[1] == "ls-remote":
+            self.resolutions.append(args[3])
+            output = f"{REMOTE}\trefs/heads/main\n"
+        elif args[1] == "init":
+            (cwd / ".git").mkdir()
+        elif args[1:3] == ["remote", "add"]:
+            assert args[3] == "origin"
+        elif args[1:3] == ["remote", "get-url"]:
+            assert args[3:] == ["origin"]
+            output = f"{FETCH_ORIGIN}\n"
+        elif "fetch" in args:
+            self.fetched[cwd] = args[-1]
+            self.fetches.append(args[-1])
+            self.after_fetch()
+        elif args[1] == "rev-parse":
+            assert args[2:] == ["FETCH_HEAD^{commit}"]
+            output = f"{self.fetched[cwd]}\n"
+        elif args[1] == "ls-tree" and "-z" in args:
+            output = "".join(f"100644 blob x\t{path}\0" for path in args[args.index("--") + 1 :])
+        elif "checkout" in args:
+            source = self.next_provider if self.fetched[cwd] == REMOTE else self.provider
+            for relative in args[args.index("--") + 1 :]:
+                src, dst = source / relative, cwd / relative
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if src.is_dir():
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copyfile(src, dst)
+        else:
+            assert args[1:3] == ["ls-tree", "--name-only"], args
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    def client(self, *, mode="converted", reply="approved", commit=REMOTE, union=(CORE,)):
+        def scenario(operation, body, **fields):
+            request = {"version": 1, "request": {"op": operation, **fields}}
+            frame = json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
+            return {
+                "structured": True,
+                "request_digest": hashlib.sha256(frame).hexdigest(),
+                "reply": (json.dumps(body) + "\n").encode().hex(),
+                "exit": 2 if body.get("reason") == "invalid_wire" else 0,
+                "witness": False,
+            }
+
+        def hexpath(path):
+            return os.fsencode(path).hex()
+
+        checkout = self.scratch / "checkout"
+        mode_body = CASES["mode"].get(
+            mode,
+            {
+                "result": {
+                    "mode": "converted",
+                    "account_home": hexpath(self.account),
+                    "state_root": hexpath(self.state),
+                    "capability_home": hexpath(self.capability),
+                }
+            },
+        )
+        put(
+            self.control,
+            "scenario.json",
+            {
+                "operations": {
+                    "mode": scenario("mode", mode_body),
+                    "preview": scenario(
+                        "preview",
+                        CASES["preview"][reply],
+                        inputs={
+                            "export_tree": hexpath(checkout),
+                            "lock_path": hexpath(checkout / LOCK),
+                            "actual_origin": FETCH_ORIGIN,
+                            "fetched_commit": commit,
+                            "registration_union": sorted(union),
+                            "plugin_paths": {
+                                name: hexpath(f"plugins/{name}") for name in (CORE, PEER)
+                            },
+                        },
+                    ),
+                }
+            },
+        )
+        return HostApprovalClient(self.helper, self.pin)
+
+    def manager(self, client=None, **options):
+        if client is not None:
+            options["host_approval_client"] = client
+        return CapabilityManager(self.project, **options)
+
+    def peer_registry(self, *, current=False):
+        peer = {
+            "commit": ACTIVE,
+            "profile": "code_app",
+            "plugins": {PEER: "d" * 64},
+            "binding": "e" * 64,
+        }
+        consumers = {str(self.root / "peer"): peer}
+        if current:
+            consumers[str(self.project)] = {**peer, "commit": LOCKED}
+        registry = put(
+            self.capability,
+            "consumers.json",
+            {
+                "schema_version": 3,
+                "active_commit": ACTIVE,
+                "consumers": consumers,
+            },
+        )
+        ledger = put(
+            self.capability,
+            "consumer-bindings.json",
+            {
+                "schema_version": 1,
+                "consumers": dict.fromkeys(consumers, "e" * 64),
+            },
+        )
+        ledger.chmod(0o600)
+        return registry
+
+
+@pytest.fixture
+def preview(scenario, monkeypatch):
+    with (
+        TemporaryDirectory(prefix="exports-", dir=scenario) as export_root,
+        monkeypatch.context() as patch,
+    ):
+        work = Preview(scenario / "work", Path(export_root))
+        patch.chdir(work.control)
+        patch.setenv("HOME", str(work.account))
+        for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "MIR_CAPABILITY_HOME"):
+            patch.delenv(variable, raising=False)
+        patch.setattr(
+            module,
+            "tempfile",
+            SimpleNamespace(
+                TemporaryDirectory=work.tempdir, gettempdir=lambda: str(work.export_root)
+            ),
+        )
+        patch.setattr(module, "GitClient", lambda **kwargs: GitClient(work.run, **kwargs))
+        yield work
+
+
+@contextmanager
+def unchanged(work):
+    before = work.snapshot()
+    try:
+        yield
+    finally:
+        assert work.snapshot() == before, "protected snapshot changed"
+
+
+def unexpected(*args, **kwargs):
+    pytest.fail("unexpected legacy discovery, ACK, or apply call")
+
+
+def test_converted_preview_and_apply_use_account_state_without_candidate_acks(preview, monkeypatch):
+    helper = preview.client()
+    for seam in (
+        "default_capability_home",
+        "_codex_provider_home",
+        "_resolved_account_home",
+        "load_consumer_acknowledgements",
+        "host_target",
+    ):
+        monkeypatch.setattr(module, seam, unexpected)
+    monkeypatch.setattr(CapabilityManager, "_assert_active_digest_acknowledgements", unexpected)
+    monkeypatch.setattr(CapabilityManager, "_apply", unexpected)
+    monkeypatch.setattr(Path, "home", unexpected)
+    monkeypatch.delenv("HOME")
+    monkeypatch.setenv("GIT_TRACE", str(preview.outside / "trace"))
+    monkeypatch.setenv("GIT_DIR", str(preview.outside / "git-dir"))
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        assert manager.user_home == preview.account
+        assert manager._account_home == preview.account
+        assert manager._host_state_root == preview.state
+        assert manager.codex_home == preview.account / ".codex"
+        assert manager.capability_home == preview.capability
+        assert manager.check()["ready_to_apply"] is True
+        assert_converted_git(preview)
+
+
+def assert_converted_git(preview):
+    expected = {
+        "PATH": "/usr/bin:/bin",
+        "LC_ALL": "C",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_TERMINAL_PROMPT": "0",
+        "HOME": str(preview.account),
+        "CODEX_HOME": str(preview.account / ".codex"),
+        "CLAUDE_CONFIG_DIR": str(preview.account / ".claude"),
+        "MIR_CAPABILITY_HOME": str(preview.capability),
+    }
+    assert preview.environments
+    assert all(env == expected for env in preview.environments)
+    assert set(preview.git_executables) == {"/usr/bin/git"}
+
+
+def test_converted_git_ignores_invoking_repository_config(preview):
+    put(preview.control, ".git/config", f'[url "{NEXT_ORIGIN}"]\n    insteadOf = {ORIGIN}\n')
+    put(preview.control, ".git/HEAD", "ref: refs/heads/main\n")
+    (preview.control / ".git/objects").mkdir()
+    (preview.control / ".git/refs").mkdir()
+
+    def run(args, *, cwd, **kwargs):
+        if args[1] == "ls-remote":
+            # Model the invoking repository's URL rewrite without running Git or contacting it.
+            config = (cwd or Path.cwd()) / ".git/config"
+            origin = NEXT_ORIGIN if config.is_file() and args[3] in config.read_text() else args[3]
+            commit = {ORIGIN: REMOTE, NEXT_ORIGIN: LOCKED}[origin]
+            return subprocess.CompletedProcess(args, 0, f"{commit}\trefs/heads/main\n", "")
+        return preview.run(args, cwd=cwd, **kwargs)
+
+    helper = preview.client()
+    with unchanged(preview):
+        result = preview.manager(helper, git=GitClient(run)).check()
+    assert result["remote_commit"] == REMOTE
+    assert result["ready_to_apply"] is True
+
+
+def test_converted_checks_git_root_is_repository_free(preview, monkeypatch):
+    helper = preview.client()
+    with unchanged(preview):
+        monkeypatch.setattr(os.path, "lexists", lambda path: path == "/.git")
+        with pytest.raises(CapabilityError, match="Git working directory"):
+            preview.manager(helper)
+
+
+def test_converted_rejects_protected_tmpdir_before_probe(preview):
+    target = preview.capability / "temporary"
+    target.mkdir()
+    preview.client()
+    program = """
+import sys
+import tempfile
+from pathlib import Path
+from mir.core.capabilities.host_approval_client import HostApprovalClient
+from mir.core.capabilities.manager import CapabilityManager, GitClient
+
+def unexpected_git(*args, **kwargs):
+    raise AssertionError("Git is disabled in this test")
+
+project, helper, pin = sys.argv[1:]
+assert tempfile.tempdir is None
+manager = CapabilityManager(
+    Path(project), host_approval_client=HostApprovalClient(Path(helper), pin),
+    git=GitClient(unexpected_git),
+)
+result = manager.check()
+assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+    False, "invalid", "scratch-parent"
+)
+"""
+    env = {
+        "HOME": str(preview.account),
+        "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": str(FIXTURES.parents[2] / "src"),
+        "PYTHONNOUSERSITE": "1",
+        "TMPDIR": str(target),
+    }
+    # Compare metadata after the child exits, including any probe that it removed.
+    before = preview.snapshot()
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            program,
+            str(preview.project),
+            str(preview.helper),
+            preview.pin,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert preview.snapshot() == before
+
+
+@pytest.mark.parametrize("location", ["codex", "claude", "state", "project", "cached"])
+def test_converted_rejects_every_protected_scratch_root(preview, monkeypatch, location):
+    roots = {
+        "codex": preview.account / ".codex",
+        "claude": preview.account / ".claude",
+        "state": preview.state,
+        "project": preview.project,
+    }
+    if location == "cached":
+        monkeypatch.setattr(module.tempfile, "gettempdir", lambda: str(preview.capability))
+    else:
+        monkeypatch.setenv(
+            "TEMP" if location in {"codex", "state"} else "TMP", str(roots[location])
+        )
+    helper = preview.client()
+    with unchanged(preview):
+        result = preview.manager(helper).check()
+    assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+        False,
+        "invalid",
+        "scratch-parent",
+    )
+
+
+def test_converted_passes_selected_scratch_parent_explicitly(preview, monkeypatch):
+    calls = []
+
+    def choose():
+        calls.append("select")
+        return str(preview.account)
+
+    def allocate(*, prefix, dir):
+        assert dir == preview.account
+        calls.append("allocate")
+        return preview.tempdir(prefix=prefix)
+
+    helper = preview.client()
+    monkeypatch.setattr(module.tempfile, "gettempdir", choose)
+    monkeypatch.setattr(module.tempfile, "TemporaryDirectory", allocate)
+    with unchanged(preview):
+        assert preview.manager(helper).check()["ready_to_apply"] is True
+    assert calls == ["select", "allocate"]
+
+
+def test_converted_injected_git_binds_environment(preview):
+    helper = preview.client()
+    with unchanged(preview):
+        assert preview.manager(helper, git=GitClient(preview.run)).check()["ready_to_apply"]
+        assert_converted_git(preview)
+
+
+def test_converted_refuses_unbound_git_transport(preview):
+    helper = preview.client()
+    git = SimpleNamespace(resolve=unexpected, export=unexpected)
+    with unchanged(preview), pytest.raises(CapabilityError) as error:
+        preview.manager(helper, git=git)
+    assert (error.value.reason, error.value.member) == ("unsupported", "git-environment")
+
+
+@pytest.mark.parametrize(
+    ("override", "member"),
+    [
+        ("capability_home", "capability-home"),
+        ("MIR_CAPABILITY_HOME", "capability-home"),
+        ("user_home", "account-home"),
+        ("account_home", "account-home"),
+        ("HOME", "account-home"),
+        ("codex_home", "codex-home"),
+        ("CODEX_HOME", "codex-home"),
+        ("CLAUDE_CONFIG_DIR", "claude-home"),
+    ],
+)
+def test_converted_preview_refuses_home_overrides(preview, monkeypatch, override, member):
+    helper = preview.client()
+    wrong = preview.root / "other"
+    options = {} if override.isupper() else {override: wrong}
+    if override.isupper():
+        monkeypatch.setenv(override, str(wrong))
+    with unchanged(preview), pytest.raises(CapabilityError) as error:
+        preview.manager(helper, **options)
+    assert (error.value.reason, error.value.member) == ("mismatch", member)
+
+
+@pytest.mark.parametrize("reply", CASES["mode"].keys() - {"legacy"})
+def test_mode_refusal_maps_to_capability_error(preview, monkeypatch, reply):
+    helper = preview.client(mode=reply)
+    monkeypatch.setattr(module, "default_capability_home", unexpected)
+    with unchanged(preview), pytest.raises(CapabilityError) as error:
+        preview.manager(helper, proven_host_absence=ProvenHostAbsence.PROVEN)
+    expected = CASES["mode"][reply]
+    assert (error.value.reason, error.value.member) == (expected["reason"], expected["member"])
+    assert str(error.value) == f"host-approval {reply} {expected['member']}"
+
+
+@pytest.mark.parametrize("reply", CASES["preview"].keys() - {"approved"})
+def test_preview_refusal_returns_stable_fields(preview, reply):
+    helper = preview.client(reply=reply, union=(CORE, PEER))
+    with unchanged(preview):
+        result = preview.manager(helper).update()
+    assert result["dry_run"] is True
+    assert result["ready_to_apply"] is False
+    assert {key: result[key] for key in ("reason", "member")} == CASES["preview"][reply]
+    assert "approval_id" not in result
+
+
+@pytest.mark.parametrize("operation", ["check", "sync", "update"])
+@pytest.mark.parametrize("absence", [False, True], ids=["wire-legacy", "proven-absence"])
+def test_client_legacy_matches_no_client(preview, operation, absence):
+    options = {
+        "capability_home": preview.capability,
+        "account_home": preview.account,
+        "user_home": preview.account,
+    }
+    helper = preview.client(mode="legacy")
+    if absence:
+        preview.helper.unlink()
+        helper = HostApprovalClient(preview.helper, preview.pin)
+        with unchanged(preview), pytest.raises(CapabilityError) as error:
+            preview.manager(helper, **options)
+        assert (error.value.reason, error.value.member) == ("helper_missing", "helper")
+    with unchanged(preview):
+        bare = getattr(preview.manager(**options), operation)()
+        if absence:
+            options["proven_host_absence"] = ProvenHostAbsence.PROVEN
+        with_client = getattr(preview.manager(helper, **options), operation)()
+    assert json.dumps(with_client) == json.dumps(bare)
+
+
+def test_converted_locked_sync(preview):
+    put(preview.project, LOCK, {"source": {"commit": LOCKED}, "plugins": {CORE: {}}})
+    helper = preview.client(commit=LOCKED)
+    with unchanged(preview):
+        result = preview.manager(helper).sync()
+    assert result["ready_to_apply"] is True
+    assert (result["locked_commit"], result["required_commit"]) == (LOCKED, LOCKED)
+    assert preview.fetches == [LOCKED]
+
+
+def test_converted_provider_update(preview, monkeypatch):
+    helper = preview.client(union=(CORE, PEER))
+    monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
+    monkeypatch.setattr(CapabilityManager, "_assert_active_digest_acknowledgements", unexpected)
+    with unchanged(preview):
+        result = preview.manager(helper).update()
+    assert result["ready_to_apply"] is True
+    assert result["plugins"] == [CORE, PEER]
+    assert preview.fetches == [REMOTE, REMOTE]
+
+
+def catch_up(preview):
+    configured = schema4(preview.project)
+    active_source = schema4(preview.provider)
+    bound_consumer(preview)
+    active_config = put(preview.capability, f"active/{CONFIG}", active_source.read_text())
+    put(
+        preview.capability,
+        "active.json",
+        {
+            "source_url": ORIGIN,
+            "config_sha256": hashlib.sha256(active_config.read_bytes()).hexdigest(),
+        },
+    )
+    return configured, active_config
+
+
+def test_converted_active_commit_peer_catch_up(preview):
+    configured, _ = catch_up(preview)
+    helper = preview.client(commit=ACTIVE, union=(CORE, PEER))
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        result = manager.update()
+        assert manager.config_path == configured
+    assert result["ready_to_apply"] is True
+    assert result["pending_local_update"] is True
+    assert result["plugins"] == [CORE]
+    assert preview.fetches == [ACTIVE]
+
+
+def test_converted_catch_up_hashes_and_parses_one_config_snapshot(preview, monkeypatch):
+    _, config = catch_up(preview)
+    helper = preview.client(commit=ACTIVE, union=(CORE, PEER))
+    real_read = CapabilityManager._read_preview_file
+    after_edit = None
+
+    def read(manager, path, **kwargs):
+        nonlocal after_edit
+        data = real_read(manager, path, **kwargs)
+        if path == config:
+            assert after_edit is None
+            config.write_text(config.read_text().replace(ORIGIN, NEXT_ORIGIN))
+            after_edit = preview.snapshot()
+        return data
+
+    monkeypatch.setattr(CapabilityManager, "_read_preview_file", read)
+    assert preview.manager(helper).update()["ready_to_apply"] is True
+    assert after_edit is not None
+    assert preview.snapshot() == after_edit
+
+
+def test_converted_catch_up_digest_covers_the_parsed_bytes(preview, monkeypatch):
+    _, config = catch_up(preview)
+    helper = preview.client(commit=ACTIVE, union=(CORE, PEER))
+    real_read = CapabilityManager._read_preview_file
+
+    def read(manager, path, **kwargs):
+        if path == config:
+            config.write_text(config.read_text() + "\n")
+        return real_read(manager, path, **kwargs)
+
+    monkeypatch.setattr(CapabilityManager, "_read_preview_file", read)
+    result = preview.manager(helper).update()
+    assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+        False,
+        "invalid",
+        "active-config",
+    )
+
+
+def test_converted_refuses_capability_home_replaced_after_construction(preview):
+    manager = preview.manager(preview.client())
+    moved = preview.capability.with_name("capability-moved")
+    preview.capability.rename(moved)
+    shutil.copytree(moved, preview.capability, symlinks=True)
+    result = manager.check()
+    assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+        False,
+        "invalid",
+        "consumers",
+    )
+
+
+def bound_consumer(preview):
+    registry = preview.peer_registry(current=True)
+    put(
+        preview.project,
+        LOCK,
+        {
+            "schema_version": 2,
+            "consumer_binding": "e" * 64,
+            "source": {"url": ORIGIN, "ref": "main", "commit": LOCKED},
+            "plugins": {
+                PEER: {"path": f"plugins/{PEER}", "package_kind": "skills", "sha256": "d" * 64}
+            },
+        },
+    )
+    return registry
+
+
+def test_converted_rejects_changed_current_enrollment(preview, monkeypatch):
+    schema4(preview.project)
+    registry = bound_consumer(preview)
+    entry = json.loads(registry.read_bytes())
+    entry["consumers"][str(preview.project)]["binding"] = "f" * 64
+    registry.write_text(json.dumps(entry))
+    helper = preview.client()
+    monkeypatch.setattr(CapabilityManager, "_use_receipt_bound_active_config", unexpected)
+    with unchanged(preview):
+        result = preview.manager(helper).update()
+    assert result["ready_to_apply"] is False
+    assert (result["reason"], result["member"]) == ("invalid", "current-enrollment")
+    assert not preview.fetches
+
+
+def test_converted_rechecks_enrollment_after_schema_upgrade(preview, monkeypatch):
+    bound_consumer(preview)
+    (preview.capability / "consumers.json").unlink()
+    schema4(preview.next_provider)
+    helper = preview.client(union=(CORE, PEER))
+    monkeypatch.setattr(helper, "preview", unexpected)
+    with unchanged(preview):
+        result = preview.manager(helper).update()
+    assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+        False,
+        "invalid",
+        "current-enrollment",
+    )
+
+
+@pytest.mark.parametrize(
+    ("leaf", "member"),
+    [
+        ("consumer-bindings.json", "consumer-bindings"),
+        ("active.json", "current-enrollment"),
+        ("catch-up-receipt", "active-config"),
+        ("capability-sources.json", "active-config"),
+        ("provider-fallback", "active-config"),
+        ("account-config", "active-config"),
+        ("aliased-config", "active-config"),
+    ],
+)
+def test_converted_refuses_protected_leaf_swapped_at_open(preview, monkeypatch, leaf, member):
+    _, config = catch_up(preview)
+    constructor = leaf in {"provider-fallback", "account-config", "aliased-config"}
+    options = {}
+    if leaf == "account-config":
+        config = put(preview.state, CONFIG, config.read_text())
+        options["config_path"] = config
+    if leaf == "provider-fallback":
+        (preview.project / CONFIG).unlink()
+    if leaf == "aliased-config":
+        alias = preview.outside / "active"
+        alias.symlink_to(preview.capability / "active", target_is_directory=True)
+        options["config_path"] = alias / CONFIG
+    path = (
+        config
+        if constructor or leaf == "capability-sources.json"
+        else preview.capability / ("active.json" if leaf == "catch-up-receipt" else leaf)
+    )
+    external = put(preview.outside, "replacement", path.read_text())
+    external.chmod(0o600)
+    original_open = os.open
+    after_swap = None
+    opens = 0
+
+    def swap_at_open(name, flags, *args, dir_fd=None, **kwargs):
+        nonlocal after_swap, opens
+        if dir_fd is not None and name == path.name and after_swap is None:
+            opens += 1
+            if leaf != "catch-up-receipt" or opens == 2:
+                path.unlink()
+                path.symlink_to(external)
+                after_swap = preview.snapshot()
+        return original_open(name, flags, *args, dir_fd=dir_fd, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_at_open)
+    helper = preview.client(commit=ACTIVE, union=(CORE, PEER))
+    if constructor:
+        with pytest.raises(OSError):
+            preview.manager(helper, **options)
+    else:
+        result = preview.manager(helper).update()
+        assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+            False,
+            "invalid",
+            member,
+        )
+    assert after_swap is not None
+    assert preview.snapshot() == after_swap
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_converted_validates_installed_native_without_copy(preview, monkeypatch, damaged):
+    schema4(preview.project)
+    schema4(preview.next_provider)
+    bound_consumer(preview)
+    artifact = "fixture-native"
+    put(preview.capability, f"active/plugins/{PEER}/bin/fixture", "bad" if damaged else artifact)
+    put(
+        preview.capability,
+        "active.json",
+        {
+            "native_artifacts": {
+                "fixture": {
+                    "plugin": PEER,
+                    "install_path": "bin/fixture",
+                    "targets": {
+                        "aarch64-apple-darwin": {
+                            "url": "fixture",
+                            "size": len(artifact),
+                            "sha256": hashlib.sha256(artifact.encode()).hexdigest(),
+                        },
+                    },
+                },
+            },
+        },
+    )
+    monkeypatch.setattr(native, "host_target", lambda: "aarch64-apple-darwin")
+    monkeypatch.setattr(native, "tempfile", SimpleNamespace(TemporaryDirectory=unexpected))
+    helper = preview.client(union=(CORE, PEER))
+    with unchanged(preview):
+        result = preview.manager(helper).check()
+    assert result["ready_to_apply"] is not damaged
+    if damaged:
+        assert (result["reason"], result["member"]) == ("invalid", "current-enrollment")
+
+
+def test_converted_ignores_apply_only_environment(preview, monkeypatch):
+    rejected = {"MIR_CAPABILITY_NATIVE_ARTIFACTS"}
+    rejected.update(key for keys in module._SESSION_ENV.values() for key in keys)
+    original = type(os.environ).get
+
+    def checked_get(env, key, default=None):
+        assert key not in rejected, key
+        return original(env, key, default)
+
+    helper = preview.client()
+    monkeypatch.setattr(type(os.environ), "get", checked_get)
+    with unchanged(preview):
+        assert preview.manager(helper).check()["ready_to_apply"] is True
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["unbound", "genuine-legacy"])
+def test_converted_checks_enrollment_without_allocating_binding(preview, monkeypatch, legacy):
+    config = load_capability_config(schema4(preview.project))
+    schema4(preview.next_provider)
+    if legacy:
+        profile, pack = config.resolve_profile("default")
+        plugins = {CORE: "d" * 64}
+        agents = {}
+        for path in pack.agents:
+            agent = put(preview.project, path, (preview.next_provider / path).read_text())
+            agents[path] = {
+                "project_path": path,
+                "sha256": hashlib.sha256(agent.read_bytes()).hexdigest(),
+            }
+        put(
+            preview.capability,
+            "consumers.json",
+            {
+                "schema_version": 1,
+                "consumers": {
+                    str(preview.project): {"commit": LOCKED, "profile": profile, "plugins": plugins}
+                },
+            },
+        )
+        put(
+            preview.project,
+            LOCK,
+            {
+                "schema_version": 1,
+                "source": {"url": ORIGIN, "ref": "main", "commit": LOCKED},
+                "profile": profile,
+                "plugins": {CORE: {"path": f"plugins/{CORE}", "sha256": plugins[CORE]}},
+                "agents": agents,
+                "registration": {"status": "active"},
+                "synced_at": "fixture",
+            },
+        )
+    helper = preview.client()
+    monkeypatch.setattr(module, "secrets", SimpleNamespace(token_hex=unexpected))
+    with unchanged(preview):
+        assert preview.manager(helper).check()["ready_to_apply"] is True
+
+
+@pytest.mark.parametrize("outcome", ["mismatch", "approved", "exception"])
+def test_converted_update_keeps_original_config(preview, outcome):
+    helper = preview.client(
+        reply="mismatch" if outcome == "exception" else outcome, union=(CORE, PEER)
+    )
+    marketplace = preview.next_provider / ".claude-plugin/marketplace.json"
+    marketplace_bytes = marketplace.read_bytes()
+    if outcome == "exception":
+        marketplace.write_text("{")
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        original = manager.config, manager.config_path
+        if outcome == "exception":
+            with pytest.raises(CapabilityError, match="invalid JSON"):
+                manager.update()
+        else:
+            assert manager.update()["ready_to_apply"] is (outcome == "approved")
+    if outcome == "exception":
+        marketplace.write_bytes(marketplace_bytes)
+    preview.client()
+    with unchanged(preview):
+        assert manager.check()["ready_to_apply"] is True
+        assert manager.config is original[0]
+        assert manager.config_path == original[1]
+    assert preview.resolutions == [ORIGIN, ORIGIN]
+
+
+def test_converted_results_do_not_alias_config(preview):
+    helper = preview.client()
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        result = manager.check()
+        result["runtime_support"]["supported"].append("fixture-runtime")
+        assert "fixture-runtime" not in manager.check()["runtime_support"]["supported"]
+
+
+@pytest.mark.parametrize(
+    ("fault", "member"),
+    [
+        ("update-required", CORE),
+        ("missing-active-config", "active-config"),
+        ("invalid-active-commit", "consumers"),
+    ],
+)
+def test_converted_catch_up_readiness_refusals(preview, fault, member):
+    _, config = catch_up(preview)
+    if fault == "missing-active-config":
+        config.unlink()
+    elif fault == "invalid-active-commit":
+        registry = preview.capability / "consumers.json"
+        data = json.loads(registry.read_bytes())
+        data["active_commit"] = "bad"
+        registry.write_text(json.dumps(data))
+    helper = preview.client(
+        commit=REMOTE if fault == "invalid-active-commit" else ACTIVE, union=(CORE, PEER)
+    )
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        result = manager.sync() if fault == "update-required" else manager.update()
+    assert (result["ready_to_apply"], result["reason"], result["member"]) == (
+        False,
+        "missing" if fault == "update-required" else "invalid",
+        member,
+    )
+    assert not preview.fetches
+
+
+@pytest.mark.parametrize("location", ["project", "update-export"])
+def test_converted_ignores_malformed_inline_ack(preview, location):
+    if location == "project":
+        filename = schema4(preview.project, hooks=True, malformed_ack=True)
+        schema4(preview.next_provider, hooks=True)
+        operation, union = "check", (CORE,)
+    else:
+        filename = schema4(preview.next_provider, hooks=True, malformed_ack=True)
+        schema4(preview.project)
+        operation, union = "update", (CORE, PEER)
+    with pytest.raises(CapabilityConfigError, match="acknowledgement"):
+        load_capability_config(filename)
+    helper = preview.client(union=union)
+    with unchanged(preview):
+        assert getattr(preview.manager(helper), operation)()["ready_to_apply"] is True
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("missing-path", ("missing", "AGENTS.md")),
+        ("collision", ("collision", "standalone-skills")),
+        ("agent-diverged", ("diverged", ".claude/agents/fixture-0.md")),
+        ("command-diverged", ("diverged", COMMAND)),
+        ("registry-json", ("invalid", "consumers")),
+        ("registry-schema", ("invalid", "consumers")),
+        ("registry-depth", ("invalid", "consumers")),
+        ("binding-mode", ("invalid", "consumer-bindings")),
+        ("binding-json", ("invalid", "consumer-bindings")),
+        ("binding-depth", ("invalid", "consumer-bindings")),
+    ],
+)
+def test_converted_readiness_blocker_has_stable_pair(preview, monkeypatch, fault, pair):
+    union = (CORE,)
+    if fault.endswith("-depth"):
+        # The C decoder can have a different recursion limit across Python builds.
+        monkeypatch.setattr(json.scanner, "make_scanner", json.scanner.py_make_scanner)
+        monkeypatch.setattr(json, "_default_decoder", json.JSONDecoder())
+    depth = sys.getrecursionlimit() + 1
+    nested = "[" * depth + "0" + "]" * depth
+    if fault == "missing-path":
+        (preview.project / "AGENTS.md").unlink()
+    elif fault == "collision":
+        put(preview.project, f".claude/skills/{CORE}/SKILL.md", "# Collision\n")
+    elif fault in ("agent-diverged", "command-diverged"):
+        if fault == "command-diverged":
+            schema4(preview.project)
+            schema4(preview.next_provider)
+        put(preview.project, pair[1], "# Changed locally\n")
+    elif fault.startswith("registry"):
+        put(
+            preview.capability,
+            "consumers.json",
+            {
+                "registry-json": "{",
+                "registry-schema": {"schema_version": 99},
+                "registry-depth": nested,
+            }[fault],
+        )
+    else:
+        preview.peer_registry()
+        union = (CORE, PEER)
+        ledger = preview.capability / "consumer-bindings.json"
+        if fault == "binding-mode":
+            ledger.chmod(0o644)
+        else:
+            ledger.write_text(nested if fault == "binding-depth" else "{")
+    helper = preview.client(union=union)
+    with unchanged(preview):
+        result = preview.manager(helper).check()
+    assert result["ready_to_apply"] is False
+    assert (result["reason"], result["member"]) == pair
+
+
+@pytest.mark.parametrize("component", ["leaf", "parent"])
+def test_converted_refuses_linked_registry(preview, component):
+    external = put(preview.outside, "consumers.json", {"schema_version": 1, "consumers": {}})
+    if component == "leaf":
+        (preview.capability / external.name).symlink_to(external)
+    else:
+        preview.capability.rmdir()
+        preview.capability.symlink_to(preview.outside, target_is_directory=True)
+    helper = preview.client()
+    with unchanged(preview):
+        result = preview.manager(helper).check()
+    assert result["ready_to_apply"] is False
+    assert (result["reason"], result["member"]) == ("invalid", "consumers")
+
+
+@pytest.mark.parametrize("fault", ["persistent", "transient", "outside"])
+def test_converted_write_snapshot_detects_changes(preview, fault):
+    helper = preview.client()
+
+    def write_during_fetch():
+        if fault == "outside":
+            preview.sentinel.write_text("outside write\n")
+            return
+        component = preview.capability / "unexpected"
+        component.mkdir()
+        if fault == "transient":
+            component.rmdir()
+
+    preview.after_fetch = write_during_fetch
+    with pytest.raises(AssertionError, match="protected snapshot changed"), unchanged(preview):
+        result = preview.manager(helper).check()
+    assert result["ready_to_apply"]
+
+
+def test_converted_registry_snapshot_survives_live_change(preview):
+    registry = preview.peer_registry()
+    helper = preview.client(union=(CORE, PEER))
+    before = preview.snapshot()
+    changed = '{"schema_version": 3, "consumers": {}}'
+    path = registry.relative_to(preview.root.parent)
+
+    def change_live_registry():
+        registry.write_text(changed)
+        before[path] = preview.snapshot()[path]
+
+    preview.after_fetch = change_live_registry
+    result = preview.manager(helper).check()
+    assert preview.snapshot() == before
+    assert result["ready_to_apply"] is True
+
+
+def test_converted_preview_does_not_authorize_apply(preview, monkeypatch):
+    helper = preview.client()
+    monkeypatch.setattr(CapabilityManager, "_apply", unexpected)
+    with unchanged(preview):
+        manager = preview.manager(helper)
+        result = manager.sync()
+        assert result["ready_to_apply"] is True
+        assert "approval_id" not in result
+        with pytest.raises(CapabilityError, match="converted apply"):
+            manager.sync(apply=True)
+    assert preview.fetches == [REMOTE]
+
+
+def test_legacy_manager_import_does_not_load_verifier(preview):
+    command = (
+        "import os, site, sys; assert os.environ['HOME'] == sys.argv[1]; "
+        "assert not site.ENABLE_USER_SITE; import mir.cli.capability; "
+        "assert 'mir.core.capabilities.host_approval_client' not in sys.modules"
+    )
+    env = {
+        "PYTHONPATH": str(FIXTURES.parents[2] / "src"),
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(preview.account),
+        "PYTHONNOUSERSITE": "1",
+    }
+    with unchanged(preview):
+        subprocess.run(
+            [sys.executable, "-B", "-c", command, str(preview.account)], env=env, check=True
+        )
+
+
+@pytest.mark.parametrize("mode", ["legacy", "converted", None])
+def test_manager_assigns_runtime_homes_once(preview, mode):
+    assigned = []
+
+    class TrackingManager(CapabilityManager):
+        def __setattr__(self, name, value):
+            if name in {"codex_home", "capability_home"}:
+                assigned.append((name, value))
+            super().__setattr__(name, value)
+
+    helper = preview.client(mode=mode) if mode is not None else None
+    with unchanged(preview):
+        manager = TrackingManager(
+            preview.project,
+            capability_home=preview.capability,
+            account_home=preview.account,
+            host_approval_client=helper,
+        )
+    assert assigned == [
+        ("codex_home", manager.codex_home),
+        ("capability_home", manager.capability_home),
+    ]

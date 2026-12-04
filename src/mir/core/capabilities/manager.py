@@ -15,10 +15,12 @@ import tempfile
 import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from copy import copy, deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from mir.core.adoption.runtime import _is_transient
 
@@ -38,6 +40,9 @@ from .mcp import (
 )
 from .native import host_target, place_artifacts, source_tree, validate_artifacts, warm_artifacts
 from .private_file import is_private, make_private, make_tree_inherit_parent
+
+if TYPE_CHECKING:
+    from .host_approval_client import HostApprovalClient, ProvenHostAbsence
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
@@ -255,6 +260,11 @@ _SESSION_ENV = {
 class CapabilityError(RuntimeError):
     """Capability state is unsafe, divergent, or unavailable."""
 
+    def __init__(self, *args: object, reason: str | None = None, member: str | None = None) -> None:
+        super().__init__(*args)
+        self.reason = reason
+        self.member = member
+
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 Which = Callable[[str], str | None]
@@ -280,14 +290,22 @@ def _git_environment() -> dict[str, str]:
 class GitClient:
     """Minimal git transport with no shell, prompts, hooks, or broad checkout."""
 
-    def __init__(self, runner: Run = _run_process) -> None:
+    def __init__(self, runner: Run = _run_process, *, env: dict[str, str] | None = None) -> None:
         self._runner = runner
+        self._environment = env
+
+    def with_environment(self, env: dict[str, str]) -> GitClient:
+        """Bind a transport for converted calls without changing the supplied client."""
+        transport = copy(self)
+        transport._environment = env
+        return transport
 
     def _run(self, args: Sequence[str], *, cwd: Path | None = None) -> str:
+        converted = self._environment is not None
         completed = self._runner(
-            list(args),
-            cwd=cwd,
-            env=_git_environment(),
+            ["/usr/bin/git", *args[1:]] if converted else list(args),
+            cwd=(cwd or Path("/")) if converted else cwd,
+            env=self._environment if converted else _git_environment(),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -329,10 +347,15 @@ class GitClient:
         commit: str,
         paths: Sequence[str],
         destination: Path,
-    ) -> None:
+        *,
+        capture_proof: bool = False,
+    ) -> tuple[str, str] | None:
         destination.mkdir(parents=True, exist_ok=False)
         self._run(["git", "init", "--quiet"], cwd=destination)
         self._run(["git", "remote", "add", "origin", url], cwd=destination)
+        actual_origin = None
+        if capture_proof:
+            actual_origin = self._run(["git", "remote", "get-url", "origin"], cwd=destination)
         try:
             self._run(
                 [
@@ -408,6 +431,7 @@ class GitClient:
             cwd=destination,
         )
         _rmtree(destination / ".git")
+        return (actual_origin.strip(), fetched) if actual_origin is not None else None
 
 
 def _rmtree(path: Path) -> None:
@@ -531,11 +555,13 @@ def _replace_account_pointer(parent: int, payload: bytes) -> None:
         raise
 
 
-def _read_json(path: Path) -> dict[str, object] | None:
-    if not path.is_file():
+def _read_json(path: Path, *, contents: bytes | None = None) -> dict[str, object] | None:
+    if contents is None and not path.is_file():
         return None
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        value = json.loads(
+            path.read_text(encoding="utf-8") if contents is None else contents.decode("utf-8")
+        )
     except (OSError, json.JSONDecodeError) as exc:
         raise CapabilityError(f"invalid JSON state file: {path}") from exc
     if not isinstance(value, dict):
@@ -924,7 +950,52 @@ class CapabilityManager:
         git: GitClient | None = None,
         command_runner: Run = _run_process,
         which: Which = shutil.which,
+        host_approval_client: HostApprovalClient | None = None,
+        proven_host_absence: ProvenHostAbsence | None = None,
     ) -> None:
+        self._preview_verifier = self._host_state_root = None
+        if host_approval_client is not None:
+            from .host_approval_client import HostApprovalRefusal, legacy_allowed_for_absent_helper
+
+            try:
+                try:
+                    mode = host_approval_client.mode()
+                except HostApprovalRefusal as exc:
+                    legacy_allowed_for_absent_helper(exc, proven_host_absence)
+                    mode = None
+                if mode is not None and mode.mode == "converted":
+                    home, state, capability = (
+                        Path(os.fsdecode(path))
+                        for path in (mode.account_home, mode.state_root, mode.capability_home)
+                    )
+                    environment = {
+                        "PATH": "/usr/bin:/bin",
+                        "LC_ALL": "C",
+                        "GIT_CONFIG_NOSYSTEM": "1",
+                        "GIT_CONFIG_GLOBAL": "/dev/null",
+                        "GIT_TERMINAL_PROMPT": "0",
+                        "HOME": str(home),
+                        "CODEX_HOME": str(home / ".codex"),
+                        "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+                        "MIR_CAPABILITY_HOME": str(capability),
+                    }
+                    for variable, destination, member, overrides in (
+                        ("HOME", home, "account-home", (user_home, account_home)),
+                        ("CODEX_HOME", home / ".codex", "codex-home", (codex_home,)),
+                        ("CLAUDE_CONFIG_DIR", home / ".claude", "claude-home", ()),
+                        ("MIR_CAPABILITY_HOME", capability, "capability-home", (capability_home,)),
+                    ):
+                        if any(
+                            override is not None and Path(override) != destination
+                            for override in (*overrides, os.environ.get(variable))
+                        ):
+                            raise HostApprovalRefusal("mismatch", member)
+                    self._preview_verifier, self._host_state_root = host_approval_client, state
+                    user_home = account_home = home
+                    codex_home, capability_home = home / ".codex", capability
+            except HostApprovalRefusal as exc:
+                raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+
         self.project_root = project_root.resolve()
         self._project_root_identity = _directory_identity(self.project_root)
         if self._project_root_identity is None:
@@ -934,16 +1005,24 @@ class CapabilityManager:
                 f"project root is inside a cloud-synced folder ({reason}); "
                 "Mir does not run there. Move the repository to a local folder."
             )
-        self.user_home = (user_home or Path.home()).resolve()
-        self._account_home = _resolved_account_home(account_home)
-        raw_codex_home = os.environ.get("CODEX_HOME")
-        configured_codex_home = codex_home or (
-            Path(raw_codex_home) if raw_codex_home else self.user_home / ".codex"
-        )
-        self.codex_home = configured_codex_home.expanduser().resolve()
+        converted = self._preview_verifier is not None
+        self.user_home = user_home if converted else (user_home or Path.home()).resolve()
+        self._account_home = account_home if converted else _resolved_account_home(account_home)
+        if converted:
+            self.codex_home = codex_home
+        else:
+            raw_codex_home = os.environ.get("CODEX_HOME")
+            configured_codex_home = codex_home or (
+                Path(raw_codex_home) if raw_codex_home else self.user_home / ".codex"
+            )
+            self.codex_home = configured_codex_home.expanduser().resolve()
         self._codex_home_anchor = self.codex_home
         self._codex_home_identity = _directory_identity(self._codex_home_anchor)
         configured_capability_home = capability_home or default_capability_home()
+        if converted:
+            self._capability_home_anchor = configured_capability_home
+            self._capability_home_identity = _directory_identity(configured_capability_home)
+            self._host_state_identity = _directory_identity(self._host_state_root)
         codex_provider_candidate = None
         if capability_home is None and "MIR_CAPABILITY_HOME" not in os.environ:
             codex_provider_candidate = _codex_provider_home(self.codex_home)
@@ -968,7 +1047,7 @@ class CapabilityManager:
                 else Path(__file__).resolve().parents[4] / "config" / "capability-sources.json"
             )
             self._provider_only = True
-        self.config = load_capability_config(self.config_path)
+        self.config = self._load_source_config(self.config_path)
         # An approval is host-local consumer state: no capability-sources.json ever carries one.
         self._acknowledgements_path = (
             self.project_root / "config" / "capability-acknowledgements.local.json"
@@ -976,11 +1055,13 @@ class CapabilityManager:
         self._consumer_config_path = self.config_path
         self._enrollment_config = self.config
         self._config_declared_acknowledgements = (
-            {} if self._provider_only else self.config.declared_digest_acknowledgements
+            {} if converted or self._provider_only else self.config.declared_digest_acknowledgements
         )
-        self.config = self._with_consumer_acknowledgements(
-            self.config, load_consumer_acknowledgements(self._acknowledgements_path),
-        )
+        if not converted:
+            self.config = self._with_consumer_acknowledgements(
+                self.config,
+                load_consumer_acknowledgements(self._acknowledgements_path),
+            )
         if capability_home is None and "MIR_CAPABILITY_HOME" not in os.environ:
             verified_provider_home = _configured_provider_home(
                 self.codex_home, self.config.source_url
@@ -988,10 +1069,30 @@ class CapabilityManager:
             if codex_provider_candidate is not None and verified_provider_home is None:
                 raise CapabilityError("configured Codex provider is invalid")
             configured_capability_home = verified_provider_home or configured_capability_home
-        self.capability_home = (configured_capability_home).expanduser().resolve()
-        self._capability_home_anchor = self.capability_home
-        self._capability_home_identity = _directory_identity(self._capability_home_anchor)
-        self.git = git or GitClient()
+        self.capability_home = (
+            configured_capability_home
+            if converted
+            else configured_capability_home.expanduser().resolve()
+        )
+        if converted:
+            if not Path("/").is_dir() or os.path.lexists("/.git"):
+                raise CapabilityError("converted Git working directory is unsafe")
+            if git is None:
+                self.git = GitClient(env=environment)
+            else:
+                bind = getattr(git, "with_environment", None)
+                try:
+                    self.git = bind(environment)
+                except TypeError as exc:
+                    raise CapabilityError(
+                        "converted Git transport requires environment binding",
+                        reason="unsupported",
+                        member="git-environment",
+                    ) from exc
+        else:
+            self._capability_home_anchor = self.capability_home
+            self._capability_home_identity = _directory_identity(self._capability_home_anchor)
+            self.git = git or GitClient()
         self.command_runner = command_runner
         self.which = which
         self.lock_path = self.project_root / ".mir" / "capability-lock.json"
@@ -999,7 +1100,7 @@ class CapabilityManager:
         self.consumer_bindings_path = self.capability_home / "consumer-bindings.json"
         self.active_path = self.capability_home / "active"
         self.active_receipt_path = self.capability_home / "active.json"
-        if self._capability_home_anchor.exists() or self._capability_home_anchor.is_symlink():
+        if not converted and (self.capability_home.exists() or self.capability_home.is_symlink()):
             self._assert_capability_home_safe(allow_missing=False, adopt=True)
 
     @property
@@ -1148,21 +1249,85 @@ class CapabilityManager:
             "consumers": {},
         }
 
-    def _load_consumer_bindings(self) -> dict[str, str]:
-        self._assert_capability_home_safe(allow_missing=True)
+    def _read_preview_file(
+        self, path: Path, *, optional: bool = False, private: bool = False
+    ) -> bytes | None:
+        root, identity = self._host_state_root, self._host_state_identity
+        if path.is_relative_to(self._capability_home_anchor):
+            root, identity = self._capability_home_anchor, self._capability_home_identity
+        if not path.is_relative_to(root) or path == root or ".." in path.parts:
+            raise CapabilityError("invalid preview file path")
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        parent = os.open(root.anchor, flags)
         try:
-            metadata = self.consumer_bindings_path.lstat()
+            for index, component in enumerate(path.parts[1:], start=1):
+                if index == len(root.parts):
+                    info = os.fstat(parent)
+                    if (info.st_dev, info.st_ino) != identity:
+                        raise CapabilityError("preview root identity changed")
+                if index == len(path.parts) - 1:
+                    break
+                child = os.open(component, flags, dir_fd=parent)
+                os.close(parent)
+                parent = child
+            descriptor = os.open(
+                path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent
+            )
+            with os.fdopen(descriptor, "rb") as stream:
+                mode = os.fstat(stream.fileno()).st_mode
+                if not stat.S_ISREG(mode) or (private and stat.S_IMODE(mode) != 0o600):
+                    raise CapabilityError("preview file type or mode is invalid")
+                return stream.read()
         except FileNotFoundError:
-            return {}
-        except OSError as exc:
-            raise CapabilityError("consumer binding ledger is invalid") from exc
+            if not optional or (index < len(root.parts) and identity is not None):
+                raise
+            return None
+        finally:
+            os.close(parent)
+
+    def _load_preview_registry(self) -> dict[str, object]:
+        contents = self._read_preview_file(self.registry_path, optional=True)
+        if contents is None:
+            return {"schema_version": 1, "active_commit": None, "consumers": {}}
+        registry = _read_json(self.registry_path, contents=contents)
         if (
-            stat.S_ISLNK(metadata.st_mode)
-            or not stat.S_ISREG(metadata.st_mode)
-            or not is_private(self.consumer_bindings_path, metadata)
+            type(registry.get("schema_version")) is not int
+            or registry["schema_version"] not in (1, 2, 3)
+            or not isinstance(registry.get("consumers"), dict)
         ):
-            raise CapabilityError("consumer binding ledger is invalid")
-        payload = _read_json(self.consumer_bindings_path)
+            raise CapabilityError("global consumer registry is invalid")
+        commit = registry.get("active_commit")
+        if (
+            registry["schema_version"] == 3
+            and registry["consumers"]
+            and (not isinstance(commit, str) or _SHA.fullmatch(commit) is None)
+        ):
+            raise CapabilityError("global consumer registry active commit is invalid")
+        return registry
+
+    def _load_consumer_bindings(self, *, preview: bool = False) -> dict[str, str]:
+        if preview:
+            contents = self._read_preview_file(
+                self.consumer_bindings_path, optional=True, private=True
+            )
+            if contents is None:
+                return {}
+            payload = _read_json(self.consumer_bindings_path, contents=contents)
+        else:
+            self._assert_capability_home_safe(allow_missing=True)
+            try:
+                metadata = self.consumer_bindings_path.lstat()
+            except FileNotFoundError:
+                return {}
+            except OSError as exc:
+                raise CapabilityError("consumer binding ledger is invalid") from exc
+            if (
+                stat.S_ISLNK(metadata.st_mode)
+                or not stat.S_ISREG(metadata.st_mode)
+                or not is_private(self.consumer_bindings_path, metadata)
+            ):
+                raise CapabilityError("consumer binding ledger is invalid")
+            payload = _read_json(self.consumer_bindings_path)
         entries = payload.get("consumers")
         if payload.get("schema_version") != 1 or not isinstance(entries, dict):
             raise CapabilityError("consumer binding ledger is invalid")
@@ -1183,6 +1348,8 @@ class CapabilityManager:
         registry: dict[str, object],
         bindings: dict[str, str],
         current_key: str,
+        *,
+        preview: bool = False,
     ) -> str | None:
         if self.config.source_schema_version < 3:
             return None
@@ -1190,15 +1357,20 @@ class CapabilityManager:
         entry = consumers.get(current_key) if isinstance(consumers, dict) else None
         ledger_binding = bindings.get(current_key)
         if lock is None and entry is None and ledger_binding is None:
-            return secrets.token_hex(32)
+            return None if preview else secrets.token_hex(32)
         if (
             registry.get("schema_version") in {1, 2}
             and isinstance(entry, dict)
             and ledger_binding is None
             and "binding" not in entry
-            and self._is_genuine_legacy_consumer_entry(current_key, entry)
+            and (not preview or lock is not None)
+            and self._is_genuine_legacy_consumer_entry(
+                current_key,
+                entry,
+                captured_lock=lock if preview else None,
+            )
         ):
-            return secrets.token_hex(32)
+            return None if preview else secrets.token_hex(32)
         lock_binding = lock.get("consumer_binding") if isinstance(lock, dict) else None
         if (
             not isinstance(entry, dict)
@@ -1215,7 +1387,13 @@ class CapabilityManager:
             not isinstance(entry_commit, str)
             or _SHA.fullmatch(entry_commit) is None
             or root is None
-            or not self._consumer_lock_matches(root, entry, entry_commit, lock_binding)
+            or not self._consumer_lock_matches(
+                root,
+                entry,
+                entry_commit,
+                lock_binding,
+                captured_lock=lock if preview else None,
+            )
         ):
             raise CapabilityError("current consumer enrollment is invalid")
         return lock_binding
@@ -1224,6 +1402,8 @@ class CapabilityManager:
         self,
         raw_root: str,
         entry: dict[str, object],
+        *,
+        captured_lock: dict[str, object] | None = None,
     ) -> bool:
         """Accept an unbound consumer only when its historical schema-1 lock is intact."""
         root = self._registry_consumer_root(raw_root)
@@ -1251,7 +1431,7 @@ class CapabilityManager:
             or not stat.S_ISREG(lock_mode)
         ):
             return False
-        lock = _read_json(legacy_lock_path)
+        lock = captured_lock if captured_lock is not None else _read_json(legacy_lock_path)
         if lock is None:
             return False
         source = lock.get("source")
@@ -1621,22 +1801,42 @@ class CapabilityManager:
             return None
         return config_path
 
+    def _preview_receipt(self) -> dict[str, object]:
+        contents = self._read_preview_file(self.active_receipt_path, optional=True)
+        return {} if contents is None else _read_json(self.active_receipt_path, contents=contents)
+
     def _use_receipt_bound_active_config(self) -> None:
-        receipt = _read_json(self.active_receipt_path)
+        converted = self._preview_verifier is not None
+        receipt = self._preview_receipt() if converted else _read_json(self.active_receipt_path)
         config_path = self._active_config_path()
+        data = self._read_preview_file(config_path) if converted and config_path else None
         if (
             not isinstance(receipt, dict)
             or config_path is None
-            or receipt.get("config_sha256") != _file_digest(config_path)
+            or receipt.get("config_sha256")
+            != (hashlib.sha256(data).hexdigest() if data is not None else _file_digest(config_path))
         ):
             raise CapabilityError("active provider configuration is missing or unbound")
-        config = load_capability_config(config_path)
+        config = self._load_source_config(config_path, data=data)
         if receipt.get("source_url") != config.source_url:
             raise CapabilityError("active provider configuration source drift")
         self.config_path = config_path
         self.config = self._with_consumer_acknowledgements(
             config, self.config.active_digest_acknowledgements,
         )
+
+    def _load_source_config(self, path: Path, *, data: bytes | None = None) -> CapabilityConfig:
+        if self._preview_verifier is None:
+            return load_capability_config(path)
+        if data is None:
+            absolute = path.absolute()
+            roots = (self._capability_home_anchor, self._host_state_root)
+            if not any(absolute.is_relative_to(root) for root in roots):
+                absolute = absolute.resolve()
+            if any(absolute.is_relative_to(root) for root in roots):
+                data = self._read_preview_file(absolute)
+        text = None if data is None else data.decode("utf-8")
+        return load_capability_config(path, skip_inline_acknowledgements=True, text=text)
 
     def _use_previous_config_for_rollback(
         self, receipt: dict[str, object] | None
@@ -2077,6 +2277,8 @@ class CapabilityManager:
         entry: dict[str, object],
         commit: str,
         binding: str | None,
+        *,
+        captured_lock: dict[str, object] | None = None,
     ) -> bool:
         lock_path = root / ".mir" / "capability-lock.json"
         try:
@@ -2092,7 +2294,7 @@ class CapabilityManager:
         ):
             return False
         try:
-            lock = _read_json(lock_path)
+            lock = captured_lock if captured_lock is not None else _read_json(lock_path)
         except CapabilityError:
             return False
         source = lock.get("source") if lock else None
@@ -2119,9 +2321,16 @@ class CapabilityManager:
             ):
                 return False
         try:
-            records = self._native_records(_read_json(self.active_receipt_path) or {})
+            preview = captured_lock is not None
+            receipt = self._preview_receipt() if preview else _read_json(self.active_receipt_path)
+            records = self._native_records(receipt or {})
             for plugin in required:
-                with source_tree(self.active_path / self.config.plugins[plugin], plugin, records):
+                with source_tree(
+                    self.active_path / self.config.plugins[plugin],
+                    plugin,
+                    records,
+                    validate_only=preview,
+                ):
                     pass
         except (CapabilityError, OSError, KeyError, ValueError):
             return False
@@ -2890,20 +3099,60 @@ class CapabilityManager:
     def _execute(
         self, operation: str, *, profile: str | None, apply: bool, mcp: bool | None = None,
     ) -> dict[str, object]:
+        verifier = self._preview_verifier
+        source_schema = self.config.source_schema_version
+        temp_options = {}
+        if verifier is not None:
+            if apply:
+                raise CapabilityError("converted apply requires guarded host approval admission")
+            # Candidate configuration and its path belong to this preview.
+            self = copy(self)
+            refusal = dict(
+                operation=operation, dry_run=True, ready_to_apply=False, reason="invalid"
+            )
+            try:
+                roots = (
+                    self.codex_home,
+                    self.user_home / ".claude",
+                    self.capability_home,
+                    self._host_state_root,
+                    self.project_root,
+                )
+                protected = tuple(root.resolve() for root in roots)
+                for name in ("TMPDIR", "TEMP", "TMP"):
+                    if (value := os.environ.get(name)) is not None:
+                        candidate = Path(value).resolve()
+                        if any(candidate.is_relative_to(root) for root in protected):
+                            return {**refusal, "member": "scratch-parent"}
+                parent = Path(tempfile.gettempdir()).resolve()
+                if any(parent.is_relative_to(root) for root in protected):
+                    return {**refusal, "member": "scratch-parent"}
+                temp_options["dir"] = parent
+            except (OSError, ValueError, RuntimeError):
+                return {**refusal, "member": "scratch-parent"}
         lock = self._load_lock()
         resolved_profile, pack = self._profile(profile, lock, mcp)
-        selected_plugins = pack.plugins
-        selected_agents = pack.agents
-        selected_commands = pack.commands
         remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
         locked_commit = None
         if lock and isinstance(lock.get("source"), dict):
             locked_commit = lock["source"].get("commit")
-        registry = self._load_registry()
+        current_key = _consumer_key(self.project_root)
+        if verifier is None:
+            registry = self._load_registry()
+        else:
+            try:
+                member = "consumers"
+                registry = self._load_preview_registry()
+                member = "consumer-bindings"
+                preview_bindings = self._load_consumer_bindings(preview=True)
+                member = "current-enrollment"
+                self._current_binding_for_apply(
+                    lock, registry, preview_bindings, current_key, preview=True
+                )
+            except (CapabilityError, OSError, ValueError, RecursionError):
+                return {**refusal, "member": member}
         consumers = registry.get("consumers")
-        current_consumer = (
-            consumers.get(_consumer_key(self.project_root)) if isinstance(consumers, dict) else None
-        )
+        current_consumer = consumers.get(current_key) if isinstance(consumers, dict) else None
         active_commit = registry.get("active_commit")
         pending_local_update = (
             operation == "update"
@@ -2914,11 +3163,13 @@ class CapabilityManager:
             and current_consumer.get("commit") != active_commit
         )
         if pending_local_update:
-            self._use_receipt_bound_active_config()
+            try:
+                self._use_receipt_bound_active_config()
+            except (CapabilityError, OSError, ValueError):
+                if verifier is not None:
+                    return {**refusal, "member": "active-config"}
+                raise
             resolved_profile, pack = self._profile(profile, lock, mcp)
-            selected_plugins = pack.plugins
-            selected_agents = pack.agents
-            selected_commands = pack.commands
             remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
         if (
             operation == "sync"
@@ -2930,8 +3181,10 @@ class CapabilityManager:
             locked_plugins = lock.get("plugins") if lock else None
             if not isinstance(locked_plugins, dict):
                 raise CapabilityError("capability lock plugins field is invalid")
-            missing_selected = sorted(set(selected_plugins) - set(locked_plugins))
+            missing_selected = sorted(set(pack.plugins) - set(locked_plugins))
             if missing_selected:
+                if verifier is not None:
+                    return {**refusal, "reason": "missing", "member": missing_selected[0]}
                 raise CapabilityError(
                     "capability source update required before sync: the current lock lacks "
                     "newly selected plugins ("
@@ -2949,47 +3202,48 @@ class CapabilityManager:
         )
         if not isinstance(desired_commit, str) or _SHA.fullmatch(desired_commit) is None:
             raise CapabilityError("required capability commit is invalid")
-
-        export_paths = [
-            "config/capability-sources.json",
-            ".claude-plugin/marketplace.json",
-            ".agents/plugins/marketplace.json",
-            *self.config.plugins.values(),
-            *self.config.agents,
-            *self.config.commands,
-        ]
-        with tempfile.TemporaryDirectory(prefix="mir-capability-check-") as raw_temp:
+        with tempfile.TemporaryDirectory(
+            prefix="mir-capability-check-", **temp_options
+        ) as raw_temp:
             checkout = Path(raw_temp) / "checkout"
+            target_config = self.config
             if operation == "update" and not pending_local_update:
                 probe = Path(raw_temp) / "config-probe"
                 self.git.export(
                     self.config.source_url, self.config.source_ref, desired_commit,
                     ["config/capability-sources.json"], probe,
                 )
-                target_config = load_capability_config(probe / "config/capability-sources.json")
-                export_paths = [
-                    "config/capability-sources.json",
-                    *_MARKETPLACE_PATHS,
-                    *target_config.plugins.values(),
-                    *target_config.agents,
-                    *target_config.commands,
-                ]
-            self.git.export(
+                target_config = self._load_source_config(probe / "config/capability-sources.json")
+            export_paths = [
+                "config/capability-sources.json",
+                *_MARKETPLACE_PATHS,
+                *target_config.plugins.values(),
+                *target_config.agents,
+                *target_config.commands,
+            ]
+            export_proof = self.git.export(
                 self.config.source_url,
                 self.config.source_ref,
                 desired_commit,
                 [*export_paths, ".mir/capability-lock.json"],
                 checkout,
+                **({"capture_proof": True} if verifier is not None else {}),
             )
             if operation == "update" and not pending_local_update:
                 self.config = self._with_consumer_acknowledgements(
-                    load_capability_config(checkout / "config" / "capability-sources.json"),
-                    load_consumer_acknowledgements(self._acknowledgements_path),
+                    self._load_source_config(checkout / "config" / "capability-sources.json"),
+                    {}
+                    if verifier is not None
+                    else load_consumer_acknowledgements(self._acknowledgements_path),
                 )
+                if verifier is not None and source_schema < 3 <= self.config.source_schema_version:
+                    try:
+                        self._current_binding_for_apply(
+                            lock, registry, preview_bindings, current_key, preview=True
+                        )
+                    except (CapabilityError, OSError, ValueError):
+                        return {**refusal, "member": "current-enrollment"}
                 resolved_profile, pack = self._profile(profile, lock, mcp)
-                selected_plugins = pack.plugins
-                selected_agents = pack.agents
-                selected_commands = pack.commands
             native_artifacts = self._provider_native_records(checkout)
             plugin_hashes = {
                 name: _validate_plugin(
@@ -2999,10 +3253,12 @@ class CapabilityManager:
                 )
                 for name, path in self.config.plugins.items()
             }
-            active_names = registry.get("active_plugins", {})
-            self._assert_active_digest_acknowledgements(
-                plugin_hashes, tuple(set(selected_plugins) | set(active_names)),
-            )
+            if verifier is None:
+                active_names = registry.get("active_plugins", {})
+                self._assert_active_digest_acknowledgements(
+                    plugin_hashes,
+                    tuple(set(pack.plugins) | set(active_names)),
+                )
             marketplace_hashes = _validate_marketplaces(checkout, self.config)
             for name, expected_skills in self.config.plugin_skills.items():
                 actual_skills = {
@@ -3013,16 +3269,16 @@ class CapabilityManager:
                     raise CapabilityError(f"remote plugin skill inventory drift: {name}")
             agent_hashes = {path: _file_digest(checkout / path) for path in self.config.agents}
             command_hashes = {path: _file_digest(checkout / path) for path in self.config.commands}
-            skill_names = _skill_names(checkout, self.config, selected_plugins)
+            skill_names = _skill_names(checkout, self.config, pack.plugins)
             collisions = _standalone_collisions(skill_names, self.project_root, self.user_home)
-            agent_changes = self._agent_changes(lock, agent_hashes, selected_agents)
-            command_changes = self._command_changes(lock, command_hashes, selected_commands)
+            agent_changes = self._agent_changes(lock, agent_hashes, pack.agents)
+            command_changes = self._command_changes(lock, command_hashes, pack.commands)
             missing_project_paths = self._missing_project_paths()
             result: dict[str, object] = {
                 "operation": operation,
                 "dry_run": not apply,
                 "profile": resolved_profile,
-                "plugins": list(selected_plugins),
+                "plugins": list(pack.plugins),
                 "locked_commit": locked_commit,
                 "remote_commit": remote_commit,
                 "required_commit": desired_commit,
@@ -3032,25 +3288,67 @@ class CapabilityManager:
                 "missing_project_paths": missing_project_paths,
                 "agent_changes": agent_changes,
                 "command_changes": command_changes,
-                "command_skill_map": {
-                    path: self.config.commands[path] for path in selected_commands
-                },
-                "native_artifacts": self._native_placement_plan(native_artifacts),
+                "command_skill_map": {path: self.config.commands[path] for path in pack.commands},
+                "native_artifacts": (
+                    self._native_placement_plan(native_artifacts) if verifier is None else {}
+                ),
                 "managed_surfaces": self._managed_surfaces(pack),
                 "runtime_support": self.config.runtime_support,
             }
-            if operation == "check" or not apply:
-                # Apply re-runs this enrollment check; the preview must share its verdict.
+            if verifier is not None:
+                from .host_approval_client import HostApprovalRefusal
+
                 try:
-                    self._current_binding_for_apply(
-                        lock,
-                        registry,
-                        self._load_consumer_bindings(),
-                        _consumer_key(self.project_root),
+                    if export_proof is None:
+                        raise HostApprovalRefusal("missing", "export_commit")
+                    peers = dict(consumers)
+                    peers.pop(current_key, None)
+                    if registry["schema_version"] == 3:
+                        names = self._registered_plugin_names(peers, preview_bindings)
+                    else:
+                        names = set()
+                        for entry in peers.values():
+                            plugins = entry.get("plugins") if isinstance(entry, dict) else None
+                            if not isinstance(plugins, dict):
+                                raise HostApprovalRefusal("invalid", "consumers")
+                            names.update(plugins)
+                    verifier.preview(
+                        {
+                            "export_tree": checkout,
+                            "lock_path": checkout / ".mir/capability-lock.json",
+                            "actual_origin": export_proof[0],
+                            "fetched_commit": export_proof[1],
+                            "registration_union": sorted(names.union(pack.plugins)),
+                            "plugin_paths": self.config.plugins,
+                        }
                     )
-                    enrollment_valid = True
+                except HostApprovalRefusal as exc:
+                    result.update(reason=exc.reason, member=exc.member)
                 except CapabilityError:
-                    enrollment_valid = False
+                    result.update(reason="invalid", member="consumers")
+                if "reason" not in result:
+                    changes = agent_changes | command_changes
+                    if collisions:
+                        result.update(reason="collision", member="standalone-skills")
+                    elif missing_project_paths:
+                        result.update(reason="missing", member=missing_project_paths[0])
+                    elif divergent := next(
+                        (path for path, state in changes.items() if state == "diverged"), None
+                    ):
+                        result.update(reason="diverged", member=divergent)
+            if operation == "check" or not apply:
+                enrollment_valid = "reason" not in result
+                if verifier is None:
+                    # Apply re-runs this enrollment check; the preview must share its verdict.
+                    try:
+                        self._current_binding_for_apply(
+                            lock,
+                            registry,
+                            self._load_consumer_bindings(),
+                            _consumer_key(self.project_root),
+                        )
+                    except CapabilityError:
+                        enrollment_valid = False
                 result["ready_to_apply"] = (
                     enrollment_valid
                     and not collisions
@@ -3058,7 +3356,7 @@ class CapabilityManager:
                     and not any(value == "diverged" for value in agent_changes.values())
                     and not any(value == "diverged" for value in command_changes.values())
                 )
-                return result
+                return deepcopy(result) if verifier is not None else result
             if collisions:
                 joined = "\n- ".join(collisions)
                 raise CapabilityError(
@@ -3091,9 +3389,9 @@ class CapabilityManager:
                 native_artifacts=native_artifacts,
                 commit=desired_commit,
                 profile=resolved_profile,
-                selected_plugins=selected_plugins,
-                selected_agents=selected_agents,
-                selected_commands=selected_commands,
+                selected_plugins=pack.plugins,
+                selected_agents=pack.agents,
+                selected_commands=pack.commands,
                 plugin_hashes=plugin_hashes,
                 marketplace_hashes=marketplace_hashes,
                 agent_hashes=agent_hashes,

@@ -47,6 +47,11 @@ def main():
         request = sys.stdin.buffer.read()
     if {"HOME", "PYTHONPATH", "MIR_HOST_APPROVAL_HELPER", "TEST_UNTRUSTED"} & os.environ.keys():
         return 91
+    if "operations" in case:
+        try:
+            case = case["operations"][json.loads(request)["request"]["op"]]
+        except (ValueError, KeyError):
+            return 92
     if case["structured"]:
         if not request.endswith(b"\n") or request.count(b"\n") != 1:
             return 92
@@ -56,7 +61,8 @@ def main():
             return 92
     if hashlib.sha256(request).hexdigest() != case["request_digest"]:
         return 92
-    Path("witness.json").write_text(json.dumps({"pid": os.getpid(), "fds": visible_fds()}))
+    if case.get("witness", True):
+        Path("witness.json").write_text(json.dumps({"pid": os.getpid(), "fds": visible_fds()}))
     if case.get("stderr"):
         sys.stderr.buffer.write(b"e" * case["stderr"])
     if case.get("fill"):
