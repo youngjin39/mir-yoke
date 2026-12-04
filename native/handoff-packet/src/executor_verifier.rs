@@ -15,7 +15,7 @@ use std::{
     fmt, fs,
     io::{self, Read},
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Child, Command, Output, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -517,9 +517,13 @@ fn run_verifier(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|e| Error::Worktree(crate::executor_worktree::path_io(e, Path::new(program))))?;
+    wait_for_verifier(child, timeout)
+}
+
+fn wait_for_verifier(mut child: Child, timeout: Option<Duration>) -> Result<Verification> {
     let started = Instant::now();
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
@@ -605,6 +609,124 @@ fn run_verifier(
             Ok(completed)
         }
     }
+}
+
+#[cfg(all(test, unix))]
+fn run_account_verifier(
+    verifier: &crate::account_executor::VerifiedAccountVerifier,
+    root: &Path,
+    scratch: &Path,
+    timeout: Option<Duration>,
+) -> std::result::Result<Verification, crate::account_executor::DispatchGateError> {
+    run_account_verifier_with(verifier, root, scratch, timeout, |_| {})
+}
+
+#[cfg(all(test, unix))]
+fn run_account_verifier_with(
+    verifier: &crate::account_executor::VerifiedAccountVerifier,
+    root: &Path,
+    scratch: &Path,
+    timeout: Option<Duration>,
+    mut before_create: impl FnMut(&str),
+) -> std::result::Result<Verification, crate::account_executor::DispatchGateError> {
+    use crate::{
+        account_executor::{DispatchGateError, SYSTEM_PATH},
+        adoption_fs,
+    };
+    use std::os::unix::fs::MetadataExt;
+
+    // Open the scratch directory itself through its absolute, no-follow chain.
+    let anchor = scratch.join("verifier-scratch-anchor");
+    let held = adoption_fs::parent(scratch, &anchor).map_err(|_| DispatchGateError::Scope)?;
+    let metadata = held
+        .directory
+        .metadata()
+        .map_err(|_| DispatchGateError::Scope)?;
+    if metadata.uid() != verifier.uid() || metadata.mode() & 0o022 != 0 {
+        return Err(DispatchGateError::Scope);
+    }
+    let scratch_error = |error| {
+        DispatchGateError::Verifier(adoption_fs::verifier_path_error(scratch, error).into())
+    };
+    held.verify_parent(scratch, &anchor)
+        .map_err(scratch_error)?;
+    let mut allocate = |prefix| {
+        before_create(prefix);
+        // The builder chooses a basename; the checked descriptor owns creation.
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .disable_cleanup(true)
+            .make_in(scratch, |path| {
+                let name = path.file_name().expect("temp builder supplies a basename");
+                let directory = held
+                    .create_verifier_directory(name)
+                    .map_err(|error| adoption_fs::verifier_path_error(path, error))?;
+                Ok((path.to_owned(), directory))
+            })
+            .map(tempfile::NamedTempFile::into_file)
+    };
+    let directory_error = |path: &Path, error| {
+        DispatchGateError::Verifier(adoption_fs::verifier_path_error(path, error).into())
+    };
+    let (home_path, home) =
+        allocate("mir-account-home-").map_err(|error| DispatchGateError::Verifier(error.into()))?;
+    home.set_private_mode()
+        .map_err(|error| directory_error(&home_path, error))?;
+    let (tmp_path, tmp) =
+        allocate("mir-account-tmp-").map_err(|error| directory_error(&home_path, error))?;
+
+    let result = (|| {
+        tmp.set_private_mode()
+            .map_err(|error| directory_error(&tmp_path, error))?;
+        let path = verifier.path();
+        let mut command = Command::new(path);
+        command
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", SYSTEM_PATH)
+            .env("LC_ALL", "C")
+            .env("HOME", &home_path)
+            .env("TMPDIR", &tmp_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // The pass adds close-on-exec without closing live descriptors. A
+        // descriptor opened without close-on-exec by another thread between
+        // the pass and spawn can still be inherited.
+        adoption_fs::close_descriptors_on_exec()
+            .map_err(|error| DispatchGateError::Verifier(error.into()))?;
+        verifier.recheck()?;
+        let home_error = home
+            .verify_visible(scratch, &home_path)
+            .map_err(|error| adoption_fs::verifier_path_error(&home_path, error))
+            .err();
+        let tmp_error = tmp
+            .verify_visible(scratch, &tmp_path)
+            .map_err(|error| adoption_fs::verifier_path_error(&tmp_path, error))
+            .err();
+        match (home_error, tmp_error) {
+            (Some(home), Some(tmp)) => {
+                return Err(DispatchGateError::Verifier(
+                    io::Error::other(format!("{home}\n{tmp}")).into(),
+                ));
+            }
+            (Some(error), None) | (None, Some(error)) => {
+                return Err(DispatchGateError::Verifier(error.into()));
+            }
+            (None, None) => {}
+        }
+        let child = command.spawn().map_err(|error| {
+            DispatchGateError::Verifier(Error::Worktree(crate::executor_worktree::path_io(
+                error, path,
+            )))
+        })?;
+        wait_for_verifier(child, timeout).map_err(DispatchGateError::Verifier)
+    })();
+    // Both directories belong to the caller's scratch, including on failure.
+    result.map_err(|source| DispatchGateError::VerifierScratch {
+        source: Box::new(source),
+        paths: [home_path, tmp_path],
+    })
 }
 
 fn read_pipe(mut pipe: impl Read) -> io::Result<Vec<u8>> {
@@ -881,5 +1003,694 @@ mod spawn_tests {
         assert!(result.is_err(), "{result:?}");
         let error = result.err().unwrap();
         assert_eq!(error.kind(), "FileNotFoundError", "{error:?}");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod account_verifier_tests {
+    use super::*;
+    use crate::account_executor::{DispatchGateError, admit_account_verifiers, target_triple};
+    use serde_json::json;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const ID: &str = "sample";
+    const BIN: &str = "active/plugins/mir-lifecycle-hooks/bin";
+    const SUPPLY: (&str, i32) = (
+        "mir: account executor unavailable; sync Mir capabilities for this account\n",
+        127,
+    );
+    const COMPATIBILITY: (&str, i32) = (
+        "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n",
+        2,
+    );
+    const SCOPE: (&str, i32) = ("mir executor: account project scope refused\n", 2);
+
+    struct Fixture {
+        tree: tempfile::TempDir,
+        home: PathBuf,
+        checkout: PathBuf,
+        scratch: PathBuf,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let base = std::env::temp_dir().canonicalize().unwrap();
+            assert!(base.ancestors().all(|path| matches!(
+                fs::symlink_metadata(path.join(".git")),
+                Err(error) if error.kind() == io::ErrorKind::NotFound
+            )));
+            let tree = tempfile::tempdir_in(base).unwrap();
+            let home = tree.path().join("capabilities");
+            let checkout = tree.path().join("checkout");
+            let scratch = tree.path().join("scratch");
+            for path in [
+                home.join(BIN),
+                home.join("provider-home"),
+                checkout.clone(),
+                scratch.clone(),
+            ] {
+                fs::create_dir_all(path).unwrap();
+            }
+            Self {
+                tree,
+                home,
+                checkout,
+                scratch,
+            }
+        }
+
+        fn path(&self, id: &str) -> PathBuf {
+            self.home.join(BIN).join(format!("executor-verifier-{id}"))
+        }
+
+        fn pin(&self, id: &str, bytes: &[u8]) {
+            let receipt = self.home.join("active.json");
+            let mut data = if receipt.exists() {
+                serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap()
+            } else {
+                json!({
+                    "schema_version": 2,
+                    "commit": "a".repeat(40),
+                    "materialized_root": self.home.join("active"),
+                    "native_artifacts": {},
+                })
+            };
+            let name = format!("executor-verifier-{id}");
+            data["native_artifacts"][&name] = json!({
+                "plugin": "mir-lifecycle-hooks",
+                "install_path": format!("bin/{name}"),
+                "targets": {(target_triple().unwrap()): {
+                    "size": bytes.len(),
+                    "sha256": crate::digest::sha256(bytes),
+                }},
+            });
+            fs::write(receipt, data.to_string()).unwrap();
+        }
+
+        fn config(&self, id: &str) -> LocalConfig {
+            local(json!({"verifier_env":"isolated", "verifiers":{(id):[self.path(id)]}}))
+        }
+
+        fn command(&self, path: &Path) -> Command {
+            let mut cmd = Command::new(path);
+            cmd.env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", self.home.join("provider-home"))
+                .env("TMPDIR", &self.scratch)
+                .env("MIR_CAPABILITY_HOME", &self.home)
+                .current_dir(self.tree.path());
+            cmd
+        }
+
+        fn compile_stand_in(&self) {
+            // Use the existing account provider fixture with no new binary target.
+            let fixture = include_str!("../tests/account_executor.rs");
+            let (_, source) = fixture.split_once("const PROVIDER: &str = r#\"").unwrap();
+            let (source, _) = source.split_once("\"#;").unwrap();
+            let file = self.tree.path().join("stand-in.c");
+            fs::write(&file, source).unwrap();
+            let path = self.path(ID);
+            let output = self
+                .command(Path::new("/usr/bin/cc"))
+                .arg(&file)
+                .arg("-o")
+                .arg(&path)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            self.pin(ID, &fs::read(path).unwrap());
+        }
+
+        fn assert_empty(&self) {
+            assert!(fs::read_dir(&self.scratch).unwrap().next().is_none());
+        }
+    }
+
+    fn local(value: Value) -> LocalConfig {
+        LocalConfig::parse(&value.to_string()).unwrap()
+    }
+
+    fn refused(error: DispatchGateError, (message, code): (&str, i32)) {
+        assert_eq!(
+            error.refusal_output(),
+            Some((String::new(), message.into(), code)),
+            "{error:?}"
+        );
+    }
+
+    fn reason(error: DispatchGateError, expected: &str) {
+        assert!(
+            matches!(&error, DispatchGateError::VerifierReason(reason) if reason == expected),
+            "{expected}: {error:?}",
+        );
+    }
+
+    fn snapshot(root: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
+        let mut entries = BTreeMap::new();
+        for entry in fs::read_dir(root).unwrap() {
+            let entry = entry.unwrap();
+            let metadata = fs::symlink_metadata(entry.path()).unwrap();
+            if metadata.is_dir() {
+                entries.insert(entry.path(), (metadata.permissions().mode(), Vec::new()));
+                entries.extend(snapshot(&entry.path()));
+            } else {
+                entries.insert(
+                    entry.path(),
+                    (
+                        metadata.permissions().mode(),
+                        fs::read(entry.path()).unwrap(),
+                    ),
+                );
+            }
+        }
+        entries
+    }
+
+    #[test]
+    fn account_verifier_admits_only_pinned_artifacts() {
+        let fixture = Fixture::new();
+        let path = fixture.path(ID);
+        fs::copy("/usr/bin/true", &path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let config = fixture.config(ID);
+        let admit = |config: &LocalConfig, ids: &[&str]| {
+            let before = snapshot(fixture.tree.path());
+            let result = admit_account_verifiers(&fixture.home, config, ids);
+            assert_eq!(snapshot(fixture.tree.path()), before);
+            result
+        };
+        refused(admit(&config, &[ID]).unwrap_err(), SUPPLY);
+        fixture.pin(ID, &bytes);
+        assert_eq!(admit(&config, &[ID]).unwrap().len(), 1);
+        let omitted = local(json!({"verifiers":{(ID):[path]}}));
+        assert_eq!(admit(&omitted, &[ID]).unwrap().len(), 1);
+
+        for argv in [
+            json!(["./executor-verifier-sample"]),
+            json!(["executor-verifier-sample"]),
+            json!([path, "--extra"]),
+            json!([fixture.scratch.join("executor-verifier-sample")]),
+            json!([fixture.checkout.join("sample-wrapper")]),
+        ] {
+            let other = local(json!({"verifier_env":"isolated", "verifiers":{(ID):argv}}));
+            refused(admit(&other, &[ID]).unwrap_err(), COMPATIBILITY);
+        }
+        for (key, value) in [
+            ("verifier_env", json!("inherit")),
+            ("child_env_extra_keys", json!([])),
+            ("child_env_extra_keys", json!(["SAMPLE_EXTRA"])),
+            ("child_env_extra_keys", json!("SAMPLE_EXTRA")),
+        ] {
+            let mut data = Value::Object(config.raw().clone());
+            data[key] = value;
+            refused(admit(&local(data), &[ID]).unwrap_err(), COMPATIBILITY);
+        }
+        let mut invalid = Value::Object(config.raw().clone());
+        invalid["verifier_env"] = json!("unsupported");
+        let error = admit(&local(invalid), &[ID]).unwrap_err();
+        let DispatchGateError::Verifier(Error::Local(error)) = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(error.kind(), "ValueError");
+        assert_eq!(
+            error.to_string(),
+            "verifier_env must be \"inherit\" or \"isolated\""
+        );
+        reason(
+            admit(&config, &[]).unwrap_err(),
+            "no-verification-commands (fail-closed)",
+        );
+        reason(
+            admit(&config, &["unknown"]).unwrap_err(),
+            "unknown-verifier:unknown",
+        );
+        let invalid_argv = local(json!({"verifier_env":"isolated", "verifiers":{(ID):[]}}));
+        reason(
+            admit(&invalid_argv, &[ID]).unwrap_err(),
+            "invalid-verifier:sample",
+        );
+
+        for id in ["", "Upper", "_sample", "bad.dot", &"a".repeat(65)] {
+            fs::copy("/usr/bin/true", fixture.path(id)).unwrap();
+            fixture.pin(id, &bytes);
+            reason(
+                admit(&fixture.config(id), &[id]).unwrap_err(),
+                &format!("invalid-verifier:{id}"),
+            );
+        }
+        let longest = format!("0_{}-", "a".repeat(61));
+        fs::copy("/usr/bin/true", fixture.path(&longest)).unwrap();
+        fixture.pin(&longest, &bytes);
+        assert_eq!(
+            admit(&fixture.config(&longest), &[&longest]).unwrap().len(),
+            1
+        );
+        fs::remove_file(&path).unwrap();
+        refused(admit(&config, &[ID]).unwrap_err(), SUPPLY);
+        fs::copy("/usr/bin/false", &path).unwrap();
+        refused(admit(&config, &[ID]).unwrap_err(), SUPPLY);
+        let script = b"#!/bin/sh\nexit 0\n";
+        fs::write(&path, script).unwrap();
+        fixture.pin(ID, script);
+        refused(admit(&config, &[ID]).unwrap_err(), SUPPLY);
+    }
+
+    #[test]
+    fn account_verifier_env_is_closed() {
+        let fixture = Fixture::new();
+        let output = fixture
+            .command(&std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "executor_verifier::account_verifier_tests::account_verifier_closed_env_child",
+            ])
+            .env("PATH", fixture.scratch.join("sample-path"))
+            .env("GIT_DIR", fixture.scratch.join("sample-git"))
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("LD_LIBRARY_PATH", &fixture.scratch)
+            .env("DYLD_LIBRARY_PATH", &fixture.scratch)
+            .env("SAMPLE_CREDENTIAL", "fake")
+            .env("UV_CACHE_DIR", &fixture.scratch)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("1 passed")
+        );
+        fixture.assert_empty();
+    }
+
+    #[test]
+    #[ignore = "subprocess-only fixture entry"]
+    fn account_verifier_closed_env_child() {
+        assert_eq!(std::env::var("SAMPLE_CREDENTIAL").as_deref(), Ok("fake"));
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let config = local(json!({"verifiers":{(ID):[fixture.path(ID)]}}));
+        let mut handles = admit_account_verifiers(&fixture.home, &config, &[ID]).unwrap();
+        let handle = handles.pop().unwrap();
+        let outcome =
+            run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, None).unwrap();
+        assert!(matches!(outcome, Verification::Success));
+        let record = fixture.checkout.join("verifier-env");
+        let contents = fs::read_to_string(&record).unwrap();
+        let mut lines = contents.lines();
+        assert_eq!(lines.next(), fixture.checkout.to_str());
+        assert_eq!(lines.next(), fixture.path(ID).to_str());
+        assert_eq!(lines.next(), Some("700"));
+        assert_eq!(lines.next(), Some("700"));
+        assert_eq!(lines.clone().count(), 4);
+        let env = lines
+            .map(|line| line.split_once('=').unwrap())
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(env["PATH"], "/usr/bin:/bin");
+        assert_eq!(env["LC_ALL"], "C");
+        assert_ne!(env["HOME"], env["TMPDIR"]);
+        for name in ["HOME", "TMPDIR"] {
+            let path = Path::new(env[name]);
+            assert_eq!(path.parent(), Some(fixture.scratch.as_path()));
+            assert_private_directory(path);
+        }
+        assert_eq!(private_scratch_paths(&fixture.scratch).len(), 2);
+        fs::remove_file(&record).unwrap();
+
+        let link = fixture.tree.path().join("scratch-link");
+        symlink(&fixture.scratch, &link).unwrap();
+        let nested = fixture.scratch.join("nested");
+        fs::create_dir(&nested).unwrap();
+        for unsafe_path in [
+            &link,
+            &link.join("nested"),
+            &fixture.scratch.join("missing"),
+            &fixture.path(ID),
+        ] {
+            refused(
+                run_account_verifier(&handle, &fixture.checkout, unsafe_path, None).unwrap_err(),
+                SCOPE,
+            );
+            assert!(!record.exists());
+            assert!(fs::read_dir(&nested).unwrap().next().is_none());
+            assert_eq!(fs::read_dir(&fixture.scratch).unwrap().count(), 3);
+        }
+        fs::remove_dir(nested).unwrap();
+        for mode in [0o770, 0o707] {
+            fs::set_permissions(&fixture.scratch, fs::Permissions::from_mode(mode)).unwrap();
+            refused(
+                run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, None)
+                    .unwrap_err(),
+                SCOPE,
+            );
+            assert_eq!(private_scratch_paths(&fixture.scratch).len(), 2);
+            assert!(!record.exists());
+        }
+    }
+
+    #[test]
+    fn account_verifier_scratch_replaced_before_creation() {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let handle = admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID])
+            .unwrap()
+            .pop()
+            .unwrap();
+        let moved = fixture.tree.path().join("moved");
+        let preserved_time = SystemTime::UNIX_EPOCH + Duration::from_secs(12345);
+        let result = run_account_verifier_with(
+            &handle,
+            &fixture.checkout,
+            &fixture.scratch,
+            None,
+            |prefix| {
+                if prefix != "mir-account-home-" {
+                    return;
+                }
+                fs::rename(&fixture.scratch, &moved).unwrap();
+                fs::create_dir(&fixture.scratch).unwrap();
+                fs::set_permissions(&fixture.scratch, fs::Permissions::from_mode(0o777)).unwrap();
+                fs::File::open(&fixture.scratch)
+                    .unwrap()
+                    .set_times(fs::FileTimes::new().set_modified(preserved_time))
+                    .unwrap();
+            },
+        );
+        assert_eq!(
+            fs::metadata(&fixture.scratch).unwrap().modified().unwrap(),
+            preserved_time
+        );
+        let error = format!("{:?}", result.unwrap_err());
+        assert_eq!(
+            error.matches("mutation parent changed").count(),
+            2,
+            "{error}"
+        );
+        let retained = private_scratch_paths(&moved);
+        assert_eq!(retained.len(), 2);
+        for path in retained {
+            let visible = fixture.scratch.join(path.file_name().unwrap());
+            let diagnostic = format!("{}: mutation parent changed", visible.display());
+            assert!(error.contains(&diagnostic), "{error}");
+        }
+        assert!(!fixture.checkout.join("verifier-env").exists());
+        fixture.assert_empty();
+    }
+
+    #[test]
+    fn account_verifier_names_home_left_when_tmp_creation_fails() {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let handle = admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID])
+            .unwrap()
+            .pop()
+            .unwrap();
+        if handle.uid() == 0 {
+            return;
+        }
+        let set_mode =
+            |mode| fs::set_permissions(&fixture.scratch, fs::Permissions::from_mode(mode));
+        let result = run_account_verifier_with(
+            &handle,
+            &fixture.checkout,
+            &fixture.scratch,
+            None,
+            |prefix| {
+                if prefix == "mir-account-tmp-" {
+                    set_mode(0o500).unwrap();
+                }
+            },
+        );
+        set_mode(0o700).unwrap();
+        let error = format!("{:?}", result.unwrap_err());
+        let retained = private_scratch_paths(&fixture.scratch);
+        assert_eq!(retained.len(), 1);
+        assert!(error.contains(retained[0].to_str().unwrap()), "{error}");
+        assert!(!fixture.checkout.join("verifier-env").exists());
+    }
+
+    fn assert_private_directory(path: &Path) {
+        let metadata = fs::symlink_metadata(path).unwrap();
+        assert!(metadata.is_dir(), "{}", path.display());
+        assert_eq!(metadata.permissions().mode() & 0o7777, 0o700);
+    }
+
+    fn private_scratch_paths(scratch: &Path) -> Vec<PathBuf> {
+        fs::read_dir(scratch)
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                assert_private_directory(&path);
+                path
+            })
+            .collect()
+    }
+
+    #[test]
+    fn account_verifier_leaves_distinct_directories_per_run() {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let handle = admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID])
+            .unwrap()
+            .pop()
+            .unwrap();
+        let record = fixture.checkout.join("verifier-env");
+        let outside_scratch = || {
+            let mut entries = snapshot(fixture.tree.path());
+            entries.retain(|path, _| !path.starts_with(&fixture.scratch) && *path != record);
+            entries
+        };
+        let before = outside_scratch();
+        let mut retained = Vec::new();
+        for _ in 0..2 {
+            assert!(matches!(
+                run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, None).unwrap(),
+                Verification::Success
+            ));
+            let contents = fs::read_to_string(&record).unwrap();
+            for name in ["HOME=", "TMPDIR="] {
+                let path = Path::new(
+                    contents
+                        .lines()
+                        .find_map(|line| line.strip_prefix(name))
+                        .unwrap(),
+                );
+                assert_eq!(path.parent(), Some(fixture.scratch.as_path()));
+                assert!(!retained.contains(&path.to_owned()));
+                retained.push(path.to_owned());
+            }
+            assert_eq!(outside_scratch(), before);
+        }
+        retained.sort_unstable();
+        let mut actual = private_scratch_paths(&fixture.scratch);
+        actual.sort_unstable();
+        assert_eq!(actual, retained);
+    }
+
+    #[test]
+    fn account_verifier_refuses_when_descriptor_enumeration_fails() {
+        use crate::adoption_fs::FAIL_DESCRIPTOR_LISTING;
+
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let handle = admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID])
+            .unwrap()
+            .pop()
+            .unwrap();
+        FAIL_DESCRIPTOR_LISTING.with(|flag| flag.set(true));
+        let result = run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, None);
+        FAIL_DESCRIPTOR_LISTING.with(|flag| flag.set(false));
+        let error = format!("{:?}", result.unwrap_err());
+        assert!(
+            error.contains("descriptor enumeration unavailable"),
+            "{error}"
+        );
+        assert!(!fixture.checkout.join("verifier-env").exists());
+        let retained = private_scratch_paths(&fixture.scratch);
+        assert_eq!(retained.len(), 2);
+        for path in retained {
+            assert!(error.contains(path.to_str().unwrap()), "{error}");
+        }
+    }
+
+    #[test]
+    fn account_verifier_creation_requires_a_basename() {
+        let fixture = Fixture::new();
+        let held =
+            crate::adoption_fs::parent(&fixture.scratch, &fixture.scratch.join("anchor")).unwrap();
+        let escaped = fixture.tree.path().join("escaped");
+        for name in [
+            std::ffi::OsStr::new("../escaped"),
+            escaped.as_os_str(),
+            std::ffi::OsStr::new(""),
+            std::ffi::OsStr::new("."),
+            std::ffi::OsStr::new(".."),
+        ] {
+            let error = held
+                .create_verifier_directory(name)
+                .err()
+                .expect("invalid basename");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(error.to_string(), "expected a single basename");
+        }
+        assert!(!escaped.exists());
+        fixture.assert_empty();
+    }
+
+    fn scratch_subprocess(mode: &str) {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let output = fixture
+            .command(&fixture.path(ID))
+            .arg(mode)
+            .arg(std::env::current_exe().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    }
+
+    #[test]
+    fn account_verifier_scratch_ignores_owner_write_umask() {
+        scratch_subprocess("verifier-umask");
+    }
+
+    #[test]
+    fn account_verifier_names_directory_left_by_unreadable_umask() {
+        scratch_subprocess("verifier-unreadable");
+    }
+
+    #[test]
+    fn account_verifier_only_inherits_standard_descriptors() {
+        scratch_subprocess("verifier-descriptor");
+    }
+
+    #[test]
+    #[ignore = "subprocess-only fixture entry"]
+    fn account_verifier_scratch_child() {
+        let root = std::env::current_dir().unwrap();
+        let checkout = root.join("checkout");
+        let scratch = root.join("scratch");
+        let home = root.join("capabilities");
+        let config = local(json!({
+            "verifier_env": "isolated",
+            "verifiers": {(ID): [home.join(BIN).join("executor-verifier-sample")]},
+        }));
+        let handle = admit_account_verifiers(&home, &config, &[ID])
+            .unwrap()
+            .pop()
+            .unwrap();
+        let mode = std::env::var("VERIFIER_TEST_MODE").unwrap();
+        if mode == "verifier-unreadable" {
+            if handle.uid() != 0 {
+                let error = run_account_verifier(&handle, &checkout, &scratch, None).unwrap_err();
+                let mut entries = fs::read_dir(&scratch).unwrap();
+                let home = entries.next().unwrap().unwrap();
+                assert!(entries.next().is_none());
+                assert_eq!(
+                    home.metadata().unwrap().permissions().mode() & 0o7777,
+                    0o300
+                );
+                assert!(
+                    format!("{error:?}").contains(home.path().to_str().unwrap()),
+                    "{error:?}"
+                );
+                assert!(!checkout.join("verifier-env").exists());
+            }
+            return;
+        }
+        fs::write(checkout.join(&mode), "").unwrap();
+        assert!(matches!(
+            run_account_verifier(&handle, &checkout, &scratch, None).unwrap(),
+            Verification::Success
+        ));
+        let record = fs::read_to_string(checkout.join("verifier-env")).unwrap();
+        if mode == "verifier-umask" {
+            assert_eq!(
+                record.lines().skip(2).take(2).collect::<Vec<_>>(),
+                ["700", "700"]
+            );
+        } else {
+            assert_eq!(record.lines().nth(4), Some("fds=0,1,2,"));
+        }
+        assert_eq!(private_scratch_paths(&scratch).len(), 2);
+    }
+
+    #[test]
+    fn account_verifier_rechecks_before_spawn() {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let mut handles =
+            admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID]).unwrap();
+        let handle = handles.pop().unwrap();
+        // The two names point to the same, still runnable image.
+        fs::hard_link(fixture.path(ID), fixture.tree.path().join("late-link")).unwrap();
+        let error =
+            run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, None).unwrap_err();
+        let diagnostic = format!("{error:?}");
+        refused(error, SUPPLY);
+        assert!(!fixture.checkout.join("verifier-env").exists());
+        let retained = private_scratch_paths(&fixture.scratch);
+        assert_eq!(retained.len(), 2);
+        for path in retained {
+            assert!(diagnostic.contains(path.to_str().unwrap()), "{diagnostic}");
+        }
+    }
+
+    #[test]
+    fn account_verifier_outcomes_match_legacy() {
+        let fixture = Fixture::new();
+        fixture.compile_stand_in();
+        let mut handles =
+            admit_account_verifiers(&fixture.home, &fixture.config(ID), &[ID]).unwrap();
+        let handle = handles.pop().unwrap();
+        let argv = [fixture.path(ID).to_str().unwrap().to_owned()];
+        let legacy_env = fixture
+            .command(&fixture.path(ID))
+            .get_envs()
+            .map(|(key, value)| {
+                (
+                    key.to_str().unwrap().to_owned(),
+                    value.unwrap().to_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        for (index, (marker, timeout, expected)) in [
+            ("verifier-none", None, Verification::Success),
+            ("verifier-fail", None, Verification::Failed),
+            (
+                "verifier-delay",
+                Some(Duration::from_millis(250)),
+                Verification::Timeout,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let marker = fixture.checkout.join(marker);
+            fs::write(&marker, "").unwrap();
+            let account =
+                run_account_verifier(&handle, &fixture.checkout, &fixture.scratch, timeout)
+                    .unwrap();
+            let legacy = run_verifier(&argv, &fixture.checkout, &legacy_env, timeout).unwrap();
+            assert_eq!(
+                std::mem::discriminant(&account),
+                std::mem::discriminant(&expected)
+            );
+            assert_eq!(
+                std::mem::discriminant(&account),
+                std::mem::discriminant(&legacy)
+            );
+            assert!(fixture.checkout.join("verifier-env").exists());
+            fs::remove_file(marker).unwrap();
+            assert_eq!(
+                private_scratch_paths(&fixture.scratch).len(),
+                2 * (index + 1)
+            );
+        }
     }
 }

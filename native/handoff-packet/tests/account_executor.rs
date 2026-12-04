@@ -2842,13 +2842,69 @@ mod dispatch_gate {
     const LIMIT: usize = 1_048_576;
     const SAMPLE: &str = r#"{"version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent","user_intent":"Sample request","expanded_goal":"  Sample goal.  ","owned_scope":["src"],"verification_ids":["git-diff-check"],"stop_conditions":["done"],"resume_state_ref":"tasks/dispatch/sample/first.json","source_refs":{"task_spec":"spec.md","phase":"phase.md"}}"#;
     const PROVIDER: &str = r#"
+#include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 extern char **environ;
+
+static int run_verifier(const char *program) {
+    char *cwd = getcwd(NULL, 0);
+    struct stat home, tmp;
+    int descriptors[3], count = 0;
+    if (access("verifier-descriptor", F_OK) == 0) {
+#ifdef __APPLE__
+        DIR *dir = opendir("/dev/fd");
+#else
+        DIR *dir = opendir("/proc/self/fd");
+#endif
+        if (!dir) return 96;
+        for (struct dirent *entry; (entry = readdir(dir)); ) {
+            char *end;
+            long fd = strtol(entry->d_name, &end, 10);
+            if (*end || fd == dirfd(dir)) continue;
+            if (count < 3) descriptors[count] = (int)fd;
+            count++;
+        }
+        closedir(dir);
+    }
+    FILE *env = fopen("verifier-env", "w");
+    if (!env || !cwd || !getenv("HOME") || !getenv("TMPDIR") ||
+        stat(getenv("HOME"), &home) || stat(getenv("TMPDIR"), &tmp)) return 97;
+    fprintf(env, "%s\n%s\n%o\n%o\n", cwd, program,
+            (unsigned)(home.st_mode & 0777), (unsigned)(tmp.st_mode & 0777));
+    free(cwd);
+    if (count) {
+        fputs("fds=", env);
+        if (count > 3) fprintf(env, "count=%d", count);
+        else for (int fd = 0; fd < 3; fd++)
+            for (int i = 0; i < count; i++) if (descriptors[i] == fd) fprintf(env, "%d,", fd);
+        fputc('\n', env);
+    }
+    for (char **entry = environ; *entry; ++entry) fprintf(env, "%s\n", *entry);
+    fclose(env);
+    if (access("verifier-delay", F_OK) == 0) sleep(5);
+    return access("verifier-fail", F_OK) == 0 ? 42 : 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 1) return run_verifier(argv[0]);
+    if (argc == 3 && (!strcmp(argv[1], "verifier-umask") ||
+                      !strcmp(argv[1], "verifier-unreadable") ||
+                      !strcmp(argv[1], "verifier-descriptor"))) {
+        if (!strcmp(argv[1], "verifier-umask")) umask(0200);
+        else if (!strcmp(argv[1], "verifier-unreadable")) umask(0400);
+        else if (open("/dev/null", O_RDONLY) < 3) return 93;
+        if (setenv("VERIFIER_TEST_MODE", argv[1], 1)) return 93;
+        execl(argv[2], argv[2], "--ignored", "--exact",
+              "executor_verifier::account_verifier_tests::account_verifier_scratch_child",
+              (char *)NULL);
+        return 93;
+    }
     if (argc != 2 || strcmp(argv[1], "app-server")) return 99;
     const char *tmp = getenv("TMPDIR");
     char *cwd = getcwd(NULL, 0);
@@ -2991,6 +3047,7 @@ int main(int argc, char **argv) {
         fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
 
         let provider = verify().unwrap();
+        assert!(format!("{provider:?}").starts_with("VerifiedCodex {"));
         let request = CodexRequest::new("Sample goal.", &fixture.project);
         for name in ["sample-attempt", "sample-review"] {
             let original = fs::read(&codex).unwrap();
@@ -3019,6 +3076,57 @@ int main(int argc, char **argv) {
         fs::write(codex, script).unwrap();
         receipt["native_artifacts"]["codex"]["targets"][target_triple().unwrap()] =
             json!({"size":script.len(),"sha256":sha256_bytes(script)});
+        fixture.write_receipt(&receipt);
+        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+    }
+
+    #[test]
+    fn account_provider_rejects_wrong_target_and_malformed_pin() {
+        let fixture = Fixture::new();
+        let (_, receipt) = provision(&fixture);
+        let target = target_triple().unwrap();
+        let mut wrong_target = receipt.clone();
+        let targets = &mut wrong_target["native_artifacts"]["codex"]["targets"];
+        let row = targets.as_object_mut().unwrap().remove(&target).unwrap();
+        targets["sample-other-target"] = row;
+        fixture.write_receipt(&wrong_target);
+        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+
+        for (field, invalid) in [
+            ("size", json!(0)),
+            ("size", json!(-1)),
+            ("size", json!("1")),
+            ("sha256", json!("A".repeat(64))),
+            ("sha256", json!("abcd")),
+            ("sha256", json!("g".repeat(64))),
+        ] {
+            let mut changed = receipt.clone();
+            changed["native_artifacts"]["codex"]["targets"][&target][field] = invalid;
+            fixture.write_receipt(&changed);
+            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn account_provider_rejects_pinned_truncated_native_image() {
+        let fixture = Fixture::new();
+        let (codex, mut receipt) = provision(&fixture);
+        let bytes = fs::read(&codex).unwrap();
+        #[cfg(target_os = "macos")]
+        let header_size = {
+            assert_eq!(&bytes[..4], &[0xcf, 0xfa, 0xed, 0xfe]);
+            32
+        };
+        #[cfg(target_os = "linux")]
+        let header_size = {
+            assert_eq!(&bytes[..5], b"\x7fELF\x02");
+            64
+        };
+        let image = &bytes[..header_size];
+        fs::write(codex, image).unwrap();
+        receipt["native_artifacts"]["codex"]["targets"][target_triple().unwrap()] =
+            json!({"size":image.len(),"sha256":sha256_bytes(image)});
         fixture.write_receipt(&receipt);
         refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
     }

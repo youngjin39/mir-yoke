@@ -18,7 +18,7 @@ use std::{
 
 const PLUGIN: &str = "mir-lifecycle-hooks";
 const CONSOLE: &str = "active/plugins/mir-lifecycle-hooks/bin/mir";
-const SYSTEM_PATH: &str = "/usr/bin:/bin";
+pub(crate) const SYSTEM_PATH: &str = "/usr/bin:/bin";
 const SUPPLY_RECEIPT_BYTES: u64 = 1_048_576;
 const SUPPLY_IMAGE_BYTES: u64 = 268_435_456;
 pub const BACKGROUND_CHILD: &str = "--account-background-child";
@@ -36,6 +36,15 @@ pub enum DispatchGateError {
     Brief(crate::executor_target_policy::PolicyFailure),
     Policy(String),
     Provider(crate::executor_dispatch_provider::Error),
+    #[cfg(test)]
+    VerifierReason(String),
+    #[cfg(test)]
+    Verifier(crate::executor_verifier::Error),
+    #[cfg(test)]
+    VerifierScratch {
+        source: Box<Self>,
+        paths: [PathBuf; 2],
+    },
 }
 
 impl DispatchGateError {
@@ -48,11 +57,15 @@ impl DispatchGateError {
                 Some((String::new(), compatibility_text("execute --dispatch"), 2))
             }
             Self::Brief(_) | Self::Policy(_) | Self::Provider(_) => None,
+            #[cfg(test)]
+            Self::VerifierReason(_) | Self::Verifier(_) => None,
+            #[cfg(test)]
+            Self::VerifierScratch { source, .. } => source.refusal_output(),
         }
     }
 }
 
-/// Receipt pin retained between preflight and each provider spawn.
+/// Verified Codex provider and its account state.
 #[derive(Debug)]
 pub struct VerifiedCodex {
     home: PathBuf,
@@ -62,6 +75,9 @@ pub struct VerifiedCodex {
     uid: u32,
 }
 
+/// Receipt pin retained between preflight and each account artifact spawn.
+pub type VerifiedAccountArtifact = VerifiedCodex;
+
 #[cfg(test)]
 type ProviderHook = fn(&Path, &str);
 
@@ -70,14 +86,24 @@ thread_local! {
     static PROVIDER_HOOK: std::cell::Cell<Option<ProviderHook>> = const { std::cell::Cell::new(None) };
 }
 
-impl VerifiedCodex {
+fn account_bin(home: &Path) -> Result<PathBuf, DispatchGateError> {
+    home.join(CONSOLE)
+        .parent()
+        .map(Path::to_owned)
+        .ok_or(DispatchGateError::Supply)
+}
+
+impl VerifiedAccountArtifact {
     /// Verify supply and provisioned provider state before any job effect.
     pub fn verify(home: &Path) -> Result<Self, DispatchGateError> {
-        let bin = home
-            .join(CONSOLE)
-            .parent()
-            .ok_or(DispatchGateError::Supply)?
-            .to_owned();
+        let provider = Self::pinned(home, "codex")?;
+        provider.check_home()?;
+        provider.recheck()?;
+        Ok(provider)
+    }
+
+    fn pinned(home: &Path, name: &str) -> Result<Self, DispatchGateError> {
+        let bin = account_bin(home)?;
         if !home.is_absolute() || !account_console::real_directory(&bin) || !unlocked(home) {
             return Err(DispatchGateError::Supply);
         }
@@ -93,18 +119,15 @@ impl VerifiedCodex {
         .ok_or(DispatchGateError::Supply)?;
         let target = target_triple().ok_or(DispatchGateError::Supply)?;
         let (size, digest) =
-            artifact_pin(&receipt, "codex", &target).ok_or(DispatchGateError::Supply)?;
+            artifact_pin(&receipt, name, &target).ok_or(DispatchGateError::Supply)?;
         let uid = account_uid(home).ok_or(DispatchGateError::Supply)?;
-        let provider = Self {
+        Ok(Self {
             home: home.to_owned(),
-            path: bin.join("codex"),
+            path: bin.join(name),
             size,
             digest: digest.into(),
             uid,
-        };
-        provider.check_home()?;
-        provider.recheck()?;
-        Ok(provider)
+        })
     }
 
     pub(crate) fn recheck(&self) -> Result<(), DispatchGateError> {
@@ -167,10 +190,14 @@ impl VerifiedCodex {
     }
 
     fn check_home(&self) -> Result<PathBuf, DispatchGateError> {
+        self.check_home_with_owners([self.uid; 2])
+    }
+
+    fn check_home_with_owners(&self, owners: [u32; 2]) -> Result<PathBuf, DispatchGateError> {
         let home = self.home.join("provider-home");
-        for directory in [&home, &home.join(".codex")] {
+        for (directory, uid) in [&home, &home.join(".codex")].into_iter().zip(owners) {
             if !fs::symlink_metadata(directory).is_ok_and(|metadata| {
-                metadata.is_dir() && metadata.uid() == self.uid && metadata.mode() & 0o022 == 0
+                metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o022 == 0
             }) {
                 return Err(DispatchGateError::Supply);
             }
@@ -207,6 +234,92 @@ impl VerifiedCodex {
             .env("CODEX_EVENTS_FILE", events);
         Ok(command)
     }
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+pub(crate) struct VerifiedAccountVerifier(VerifiedAccountArtifact);
+
+#[cfg(test)]
+impl VerifiedAccountVerifier {
+    pub(crate) fn path(&self) -> &Path {
+        &self.0.path
+    }
+
+    pub(crate) fn recheck(&self) -> Result<(), DispatchGateError> {
+        self.0.recheck()
+    }
+
+    pub(crate) fn uid(&self) -> u32 {
+        self.0.uid
+    }
+}
+
+#[cfg(test)]
+fn valid_verifier_id(id: &str) -> bool {
+    let mut bytes = id.bytes();
+    id.len() <= 64
+        && matches!(bytes.next(), Some(b'a'..=b'z' | b'0'..=b'9'))
+        && bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+}
+
+#[cfg(test)]
+pub(crate) fn admit_account_verifiers(
+    home: &Path,
+    config: &crate::executor_local::LocalConfig,
+    ids: &[&str],
+) -> Result<Vec<VerifiedAccountVerifier>, DispatchGateError> {
+    use crate::executor_local::Error;
+
+    if ids.is_empty() {
+        return Err(DispatchGateError::VerifierReason(
+            "no-verification-commands (fail-closed)".into(),
+        ));
+    }
+    if let Some(id) = ids.iter().find(|id| !valid_verifier_id(id)) {
+        return Err(DispatchGateError::VerifierReason(format!(
+            "invalid-verifier:{id}"
+        )));
+    }
+    let commands = config.verifier_commands(ids).map_err(|error| match error {
+        Error::Invalid(reason)
+            if reason.starts_with("unknown-verifier:")
+                || reason.starts_with("invalid-verifier:") =>
+        {
+            DispatchGateError::VerifierReason(reason)
+        }
+        _ => DispatchGateError::Compatibility,
+    })?;
+    let verifier_env = config.verifier_env().map_err(|error| {
+        DispatchGateError::Verifier(crate::executor_verifier::Error::Local(error))
+    })?;
+    if (config.raw().contains_key("verifier_env") && verifier_env == "inherit")
+        || config.raw().contains_key("child_env_extra_keys")
+    {
+        return Err(DispatchGateError::Compatibility);
+    }
+    let bin = account_bin(home)?;
+    let names: Vec<_> = ids
+        .iter()
+        .map(|id| format!("executor-verifier-{id}"))
+        .collect();
+    for (name, argv) in names.iter().zip(commands) {
+        let program = Path::new(&argv[0]);
+        if argv.len() != 1
+            || !program.is_absolute()
+            || program.as_os_str() != bin.join(name).as_os_str()
+        {
+            return Err(DispatchGateError::Compatibility);
+        }
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let artifact = VerifiedAccountArtifact::pinned(home, &name)?;
+            artifact.recheck()?;
+            Ok(VerifiedAccountVerifier(artifact))
+        })
+        .collect()
 }
 
 fn native_executable(bytes: &[u8]) -> bool {
@@ -1061,6 +1174,41 @@ mod dispatch_tests {
     use super::*;
 
     #[test]
+    fn artifact_pin_rejects_malformed_target_fields() {
+        let name = "executor-verifier-sample";
+        let target = target_triple().unwrap();
+        let digest = "ab".repeat(32);
+        let valid = json!({
+            "native_artifacts": {(name): {
+                "plugin": PLUGIN,
+                "install_path": format!("bin/{name}"),
+                "targets": {(target.as_str()): {"size": 1, "sha256": digest}},
+            }}
+        });
+        assert_eq!(
+            artifact_pin(&valid, name, &target),
+            Some((1, digest.as_str()))
+        );
+        for (field, value) in [
+            ("size", json!(0)),
+            ("size", json!(-1)),
+            ("size", json!("1")),
+            ("size", json!(SUPPLY_IMAGE_BYTES + 1)),
+            ("sha256", json!(digest.to_uppercase())),
+            ("sha256", json!("ab")),
+            ("sha256", json!("xz".repeat(32))),
+        ] {
+            let mut invalid = valid.clone();
+            invalid["native_artifacts"][name]["targets"][&target][field] = value.clone();
+            assert_eq!(
+                artifact_pin(&invalid, name, &target),
+                None,
+                "{field}={value}"
+            );
+        }
+    }
+
+    #[test]
     fn elf_image_needs_program_headers_in_bounds() {
         let mut image = vec![0; 64 + 56];
         image[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);
@@ -1211,6 +1359,76 @@ mod dispatch_tests {
             PROVIDER_HOOK.with(|cell| cell.set(None));
             assert!(matches!(result, Err(DispatchGateError::Supply)));
         }
+    }
+
+    #[test]
+    fn account_provider_rejects_hard_link_added_at_final_stat() {
+        let scratch = scratch();
+        let home = scratch.path().canonicalize().unwrap();
+        let path = home.join("codex");
+        fs::copy("/usr/bin/true", &path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let provider = VerifiedCodex {
+            uid: 0,
+            home,
+            path,
+            size: bytes.len() as u64,
+            digest: crate::digest::sha256(&bytes),
+        };
+        assert!(provider.recheck().is_ok());
+        PROVIDER_HOOK.with(|cell| {
+            cell.set(Some(|path, stage| {
+                if stage == "final" {
+                    fs::hard_link(path, path.with_file_name("late-link")).unwrap();
+                }
+            }));
+        });
+        let result = provider.recheck();
+        PROVIDER_HOOK.with(|cell| cell.set(None));
+        assert!(matches!(result, Err(DispatchGateError::Supply)));
+        assert_eq!(fs::metadata(&provider.path).unwrap().nlink(), 2);
+    }
+
+    #[test]
+    fn account_provider_rejects_wrong_codex_owner_alone() {
+        let scratch = scratch();
+        let home = scratch.path().canonicalize().unwrap();
+        let provider_home = home.join("provider-home");
+        fs::create_dir_all(provider_home.join(".codex")).unwrap();
+        let provider = VerifiedCodex {
+            uid: fs::metadata(&provider_home).unwrap().uid(),
+            home,
+            path: PathBuf::new(),
+            size: 0,
+            digest: String::new(),
+        };
+        assert!(provider.check_home().is_ok());
+        assert!(matches!(
+            provider.check_home_with_owners([provider.uid, provider.uid ^ 1]),
+            Err(DispatchGateError::Supply)
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn fat_macho_rejects_a_single_header_only_slice() {
+        let mut thin = [0; 48];
+        thin[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+        thin[12] = 2;
+        thin[16] = 1;
+        thin[20] = 16;
+        let mut fat = vec![0; 48];
+        fat[..8].copy_from_slice(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]);
+        fat[19] = 48;
+        fat[23] = 48;
+        fat[39] = 96;
+        fat[43] = 48;
+        fat.extend(thin);
+        fat.extend(thin);
+        assert!(native_executable(&fat));
+        fat[43] = 32;
+        fat.truncate(96 + 32);
+        assert!(!native_executable(&fat));
     }
 
     #[test]
