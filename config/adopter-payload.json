@@ -419,7 +419,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "915380cc805338c99bb0dbbe9817ddbd02d0b2349c8a3111f34df38b9fb5c318"
+      "sha256": "0993405f15bf706da4d2a8eb9e538035a099216a0513ded755c8cb019fe8183f"
     },
     {
       "classification": "reference",
@@ -10541,13 +10541,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/mcp.py",
-      "sha256": "be41196928d7d12495305e5afe6450df093e19e3a3c190d212799bb0117633c8"
+      "sha256": "30b0b14c65f8b94e885b20969502e96fd738709147d68f1f5778fea903f6ac07"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/native.py",
-      "sha256": "494534a7b37c4ae4bf4499d7856c22983fcdc6b3d95b9a4af0b567276922565e"
+      "sha256": "492c72b72d8f3b8e4fbfed170b619b0b71f176a5aa3db9d9e9eef831a28f2475"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11700,6 +11700,12 @@
       "disposition": "remove",
       "path": "tests/test_capability_native_artifacts.py",
       "sha256": "49b05dd9526055c091d5edd5103006bb3cfe406013691aac1aa39635518caaeb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_capability_native_strict.py",
+      "sha256": "5edbbbd4ba3ceed4203dedbe8ebe845a58049f5ae741027a7f92cd7ca7629aa9"
     },
     {
       "classification": "template-maintainer-tool",
