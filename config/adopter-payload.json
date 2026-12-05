@@ -3287,7 +3287,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_worktree_finalize_tests.rs",
-      "sha256": "1615e1af681baeff15d88b7e5c2b772249b522899055368a9a9233879bad29fa"
+      "sha256": "4a0d8ac1ea660fed1f205732bb1f3e9ef747201aa4d98c1d6d50b17906220fff"
     },
     {
       "classification": "template-maintainer-tool",

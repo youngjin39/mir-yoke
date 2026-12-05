@@ -1511,6 +1511,8 @@ fn check_nonzero_merge_git(remove: bool, existing: bool) {
                 &vec![]
             )
         );
+        assert_eq!(seed.git(&["ls-files", "--stage"]), before);
+        assert_eq!(fs::read(root.join(target)).ok(), original);
         assert!(tree.is_dir() && seed.admin().is_dir() && handle.scratch.is_dir());
         return;
     }
@@ -1635,47 +1637,73 @@ fn check_evidence_read_denial(changed: bool) {
 
 #[test]
 fn account_finalize_preserves_evidence_slot_write_denial() {
-    let seed = Seed::new();
-    let root = &seed.root;
-    if fs::metadata(root).unwrap().uid() == 0 {
-        return;
-    }
     let verifier = Fixture::new();
     verifier.compile("ok", "int main(void) { return 0; }");
-    let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
-    let held = recheck_account_worktree(root, &handle).unwrap();
-    write_fixture(&handle.path, "tracked", "provider edit");
-    seed_evidence(&handle.path);
-    let destination = root.join("tasks/dispatch").join(ID);
-    write_fixture(&destination, "status.json", "existing status");
-    let status = destination.join("status.json");
-    fs::set_permissions(&status, fs::Permissions::from_mode(0o400)).unwrap();
-    let result = finalize_account_dispatch(
-        &held,
-        root,
-        ID,
-        &outcome("completed", None),
-        &tracked_finalize_options(),
-        &ok_config(&verifier),
-        &verifier.home,
-        super::account_worktree_tests::attempt_groups(&held),
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        result,
-        executor_finalize::FinalizeResult::new(
-            "merged-but-cleanup-failed",
-            // Legacy `secure_write_contained` formats the open error with `path_io`.
-            format!(
-                "post-merge-error:{}",
-                path_io(io::Error::from_raw_os_error(libc::EACCES), &status)
+    let mut results = Vec::new();
+    for account in [false, true] {
+        let seed = Seed::new();
+        let root = &seed.root;
+        if fs::metadata(root).unwrap().uid() == 0 {
+            return;
+        }
+        let config = ok_config(&verifier);
+        write_fixture(
+            root,
+            "config/mir-executor.local.json",
+            serde_json::to_string(config.raw()).unwrap(),
+        );
+        let options = tracked_finalize_options();
+        let attempt = outcome("completed", None);
+        let destination = root.join("tasks/dispatch").join(ID);
+        write_fixture(&destination, "status.json", "existing status");
+        let status = destination.join("status.json");
+        fs::set_permissions(&status, fs::Permissions::from_mode(0o400)).unwrap();
+        let prepare = |tree: &Path| {
+            write_fixture(tree, "tracked", "provider edit");
+            seed_evidence(tree);
+        };
+        let result = if account {
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            prepare(&handle.path);
+            let result = finalize_account_dispatch(
+                &held,
+                root,
+                ID,
+                &attempt,
+                &options,
+                &config,
+                &verifier.home,
+                super::account_worktree_tests::attempt_groups(&held),
+                None,
+            )
+            .unwrap();
+            assert!(handle.path.is_dir() && seed.admin().is_dir() && handle.scratch.is_dir());
+            result
+        } else {
+            let base = seed.git(&["rev-parse", "HEAD"]);
+            let legacy =
+                create_dispatch_worktree(root, ID, &base, BRIEF, Some(seed.temp.path())).unwrap();
+            prepare(&legacy.path);
+            executor_finalize::finalize_dispatch(&legacy, &attempt, &options, None, None).unwrap()
+        };
+        // Legacy `secure_write_contained` names the slot with `path_io`; both runs share the caller path.
+        assert_eq!(
+            result,
+            executor_finalize::FinalizeResult::new(
+                "merged-but-cleanup-failed",
+                format!(
+                    "post-merge-error:{}",
+                    path_io(io::Error::from_raw_os_error(libc::EACCES), &status)
+                ),
+                vec!["tracked".into()],
             ),
-            vec!["tracked".into()],
-        ),
-    );
-    assert!(destination.join("brief.md").is_file());
-    assert_eq!(fs::read(status).unwrap(), b"existing status");
-    assert!(!destination.join("result.json").exists());
-    assert!(handle.path.is_dir() && seed.admin().is_dir() && handle.scratch.is_dir());
+            "account={account}"
+        );
+        assert_eq!(fs::read(&status).unwrap(), b"existing status");
+        assert!(!destination.join("result.json").exists());
+        // The reason differs only by each seed's own slot path, asserted above.
+        results.push((result.action, result.merged_files, snapshot(&destination)));
+    }
+    assert_eq!(results[1], results[0]);
 }
