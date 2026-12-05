@@ -572,29 +572,54 @@ impl Parent {
         self.open(true, append)
     }
 
+    #[cfg(all(test, unix))]
+    pub(crate) fn open_existing_private(&self) -> io::Result<File> {
+        self.open_unix(libc::O_WRONLY)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn open_existing_read_write(&self) -> io::Result<File> {
+        self.open_unix(libc::O_RDWR)
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn is_nonblocking(file: &File) -> io::Result<bool> {
+        // SAFETY: the descriptor is live and F_GETFL takes no third argument.
+        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+        if flags < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(flags & libc::O_NONBLOCK != 0)
+    }
+
     fn open(&self, write: bool, append: bool) -> io::Result<File> {
         #[cfg(unix)]
         {
-            let name = c_name(&self.name)?;
             let access = if write {
                 libc::O_WRONLY | libc::O_CREAT | if append { libc::O_APPEND } else { 0 }
             } else {
                 libc::O_RDONLY
             };
-            // SAFETY: live pinned parent and valid basename. NOFOLLOW rejects
-            // a final link; NONBLOCK lets callers reject a FIFO without waiting.
-            // Truncation follows descriptor validation and private permissions.
-            opened(unsafe {
-                libc::openat(
-                    self.directory.as_raw_fd(),
-                    name.as_ptr(),
-                    access | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
-                    0o600 as libc::c_uint,
-                )
-            })
+            self.open_unix(access)
         }
         #[cfg(windows)]
         windows::open(self, write, append)
+    }
+
+    #[cfg(unix)]
+    fn open_unix(&self, access: libc::c_int) -> io::Result<File> {
+        let name = c_name(&self.name)?;
+        // SAFETY: live pinned parent and valid basename. NOFOLLOW rejects
+        // a final link; NONBLOCK lets callers reject a FIFO without waiting.
+        // Truncation follows descriptor validation and private permissions.
+        opened(unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                name.as_ptr(),
+                access | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                0o600 as libc::c_uint,
+            )
+        })
     }
 
     pub(crate) fn directory_empty(&self) -> io::Result<bool> {
@@ -715,25 +740,30 @@ impl Parent {
     pub(crate) fn identity(&self) -> io::Result<Option<Identity>> {
         self.object_identity(false)
     }
+    #[cfg(unix)]
+    pub(crate) fn slot_metadata(&self) -> io::Result<libc::stat> {
+        let name = c_name(&self.name)?;
+        let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: live directory fd, valid basename, writable stat record.
+        if unsafe {
+            libc::fstatat(
+                self.directory.as_raw_fd(),
+                name.as_ptr(),
+                metadata.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: successful fstatat initialized the complete stat record.
+        Ok(unsafe { metadata.assume_init() })
+    }
+
     pub(crate) fn object_identity(&self, directory: bool) -> io::Result<Option<Identity>> {
         #[cfg(unix)]
         {
-            let name = c_name(&self.name)?;
-            let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
-            // SAFETY: live directory fd, valid basename, writable stat record.
-            if unsafe {
-                libc::fstatat(
-                    self.directory.as_raw_fd(),
-                    name.as_ptr(),
-                    metadata.as_mut_ptr(),
-                    libc::AT_SYMLINK_NOFOLLOW,
-                )
-            } != 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: successful fstatat initialized the complete stat record.
-            let metadata = unsafe { metadata.assume_init() };
+            let metadata = self.slot_metadata()?;
             #[allow(
                 clippy::unnecessary_cast,
                 reason = "st_dev has a platform-specific type"
@@ -784,6 +814,10 @@ pub(crate) struct VerifierDirectory {
 
 #[cfg(all(test, unix))]
 impl Parent {
+    pub(crate) fn has_exact_name(&self) -> io::Result<bool> {
+        visit_directory(&self.directory, |name| Ok(name != self.name)).map(|completed| !completed)
+    }
+
     pub(crate) fn create_verifier_directory(&self, name: &OsStr) -> io::Result<VerifierDirectory> {
         if Path::new(name).file_name() != Some(name) {
             return Err(io::Error::new(
@@ -848,7 +882,59 @@ pub(crate) fn verifier_path_error(path: &Path, error: io::Error) -> io::Error {
 }
 
 #[cfg(all(test, unix))]
-fn open_verifier_directory(parent: &File, name: &OsStr) -> io::Result<File> {
+pub(crate) fn visit_directory<E: From<io::Error>>(
+    directory: &File,
+    mut visit: impl FnMut(&OsStr) -> Result<bool, E>,
+) -> Result<bool, E> {
+    use std::os::fd::IntoRawFd;
+
+    // Opening "." gives the stream a fresh offset on the held directory.
+    let directory = open_verifier_directory(directory, OsStr::new("."))?;
+    // SAFETY: fdopendir takes ownership of the live descriptor on success.
+    let stream = unsafe { libc::fdopendir(directory.as_raw_fd()) };
+    if stream.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    let _ = directory.into_raw_fd();
+    struct Listing(*mut libc::DIR);
+    impl Drop for Listing {
+        fn drop(&mut self) {
+            // SAFETY: the guard owns the stream and no entry escapes it.
+            unsafe { libc::closedir(self.0) };
+        }
+    }
+    let listing = Listing(stream);
+    loop {
+        #[cfg(target_vendor = "apple")]
+        // SAFETY: __error returns this thread's live errno location.
+        let errno = unsafe { libc::__error() };
+        #[cfg(target_os = "linux")]
+        // SAFETY: __errno_location returns this thread's live errno location.
+        let errno = unsafe { libc::__errno_location() };
+        // SAFETY: entry fields are consumed before the next readdir.
+        let entry = unsafe {
+            *errno = 0;
+            libc::readdir(listing.0)
+        };
+        if entry.is_null() {
+            // SAFETY: errno is the same live thread-local pointer.
+            let error = unsafe { *errno };
+            return if error == 0 {
+                Ok(true)
+            } else {
+                Err(io::Error::from_raw_os_error(error).into())
+            };
+        }
+        // SAFETY: readdir returned a live entry with a NUL-terminated d_name.
+        let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+        if !visit(OsStr::from_bytes(name))? {
+            return Ok(false);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn open_verifier_directory(parent: &File, name: &OsStr) -> io::Result<File> {
     let name = c_name(name)?;
     // SAFETY: parent and name remain live, no-follow rejects symlinks, and
     // opened takes ownership of the returned descriptor.
@@ -1141,6 +1227,19 @@ impl Drop for StagedFile {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn exact_name_finds_dot_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in [".", ".."] {
+            let entry = Parent {
+                directory: File::open(temp.path()).unwrap(),
+                name: name.into(),
+            };
+            assert!(entry.has_exact_name().unwrap(), "missing {name}");
+        }
+    }
+
     #[test]
     fn source_swap_after_stat_matches_reference_without_touching_link_target() {
         use std::os::unix::fs::symlink;

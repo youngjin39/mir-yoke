@@ -81,9 +81,7 @@ pub fn interruption() -> i32 {
     let _ = SELECTED_INTERRUPTION.compare_exchange(0, number, Ordering::SeqCst, Ordering::SeqCst);
     SELECTED_INTERRUPTION.load(Ordering::SeqCst)
 }
-pub(crate) fn signal_group(child: &Child, number: i32) {
-    // A prior EOF path may already have reaped the provider. Never signal a
-    // numeric group ID whose ownership can no longer be established.
+fn observe_child(child: &Child) -> io::Result<libc::siginfo_t> {
     let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
     // SAFETY: info is writable; WNOWAIT explicitly preserves the owned child.
     if unsafe {
@@ -95,13 +93,40 @@ pub(crate) fn signal_group(child: &Child, number: i32) {
         )
     } != 0
     {
-        return;
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: waitid filled the status or left the zeroed structure unchanged.
+    Ok(unsafe { info.assume_init() })
+}
+
+#[cfg(test)]
+pub(crate) fn child_exited(child: &Child) -> io::Result<bool> {
+    Ok(observe_child(child)?.si_signo == libc::SIGCHLD)
+}
+
+pub(crate) fn signal_group(child: &Child, number: i32) {
+    let _ = signal_owned_group(child, number);
+}
+
+pub(crate) fn signal_owned_group(child: &Child, number: i32) -> io::Result<()> {
+    // A prior EOF path may already have reaped the provider. Never signal a
+    // numeric group ID whose ownership can no longer be established. An
+    // interrupted observation is retried a bounded number of times.
+    let mut interrupted = 0;
+    while let Err(error) = observe_child(child) {
+        if error.kind() != io::ErrorKind::Interrupted || interrupted == 8 {
+            return Err(error);
+        }
+        interrupted += 1;
     }
     // SAFETY: spawn created this child's own process group. Called before its
     // owner finishes cleanup; never signals the caller's or an ambient group.
     unsafe {
         libc::kill(-(child.id() as libc::pid_t), number);
     }
+    // Delivery can fail for a group whose leader has already exited. The
+    // account caller separately checks for group absence after reaping.
+    Ok(())
 }
 
 #[cfg(test)]

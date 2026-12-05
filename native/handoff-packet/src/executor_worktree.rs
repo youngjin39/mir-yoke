@@ -842,10 +842,8 @@ pub fn secure_write(path: &Path, text: &str, append: bool) -> Result<()> {
     secure_write_contained(&DispatchPath::file(path)?, text, append)
 }
 
-// Callers select the root before mutable hooks; descendants never resolve again.
-pub(crate) fn secure_write_contained(path: &DispatchPath, text: &str, append: bool) -> Result<()> {
-    reject_links(path)?;
-    let text = match path.io.extension().and_then(OsStr::to_str) {
+fn render_evidence(path: &Path, text: &str) -> Result<String> {
+    Ok(match path.extension().and_then(OsStr::to_str) {
         Some("json") => compact_json(text)? + "\n",
         Some("jsonl") => {
             let mut result = String::new();
@@ -856,7 +854,13 @@ pub(crate) fn secure_write_contained(path: &DispatchPath, text: &str, append: bo
             result
         }
         _ => redact_secret_like_content(text)?,
-    };
+    })
+}
+
+// Callers select the root before mutable hooks; descendants never resolve again.
+pub(crate) fn secure_write_contained(path: &DispatchPath, text: &str, append: bool) -> Result<()> {
+    reject_links(path)?;
+    let text = render_evidence(&path.io, text)?;
     if let Some(parent) = path.parent() {
         ensure_dir(&parent)?;
     }
@@ -1197,6 +1201,22 @@ pub fn cleanup_worktree(worktree: &DispatchWorktree, delete_branch: bool) -> Res
     Ok(())
 }
 
+fn merge_path_eligible(path: &str, allow_harness_self_modify: bool) -> bool {
+    let harness = [".claude/", ".ai-harness/", "config/", "docs/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix));
+    path == "tasks/tdd.json"
+        || (!path.starts_with("tasks/") && (!harness || allow_harness_self_modify))
+}
+
+fn merge_path_within_repo(path: &str) -> bool {
+    !Path::new(path).is_absolute()
+        && !Path::new(path)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        && !path.contains('\0')
+}
+
 pub fn merge_result(
     worktree: &DispatchWorktree,
     source_commit: Option<&str>,
@@ -1236,24 +1256,11 @@ pub fn merge_result(
         skipped: vec![],
     };
     for path in files {
-        let denied = path != "tasks/tdd.json"
-            && [".claude/", ".ai-harness/", "config/", "docs/", "tasks/"]
-                .iter()
-                .any(|prefix| path.starts_with(prefix));
-        let lifted = allow_harness_self_modify
-            && [".claude/", ".ai-harness/", "config/", "docs/"]
-                .iter()
-                .any(|prefix| path.starts_with(prefix));
-        if path == "tasks/plan.md" || (denied && !lifted) {
+        if !merge_path_eligible(path, allow_harness_self_modify) {
             outcome.skipped.push(path.clone());
             continue;
         }
-        if Path::new(path).is_absolute()
-            || Path::new(path)
-                .components()
-                .any(|c| matches!(c, Component::ParentDir))
-            || path.contains('\0')
-        {
+        if !merge_path_within_repo(path) {
             return Err(Error::Invalid(
                 "merge path must stay inside repository".into(),
             ));
@@ -1372,6 +1379,15 @@ pub fn dispatch_env(
     Ok(env)
 }
 
+const DISPATCH_EVIDENCE: [&str; 6] = [
+    "reviewer.json",
+    "brief.md",
+    "status.json",
+    "result.json",
+    "events.jsonl",
+    "dispatch-events.jsonl",
+];
+
 pub fn persist_dispatch_artifacts(
     worktree: &DispatchWorktree,
     main_repo_root: &Path,
@@ -1400,14 +1416,7 @@ pub fn persist_dispatch_artifacts(
         }
         Ok(_) => {}
     }
-    for filename in [
-        "reviewer.json",
-        "brief.md",
-        "status.json",
-        "result.json",
-        "events.jsonl",
-        "dispatch-events.jsonl",
-    ] {
+    for filename in DISPATCH_EVIDENCE {
         let text = match read_artifact_text(&source.join(filename)) {
             Ok(text) => text,
             Err(Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -1692,13 +1701,30 @@ mod artifact_diagnostic_tests {
 }
 
 #[cfg(all(test, unix))]
+pub(crate) use account_worktree::RecheckedWorktree;
+
+#[cfg(all(test, unix))]
 mod account_worktree {
     use super::*;
-    use crate::adoption_fs::{
-        Parent, VerifierDirectory, close_descriptors_on_exec, parent, set_mode,
+    use crate::account_executor::{
+        DispatchGateError, VerifiedAccountVerifier, admit_account_verifiers,
     };
+    use crate::adoption_fs::{
+        Parent, VerifierDirectory, close_descriptors_on_exec, open_verifier_directory, parent,
+        set_mode, visit_directory,
+    };
+    use crate::executor_dispatch::DispatchOutcome;
+    use crate::executor_finalize::{self, FinalizeOptions, FinalizeResult, Reviewer};
+    use crate::executor_local::LocalConfig;
     use crate::executor_process_unix::{nonblocking, signal_group};
+    use crate::executor_review::{ReviewEvidence, render_reviewer};
     use crate::executor_sweep::{AccountScan, GitMetadataTree, scan_git_metadata};
+    use crate::executor_verifier::{
+        self, AccountVerifierError, AttemptGroups, GateOptions, GroupsConfirmedEmpty, Verification,
+        run_account_verifier_with,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::ffi::OsString;
     use std::{
         fs::File,
         os::{
@@ -1723,6 +1749,10 @@ mod account_worktree {
         Git(&'static str, Option<i32>),
         Io(io::Error),
         Evidence(Error),
+        Gate(executor_verifier::Error),
+        Verifier(DispatchGateError),
+        MergeVerification(PathBuf, Box<Self>),
+        Finalize(executor_finalize::Error),
     }
 
     impl fmt::Display for AccountWorktreeFailure {
@@ -1739,6 +1769,16 @@ mod account_worktree {
                 Self::Git(action, code) => write!(f, "git {action} failed ({code:?})"),
                 Self::Io(error) => error.fmt(f),
                 Self::Evidence(error) => error.fmt(f),
+                Self::Gate(error) => error.fmt(f),
+                Self::Finalize(error) => error.fmt(f),
+                Self::Verifier(error) => write!(f, "{error:?}"),
+                Self::MergeVerification(path, cause) => {
+                    write!(
+                        f,
+                        "merge verification failed for {}: {cause}",
+                        path.display()
+                    )
+                }
             }
         }
     }
@@ -1769,6 +1809,9 @@ mod account_worktree {
         pub(super) branch: String,
         pub(super) base_commit: String,
         pub(super) identities: (Identity, Identity),
+        pub(super) admin_identity: Identity,
+        pub(super) common: (PathBuf, Identity),
+        pub(super) invoking: (PathBuf, Identity),
     }
 
     #[derive(Default)]
@@ -1781,6 +1824,9 @@ mod account_worktree {
         pub(super) after_add: Option<&'a dyn Fn(&Path)>,
         pub(super) after_checkout: Option<&'a dyn Fn(&Path)>,
         pub(super) before_evidence: Option<&'a dyn Fn(&Path)>,
+        pub(super) after_source_stage: Option<&'a dyn Fn()>,
+        pub(super) before_source_commit: Option<&'a dyn Fn(&Command)>,
+        pub(super) before_status: Option<&'a dyn Fn()>,
     }
 
     fn exists(entry: &Parent) -> io::Result<bool> {
@@ -1805,12 +1851,65 @@ mod account_worktree {
         PathBuf::from(lock)
     }
 
-    fn metadata_bytes(entry: &Parent, path: &Path) -> AccountResult<Vec<u8>> {
-        let file = entry.open_file()?;
-        let info = file.metadata()?;
+    #[derive(PartialEq, Eq)]
+    enum SlotPhase {
+        Observed,
+        BeforeOpen,
+        AfterOpen,
+    }
+
+    fn regular_file(
+        path: &Path,
+        info: &fs::Metadata,
+        fence: Option<&Fences<'_>>,
+    ) -> AccountResult<()> {
         if !info.is_file() || info.nlink() != 1 {
             return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
         }
+        if let Some(fence) = fence {
+            fence.device(path, info)?;
+            if info.uid() != fence.owner {
+                return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    fn open_regular_slot(
+        entry: &Parent,
+        path: &Path,
+        fence: Option<&Fences<'_>>,
+        open: fn(&Parent) -> io::Result<File>,
+        open_error: impl Fn(io::Error) -> AccountWorktreeFailure,
+        seam: impl Fn(SlotPhase),
+    ) -> AccountResult<File> {
+        let slot = entry.slot_metadata()?;
+        let kind = slot.st_mode & libc::S_IFMT;
+        if kind == libc::S_IFLNK {
+            // Preserve the no-follow open error for callers that expose it.
+            return Err(open_error(io::Error::from_raw_os_error(libc::ELOOP)));
+        }
+        if kind != libc::S_IFREG || slot.st_nlink != 1 {
+            return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+        }
+        seam(SlotPhase::BeforeOpen);
+        let file = open(entry).map_err(open_error)?;
+        seam(SlotPhase::AfterOpen);
+        let info = file.metadata()?;
+        #[allow(
+            clippy::unnecessary_cast,
+            reason = "st_dev has a platform-specific type"
+        )]
+        let device = slot.st_dev as u64;
+        if info.dev() != device || info.ino() != slot.st_ino {
+            return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+        }
+        regular_file(path, &info, fence)?;
+        Ok(file)
+    }
+
+    fn metadata_bytes(entry: &Parent, path: &Path) -> AccountResult<Vec<u8>> {
+        let file = open_regular_slot(entry, path, None, Parent::open_file, Into::into, |_| {})?;
         let mut bytes = Vec::new();
         file.take(METADATA_LIMIT as u64 + 1)
             .read_to_end(&mut bytes)?;
@@ -1824,7 +1923,13 @@ mod account_worktree {
         let value = content
             .strip_prefix(prefix)
             .map(|value| value.strip_suffix(b"\n").unwrap_or(value))
-            .filter(|value| !value.is_empty() && !value.contains(&b'\n') && !value.contains(&0))
+            // Git strips a trailing CR from these pointers; refuse any CR so both readers agree.
+            .filter(|value| {
+                !value.is_empty()
+                    && !value.contains(&b'\n')
+                    && !value.contains(&b'\r')
+                    && !value.contains(&0)
+            })
             .ok_or_else(|| AccountWorktreeFailure::Unsafe(base.to_owned()))?;
         let supplied = Path::new(OsStr::from_bytes(value));
         let mut resolved = if supplied.is_absolute() {
@@ -1846,10 +1951,11 @@ mod account_worktree {
         Ok(resolved)
     }
 
-    struct Directory {
-        path: PathBuf,
+    pub(super) struct Directory {
+        pub(super) path: PathBuf,
         descriptor: File,
         creation: Option<VerifierDirectory>,
+        observed_owner: Option<u32>,
     }
 
     impl Directory {
@@ -1875,14 +1981,32 @@ mod account_worktree {
                 .map_err(|_| AccountWorktreeFailure::Unsafe(self.path.clone()))
         }
 
-        fn identity(&self) -> AccountResult<Identity> {
+        fn fence(&self) -> AccountResult<Fences<'static>> {
+            let info = self.descriptor.metadata()?;
+            Ok(Fences {
+                device: info.dev(),
+                owner: self.observed_owner.unwrap_or_else(|| info.uid()),
+                foreign_device: None,
+            })
+        }
+
+        pub(super) fn identity(&self) -> AccountResult<Identity> {
             self.verify()?;
             self.child(".")?
                 .object_identity(true)?
                 .ok_or_else(|| AccountWorktreeFailure::Unsafe(self.path.clone()))
         }
+
+        fn check_identity(&self, expected: Identity) -> AccountResult<()> {
+            let unsafe_path = || AccountWorktreeFailure::Unsafe(self.path.clone());
+            if self.identity().map_err(|_| unsafe_path())? != expected {
+                return Err(unsafe_path());
+            }
+            Ok(())
+        }
     }
 
+    #[derive(Clone, Copy)]
     struct Fences<'a> {
         device: u64,
         owner: u32,
@@ -1918,6 +2042,7 @@ mod account_worktree {
                 path,
                 descriptor,
                 creation,
+                observed_owner: None,
             };
             if check_marker {
                 for marker in [
@@ -1995,9 +2120,9 @@ mod account_worktree {
 
     fn git_output<R: Read>(
         pipe: &mut R,
-        bytes: &mut Vec<u8>,
         deadline: Instant,
         action: &'static str,
+        mut retain: impl FnMut(&[u8]) -> AccountResult<()>,
     ) -> AccountResult<()> {
         let mut buffer = [0; 8192];
         loop {
@@ -2010,10 +2135,7 @@ mod account_worktree {
             }
             match read {
                 Ok(0) => return Ok(()),
-                Ok(count) if bytes.len() + count <= METADATA_LIMIT => {
-                    bytes.extend(&buffer[..count])
-                }
-                Ok(_) => return Err(io::Error::other("Git output exceeded limit").into()),
+                Ok(count) => retain(&buffer[..count])?,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error.into()),
@@ -2027,26 +2149,52 @@ mod account_worktree {
         mut try_wait: impl FnMut() -> io::Result<Option<ExitStatus>>,
         deadline: Instant,
         action: &'static str,
-    ) -> AccountResult<Vec<u8>> {
-        let mut bytes = Vec::new();
+        mut retain_stdout: impl FnMut(&[u8]) -> AccountResult<()>,
+    ) -> AccountResult<()> {
         let mut errors = Vec::new();
+        let mut retain_stderr = |chunk: &[u8]| retain_git_output(&mut errors, chunk);
         loop {
             if Instant::now() >= deadline {
                 return Err(AccountWorktreeFailure::Timeout(action));
             }
-            git_output(&mut stdout, &mut bytes, deadline, action)?;
-            git_output(&mut stderr, &mut errors, deadline, action)?;
+            git_output(&mut stdout, deadline, action, &mut retain_stdout)?;
+            git_output(&mut stderr, deadline, action, &mut retain_stderr)?;
             if let Some(status) = try_wait()? {
-                git_output(&mut stdout, &mut bytes, deadline, action)?;
-                git_output(&mut stderr, &mut errors, deadline, action)?;
+                git_output(&mut stdout, deadline, action, &mut retain_stdout)?;
+                git_output(&mut stderr, deadline, action, &mut retain_stderr)?;
                 return if status.success() {
-                    Ok(bytes)
+                    Ok(())
                 } else {
                     Err(AccountWorktreeFailure::Git(action, status.code()))
                 };
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn retain_git_output(bytes: &mut Vec<u8>, chunk: &[u8]) -> AccountResult<()> {
+        if bytes.len() + chunk.len() > METADATA_LIMIT {
+            return Err(io::Error::other("Git output exceeded limit").into());
+        }
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    }
+
+    fn check_git_common_pointer(admin: &Path, common: &Path) -> AccountResult<()> {
+        let path = admin.join("commondir");
+        let unsafe_pointer = |_| AccountWorktreeFailure::Unsafe(path.clone());
+        let entry = parent(Path::new("/"), &path).map_err(unsafe_pointer)?;
+        let valid = if admin == common {
+            !exists(&entry).map_err(unsafe_pointer)?
+        } else {
+            let pointer = metadata_bytes(&entry, &path)
+                .map_err(|_| AccountWorktreeFailure::Unsafe(path.clone()))?;
+            metadata_path(admin, &pointer, b"").is_ok_and(|resolved| resolved == common)
+        };
+        if !valid {
+            return Err(AccountWorktreeFailure::Unsafe(path));
+        }
+        Ok(())
     }
 
     #[test]
@@ -2085,6 +2233,7 @@ mod account_worktree {
             },
             Instant::now() + Duration::from_secs(10),
             "test drain",
+            |_| Ok(()),
         );
         assert!(
             matches!(&result, Err(AccountWorktreeFailure::Io(error))
@@ -2107,16 +2256,49 @@ mod account_worktree {
 
         let mut bytes = vec![0; METADATA_LIMIT];
         let deadline = Instant::now() + Duration::from_millis(20);
-        let result = git_output(&mut SlowByte(deadline), &mut bytes, deadline, "test drain");
+        let result = git_output(&mut SlowByte(deadline), deadline, "test drain", |chunk| {
+            retain_git_output(&mut bytes, chunk)
+        });
         assert!(
             matches!(result, Err(AccountWorktreeFailure::Timeout("test drain"))),
             "{result:?}"
         );
     }
 
+    #[test]
+    fn account_dispatch_git_presence_drains_and_requires_success() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let size = METADATA_LIMIT + 1;
+        for code in [0, 7] {
+            let mut drained = 0;
+            let result = poll_git_output(
+                io::repeat(b'x').take(size as u64),
+                io::empty(),
+                || Ok(Some(ExitStatus::from_raw(code << 8))),
+                Instant::now() + Duration::from_secs(10),
+                "test presence",
+                |chunk| {
+                    drained += chunk.len();
+                    Ok(())
+                },
+            );
+            assert_eq!(drained, size);
+            if code == 0 {
+                assert!(result.is_ok(), "{result:?}");
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(AccountWorktreeFailure::Git("test presence", Some(7)))
+                ));
+            }
+        }
+    }
+
     pub(super) struct Git<'a> {
         pub(super) tree: &'a Path,
         pub(super) dir: &'a Path,
+        pub(super) common: Option<&'a Path>,
         pub(super) home: Option<&'a Path>,
         pub(super) seams: &'a AccountWorktreeSeams<'a>,
     }
@@ -2127,6 +2309,56 @@ mod account_worktree {
             action: &'static str,
             args: impl IntoIterator<Item = impl AsRef<OsStr>>,
         ) -> AccountResult<Vec<u8>> {
+            self.run_with_env(action, args, &[])
+        }
+
+        fn run_with_env(
+            &self,
+            action: &'static str,
+            args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+            env: &[(&str, &OsStr)],
+        ) -> AccountResult<Vec<u8>> {
+            let mut bytes = Vec::new();
+            self.launch(
+                action,
+                args,
+                env,
+                Stdio::null(),
+                || {},
+                |chunk| retain_git_output(&mut bytes, chunk),
+            )?;
+            Ok(bytes)
+        }
+
+        fn has_output(
+            &self,
+            action: &'static str,
+            args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+        ) -> AccountResult<bool> {
+            let mut present = false;
+            self.launch(
+                action,
+                args,
+                &[],
+                Stdio::null(),
+                || {},
+                |_| {
+                    present = true;
+                    Ok(())
+                },
+            )?;
+            Ok(present)
+        }
+
+        fn launch(
+            &self,
+            action: &'static str,
+            args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+            env: &[(&str, &OsStr)],
+            stdin: Stdio,
+            on_spawn: impl FnOnce(),
+            retain_stdout: impl FnMut(&[u8]) -> AccountResult<()>,
+        ) -> AccountResult<()> {
             let is_add = action == "worktree add";
             let program = if is_add {
                 self.seams.add_program.as_deref().unwrap_or(Path::new(GIT))
@@ -2154,10 +2386,16 @@ mod account_worktree {
                 ("GIT_ATTR_NOSYSTEM", "1"),
                 ("GIT_OPTIONAL_LOCKS", "0"),
             ]);
+            if let Some(common) = self.common {
+                // The files ref backend can still read commondir even with this override.
+                check_git_common_pointer(self.dir, common)?;
+                command.env("GIT_COMMON_DIR", common);
+            }
             if let Some(home) = self.home {
                 command.env("HOME", home);
             }
             command
+                .envs(env.iter().copied())
                 .current_dir(self.tree)
                 .args([
                     OsStr::new("--git-dir"),
@@ -2176,15 +2414,34 @@ mod account_worktree {
                     "submodule.recurse=false",
                     "-c",
                     "checkout.workers=1",
+                    "-c",
+                    "core.attributesFile=/dev/null",
+                    "-c",
+                    "core.excludesFile=/dev/null",
+                    "-c",
+                    "core.symlinks=true",
+                    "-c",
+                    "worktree.useRelativePaths=false",
                 ])
                 .args(args)
-                .stdin(Stdio::null())
+                .stdin(stdin)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .process_group(0);
+            if action == "commit-tree"
+                && let Some(before_commit) = self.seams.before_source_commit
+            {
+                before_commit(&command);
+            }
             close_descriptors_on_exec()?;
+            if action == "status"
+                && let Some(before_status) = self.seams.before_status
+            {
+                before_status();
+            }
             // Synchronous spawn and teardown (including kernel wait) are outside the enforceable polling timeout.
             let mut child = command.spawn()?;
+            on_spawn();
             if is_add && let Some(after_spawn) = self.seams.after_add_spawn {
                 after_spawn(child.id());
             }
@@ -2200,7 +2457,14 @@ mod account_worktree {
                     .ok_or_else(|| io::Error::other("missing Git stderr"))?;
                 nonblocking(stdout.as_raw_fd())?;
                 nonblocking(stderr.as_raw_fd())?;
-                poll_git_output(stdout, stderr, || child.try_wait(), deadline, action)
+                poll_git_output(
+                    stdout,
+                    stderr,
+                    || child.try_wait(),
+                    deadline,
+                    action,
+                    retain_stdout,
+                )
             })();
             if result.is_err() {
                 signal_group(&child, libc::SIGKILL);
@@ -2216,34 +2480,90 @@ mod account_worktree {
                 ["rev-parse", "--verify", "--end-of-options", "HEAD"],
             )
         }
+
+        fn check_linked_head(&self, refname: &str) -> AccountResult<()> {
+            let expected = format!("{refname}\n");
+            if self.run("symbolic-ref", ["symbolic-ref", "--no-recurse", "HEAD"])?
+                != expected.as_bytes()
+                || self.run("symbolic-ref", ["symbolic-ref", "HEAD"])? != expected.as_bytes()
+            {
+                return Err(AccountWorktreeFailure::Unsafe(self.tree.to_owned()));
+            }
+            Ok(())
+        }
     }
 
     fn checkout_metadata(
         fence: &Fences<'_>,
         root: &Directory,
-    ) -> AccountResult<(Directory, PathBuf)> {
+        expected: Option<&CheckedWorktree>,
+    ) -> AccountResult<(Directory, PathBuf, Identity)> {
         let marker = root.path.join(".git");
-        let entry = root.child(".git")?;
-        if entry.object_identity(true)?.is_some() {
-            let common = fence.open(&entry, marker.clone(), false, None)?;
-            if exists(&common.child("commondir")?)? {
-                return Err(AccountWorktreeFailure::Unsafe(marker));
-            }
-            return Ok((common, marker));
+        let at_marker = || AccountWorktreeFailure::Unsafe(marker.clone());
+        let entry = root.child(".git").map_err(|_| at_marker())?;
+        let marker_is_dir = entry
+            .object_identity(true)
+            .map_err(|_| at_marker())?
+            .is_some();
+        let git_dir = if marker_is_dir {
+            marker.clone()
+        } else {
+            metadata_path(
+                &root.path,
+                &root.read(".git").map_err(|_| at_marker())?,
+                b"gitdir: ",
+            )
+            .map_err(|_| at_marker())?
+        };
+        if expected.is_some_and(|handle| handle.invoking.0 != git_dir) {
+            return Err(at_marker());
         }
-        let git_dir = metadata_path(&root.path, &root.read(".git")?, b"gitdir: ")?;
-        let admin = fence.at(&git_dir)?;
-        if !exists(&admin.child("commondir")?)? {
-            return Ok((admin, git_dir));
+        let unsafe_admin = || AccountWorktreeFailure::Unsafe(git_dir.clone());
+        let admin = if marker_is_dir {
+            fence.open(&entry, git_dir.clone(), false, None)
+        } else {
+            fence.at(&git_dir)
         }
-        let common = metadata_path(&git_dir, &admin.read("commondir")?, b"")?;
-        if git_dir.parent() != Some(common.join("worktrees").as_path())
-            || admin.read("gitdir")?.strip_suffix(b"\n") != Some(marker.as_os_str().as_bytes())
+        .map_err(|_| unsafe_admin())?;
+        let invoking_identity = admin.identity().map_err(|_| unsafe_admin())?;
+        if let Some(handle) = expected
+            && invoking_identity != handle.invoking.1
         {
-            return Err(AccountWorktreeFailure::Unsafe(git_dir));
+            return Err(unsafe_admin());
         }
-        Ok((fence.at(&common)?, git_dir))
+        let unsafe_common = || AccountWorktreeFailure::Unsafe(git_dir.join("commondir"));
+        let has_common = exists(&admin.child("commondir").map_err(|_| unsafe_common())?)
+            .map_err(|_| unsafe_common())?;
+        if !has_common {
+            if expected.is_some_and(|handle| handle.common.0 != git_dir) {
+                return Err(unsafe_common());
+            }
+            return Ok((admin, git_dir, invoking_identity));
+        }
+        let pointer = admin.read("commondir").map_err(|_| unsafe_common())?;
+        let common = metadata_path(&git_dir, &pointer, b"").map_err(|_| unsafe_common())?;
+        if marker_is_dir
+            || git_dir.parent() != Some(common.join("worktrees").as_path())
+            || expected.is_some_and(|handle| handle.common.0 != common)
+        {
+            return Err(unsafe_common());
+        }
+        let unsafe_backlink = || AccountWorktreeFailure::Unsafe(git_dir.join("gitdir"));
+        if admin
+            .read("gitdir")
+            .map_err(|_| unsafe_backlink())?
+            .strip_suffix(b"\n")
+            != Some(marker.as_os_str().as_bytes())
+        {
+            return Err(unsafe_backlink());
+        }
+        let common = fence
+            .at(&common)
+            .map_err(|_| AccountWorktreeFailure::Unsafe(common))?;
+        Ok((common, git_dir, invoking_identity))
     }
+
+    const UNSUPPORTED_SIGNING: &str = "unsupported local Git signing config";
 
     fn check_config(
         git: &Git<'_>,
@@ -2270,14 +2590,24 @@ mod account_worktree {
         )?;
         for key in keys.split(|byte| *byte == 0) {
             let key = key.to_ascii_lowercase();
-            if [b"filter.".as_slice(), b"include.", b"includeif.", b"lfs."]
-                .iter()
-                .any(|prefix| key.starts_with(prefix))
+            if key == b"commit.gpgsign" || key.starts_with(b"gpg.") {
+                return Err(AccountWorktreeFailure::Compatibility(UNSUPPORTED_SIGNING));
+            }
+            if [
+                b"filter.".as_slice(),
+                b"hook.",
+                b"include.",
+                b"includeif.",
+                b"lfs.",
+            ]
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
                 || matches!(
                     key.as_slice(),
                     b"core.sshcommand"
                         | b"core.gitproxy"
                         | b"core.attributesfile"
+                        | b"core.excludesfile"
                         | b"core.sparsecheckout"
                         | b"core.sparsecheckoutcone"
                         | b"index.sparse"
@@ -2300,7 +2630,7 @@ mod account_worktree {
     enum GitFiles<'a> {
         Named(&'a [&'a str]),
         TopLevel,
-        Registrations { invoking: &'a Path, slot: &'a Path },
+        Registrations(&'a Path, Option<&'a Path>),
     }
 
     fn check_git_files(
@@ -2318,7 +2648,7 @@ mod account_worktree {
             }
             _ => return Err(AccountWorktreeFailure::Unsafe(dir.to_owned())),
         }
-        if let GitFiles::Registrations { slot, .. } = files
+        if let GitFiles::Registrations(_, Some(slot)) = files
             && path_exists(slot)?
         {
             return Err(AccountWorktreeFailure::Collision(slot.to_owned()));
@@ -2328,7 +2658,7 @@ mod account_worktree {
                 scan.entry(dir)
                     .map_err(|_| AccountWorktreeFailure::Unsafe(path.clone()))
             };
-            if let GitFiles::Registrations { invoking, .. } = files {
+            if let GitFiles::Registrations(invoking, _) = files {
                 charge(scan)?;
                 return if path == invoking {
                     Ok(())
@@ -2364,20 +2694,116 @@ mod account_worktree {
         Ok(())
     }
 
-    fn check_git_inputs(common: &Path, git_dir: &Path, slot: &Path) -> AccountResult<()> {
+    fn check_index_slot(git_dir: &Path, scan: &mut AccountScan) -> AccountResult<()> {
+        check_git_files(git_dir, GitFiles::Named(&["index"]), scan)?;
+        check_index_lock(git_dir)
+    }
+
+    fn check_index_lock(git_dir: &Path) -> AccountResult<()> {
+        let lock = lock_slot(&git_dir.join("index"));
+        match fs::symlink_metadata(&lock) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            _ => Err(AccountWorktreeFailure::Unsafe(lock)),
+        }
+    }
+
+    fn merge_index_without_link(bytes: &[u8], hash_len: usize) -> Option<()> {
+        let body = bytes.get(..bytes.len().checked_sub(hash_len)?)?;
+        let header: &[u8; 12] = body.first_chunk()?;
+        let version = u32::from_be_bytes(header[4..8].try_into().ok()?);
+        if &header[..4] != b"DIRC" || !matches!(version, 2..=4) {
+            return None;
+        }
+        let count = u32::from_be_bytes(header[8..].try_into().ok()?);
+        let mut rest = &body[12..];
+        for _ in 0..count {
+            // Stat data, object ID, flags and (in v3/v4) optional extended flags.
+            let mut end = 40 + hash_len + 2;
+            let flags = u16::from_be_bytes(rest.get(end - 2..end)?.try_into().ok()?);
+            if flags & 0x4000 != 0 {
+                if version == 2 {
+                    return None;
+                }
+                end += 2;
+            }
+            if version == 4 {
+                // The NUL-terminated suffix follows Git's prefix removal varint.
+                end += rest.get(end..)?.iter().position(|byte| byte & 0x80 == 0)? + 1;
+            }
+            let name_len = rest.get(end..)?.iter().position(|byte| *byte == 0)?;
+            if version < 4 && name_len.min(0xfff) != usize::from(flags & 0xfff) {
+                return None;
+            }
+            end += name_len + 1;
+            if version < 4 {
+                end = end.next_multiple_of(8);
+            }
+            rest = rest.get(end..)?;
+        }
+        // Git can use a final EOIE record to load extensions independently.
+        if let Some(eoie) = body
+            .len()
+            .checked_sub(12 + hash_len)
+            .and_then(|offset| body.get(offset..))
+            .filter(|footer| footer.starts_with(b"EOIE"))
+            // A TREE record can hold the same four bytes; a real EOIE has this payload length.
+            .filter(|footer| footer[4..8] == u32::try_from(4 + hash_len).unwrap_or(0).to_be_bytes())
+            && u32::from_be_bytes(eoie[8..12].try_into().ok()?) as usize != body.len() - rest.len()
+        {
+            return None;
+        }
+        while !rest.is_empty() {
+            let header: &[u8; 8] = rest.first_chunk()?;
+            let len = u32::from_be_bytes(header[4..].try_into().ok()?) as usize;
+            if &header[..4] == b"link" {
+                return None;
+            }
+            rest = rest.get(8..)?.get(len..)?;
+        }
+        Some(())
+    }
+
+    fn check_merge_index(git_dir: &Path, oid: &str, required: bool) -> AccountResult<()> {
+        for entry in fs::read_dir(git_dir)? {
+            let entry = entry?;
+            if entry.file_name().as_bytes().starts_with(b"sharedindex.") {
+                return Err(AccountWorktreeFailure::Unsafe(entry.path()));
+            }
+        }
+        let index = git_dir.join("index");
+        let bytes = match metadata_bytes(&parent(git_dir, &index)?, &index) {
+            Ok(bytes) => bytes,
+            Err(AccountWorktreeFailure::Io(error))
+                if !required && error.kind() == io::ErrorKind::NotFound =>
+            {
+                return Ok(());
+            }
+            Err(_) => return Err(AccountWorktreeFailure::Unsafe(index)),
+        };
+        if !matches!(oid.len(), 40 | 64)
+            || merge_index_without_link(&bytes, oid.len() / 2).is_none()
+        {
+            return Err(AccountWorktreeFailure::Unsafe(index));
+        }
+        Ok(())
+    }
+
+    fn check_git_inputs(
+        common: &Path,
+        git_dir: &Path,
+        slot: Option<&Path>,
+        dispatch_admin: Option<&Path>,
+    ) -> AccountResult<()> {
         let mut scan = AccountScan::new();
         check_git_files(common, GitFiles::TopLevel, &mut scan)?;
         check_git_files(
             &common.join("info"),
-            GitFiles::Named(&["grafts", "attributes"]),
+            GitFiles::Named(&["grafts", "attributes", "exclude"]),
             &mut scan,
         )?;
         check_git_files(
             &common.join("worktrees"),
-            GitFiles::Registrations {
-                invoking: git_dir,
-                slot,
-            },
+            GitFiles::Registrations(git_dir, slot),
             &mut scan,
         )?;
         let mut trees = vec![
@@ -2388,6 +2814,9 @@ mod account_worktree {
             check_git_files(git_dir, GitFiles::TopLevel, &mut scan)?;
             trees.push((git_dir.join("refs"), GitMetadataTree::Refs));
         }
+        if let Some(admin) = dispatch_admin {
+            trees.push((admin.join("refs"), GitMetadataTree::Refs));
+        }
         for (path, tree) in trees {
             if !matches!(scan_git_metadata(&path, tree, &mut scan), Ok(true)) {
                 return Err(AccountWorktreeFailure::Unsafe(path));
@@ -2396,7 +2825,13 @@ mod account_worktree {
         Ok(())
     }
 
-    fn check_git_parents(fence: &Fences<'_>, common: &Directory) -> AccountResult<()> {
+    fn check_git_parents(
+        fence: &Fences<'_>,
+        common: &Directory,
+    ) -> std::result::Result<(), (PathBuf, AccountWorktreeFailure)> {
+        let present =
+            |path: &Path| path_exists(path).map_err(|error| (path.to_owned(), error.into()));
+        let open = |path: &Path| fence.at(path).map_err(|error| (path.to_owned(), error));
         for suffix in [
             "worktrees",
             "refs/heads/mir-dispatch",
@@ -2408,8 +2843,8 @@ mod account_worktree {
             "logs",
         ] {
             let path = common.path.join(suffix);
-            if path_exists(&path)? {
-                fence.at(&path)?;
+            if present(&path)? {
+                open(&path)?;
             }
         }
         for suffix in [
@@ -2417,27 +2852,30 @@ mod account_worktree {
             "objects/info/http-alternates",
             "reftable",
         ] {
-            if path_exists(&common.path.join(suffix))? {
-                return Err(AccountWorktreeFailure::Compatibility(
-                    "unsupported Git storage",
+            let path = common.path.join(suffix);
+            if present(&path)? {
+                return Err((
+                    path,
+                    AccountWorktreeFailure::Compatibility("unsupported Git storage"),
                 ));
             }
         }
         for suffix in ["objects", "objects/info", "objects/pack"] {
             let path = common.path.join(suffix);
-            if suffix == "objects" || path_exists(&path)? {
-                let held = fence.at(&path)?;
+            if suffix == "objects" || present(&path)? {
+                let held = open(&path)?;
                 if suffix == "objects/pack" {
-                    for entry in fs::read_dir(&path)? {
-                        if Path::new(&entry?.file_name()).extension()
-                            == Some(OsStr::new("promisor"))
-                        {
-                            return Err(AccountWorktreeFailure::Compatibility(
-                                "unsupported promisor pack",
+                    let at_pack = |error: io::Error| (path.clone(), error.into());
+                    for entry in fs::read_dir(&path).map_err(at_pack)? {
+                        let pack = entry.map_err(at_pack)?.path();
+                        if pack.extension() == Some(OsStr::new("promisor")) {
+                            return Err((
+                                pack,
+                                AccountWorktreeFailure::Compatibility("unsupported promisor pack"),
                             ));
                         }
                     }
-                    held.verify()?;
+                    held.verify().map_err(|error| (path, error))?;
                 }
             }
         }
@@ -2445,11 +2883,18 @@ mod account_worktree {
     }
 
     fn check_registration(tree: &Directory, admin: &Directory) -> AccountResult<()> {
+        check_registration_marker(tree, admin, &tree.read(".git")?)
+    }
+
+    fn check_registration_marker(
+        tree: &Directory,
+        admin: &Directory,
+        marker_bytes: &[u8],
+    ) -> AccountResult<()> {
         tree.verify()?;
         admin.verify()?;
         let marker = tree.path.join(".git");
-        if tree
-            .read(".git")?
+        if marker_bytes
             .strip_prefix(b"gitdir: ")
             .and_then(|name| name.strip_suffix(b"\n"))
             != Some(admin.path.as_os_str().as_bytes())
@@ -2461,6 +2906,7 @@ mod account_worktree {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_evidence_file(
         fence: &Fences<'_>,
         dir: &Directory,
@@ -2468,25 +2914,32 @@ mod account_worktree {
         existed: bool,
         mut content: impl Read,
         mode: u32,
+        open_error: impl Fn(io::Error) -> AccountWorktreeFailure,
+        seam: impl Fn(SlotPhase),
     ) -> AccountResult<()> {
         let path = dir.path.join(name);
         dir.verify()?;
         let entry = dir.child(name)?;
+        seam(SlotPhase::Observed);
         let mut file = if existed {
-            entry.open_private(false)?
+            open_regular_slot(
+                &entry,
+                &path,
+                Some(fence),
+                Parent::open_existing_private,
+                open_error,
+                seam,
+            )?
         } else {
-            match entry.create(&entry.name, 0o600) {
+            let file = match entry.create(&entry.name, 0o600) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                     return Err(AccountWorktreeFailure::Collision(path));
                 }
-                result => result?,
-            }
+                result => result.map_err(open_error)?,
+            };
+            regular_file(&path, &file.metadata()?, Some(fence))?;
+            file
         };
-        let info = file.metadata()?;
-        fence.device(&path, &info)?;
-        if !info.is_file() || info.nlink() != 1 || info.uid() != fence.owner {
-            return Err(AccountWorktreeFailure::Unsafe(path));
-        }
         set_mode(&file, mode)?;
         file.set_len(0)?;
         io::copy(&mut content, &mut file)?;
@@ -2502,13 +2955,29 @@ mod account_worktree {
         before_evidence: Option<&dyn Fn(&Path)>,
         left: &mut Vec<PathBuf>,
     ) -> AccountResult<()> {
-        let profile = local_mir.child("repo-profile.toml")?;
-        let profile = if exists(&profile)? {
-            let input = profile.open_file()?;
-            let info = input.metadata()?;
-            info.is_file().then_some((input, info.mode() & 0o7777))
-        } else {
-            None
+        let profile_name = "repo-profile.toml";
+        let profile = local_mir.child(profile_name)?;
+        let profile = match profile.slot_metadata() {
+            Ok(slot) if matches!(slot.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFLNK) => {
+                let input = open_regular_slot(
+                    &profile,
+                    &local_mir.path.join(profile_name),
+                    Some(fence),
+                    Parent::open_file,
+                    Into::into,
+                    |_| {},
+                )?;
+                let info = input.metadata()?;
+                Some((input, info.mode() & 0o7777))
+            }
+            // An occupied slot of another type is refused, never skipped.
+            Ok(_) => {
+                return Err(AccountWorktreeFailure::Unsafe(
+                    local_mir.path.join(profile_name),
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
         };
         // Observe checkout occupancy before the seam. Absent leaves must be created exclusively.
         let existed = |parent: Option<&Directory>, name: &str| match parent {
@@ -2536,6 +3005,8 @@ mod account_worktree {
                 profile_existed,
                 input,
                 mode,
+                Into::into,
+                |_| {},
             )?;
             dir.verify()?;
         }
@@ -2552,7 +3023,16 @@ mod account_worktree {
         )
         .map_err(Error::Invalid)?;
         let write = |name, existed, text: &str| {
-            write_evidence_file(fence, &dispatch, name, existed, text.as_bytes(), 0o600)
+            write_evidence_file(
+                fence,
+                &dispatch,
+                name,
+                existed,
+                text.as_bytes(),
+                0o600,
+                Into::into,
+                |_| {},
+            )
         };
         write("brief.md", brief_existed, &brief)?;
         write("status.json", status_existed, &status)?;
@@ -2602,9 +3082,10 @@ mod account_worktree {
                 path: root.to_owned(),
                 descriptor,
                 creation: None,
+                observed_owner: None,
             };
             root_dir.verify()?;
-            let (common, git_dir) = checkout_metadata(&fence, &root_dir)?;
+            let (common, git_dir, invoking_identity) = checkout_metadata(&fence, &root_dir, None)?;
             let branch = format!("mir-dispatch/{id}");
             let refname = format!("refs/heads/{branch}");
             let reference = common.path.join(&refname);
@@ -2631,14 +3112,15 @@ mod account_worktree {
                 }
             }
 
-            check_git_inputs(&common.path, &git_dir, &admin)?;
+            check_git_inputs(&common.path, &git_dir, Some(&admin), None)?;
             let mut git = Git {
                 tree: root,
                 dir: &git_dir,
+                common: None,
                 home: None,
                 seams,
             };
-            check_git_parents(&fence, &common)?;
+            check_git_parents(&fence, &common).map_err(|(_, cause)| cause)?;
             let config = check_config(&git, &common)?;
             let layout = git.run(
                 "rev-parse layout",
@@ -2672,7 +3154,7 @@ mod account_worktree {
                 })
                 .ok_or_else(|| AccountWorktreeFailure::Unsafe(root.to_owned()))?;
             if check_config(&git, &common)? != config
-                || checkout_metadata(&fence, &root_dir)?.1 != git_dir
+                || checkout_metadata(&fence, &root_dir, None)?.1 != git_dir
             {
                 return Err(AccountWorktreeFailure::Unsafe(common.path));
             }
@@ -2716,10 +3198,8 @@ mod account_worktree {
             };
             let check_linked = || {
                 check_registration(&tree, &admin)?;
-                if linked.head()? != head
-                    || linked.run("symbolic-ref", ["symbolic-ref", "HEAD"])?
-                        != format!("{refname}\n").as_bytes()
-                {
+                linked.check_linked_head(&refname)?;
+                if linked.head()? != head {
                     return Err(AccountWorktreeFailure::Unsafe(tree.path.clone()));
                 }
                 check_registration(&tree, &admin)
@@ -2746,22 +3226,8592 @@ mod account_worktree {
                 branch,
                 base_commit: base.to_owned(),
                 identities,
+                admin_identity: admin.identity()?,
+                common: (common.path.clone(), common.identity()?),
+                invoking: (git_dir, invoking_identity),
             })
         })();
         result.map_err(|cause| AccountWorktreeError { cause, left })
     }
+
+    pub(crate) struct RecheckedWorktree<'a> {
+        root: Directory,
+        fence: Fences<'static>,
+        invoking: (PathBuf, Identity),
+        pub(super) tree: Directory,
+        pub(super) admin: Directory,
+        pub(super) scratch: Directory,
+        scratch_identity: Identity,
+        tree_identity: Identity,
+        pub(super) common: Directory,
+        pub(super) branch: &'a str,
+        base_commit: &'a str,
+    }
+
+    impl RecheckedWorktree<'_> {
+        pub(crate) fn scratch_identity(&self) -> Identity {
+            self.scratch_identity
+        }
+
+        fn verify_root(&self, root: &Path) -> AccountResult<()> {
+            if root.as_os_str() != self.root.path.as_os_str() {
+                return Err(AccountWorktreeFailure::Unsafe(root.to_owned()));
+            }
+            self.root.verify()
+        }
+
+        fn verify_invoking(&self) -> AccountResult<()> {
+            self.common.verify()?;
+            let (invoking, identity) = &self.invoking;
+            self.fence
+                .at(invoking)
+                .map_err(|_| AccountWorktreeFailure::Unsafe(invoking.clone()))?
+                .check_identity(*identity)
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    pub(super) struct RemovalLimits {
+        depth: usize,
+        entries: usize,
+    }
+
+    impl RemovalLimits {
+        pub(super) const ACCOUNT: Self = Self {
+            depth: 32,
+            entries: 100_000,
+        };
+    }
+
+    #[derive(PartialEq, Eq)]
+    struct RemovalIdentity {
+        kind: libc::mode_t,
+        device: u64,
+        inode: u64,
+        owner: u32,
+    }
+
+    impl RemovalIdentity {
+        fn read(entry: &Parent) -> io::Result<Self> {
+            let stat = entry.slot_metadata()?;
+            #[allow(clippy::unnecessary_cast, reason = "st_dev is platform-specific")]
+            let device = stat.st_dev as u64;
+            Ok(Self {
+                kind: stat.st_mode & libc::S_IFMT,
+                device,
+                inode: stat.st_ino,
+                owner: stat.st_uid,
+            })
+        }
+
+        fn is_directory(&self) -> bool {
+            self.kind == libc::S_IFDIR
+        }
+
+        fn matches(&self, entry: &Parent, path: &Path) -> AccountResult<()> {
+            if Self::read(entry).ok().as_ref() != Some(self) {
+                return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+            }
+            Ok(())
+        }
+
+        fn open(&self, entry: &Parent, path: &Path) -> AccountResult<File> {
+            self.matches(entry, path)?;
+            let directory = open_verifier_directory(&entry.directory, &entry.name)
+                .map_err(|_| AccountWorktreeFailure::Unsafe(path.to_owned()))?;
+            self.matches(&removal_entry(&directory, OsStr::new("."))?, path)?;
+            Ok(directory)
+        }
+    }
+
+    type RemovalEntries = BTreeMap<OsString, RemovalEntry>;
+
+    struct RemovalEntry {
+        identity: RemovalIdentity,
+        children: RemovalEntries,
+    }
+
+    pub(super) struct RemovalScope {
+        path: PathBuf,
+        slot: Parent,
+        root: RemovalEntry,
+    }
+
+    fn removal_entry(directory: &File, name: &OsStr) -> io::Result<Parent> {
+        Ok(Parent {
+            directory: directory.try_clone()?,
+            name: name.to_owned(),
+        })
+    }
+
+    #[derive(Default)]
+    struct RemovalSeams<'a> {
+        foreign_device: Option<&'a Path>,
+        foreign_owner: Option<&'a Path>,
+        after_scope_identity: Option<&'a dyn Fn()>,
+        before_scope_stat: Option<&'a dyn Fn(&Path)>,
+        before_remove_open: Option<&'a dyn Fn(&Path)>,
+        before_unlink: Option<&'a dyn Fn(&Path)>,
+        before_branch: Option<&'a dyn Fn()>,
+        after_branch_read: Option<&'a dyn Fn()>,
+    }
+
+    impl RemovalSeams<'_> {
+        fn observed_owner(&self, path: &Path, owner: u32) -> u32 {
+            if self.foreign_owner == Some(path) {
+                owner ^ 1
+            } else {
+                owner
+            }
+        }
+    }
+
+    pub(super) fn check_account_removal_scope(
+        held: &RecheckedWorktree,
+        dir: &Directory,
+        limits: RemovalLimits,
+    ) -> AccountResult<RemovalScope> {
+        check_account_removal_scope_with(held, dir, limits, &RemovalSeams::default())
+    }
+
+    fn check_account_removal_scope_with(
+        held: &RecheckedWorktree,
+        dir: &Directory,
+        limits: RemovalLimits,
+        seams: &RemovalSeams,
+    ) -> AccountResult<RemovalScope> {
+        let unsafe_dir = || AccountWorktreeFailure::Unsafe(dir.path.clone());
+        let admitted = [&held.scratch, &held.tree]
+            .into_iter()
+            .find(|admitted| admitted.path.as_os_str() == dir.path.as_os_str())
+            .ok_or_else(unsafe_dir)?;
+        dir.check_identity(admitted.identity().map_err(|_| unsafe_dir())?)?;
+        scope_admitted_directory(dir, &held.fence, limits, None, seams)
+    }
+
+    fn scope_admitted_directory(
+        dir: &Directory,
+        fence: &Fences<'_>,
+        limits: RemovalLimits,
+        root_marker: Option<&RemovalIdentity>,
+        seams: &RemovalSeams,
+    ) -> AccountResult<RemovalScope> {
+        let unsafe_dir = || AccountWorktreeFailure::Unsafe(dir.path.clone());
+        if let Some(after_scope_identity) = seams.after_scope_identity {
+            after_scope_identity();
+        }
+        let slot = parent(Path::new("/"), &dir.path).map_err(|_| unsafe_dir())?;
+        let identity = RemovalIdentity::read(&removal_entry(&dir.descriptor, OsStr::new("."))?)?;
+        identity.matches(&slot, &dir.path)?;
+        if seams.observed_owner(&dir.path, identity.owner) != fence.owner {
+            return Err(unsafe_dir());
+        }
+        let mut remaining = limits.entries.min(RemovalLimits::ACCOUNT.entries);
+        let children = walk_removal_scope(
+            &dir.descriptor,
+            &dir.path,
+            &Fences {
+                device: identity.device,
+                ..*fence
+            },
+            limits.depth.min(RemovalLimits::ACCOUNT.depth),
+            &mut remaining,
+            root_marker,
+            seams,
+        )?;
+        if root_marker.is_some() && !children.contains_key(OsStr::new(".git")) {
+            return Err(unsafe_dir());
+        }
+        Ok(RemovalScope {
+            path: dir.path.clone(),
+            slot,
+            root: RemovalEntry { identity, children },
+        })
+    }
+
+    fn walk_removal_scope(
+        directory: &File,
+        path: &Path,
+        fence: &Fences<'_>,
+        depth: usize,
+        remaining: &mut usize,
+        root_marker: Option<&RemovalIdentity>,
+        seams: &RemovalSeams,
+    ) -> AccountResult<RemovalEntries> {
+        let mut entries = BTreeMap::new();
+        visit_directory::<AccountWorktreeFailure>(directory, |name| {
+            if matches!(name.as_bytes(), b"." | b"..") {
+                return Ok(true);
+            }
+            let path = path.join(name);
+            if depth == 0 || *remaining == 0 {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            *remaining = remaining.saturating_sub(1);
+            let marker = name.as_bytes().eq_ignore_ascii_case(b".git");
+            if marker && (name != OsStr::new(".git") || root_marker.is_none()) {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            if let Some(before_scope_stat) = seams.before_scope_stat {
+                before_scope_stat(&path);
+            }
+            let entry = removal_entry(directory, name)?;
+            let identity = RemovalIdentity::read(&entry)?;
+            if marker && root_marker != Some(&identity) {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            let observed_owner = seams.observed_owner(&path, identity.owner);
+            let observed_device = if seams.foreign_device == Some(&path) {
+                fence.device ^ 1
+            } else {
+                identity.device
+            };
+            if observed_owner != fence.owner
+                || !matches!(identity.kind, libc::S_IFREG | libc::S_IFDIR | libc::S_IFLNK)
+                || (identity.is_directory() && observed_device != fence.device)
+            {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            let children = if identity.is_directory() {
+                let child = identity.open(&entry, &path)?;
+                walk_removal_scope(
+                    &child,
+                    &path,
+                    fence,
+                    depth.saturating_sub(1),
+                    remaining,
+                    None,
+                    seams,
+                )?
+            } else {
+                BTreeMap::new()
+            };
+            entries.insert(name.to_owned(), RemovalEntry { identity, children });
+            Ok(true)
+        })?;
+        Ok(entries)
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum ScratchRemoval {
+        Removed,
+        Retained(&'static str),
+    }
+
+    pub(super) fn remove_account_scratch(
+        held: &RecheckedWorktree,
+        scope: RemovalScope,
+        proof: Option<&GroupsConfirmedEmpty>,
+    ) -> AccountResult<ScratchRemoval> {
+        remove_account_scratch_with(held, scope, proof, &RemovalSeams::default())
+    }
+
+    fn remove_account_scratch_with(
+        held: &RecheckedWorktree,
+        scope: RemovalScope,
+        proof: Option<&GroupsConfirmedEmpty>,
+        seams: &RemovalSeams,
+    ) -> AccountResult<ScratchRemoval> {
+        let result = (|| {
+            if proof.is_none() {
+                return Ok(ScratchRemoval::Retained("group-not-confirmed-empty"));
+            }
+            remove_admitted_directory(&held.scratch, scope, seams)?;
+            Ok(ScratchRemoval::Removed)
+        })();
+        match result {
+            Err(AccountWorktreeFailure::Unsafe(_)) => {
+                Ok(ScratchRemoval::Retained("scratch-changed"))
+            }
+            result => result,
+        }
+    }
+
+    fn remove_admitted_directory(
+        dir: &Directory,
+        scope: RemovalScope,
+        seams: &RemovalSeams,
+    ) -> AccountResult<()> {
+        if scope.path.as_os_str() != dir.path.as_os_str() {
+            return Err(AccountWorktreeFailure::Unsafe(scope.path));
+        }
+        scope.root.identity.matches(&dir.child(".")?, &scope.path)?;
+        scope
+            .slot
+            .verify_parent(Path::new("/"), &scope.path)
+            .map_err(|_| AccountWorktreeFailure::Unsafe(scope.path.clone()))?;
+        dir.verify()?;
+        remove_scoped_entry(&scope.slot, &scope.path, &scope.root, seams)
+    }
+
+    fn remove_scoped_entry(
+        entry: &Parent,
+        path: &Path,
+        saved: &RemovalEntry,
+        seams: &RemovalSeams,
+    ) -> AccountResult<()> {
+        let changed = || AccountWorktreeFailure::Unsafe(path.to_owned());
+        let directory = saved.identity.is_directory();
+        if directory {
+            if let Some(before_remove_open) = seams.before_remove_open {
+                before_remove_open(path);
+            }
+            let held = saved.identity.open(entry, path)?;
+            let mut seen = 0;
+            let all_known = visit_directory::<io::Error>(&held, |name| {
+                if matches!(name.as_bytes(), b"." | b"..") {
+                    return Ok(true);
+                }
+                seen += 1;
+                Ok(saved.children.contains_key(name))
+            })?;
+            if !all_known || seen != saved.children.len() {
+                return Err(changed());
+            }
+            for (name, child) in &saved.children {
+                remove_scoped_entry(&removal_entry(&held, name)?, &path.join(name), child, seams)?;
+            }
+        }
+        if let Some(before_unlink) = seams.before_unlink {
+            before_unlink(path);
+        }
+        entry
+            .verify_parent(Path::new("/"), path)
+            .map_err(|_| changed())?;
+        saved.identity.matches(entry, path)?;
+        entry
+            .unlink(&entry.name, directory)
+            .map_err(|error| match error.raw_os_error() {
+                Some(
+                    libc::ENOTEMPTY | libc::EEXIST | libc::ENOENT | libc::ENOTDIR | libc::EBUSY,
+                ) => changed(),
+                _ => error.into(),
+            })
+    }
+
+    pub(super) struct AccountRegistration<'a> {
+        tree: &'a Directory,
+        admin: &'a Directory,
+        branch: Option<(&'a str, &'a str)>,
+    }
+
+    impl RecheckedWorktree<'_> {
+        pub(super) fn dispatch_registration<'a>(
+            &'a self,
+            source: &'a str,
+        ) -> AccountRegistration<'a> {
+            AccountRegistration {
+                tree: &self.tree,
+                admin: &self.admin,
+                branch: Some((self.branch, source)),
+            }
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum RegistrationRemoval {
+        Removed,
+        Retained(&'static str),
+    }
+
+    pub(super) fn remove_account_registration(
+        held: &RecheckedWorktree,
+        registration: AccountRegistration<'_>,
+        proof: Option<&GroupsConfirmedEmpty>,
+    ) -> AccountResult<RegistrationRemoval> {
+        remove_account_registration_with(held, registration, proof, &RemovalSeams::default())
+    }
+
+    fn remove_account_registration_with(
+        held: &RecheckedWorktree,
+        registration: AccountRegistration<'_>,
+        proof: Option<&GroupsConfirmedEmpty>,
+        seams: &RemovalSeams,
+    ) -> AccountResult<RegistrationRemoval> {
+        use RegistrationRemoval::{Removed, Retained};
+        if proof.is_none() {
+            return Ok(Retained("group-not-confirmed-empty"));
+        }
+        let AccountRegistration {
+            tree,
+            admin,
+            branch,
+        } = registration;
+        held.common.verify()?;
+        let worktrees = held.fence.at(&held.common.path.join("worktrees"))?;
+        if admin.path.parent() != Some(worktrees.path.as_path()) {
+            return Err(AccountWorktreeFailure::Unsafe(admin.path.clone()));
+        }
+        let marker = RemovalIdentity::read(&tree.child(".git")?)?;
+        check_registration(tree, admin)?;
+        if exists(&admin.child("locked")?)? {
+            return Ok(Retained("locked"));
+        }
+        let scope = |dir, marker| {
+            scope_admitted_directory(dir, &held.fence, RemovalLimits::ACCOUNT, marker, seams)
+        };
+        let tree_scope = scope(tree, Some(&marker))?;
+        let admin_scope = scope(admin, None)?;
+        held.common.verify()?;
+        worktrees.verify()?;
+        check_registration(tree, admin)?;
+        marker.matches(&tree.child(".git")?, &tree.path.join(".git"))?;
+        if exists(&admin.child("locked")?)? {
+            return Ok(Retained("locked"));
+        }
+        remove_admitted_directory(tree, tree_scope, seams)?;
+        worktrees.verify()?;
+        remove_admitted_directory(admin, admin_scope, seams)?;
+        let Some((branch, expected)) = branch else {
+            return Ok(Removed);
+        };
+        if let Some(before_branch) = seams.before_branch {
+            before_branch();
+        }
+        remove_account_branch(held, &worktrees, branch, expected, seams)
+    }
+
+    fn remove_account_branch(
+        held: &RecheckedWorktree,
+        worktrees: &Directory,
+        branch: &str,
+        expected: &str,
+        seams: &RemovalSeams,
+    ) -> AccountResult<RegistrationRemoval> {
+        use RegistrationRemoval::{Removed, Retained};
+        let common = &held.common;
+        common.verify()?;
+        worktrees.verify()?;
+        held.root.verify()?;
+        let git = Git {
+            tree: &held.root.path,
+            dir: &common.path,
+            common: Some(&common.path),
+            home: None,
+            seams: &AccountWorktreeSeams::default(),
+        };
+        check_git_inputs(&common.path, &common.path, None, None)?;
+        check_git_parents(&held.fence, common).map_err(|(_, cause)| cause)?;
+        check_config(&git, common)?;
+        let reference = format!("refs/heads/{branch}");
+        for path in [
+            PathBuf::from(&reference),
+            Path::new("logs").join(&reference),
+        ] {
+            match check_merge_names(common, &path) {
+                Ok(_) => {}
+                Err(AccountWorktreeFailure::Unsafe(_)) => return Ok(Retained("branch-spelling")),
+                Err(error) => return Err(error),
+            }
+        }
+        match git.run("show-ref", ["show-ref", "--exists", &reference]) {
+            Ok(_) => {}
+            Err(AccountWorktreeFailure::Git("show-ref", Some(2))) => return Ok(Removed),
+            Err(error) => return Err(error),
+        };
+        match git.run(
+            "symbolic-ref branch",
+            ["symbolic-ref", "-q", "--no-recurse", &reference],
+        ) {
+            Ok(_) => return Ok(Retained("branch-symbolic")),
+            Err(AccountWorktreeFailure::Git("symbolic-ref branch", Some(1))) => {}
+            Err(error) => return Err(error),
+        }
+        let loose_identity = |name: &OsStr| -> AccountResult<Option<(u64, u64)>> {
+            let path = common.path.join(name);
+            let open = || {
+                open_regular_slot(
+                    &parent(&common.path, &path)?,
+                    &path,
+                    Some(&held.fence),
+                    Parent::open_file,
+                    Into::into,
+                    |_| {},
+                )
+            };
+            match open() {
+                Ok(file) => {
+                    let info = file.metadata()?;
+                    Ok(Some((info.dev(), info.ino())))
+                }
+                Err(AccountWorktreeFailure::Io(error))
+                    if error.kind() == io::ErrorKind::NotFound =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            }
+        };
+        let loose = loose_identity(OsStr::new(&reference))?;
+        let uses_branch = |admin: &Directory, allow_missing: bool| -> AccountResult<bool> {
+            let head = match admin.read("HEAD") {
+                Ok(head) => head,
+                Err(AccountWorktreeFailure::Io(error))
+                    if allow_missing && error.kind() == io::ErrorKind::NotFound =>
+                {
+                    return Ok(false);
+                }
+                Err(error) => return Err(error),
+            };
+            let Some(target) = head.strip_prefix(b"ref:") else {
+                return Ok(false);
+            };
+            if target.trim_ascii() == reference.as_bytes() {
+                return Ok(true);
+            }
+            // Git permits HEAD to point to another symbolic ref.
+            let head_git = Git {
+                dir: &admin.path,
+                ..git
+            };
+            let resolved = head_git.run("symbolic-ref HEAD", ["symbolic-ref", "HEAD"])?;
+            let terminal = resolved.trim_ascii_end();
+            Ok(terminal == reference.as_bytes()
+                || (loose.is_some() && loose_identity(OsStr::from_bytes(terminal))? == loose))
+        };
+        if uses_branch(common, false)? {
+            return Ok(Retained("branch-in-use"));
+        }
+        let unused = visit_directory::<AccountWorktreeFailure>(&worktrees.descriptor, |name| {
+            if matches!(name.as_bytes(), b"." | b"..") {
+                return Ok(true);
+            }
+            let admin = held.fence.open(
+                &removal_entry(&worktrees.descriptor, name)?,
+                worktrees.path.join(name),
+                false,
+                None,
+            )?;
+            Ok(!uses_branch(&admin, true)?)
+        })?;
+        if !unused {
+            return Ok(Retained("branch-in-use"));
+        }
+        common.verify()?;
+        let oid = git.run(
+            "rev-parse branch",
+            [
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &reference,
+            ],
+        )?;
+        if oid.trim_ascii_end() != expected.as_bytes() {
+            return Ok(Retained("branch-moved"));
+        }
+        if let Some(after_branch_read) = seams.after_branch_read {
+            after_branch_read();
+        }
+        common.verify()?;
+        git.run(
+            "update-ref",
+            ["update-ref", "--no-deref", "-d", &reference, expected],
+        )?;
+        Ok(Removed)
+    }
+
+    #[derive(Debug)]
+    pub(super) struct AccountFinalizeLock {
+        _file: File,
+    }
+
+    fn open_finalize_lock(
+        entry: &Parent,
+        path: &Path,
+        fence: &Fences<'_>,
+        seam: impl Fn(SlotPhase),
+    ) -> AccountResult<File> {
+        let unsafe_slot = |_| AccountWorktreeFailure::Unsafe(path.to_owned());
+        let open_existing = || {
+            open_regular_slot(
+                entry,
+                path,
+                Some(fence),
+                Parent::open_existing_read_write,
+                unsafe_slot,
+                &seam,
+            )
+        };
+        match open_existing() {
+            Err(AccountWorktreeFailure::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                seam(SlotPhase::Observed);
+                match entry.create(&entry.name, 0o600) {
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => open_existing(),
+                    Ok(file) => {
+                        regular_file(path, &file.metadata()?, Some(fence))?;
+                        Ok(file)
+                    }
+                    Err(error) => Err(error.into()),
+                }
+            }
+            result => result,
+        }
+    }
+
+    pub(super) fn lock_account_finalize(
+        held: &RecheckedWorktree,
+        timeout: Duration,
+    ) -> AccountResult<Option<AccountFinalizeLock>> {
+        held.root.verify()?;
+        let fence = &held.fence;
+        let unsafe_mir = |_| AccountWorktreeFailure::Unsafe(held.root.path.join(".mir"));
+        let admitted = fence
+            .admit_child(Some(&held.root), ".mir")
+            .map_err(unsafe_mir)?;
+        let mir = fence
+            .ensure(&held.root, ".mir", admitted, &mut Vec::new())
+            .map_err(unsafe_mir)?;
+        let name = "dispatch-finalize.lock";
+        let file = open_finalize_lock(&mir.child(name)?, &mir.path.join(name), fence, |_| {})?;
+        let started = Instant::now();
+        poll_finalize_lock(file, timeout, || started.elapsed(), std::thread::sleep)
+    }
+
+    fn poll_finalize_lock(
+        file: File,
+        timeout: Duration,
+        mut elapsed: impl FnMut() -> Duration,
+        mut pause: impl FnMut(Duration),
+    ) -> AccountResult<Option<AccountFinalizeLock>> {
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(AccountFinalizeLock { _file: file })),
+                Err(fs::TryLockError::WouldBlock) => {
+                    let remaining = timeout.saturating_sub(elapsed());
+                    if remaining.is_zero() {
+                        return Ok(None);
+                    }
+                    pause(remaining.min(Duration::from_millis(50)));
+                }
+                Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+    }
+
+    pub(super) fn recheck_account_merge_state(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        source: &str,
+    ) -> AccountResult<Option<&'static str>> {
+        held.verify_root(root)?;
+        held.tree.verify()?;
+        held.admin.verify()?;
+        held.verify_invoking()?;
+        check_merge_index(&held.admin.path, source, false)?;
+        let home = held.scratch.path.join("home");
+        let mut git = Git {
+            tree: root,
+            dir: &held.invoking.0,
+            common: Some(&held.common.path),
+            home: Some(&home),
+            seams: &AccountWorktreeSeams::default(),
+        };
+        if git_oid(git.head()?) != base {
+            return Ok(Some("main-moved"));
+        }
+        git.tree = &held.tree.path;
+        git.dir = &held.admin.path;
+        if git_oid(git.head()?) != source {
+            return Ok(Some("dispatch-moved"));
+        }
+        held.tree.verify()?;
+        held.admin.verify()?;
+        Ok(dispatch_status_is_dirty(held, git.seams)?.then_some("dispatch-dirty"))
+    }
+
+    fn dispatch_is_dirty(
+        held: &RecheckedWorktree,
+        source: &str,
+        seams: &AccountWorktreeSeams<'_>,
+    ) -> AccountResult<bool> {
+        held.tree.verify()?;
+        held.admin.verify()?;
+        check_merge_index(&held.admin.path, source, false)?;
+        dispatch_status_is_dirty(held, seams)
+    }
+
+    fn dispatch_status_is_dirty(
+        held: &RecheckedWorktree,
+        seams: &AccountWorktreeSeams<'_>,
+    ) -> AccountResult<bool> {
+        Git {
+            tree: &held.tree.path,
+            dir: &held.admin.path,
+            common: Some(&held.common.path),
+            home: Some(&held.scratch.path.join("home")),
+            seams,
+        }
+        .has_output(
+            "status",
+            [
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--untracked-files=all",
+                "--",
+                ".",
+                ":(exclude).mir-dispatch",
+                ":(exclude).mir-dispatch/**",
+            ],
+        )
+    }
+
+    #[derive(Debug, Default)]
+    pub(super) struct AccountMergePlan {
+        pub(super) paths: Vec<AccountMergePath>,
+        pub(super) skipped: Vec<String>,
+        slots: MergeSlots,
+    }
+
+    type MergeSlots = BTreeMap<PathBuf, (u64, u64)>;
+
+    #[derive(Debug)]
+    pub(super) struct AccountMergePath {
+        pub(super) path: String,
+        // Presence is the pre-merge tracked flag.
+        pub(super) head_mode: Option<String>,
+        pub(super) action: AccountMergeAction,
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum AccountMergeAction {
+        Remove,
+        Checkout { mode: String, oid: String },
+    }
+
+    fn merge_tree_entry(
+        git: &Git<'_>,
+        tree: &str,
+        path: &str,
+    ) -> AccountResult<Option<(String, String)>> {
+        let bytes = git.run(
+            "ls-tree",
+            [
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--end-of-options",
+                tree,
+                "--",
+                path,
+            ],
+        )?;
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let unsafe_path = || AccountWorktreeFailure::Unsafe(git.tree.join(path));
+        let (fields, name) = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|entry| entry.strip_suffix('\0'))
+            .and_then(|entry| entry.split_once('\t'))
+            .filter(|(_, name)| !name.contains('\0') && Path::new(name) == Path::new(path))
+            .ok_or_else(unsafe_path)?;
+        let mut fields = fields.split(' ');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(mode), Some(kind), Some(oid))
+                if kind == "blob" || !matches!(mode, "100644" | "100755") =>
+            {
+                Ok(Some((mode.into(), oid.into())))
+            }
+            _ => Err(AccountWorktreeFailure::Unsafe(git.tree.join(name))),
+        }
+    }
+
+    fn merge_slot(entry: &Parent, path: &Path) -> AccountResult<Option<libc::stat>> {
+        let info = match entry.slot_metadata() {
+            Ok(info) => info,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if !entry.has_exact_name()? {
+            return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+        }
+        Ok(Some(info))
+    }
+
+    fn check_merge_names(root: &Directory, path: &Path) -> AccountResult<bool> {
+        let mut slot = root.path.clone();
+        let mut directory = root.descriptor.try_clone()?;
+        let mut names = path.iter().filter(|name| *name != ".").peekable();
+        while let Some(name) = names.next() {
+            slot.push(name);
+            let entry = Parent {
+                directory,
+                name: name.to_owned(),
+            };
+            let Some(info) = merge_slot(&entry, &slot)? else {
+                return Ok(false);
+            };
+            if names.peek().is_none() || info.st_mode & libc::S_IFMT != libc::S_IFDIR {
+                return Ok(true);
+            }
+            directory = entry.open_file()?;
+        }
+        Ok(false)
+    }
+
+    // The volume may resolve a stored spelling through another name; compare the slots it opens.
+    // A shared inode names the same directory, but a hard-linked file is a separate name.
+    fn aliased_merge_slot<'a>(
+        root: &Directory,
+        name: &str,
+        names: &[&'a str],
+        directories_only: bool,
+    ) -> AccountResult<Option<&'a str>> {
+        let slot = |name| match root.child(name)?.slot_metadata() {
+            Ok(info) => Ok(Some((
+                info.st_dev,
+                info.st_ino,
+                info.st_mode & libc::S_IFMT,
+            ))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        };
+        if let Some(identity) = slot(name)? {
+            if directories_only && identity.2 != libc::S_IFDIR {
+                return Ok(None);
+            }
+            for candidate in names {
+                if slot(candidate)? == Some(identity) {
+                    return Ok(Some(candidate));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn check_merge_target(
+        held: &RecheckedWorktree,
+        path: &Path,
+        head_absent: bool,
+        slots: &mut MergeSlots,
+    ) -> AccountResult<bool> {
+        let mut parent = None;
+        let mut parts = path.iter().filter(|name| *name != ".").peekable();
+        while let Some(name) = parts.next() {
+            let dir = parent.as_ref().unwrap_or(&held.root);
+            let name = name.to_str().expect("merge path is UTF-8");
+            let slot = dir.path.join(name);
+            let unsafe_slot = || AccountWorktreeFailure::Unsafe(slot.clone());
+            let leaf = parts.peek().is_none();
+            let entry = dir.child(name)?;
+            let Some(info) = merge_slot(&entry, &slot)? else {
+                break;
+            };
+            if head_absent && (leaf || info.st_mode & libc::S_IFMT != libc::S_IFDIR) {
+                return Ok(true);
+            }
+            let checked = if leaf {
+                open_regular_slot(
+                    &entry,
+                    &slot,
+                    Some(&held.fence),
+                    Parent::open_file,
+                    |_| unsafe_slot(),
+                    |_| {},
+                )?
+                .metadata()?
+            } else {
+                let Some(child) = held
+                    .fence
+                    .admit_child(Some(dir), name)
+                    .map_err(|_| unsafe_slot())?
+                else {
+                    break;
+                };
+                let metadata = child.descriptor.metadata()?;
+                parent = Some(child);
+                metadata
+            };
+            slots.insert(slot, (checked.dev(), checked.ino()));
+        }
+        Ok(false)
+    }
+
+    fn merge_status_args(changed: &[String]) -> impl Iterator<Item = &str> {
+        [
+            "--literal-pathspecs",
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--",
+        ]
+        .into_iter()
+        .chain(changed.iter().map(String::as_str))
+    }
+
+    pub(super) fn prepare_account_merge(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        source: &str,
+        changed: &[String],
+        allow_self_modify: bool,
+    ) -> AccountResult<std::result::Result<AccountMergePlan, &'static str>> {
+        held.verify_root(root)?;
+        held.verify_invoking()?;
+        let mut plan = AccountMergePlan::default();
+        if changed.is_empty() {
+            return Ok(Ok(plan));
+        }
+        let invoking = &held.invoking.0;
+        check_index_lock(invoking)?;
+        check_merge_index(invoking, base, true)?;
+        let home = held.scratch.path.join("home");
+        let git = Git {
+            tree: root,
+            dir: invoking,
+            common: Some(&held.common.path),
+            home: Some(&home),
+            seams: &AccountWorktreeSeams::default(),
+        };
+        let mut collision = false;
+        let mut prefixes = BTreeMap::new();
+        for path in changed {
+            let relative = Path::new(path);
+            let mut names = relative.iter().filter(|name| *name != ".").peekable();
+            let first = names.peek().copied();
+            let reserved = first.is_none_or(|name| {
+                [".mir", ".mir-dispatch"]
+                    .iter()
+                    .any(|reserved| name.eq_ignore_ascii_case(reserved))
+            }) || names.any(|name| name.eq_ignore_ascii_case(".git"));
+            let unsafe_path = || AccountWorktreeFailure::Unsafe(root.join(path));
+            // Git names are canonical; a `.` or empty component would make the post-write record check miss.
+            let noncanonical = path.split('/').any(|name| name.is_empty() || name == ".");
+            if !merge_path_within_repo(path) || reserved || noncanonical {
+                return Err(unsafe_path());
+            }
+            let first = first.unwrap().to_str().expect("merge path is UTF-8");
+            if aliased_merge_slot(&held.root, first, &[".git", ".mir", ".mir-dispatch"], false)?
+                .is_some()
+            {
+                return Err(unsafe_path());
+            }
+            let protected = [".claude", ".ai-harness", "config", "docs", "tasks"];
+            let folded = first.to_ascii_lowercase();
+            let resolved = match protected.iter().find(|name| **name == folded) {
+                Some(name) => Some(*name),
+                None => aliased_merge_slot(&held.root, first, &protected, true)?,
+            };
+            let denied_prefix = match resolved {
+                Some("tasks") => path != "tasks/tdd.json",
+                Some(_) => !allow_self_modify,
+                None => false,
+            };
+            let denied = denied_prefix
+                || (!first.is_ascii()
+                    && merge_slot(&held.root.child(first)?, &root.join(first))?.is_none());
+
+            // A skipped-only prefix cannot be created by apply. Remember its
+            // aliases in case a later eligible path uses that prefix.
+            for prefix in path
+                .match_indices('/')
+                .map(|(offset, _)| &path[..offset])
+                .chain([path.as_str()])
+            {
+                let (spelling, has_alias, has_eligible) = prefixes
+                    .entry(prefix.to_ascii_lowercase())
+                    .or_insert((prefix, false, false));
+                *has_alias |= *spelling != prefix;
+                *has_eligible |= !denied;
+                if *has_alias && *has_eligible {
+                    return Err(unsafe_path());
+                }
+            }
+            let head = merge_tree_entry(&git, base, path)?;
+            if denied {
+                let occupied = check_merge_names(&held.root, relative)?;
+                collision |= head.is_none() && occupied;
+                plan.skipped.push(path.clone());
+                continue;
+            }
+            let head_mode = head.map(|(mode, _)| mode);
+            if head_mode
+                .as_deref()
+                .is_some_and(|mode| !matches!(mode, "100644" | "100755"))
+            {
+                return Err(unsafe_path());
+            }
+            collision |= check_merge_target(held, relative, head_mode.is_none(), &mut plan.slots)?;
+            let action = match merge_tree_entry(&git, source, path)? {
+                None => AccountMergeAction::Remove,
+                Some((mode, oid)) if matches!(mode.as_str(), "100644" | "100755") => {
+                    AccountMergeAction::Checkout { mode, oid }
+                }
+                Some(_) => return Err(unsafe_path()),
+            };
+            plan.paths.push(AccountMergePath {
+                path: path.clone(),
+                head_mode,
+                action,
+            });
+        }
+        if collision || git.has_output("status", merge_status_args(changed))? {
+            return Ok(Err("main-dirty"));
+        }
+        Ok(Ok(plan))
+    }
+
+    #[derive(Debug)]
+    pub(super) struct AccountApplyError {
+        // A spawned command may have written before returning an error or failing verification.
+        pub(super) applied: Vec<String>,
+        pub(super) cause: AccountWorktreeFailure,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum MergePhase {
+        BeforeEntry,
+        AfterGit,
+    }
+
+    type MergeSeam<'a> = &'a mut dyn FnMut(MergePhase, &str) -> AccountResult<()>;
+
+    fn matches_merge_index(index: &[u8], path: &str, mode: &str, oid: &str) -> bool {
+        index
+            .strip_prefix(format!("{mode} {oid} 0\t").as_bytes())
+            .and_then(|name| name.strip_suffix(b"\0"))
+            == Some(path.as_bytes())
+    }
+
+    pub(super) fn apply_account_merge(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        source: &str,
+        plan: &AccountMergePlan,
+    ) -> std::result::Result<Vec<String>, AccountApplyError> {
+        apply_account_merge_with(held, root, base, source, plan, None)
+    }
+
+    fn apply_account_merge_with(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        source: &str,
+        plan: &AccountMergePlan,
+        mut seam: Option<MergeSeam<'_>>,
+    ) -> std::result::Result<Vec<String>, AccountApplyError> {
+        let mut applied = Vec::new();
+        let result = (|| {
+            held.verify_root(root)?;
+            held.verify_invoking()?;
+            let invoking = &held.invoking.0;
+            check_index_lock(invoking)?;
+            check_merge_index(invoking, base, true)?;
+            let home = held.scratch.path.join("home");
+            let git = Git {
+                tree: root,
+                dir: invoking,
+                common: Some(&held.common.path),
+                home: Some(&home),
+                seams: &AccountWorktreeSeams::default(),
+            };
+            if git_oid(git.head()?) != base {
+                return Err(AccountWorktreeFailure::Compatibility("main-moved"));
+            }
+            for path in plan
+                .paths
+                .iter()
+                .map(|entry| &entry.path)
+                .chain(&plan.skipped)
+            {
+                check_merge_names(&held.root, Path::new(path))?;
+            }
+            let mut expected = plan.slots.clone();
+            for entry in &plan.paths {
+                let path = entry.path.as_str();
+                let target = root.join(path);
+                let unsafe_target = || AccountWorktreeFailure::Unsafe(target.clone());
+                if let Some(seam) = seam.as_mut() {
+                    seam(MergePhase::BeforeEntry, path)?;
+                }
+                held.verify_root(root)?;
+                let relative = Path::new(path);
+                let mut before = MergeSlots::new();
+                let slots = || target.ancestors().take_while(|slot| *slot != root);
+                if check_merge_target(held, relative, entry.head_mode.is_none(), &mut before)?
+                    || slots().any(|slot| before.get(slot) != expected.get(slot))
+                {
+                    return Err(unsafe_target());
+                }
+                let (operation, args) = match entry.action {
+                    AccountMergeAction::Remove => ("rm", ["rm", "-q", "--", path]),
+                    AccountMergeAction::Checkout { .. } => {
+                        ("checkout", ["checkout", source, "--", path])
+                    }
+                };
+                let result = git.launch(
+                    operation,
+                    ["-c", "core.splitIndex=false", "--literal-pathspecs"]
+                        .into_iter()
+                        .chain(args),
+                    &[],
+                    Stdio::null(),
+                    || applied.push(entry.path.clone()),
+                    |_| Ok(()),
+                );
+                if let Err(AccountWorktreeFailure::Git(_, code)) = result {
+                    let args: &[&str] = match entry.action {
+                        AccountMergeAction::Remove => &["--literal-pathspecs", "rm", "--", path],
+                        AccountMergeAction::Checkout { .. } => {
+                            &["--literal-pathspecs", "checkout", source, "--", path]
+                        }
+                    };
+                    return Err(Error::Git {
+                        code,
+                        command: Some(git_command(
+                            root,
+                            &args.iter().map(OsStr::new).collect::<Vec<_>>(),
+                        )?),
+                        stderr: String::new(),
+                    }
+                    .into());
+                }
+                result?;
+                let mut after = MergeSlots::new();
+                let verify = (|| {
+                    if let Some(seam) = seam.as_mut() {
+                        seam(MergePhase::AfterGit, path)?;
+                    }
+                    held.verify_root(root)?;
+                    let index = git.run(
+                        "ls-files",
+                        ["--literal-pathspecs", "ls-files", "-s", "-z", "--", path],
+                    )?;
+                    check_merge_target(held, relative, false, &mut after)?;
+                    let present = after.contains_key(&target);
+                    let matches = match &entry.action {
+                        AccountMergeAction::Remove => index.is_empty() && !present,
+                        AccountMergeAction::Checkout { mode, oid } => {
+                            present && matches_merge_index(&index, path, mode, oid)
+                        }
+                    };
+                    if !matches
+                        || slots().skip(1).any(|slot| {
+                            before
+                                .get(slot)
+                                .zip(after.get(slot))
+                                .is_some_and(|(old, new)| old != new)
+                        })
+                    {
+                        return Err(unsafe_target());
+                    }
+                    Ok(())
+                })();
+                verify.map_err(|cause| {
+                    AccountWorktreeFailure::MergeVerification(target.clone(), Box::new(cause))
+                })?;
+                // Later entries may share parents created or pruned by this command.
+                for slot in slots() {
+                    if let Some(identity) = after.remove(slot) {
+                        expected.insert(slot.to_owned(), identity);
+                    } else {
+                        expected.remove(slot);
+                    }
+                }
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => Ok(applied),
+            Err(cause) => Err(AccountApplyError { applied, cause }),
+        }
+    }
+
+    // Walk from the held root and admit every existing parent using its exact stored name.
+    fn rollback_parent(held: &RecheckedWorktree, path: &Path) -> AccountResult<Option<Parent>> {
+        let mut directory = None;
+        for name in path.parent().expect("relative merge path").iter() {
+            let dir = directory.as_ref().unwrap_or(&held.root);
+            let name = name.to_str().expect("merge path is UTF-8");
+            if merge_slot(&dir.child(name)?, &dir.path.join(name))?.is_none() {
+                return Ok(None);
+            }
+            let Some(child) = held.fence.admit_child(Some(dir), name)? else {
+                return Ok(None);
+            };
+            directory = Some(child);
+        }
+        let name = path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .expect("merge leaf");
+        Ok(Some(directory.as_ref().unwrap_or(&held.root).child(name)?))
+    }
+
+    fn rollback_leaf(
+        held: &RecheckedWorktree,
+        git: &Git<'_>,
+        path: &str,
+    ) -> AccountResult<Option<(Parent, String, bool)>> {
+        let target = git.tree.join(path);
+        let Some(entry) = rollback_parent(held, Path::new(path))? else {
+            return Ok(None);
+        };
+        if merge_slot(&entry, &target)?.is_none() {
+            return Ok(None);
+        }
+        let file = open_regular_slot(
+            &entry,
+            &target,
+            Some(&held.fence),
+            Parent::open_file,
+            Into::into,
+            |_| {},
+        )?;
+        let info = file.metadata()?;
+        let executable = info.mode() & 0o100 != 0;
+        let mut output = Vec::new();
+        git.launch(
+            "hash-object",
+            ["hash-object", "--stdin", "--path", path],
+            &[],
+            file.into(),
+            || {},
+            |chunk| retain_git_output(&mut output, chunk),
+        )?;
+        entry.verify_parent(git.tree, &target)?;
+        #[allow(
+            clippy::unnecessary_cast,
+            reason = "st_dev has a platform-specific type"
+        )]
+        let same_leaf = merge_slot(&entry, &target)?.is_some_and(|slot| {
+            slot.st_dev as u64 == info.dev()
+                && slot.st_ino == info.ino()
+                && slot.st_mode & libc::S_IFMT == libc::S_IFREG
+                && slot.st_nlink == 1
+        });
+        if !same_leaf {
+            return Err(AccountWorktreeFailure::Unsafe(target));
+        }
+        Ok(Some((entry, git_oid(output), executable)))
+    }
+
+    pub(super) fn rollback_account_merge(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        _source: &str,
+        plan: &AccountMergePlan,
+        applied: &[String],
+    ) -> Vec<String> {
+        let invoking = &held.invoking.0;
+        let unsafe_at = |error, fallback: &Path| match error {
+            AccountWorktreeFailure::Unsafe(path) => format!("unsafe:{}", path.display()),
+            _ => format!("unsafe:{}", fallback.display()),
+        };
+        if let Err(error) = held.verify_root(root) {
+            return vec![unsafe_at(error, root)];
+        }
+        if let Err(error) = held.verify_invoking() {
+            return vec![unsafe_at(error, invoking)];
+        }
+        if let Err(error) =
+            check_index_lock(invoking).and_then(|()| check_merge_index(invoking, base, true))
+        {
+            return vec![unsafe_at(error, &invoking.join("index"))];
+        }
+        let home = held.scratch.path.join("home");
+        let git = Git {
+            tree: root,
+            dir: invoking,
+            common: Some(&held.common.path),
+            home: Some(&home),
+            seams: &AccountWorktreeSeams::default(),
+        };
+        match git.head().map(git_oid) {
+            Ok(head) if head != base => return vec!["main-moved".into()],
+            Err(error) => return vec![unsafe_at(error, &invoking.join("HEAD"))],
+            _ => {}
+        }
+
+        let mut failures = Vec::new();
+        let mut directories = BTreeSet::new();
+        let mut targets = Vec::new();
+        for path in applied.iter().rev() {
+            let Some(entry) = plan.paths.iter().find(|entry| entry.path == *path) else {
+                continue;
+            };
+            targets.push(path.clone());
+            if entry.head_mode.is_none() {
+                directories.extend(Path::new(path).ancestors().skip(1).take_while(|dir| {
+                    !dir.as_os_str().is_empty() && !plan.slots.contains_key(&root.join(dir))
+                }));
+            }
+            let residue = |_| format!("residue:{path}");
+            let restore = || {
+                let head = merge_tree_entry(&git, base, path).map_err(residue)?;
+                let index = git
+                    .run(
+                        "ls-files",
+                        ["--literal-pathspecs", "ls-files", "-s", "-z", "--", path],
+                    )
+                    .map_err(residue)?;
+                let matches = |mode: &str, oid: &str| matches_merge_index(&index, path, mode, oid);
+                let index_at_head = head
+                    .as_ref()
+                    .map_or_else(|| index.is_empty(), |(mode, oid)| matches(mode, oid));
+                let planned = match &entry.action {
+                    AccountMergeAction::Remove => None,
+                    AccountMergeAction::Checkout { mode, oid } => Some((mode, oid)),
+                };
+                let index_planned =
+                    planned.map_or_else(|| index.is_empty(), |(mode, oid)| matches(mode, oid));
+                let leaf = rollback_leaf(held, &git, path).map_err(residue)?;
+                let leaf_owned = |oid: &str| {
+                    head.as_ref().is_some_and(|(_, old)| old == oid)
+                        || planned.is_some_and(|(_, new)| new == oid)
+                };
+                if !(index_at_head || index_planned)
+                    || leaf.as_ref().is_some_and(|(_, oid, _)| !leaf_owned(oid))
+                {
+                    return Err(format!("residue:{path}"));
+                }
+                let leaf_at_head = match (&head, &leaf) {
+                    (None, None) => true,
+                    (Some((mode, old)), Some((_, oid, executable))) => {
+                        old == oid && (*executable == (mode == "100755"))
+                    }
+                    _ => false,
+                };
+                if index_at_head && leaf_at_head {
+                    return Ok(());
+                }
+                let (operation, args) = if head.is_some() {
+                    (
+                        "restore",
+                        vec![
+                            "restore",
+                            "--source=HEAD",
+                            "--staged",
+                            "--worktree",
+                            "--",
+                            path,
+                        ],
+                    )
+                } else {
+                    // Without --no-refresh the reset rewrites stat data of unrelated index entries.
+                    ("reset", vec!["reset", "-q", "--no-refresh", "--", path])
+                };
+                git.run(
+                    operation,
+                    [
+                        "-c",
+                        "core.splitIndex=false",
+                        "-c",
+                        "core.filemode=true",
+                        "-c",
+                        "maintenance.auto=false",
+                        "--literal-pathspecs",
+                    ]
+                    .into_iter()
+                    .chain(args),
+                )
+                .map_err(|_| format!("{operation}:{path}"))?;
+                if head.is_none()
+                    && let Some((entry, oid, _)) =
+                        rollback_leaf(held, &git, path).map_err(residue)?
+                {
+                    if !leaf_owned(&oid) {
+                        return Err(format!("residue:{path}"));
+                    }
+                    entry
+                        .unlink(&entry.name, false)
+                        .map_err(|_| format!("residue:{path}"))?;
+                }
+                Ok(())
+            };
+            if let Err(failure) = restore() {
+                failures.push(failure);
+            }
+        }
+
+        // Two applied additions can share a new directory. Prune after both leaves are gone.
+        let mut directories: Vec<_> = directories.into_iter().collect();
+        directories.sort_by_cached_key(|dir| std::cmp::Reverse(dir.components().count()));
+        for dir in directories {
+            let prune = || -> AccountResult<()> {
+                let Some(entry) = rollback_parent(held, dir)? else {
+                    return Ok(());
+                };
+                let path = root.join(dir);
+                if merge_slot(&entry, &path)?.is_some() {
+                    let directory = held.fence.open(&entry, path.clone(), true, None)?;
+                    entry.verify_parent(root, &path)?;
+                    if entry.object_identity(true)? != Some(directory.identity()?) {
+                        return Err(AccountWorktreeFailure::Unsafe(path));
+                    }
+                    entry.unlink(&entry.name, true)?;
+                }
+                Ok(())
+            };
+            if prune().is_err() {
+                failures.push(format!("residue:{}", dir.display()));
+            }
+        }
+        if !targets.is_empty() {
+            // Legacy `targets_dirty`: status misses an empty directory or a file ancestor at an added target.
+            let occupied = plan.paths.iter().any(|entry| {
+                entry.head_mode.is_none()
+                    && targets.contains(&entry.path)
+                    && !matches!(
+                        check_merge_names(&held.root, Path::new(&entry.path)),
+                        Ok(false)
+                    )
+            });
+            // As legacy, a found collision answers without running status.
+            if occupied {
+                failures.push("target-residue".into());
+            } else {
+                match git.has_output("status", merge_status_args(&targets)) {
+                    Ok(true) => failures.push("target-residue".into()),
+                    Ok(false) => {}
+                    Err(error) => failures.push(format!("status:{error}")),
+                }
+            }
+        }
+        failures
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum AccountFinalizeStep {
+        ReviewerWritten,
+        BeforeRecheck,
+        BeforeFallbackPersistence,
+        AfterRollback,
+        BeforeDispatchRemoval,
+        BeforeScratchScope,
+        DuringScratchRemoval,
+    }
+
+    #[derive(Default)]
+    pub(super) struct AccountFinalizeSeams<'a> {
+        pub(super) observe: Option<&'a dyn Fn(AccountFinalizeStep)>,
+        pub(super) merge: Option<MergeSeam<'a>>,
+    }
+
+    impl AccountFinalizeSeams<'_> {
+        fn notify(&self, step: AccountFinalizeStep) {
+            if let Some(observe) = self.observe {
+                observe(step);
+            }
+        }
+    }
+
+    fn check_account_finalize_options(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        options: &FinalizeOptions,
+    ) -> AccountResult<()> {
+        use AccountWorktreeFailure::Compatibility;
+        held.verify_root(root)?;
+        if held.branch.strip_prefix("mir-dispatch/") != Some(id) {
+            return Err(Compatibility("dispatch attempt ID"));
+        }
+        if options.artifacts_root.is_some() {
+            return Err(Compatibility("artifact relocation"));
+        }
+        if options.gate.allow_harness_self_modify {
+            return Err(Compatibility("harness self-modification"));
+        }
+        if options.gate.source_commit.is_some()
+            || options.gate.scratch_root != std::env::temp_dir()
+            || !options.gate.source_env.is_empty()
+        {
+            return Err(Compatibility("finalize options"));
+        }
+        Ok(())
+    }
+
+    fn account_post_success(
+        held: &RecheckedWorktree,
+        source: &str,
+        groups: &AttemptGroups,
+        merged: Option<Vec<String>>,
+        persist: impl FnOnce() -> AccountResult<PathBuf>,
+        seams: &AccountFinalizeSeams<'_>,
+    ) -> FinalizeResult {
+        use AccountFinalizeStep::*;
+        let cleanup = (|| {
+            let diagnostic = |error: AccountWorktreeFailure| error.to_string();
+            persist().map_err(diagnostic)?;
+            seams.notify(BeforeDispatchRemoval);
+            let proof = groups.proof(held);
+            let registration = held.dispatch_registration(source);
+            match remove_account_registration(held, registration, proof).map_err(diagnostic)? {
+                RegistrationRemoval::Removed => {}
+                RegistrationRemoval::Retained(reason) => {
+                    return Err(format!("dispatch-retained:{reason}"));
+                }
+            }
+            seams.notify(BeforeScratchScope);
+            let scope = check_account_removal_scope(held, &held.scratch, RemovalLimits::ACCOUNT)
+                .map_err(diagnostic)?;
+            let removal = if seams.observe.is_some() {
+                let before_open = |path: &Path| {
+                    if path == held.scratch.path {
+                        seams.notify(DuringScratchRemoval);
+                    }
+                };
+                remove_account_scratch_with(
+                    held,
+                    scope,
+                    proof,
+                    &RemovalSeams {
+                        before_remove_open: Some(&before_open),
+                        ..Default::default()
+                    },
+                )
+            } else {
+                remove_account_scratch(held, scope, proof)
+            };
+            match removal.map_err(diagnostic)? {
+                ScratchRemoval::Removed => Ok(()),
+                ScratchRemoval::Retained(reason) => Err(format!("scratch-retained:{reason}")),
+            }
+        })();
+        let (action, prefix, files) = match merged {
+            Some(files) => ("merged", "post-merge-error", files),
+            None => ("reviewed", "post-review-error", vec![]),
+        };
+        match cleanup {
+            Ok(()) => FinalizeResult::new(action, "approved", files),
+            Err(error) => FinalizeResult::new(
+                &format!("{action}-but-cleanup-failed"),
+                format!("{prefix}:{error}"),
+                files,
+            ),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finalize_account_dispatch(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        outcome: &DispatchOutcome,
+        options: &FinalizeOptions,
+        config: &LocalConfig,
+        verifier_home: &Path,
+        groups: AttemptGroups,
+        reviewer: Option<&mut Reviewer<'_>>,
+    ) -> AccountResult<FinalizeResult> {
+        finalize_account_dispatch_with(
+            held,
+            root,
+            id,
+            outcome,
+            options,
+            config,
+            verifier_home,
+            groups,
+            reviewer,
+            AccountFinalizeSeams::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finalize_account_dispatch_with(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        outcome: &DispatchOutcome,
+        options: &FinalizeOptions,
+        config: &LocalConfig,
+        verifier_home: &Path,
+        mut groups: AttemptGroups,
+        reviewer: Option<&mut Reviewer<'_>>,
+        mut seams: AccountFinalizeSeams<'_>,
+    ) -> AccountResult<FinalizeResult> {
+        use AccountFinalizeStep::*;
+        let unconfirmed = || FinalizeResult::new("blocked", "group-unconfirmed", vec![]);
+        if groups.proof(held).is_none() {
+            return Ok(unconfirmed());
+        }
+        let mut reviewer_bytes = None;
+        let persist = |bytes: Option<&[u8]>| {
+            persist_account_evidence(held, root, id, options.artifacts_root.as_deref(), bytes)
+        };
+        let terminal = |action, reason: String, bytes: Option<&[u8]>| {
+            persist(bytes)?;
+            Ok(FinalizeResult::new(action, reason, vec![]))
+        };
+        let blocked_error =
+            |error| FinalizeResult::new("blocked", format!("error:{error}"), vec![]);
+        if let Err(error) = check_account_finalize_options(held, root, id, options) {
+            return Ok(blocked_error(error));
+        }
+        // Keep the guard alive through the error mapping as well as the success tail.
+        let mut lock = None;
+        // S5 supplies LocalConfig read through checked inputs after the provider witness.
+        let result: AccountResult<FinalizeResult> = (|| {
+            let local_error =
+                |error| AccountWorktreeFailure::Finalize(executor_finalize::Error::Local(error));
+            config
+                .validate_timeout(options.gate.verify_timeout.as_ref())
+                .map_err(local_error)?;
+            if config.raw().contains_key("timeout_seconds_range") {
+                config
+                    .validate_timeout(Some(&serde_json::json!(
+                        options.finalize_lock_timeout.as_secs_f64()
+                    )))
+                    .map_err(local_error)?;
+            }
+            if outcome.status != "completed" {
+                let reason = outcome
+                    .blocked_reason
+                    .as_deref()
+                    .filter(|reason| !reason.is_empty());
+                return terminal("preserved", reason.unwrap_or("failed").into(), None);
+            }
+            let base = held.base_commit;
+            let source = commit_account_source(held, id)?;
+            let inputs = account_gate_inputs(held, root, base, &source)?;
+            let ids: Vec<_> = options
+                .gate
+                .verification_commands
+                .iter()
+                .map(String::as_str)
+                .collect();
+            if let Some(reason) = account_gate_reason(&inputs, &options.gate, ids.len())? {
+                return terminal("blocked", reason, None);
+            }
+            let verifiers = match admit_account_verifiers(verifier_home, config, &ids) {
+                Ok(verifiers) => verifiers,
+                Err(DispatchGateError::VerifierReason(reason)) => {
+                    return terminal("blocked", reason, None);
+                }
+                Err(error) => return Err(AccountWorktreeFailure::Verifier(error)),
+            };
+            let timeout = executor_verifier::timeout_duration(options.gate.verify_timeout.as_ref())
+                .map_err(AccountWorktreeFailure::Gate)?;
+            let reason = verify_account_attempt(
+                held,
+                root,
+                &source,
+                &ids,
+                &verifiers,
+                timeout,
+                &mut groups,
+            )?;
+            if reason == "group-unconfirmed" {
+                return Ok(unconfirmed());
+            }
+            if reason != "approved" {
+                return terminal("blocked", reason, None);
+            }
+            if options
+                .require_review
+                .unwrap_or_else(|| config.require_review())
+                && reviewer.is_none()
+            {
+                return terminal("blocked", "reviewer-missing".into(), None);
+            }
+            if let Some(review) = reviewer {
+                let tree = &held.tree.path;
+                let evidence_dir = tree.join(".mir-dispatch");
+                let view = DispatchWorktree {
+                    dispatch_id: id.into(),
+                    main_repo_root: root.into(),
+                    path: tree.clone(),
+                    branch: held.branch.into(),
+                    base_commit: base.into(),
+                    brief_path: evidence_dir.join("brief.md"),
+                    status_path: evidence_dir.join("status.json"),
+                    result_path: evidence_dir.join("result.json"),
+                    auto_temp_base: None,
+                    artifact_selection: None,
+                    repo: DispatchPath {
+                        caller: root.into(),
+                        io: root.into(),
+                    },
+                    tree: DispatchPath {
+                        caller: tree.clone(),
+                        io: tree.clone(),
+                    },
+                    tree_identity: held.tree_identity,
+                };
+                let evidence =
+                    review(&view, &inputs.changed).map_err(AccountWorktreeFailure::Finalize)?;
+                reviewer_bytes = Some(write_account_reviewer(held, &evidence)?);
+                seams.notify(ReviewerWritten);
+                if !evidence.passed {
+                    return terminal("blocked", evidence.reason, reviewer_bytes.as_deref());
+                }
+            }
+            lock = lock_account_finalize(held, options.finalize_lock_timeout)?;
+            if lock.is_none() {
+                return terminal(
+                    "blocked",
+                    "finalize-lock-timeout".into(),
+                    reviewer_bytes.as_deref(),
+                );
+            }
+            seams.notify(BeforeRecheck);
+            if let Some(reason) = recheck_account_merge_state(held, root, base, &source)? {
+                return terminal("blocked", reason.into(), reviewer_bytes.as_deref());
+            }
+            let reviewer = reviewer_bytes.as_deref();
+            let merged = if inputs.changed.is_empty() {
+                None
+            } else {
+                let plan =
+                    match prepare_account_merge(held, root, base, &source, &inputs.changed, false)?
+                    {
+                        Ok(plan) => plan,
+                        Err(reason) => return terminal("blocked", reason.into(), reviewer),
+                    };
+                let merge = match seams.merge.take() {
+                    Some(seam) => {
+                        apply_account_merge_with(held, root, base, &source, &plan, Some(seam))
+                    }
+                    None => apply_account_merge(held, root, base, &source, &plan),
+                };
+                match merge {
+                    Ok(applied) => Some(applied),
+                    Err(AccountApplyError { applied, cause }) => {
+                        let failures =
+                            rollback_account_merge(held, root, base, &source, &plan, &applied);
+                        seams.notify(AfterRollback);
+                        let _ = persist(reviewer);
+                        let reason = if failures.is_empty() {
+                            format!("merge-error:{cause}")
+                        } else {
+                            let items = executor_verifier::changed_repr(&failures)
+                                .map_err(AccountWorktreeFailure::Gate)?;
+                            format!("rollback-failed:merge-error:{cause}; failures={items}")
+                        };
+                        return Ok(FinalizeResult::new("blocked", reason, vec![]));
+                    }
+                }
+            };
+            Ok(account_post_success(
+                held,
+                &source,
+                &groups,
+                merged,
+                || persist(reviewer),
+                &seams,
+            ))
+        })();
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                seams.notify(BeforeFallbackPersistence);
+                let _ = persist(reviewer_bytes.as_deref());
+                Ok(blocked_error(error))
+            }
+        }
+    }
+
+    fn write_account_reviewer(
+        held: &RecheckedWorktree,
+        evidence: &ReviewEvidence,
+    ) -> AccountResult<Vec<u8>> {
+        write_account_reviewer_with(held, || render_reviewer(evidence), |_| {})
+    }
+
+    fn write_account_reviewer_with(
+        held: &RecheckedWorktree,
+        render: impl FnOnce() -> std::result::Result<String, String>,
+        seam: impl Fn(SlotPhase),
+    ) -> AccountResult<Vec<u8>> {
+        use AccountWorktreeFailure::Unsafe;
+        held.root.verify()?;
+        held.tree.verify()?;
+        let fence = &held.fence;
+        let name = "reviewer.json";
+        let bytes =
+            render_evidence(Path::new(name), &render().map_err(Error::Invalid)?)?.into_bytes();
+        let admitted = fence
+            .admit_child(Some(&held.tree), ".mir-dispatch")
+            .map_err(|_| Unsafe(held.tree.path.join(".mir-dispatch")))?;
+        let dir = fence.ensure(&held.tree, ".mir-dispatch", admitted, &mut Vec::new())?;
+        let existed = exists(&dir.child(name)?)?;
+        write_evidence_file(
+            fence,
+            &dir,
+            name,
+            existed,
+            bytes.as_slice(),
+            0o600,
+            |_| Unsafe(dir.path.join(name)),
+            seam,
+        )
+        .map_err(|error| match error {
+            AccountWorktreeFailure::Io(error)
+                if existed && error.kind() == io::ErrorKind::NotFound =>
+            {
+                Unsafe(dir.path.join(name))
+            }
+            error => error,
+        })?;
+        Ok(bytes)
+    }
+
+    fn evidence_slot_open_error(path: &Path, error: io::Error) -> AccountWorktreeFailure {
+        // ENOENT at open time means the observed slot disappeared.
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ELOOP | libc::ENOENT | libc::EISDIR)
+        ) {
+            AccountWorktreeFailure::Unsafe(path.to_owned())
+        } else {
+            error.into()
+        }
+    }
+
+    fn persist_account_evidence(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        artifacts_root: Option<&Path>,
+        reviewer: Option<&[u8]>,
+    ) -> AccountResult<PathBuf> {
+        persist_account_evidence_with_seam(held, root, id, artifacts_root, reviewer, |_, _| {})
+    }
+
+    fn persist_account_evidence_with_seam(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        artifacts_root: Option<&Path>,
+        reviewer: Option<&[u8]>,
+        seam: impl Fn(&Path, SlotPhase),
+    ) -> AccountResult<PathBuf> {
+        use AccountWorktreeFailure::Unsafe;
+        if artifacts_root.is_some() {
+            return Err(AccountWorktreeFailure::Compatibility("artifact relocation"));
+        }
+        identifier(id)?;
+        held.verify_root(root)?;
+        held.tree.verify()?;
+        let fence = &held.fence;
+        let ensure = |dir: &Directory, name: &str| {
+            let admitted = fence
+                .admit_child(Some(dir), name)
+                .map_err(|_| Unsafe(dir.path.join(name)))?;
+            fence.ensure(dir, name, admitted, &mut Vec::new())
+        };
+        let tasks = ensure(&held.root, "tasks")?;
+        let dispatch = ensure(&tasks, "dispatch")?;
+        let destination = ensure(&dispatch, id)?;
+        let write_destination = |name: &str, bytes: &[u8]| {
+            let existed = exists(&destination.child(name)?)?;
+            write_evidence_file(
+                fence,
+                &destination,
+                name,
+                existed,
+                bytes,
+                0o600,
+                |error| {
+                    // Legacy names the destination slot in ordinary write-open errors.
+                    let path = destination.path.join(name);
+                    match evidence_slot_open_error(&path, error) {
+                        AccountWorktreeFailure::Io(error) => path_io(error, &path).into(),
+                        refused => refused,
+                    }
+                },
+                |_| {},
+            )
+        };
+        if let Some(bytes) = reviewer {
+            write_destination("reviewer.json", bytes)?;
+        }
+        let Some(source) = fence
+            .admit_child(Some(&held.tree), ".mir-dispatch")
+            .map_err(|_| Unsafe(held.tree.path.join(".mir-dispatch")))?
+        else {
+            return Ok(destination.path);
+        };
+        for name in DISPATCH_EVIDENCE {
+            if name == "reviewer.json" && reviewer.is_some() {
+                continue;
+            }
+            let path = source.path.join(name);
+            let entry = source.child(name)?;
+            let mut file = match open_regular_slot(
+                &entry,
+                &path,
+                Some(fence),
+                Parent::open_file,
+                |error| evidence_slot_open_error(&path, error),
+                |phase| seam(&path, phase),
+            ) {
+                Ok(file) => file,
+                Err(AccountWorktreeFailure::Io(error))
+                    if error.kind() == io::ErrorKind::NotFound =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let mut text = String::new();
+            file.read_to_string(&mut text)?;
+            let rendered = render_evidence(Path::new(name), &text)?;
+            write_destination(name, rendered.as_bytes())?;
+        }
+        Ok(destination.path)
+    }
+
+    mod persist_tests {
+        use super::{super::account_worktree_fixture::*, *};
+        use crate::executor_verifier::account_verifier_tests::Fixture;
+        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt, symlink};
+
+        fn merge_metadata(held: &RecheckedWorktree) -> Vec<(PathBuf, Vec<u8>)> {
+            let common = &held.common.path;
+            let mut files = snapshot(common);
+            files.retain(|(path, _)| {
+                ["HEAD", "refs", "packed-refs", "logs", "config", "hooks"]
+                    .iter()
+                    .any(|prefix| path.starts_with(prefix))
+            });
+            files
+        }
+
+        #[test]
+        fn account_finalize_preserves_other_worktrees() {
+            if std::env::var_os("FIXTURE_PARITY").is_none() {
+                let output = child_command(
+                    module_path!(),
+                    "account_finalize_preserves_other_worktrees",
+                    false,
+                )
+                .env("FIXTURE_PARITY", "1")
+                .output()
+                .unwrap();
+                passed_once(&output);
+                return;
+            }
+            assert_legacy_environment();
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let source = seed.git(&[
+                "commit-tree",
+                "HEAD^{tree}",
+                "-p",
+                "HEAD",
+                "-m",
+                "dispatch source",
+            ]);
+            let reference = Path::new("refs/heads").join(BRANCH);
+            seed.git(&["update-ref", reference.to_str().unwrap(), &source]);
+            seed.git(&["branch", "--create-reflog", "mir-dispatch/keep"]);
+            let verify = prepare_account_verification_tree(&held, &seed.root, &source).unwrap();
+            let worktrees = held.common.path.join("worktrees");
+            let sibling = seed.temp.path().join("sibling");
+            let stale = seed.temp.path().join("stale");
+            for tree in [&sibling, &stale] {
+                seed.git(&["worktree", "add", "--detach", tree.to_str().unwrap()]);
+            }
+            fs::remove_dir_all(&stale).unwrap();
+            fs::write(handle.path.join("tracked"), b"dispatch dirty").unwrap();
+            write_new(handle.path.join("untracked"), b"dispatch untracked");
+            fs::write(sibling.join("tracked"), b"sibling dirty").unwrap();
+            let sibling_bytes = snapshot(&sibling);
+            let sibling_marker = fs::read(sibling.join(".git")).unwrap();
+            let registrations = snapshot(&worktrees);
+            let mut refs = merge_metadata(&held);
+            refs.retain(|(name, _)| {
+                *name != reference && *name != Path::new("logs").join(&reference)
+            });
+            let listed = seed.git(&["worktree", "list", "--porcelain"]);
+            let remaining = listed
+                .split("\n\n")
+                .filter(|entry| {
+                    ![&handle.path, &verify.tree.path].iter().any(|path| {
+                        entry.lines().next()
+                            == Some(format!("worktree {}", path.display()).as_str())
+                    })
+                })
+                .collect::<Vec<_>>();
+            let copy = seed.temp.path().join("legacy-copy");
+            assert!(
+                Command::new("/bin/cp")
+                    .arg("-pR")
+                    .arg(&seed.root)
+                    .arg(&copy)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            for account in [true, false] {
+                if account {
+                    assert_eq!(
+                        remove_account_registration(&held, verify.registration(), Some(&proof))
+                            .unwrap(),
+                        RegistrationRemoval::Removed
+                    );
+                    assert!(handle.path.is_dir() && held.admin.path.is_dir());
+                    assert!(held.common.path.join(&reference).is_file());
+                    assert_eq!(
+                        remove_account_registration(
+                            &held,
+                            held.dispatch_registration(&source),
+                            Some(&proof)
+                        )
+                        .unwrap(),
+                        RegistrationRemoval::Removed
+                    );
+                } else {
+                    fs::rename(&seed.root, seed.temp.path().join("account-result")).unwrap();
+                    fs::rename(&copy, &seed.root).unwrap();
+                    seed.git(&[
+                        "worktree",
+                        "remove",
+                        "--force",
+                        verify.tree.path.to_str().unwrap(),
+                    ]);
+                    let legacy = DispatchWorktree {
+                        repo: DispatchPath::root(&seed.root).unwrap(),
+                        tree: DispatchPath::root(&handle.path).unwrap(),
+                        dispatch_id: ID.into(),
+                        main_repo_root: seed.root.clone(),
+                        path: handle.path.clone(),
+                        branch: handle.branch.clone(),
+                        base_commit: handle.base_commit.clone(),
+                        brief_path: handle.path.join(".mir-dispatch/brief.md"),
+                        status_path: handle.path.join(".mir-dispatch/status.json"),
+                        result_path: handle.path.join(".mir-dispatch/result.json"),
+                        artifact_selection: None,
+                        tree_identity: directory_identity(&handle.path).unwrap(),
+                        auto_temp_base: None,
+                    };
+                    cleanup_worktree(&legacy, true).unwrap();
+                }
+                for path in [
+                    &handle.path,
+                    &held.admin.path,
+                    &verify.tree.path,
+                    &verify.admin.path,
+                ] {
+                    assert!(!path.exists(), "{}", path.display());
+                }
+                assert_eq!(merge_metadata(&held), refs);
+                assert_eq!(snapshot(&sibling), sibling_bytes);
+                assert_eq!(fs::read(sibling.join(".git")).unwrap(), sibling_marker);
+                let expected_registrations: Vec<_> = registrations
+                    .iter()
+                    .filter(|(name, _)| {
+                        name.starts_with("sibling") || (account && name.starts_with("stale"))
+                    })
+                    .cloned()
+                    .collect();
+                assert_eq!(snapshot(&worktrees), expected_registrations);
+                assert!(
+                    remaining
+                        .iter()
+                        .any(|entry| entry.contains(sibling.to_str().unwrap()))
+                );
+                assert!(
+                    remaining
+                        .iter()
+                        .any(|entry| entry.contains(stale.to_str().unwrap()))
+                );
+                let expected_list = remaining
+                    .iter()
+                    .copied()
+                    .filter(|entry| account || !entry.contains(stale.to_str().unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                assert_eq!(
+                    seed.git(&["worktree", "list", "--porcelain"]),
+                    expected_list
+                );
+            }
+            child_completed();
+        }
+
+        #[test]
+        fn account_finalize_keeps_locked_or_moved_attempt() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for case in [
+                "locked",
+                "locked-during-scope",
+                "branch-moved",
+                "branch-moved-late",
+                "branch-in-use",
+                "common-head",
+                "common-head-alias",
+                "marker",
+                "backlink",
+                "commondir",
+                "hard-linked-marker",
+                "replacement",
+                "nested-marker",
+                "admin-marker",
+                "no-proof",
+                "tree-changed",
+                "admin-changed",
+                "branch-absent",
+                "symbolic-branch",
+                "common-replaced",
+            ] {
+                let seed = Seed::new();
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let reference = format!("refs/heads/{BRANCH}");
+                let tree = &held.tree.path;
+                let admin = &held.admin.path;
+                let archived = seed.temp.path().join("archived");
+                let sibling = seed.temp.path().join("sibling");
+                let mut expected_ref = handle.base_commit.clone();
+                match case {
+                    "locked" => {
+                        seed.git(&["worktree", "lock", tree.to_str().unwrap()]);
+                        write_new(tree.join("nested/.git"), b"foreign checkout");
+                    }
+                    "branch-moved" | "branch-moved-late" => {
+                        expected_ref =
+                            seed.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "moved"]);
+                        if case == "branch-moved" {
+                            seed.git(&["update-ref", &reference, &expected_ref]);
+                        }
+                    }
+                    "branch-in-use" => {
+                        seed.git(&[
+                            "worktree",
+                            "add",
+                            "--force",
+                            sibling.to_str().unwrap(),
+                            BRANCH,
+                        ]);
+                    }
+                    "common-head" => {
+                        seed.git(&["symbolic-ref", "HEAD", &reference]);
+                        fs::create_dir(admin.with_file_name("empty")).unwrap();
+                    }
+                    "common-head-alias" => {
+                        seed.git(&["symbolic-ref", "refs/heads/alias", &reference]);
+                        seed.git(&["symbolic-ref", "HEAD", "refs/heads/alias"]);
+                    }
+                    "backlink" => fs::write(admin.join("gitdir"), b"/other/.git\n").unwrap(),
+                    "commondir" => fs::write(admin.join("commondir"), b"../../..\n").unwrap(),
+                    "marker" => {
+                        seed.git(&["worktree", "add", "--detach", sibling.to_str().unwrap()]);
+                        fs::copy(sibling.join(".git"), tree.join(".git")).unwrap();
+                    }
+                    "hard-linked-marker" => fs::hard_link(tree.join(".git"), &archived).unwrap(),
+                    "replacement" => {
+                        fs::rename(tree, &archived).unwrap();
+                        fs::create_dir(tree).unwrap();
+                        fs::copy(archived.join(".git"), tree.join(".git")).unwrap();
+                        write_new(tree.join("keep"), b"replacement");
+                    }
+                    "nested-marker" => write_new(tree.join("nested/.git"), b"foreign checkout"),
+                    "admin-marker" => write_new(admin.join(".git"), b"foreign checkout"),
+                    "branch-absent" => {
+                        seed.git(&["update-ref", "-d", &reference]);
+                    }
+                    "symbolic-branch" => {
+                        seed.git(&["branch", "keep"]);
+                        seed.git(&["symbolic-ref", &reference, "refs/heads/keep"]);
+                    }
+                    _ => {}
+                }
+                let before = [tree, admin].map(|path| snapshot(path));
+                let marker_before = fs::read(tree.join(".git")).unwrap();
+                let change = |path: &Path| {
+                    let changed = match case {
+                        "tree-changed" => tree,
+                        "admin-changed" => admin,
+                        _ => return,
+                    };
+                    if path == changed {
+                        write_new(changed.join("late"), b"new arrival");
+                    }
+                };
+                let result = remove_account_registration_with(
+                    &held,
+                    held.dispatch_registration(&handle.base_commit),
+                    (case != "no-proof").then_some(&proof),
+                    &RemovalSeams {
+                        before_remove_open: Some(&change),
+                        before_branch: Some(&|| {
+                            assert!(
+                                !tree.exists() && !admin.exists(),
+                                "branch step started early"
+                            );
+                            if case == "branch-moved-late" {
+                                seed.git(&["update-ref", &reference, &expected_ref]);
+                            }
+                            if case == "common-replaced" {
+                                let common = &held.common.path;
+                                fs::rename(common, &archived).unwrap();
+                                assert!(
+                                    Command::new("/bin/cp")
+                                        .arg("-pR")
+                                        .arg(&archived)
+                                        .arg(common)
+                                        .status()
+                                        .unwrap()
+                                        .success()
+                                );
+                            }
+                        }),
+                        after_scope_identity: Some(&|| {
+                            if case == "locked-during-scope" && !admin.join("locked").exists() {
+                                seed.git(&["worktree", "lock", tree.to_str().unwrap()]);
+                            }
+                        }),
+                        ..RemovalSeams::default()
+                    },
+                );
+                let retained = RegistrationRemoval::Retained;
+                match case {
+                    "branch-moved" | "branch-moved-late" | "branch-in-use" | "common-head"
+                    | "common-head-alias" | "branch-absent" | "symbolic-branch" => {
+                        let expected = match case {
+                            "branch-moved" | "branch-moved-late" => retained("branch-moved"),
+                            "branch-absent" => RegistrationRemoval::Removed,
+                            "symbolic-branch" => retained("branch-symbolic"),
+                            _ => retained("branch-in-use"),
+                        };
+                        assert_eq!(result.unwrap(), expected, "{case}");
+                        assert!(!tree.exists() && !admin.exists(), "{case}");
+                        if case == "common-head" {
+                            assert_eq!(
+                                fs::read_dir(admin.with_file_name("empty")).unwrap().count(),
+                                0
+                            );
+                        }
+                    }
+                    "common-replaced" => {
+                        assert!(
+                            matches!(result, Err(AccountWorktreeFailure::Unsafe(_))),
+                            "{result:?}"
+                        );
+                        assert!(!tree.exists() && !admin.exists());
+                        assert_eq!(
+                            fs::read(archived.join(&reference)).unwrap(),
+                            fs::read(held.common.path.join(&reference)).unwrap()
+                        );
+                    }
+                    "tree-changed" | "admin-changed" => {
+                        assert!(
+                            matches!(result, Err(AccountWorktreeFailure::Unsafe(_))),
+                            "{case}: {result:?}"
+                        );
+                        assert!(admin.is_dir());
+                        assert_eq!(tree.is_dir(), case == "tree-changed");
+                    }
+                    _ => {
+                        match case {
+                            "locked" | "locked-during-scope" => {
+                                assert_eq!(result.unwrap(), RegistrationRemoval::Retained("locked"))
+                            }
+                            "no-proof" => assert_eq!(
+                                result.unwrap(),
+                                RegistrationRemoval::Retained("group-not-confirmed-empty")
+                            ),
+                            _ => assert!(result.is_err(), "{case}: {result:?}"),
+                        }
+                        let mut after = [tree, admin].map(|path| snapshot(path));
+                        if case == "locked-during-scope" {
+                            assert!(admin.join("locked").is_file());
+                            after[1].retain(|(name, _)| name != Path::new("locked"));
+                        }
+                        assert_eq!(after, before, "{case}");
+                        assert_eq!(
+                            fs::read(tree.join(".git")).unwrap(),
+                            marker_before,
+                            "{case}"
+                        );
+                    }
+                }
+                if case == "branch-absent" {
+                    assert!(!held.common.path.join(&reference).exists());
+                } else {
+                    assert_eq!(seed.git(&["rev-parse", &reference]), expected_ref, "{case}");
+                    if case == "symbolic-branch" {
+                        assert_eq!(seed.git(&["symbolic-ref", &reference]), "refs/heads/keep");
+                        assert_eq!(seed.git(&["rev-parse", "refs/heads/keep"]), expected_ref);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn account_finalize_keeps_symbolic_branch_in_head_chains() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for linked in [false, true] {
+                let seed = Seed::new();
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let common = &held.common.path;
+                let reference = format!("refs/heads/{BRANCH}");
+                let sibling = seed.temp.path().join("sibling");
+                seed.git(&["worktree", "add", "--detach", sibling.to_str().unwrap()]);
+                let sibling_admin = common.join("worktrees/sibling");
+                let head = if linked { &sibling_admin } else { common };
+                seed.git(&["branch", "keep"]);
+                seed.git(&["symbolic-ref", &reference, "refs/heads/keep"]);
+                seed.git(&["symbolic-ref", "refs/heads/alias", &reference]);
+                fs::write(head.join("HEAD"), b"ref: refs/heads/alias\n").unwrap();
+                let before = merge_metadata(&held);
+                let sibling_before = snapshot(&sibling_admin);
+                assert_eq!(
+                    remove_account_registration(
+                        &held,
+                        held.dispatch_registration(&handle.base_commit),
+                        Some(&proof),
+                    )
+                    .unwrap(),
+                    RegistrationRemoval::Retained("branch-symbolic"),
+                    "linked={linked}"
+                );
+                assert!(!held.tree.path.exists() && !held.admin.path.exists());
+                assert_eq!(merge_metadata(&held), before);
+                assert_eq!(snapshot(&sibling_admin), sibling_before);
+                for admin in [common, &sibling_admin] {
+                    assert_eq!(
+                        seed.git(&["--git-dir", admin.to_str().unwrap(), "rev-parse", "HEAD"]),
+                        handle.base_commit
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn account_finalize_keeps_branch_spelling() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for case in [
+                "loose-spelling",
+                "packed-log-spelling",
+                "linked-head-spelling",
+            ] {
+                let seed = Seed::new();
+                let case_probe = seed.temp.path().join("case-probe");
+                write_new(&case_probe, b"");
+                if !case_probe.with_file_name("CASE-PROBE").exists() {
+                    eprintln!(
+                        "skipping loose-spelling, packed-log-spelling, and linked-head-spelling: fixture volume is case-sensitive"
+                    );
+                    return;
+                }
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let common = &held.common.path;
+                let reference = format!("refs/heads/{BRANCH}");
+                let loose = common.join(&reference);
+                let log = common.join("logs").join(&reference);
+                let rename_case = |path: &Path, name: &str| {
+                    let temp = seed.temp.path().join("rename");
+                    fs::rename(path, &temp).unwrap();
+                    fs::rename(&temp, path.with_file_name(name)).unwrap();
+                };
+                if case == "loose-spelling" {
+                    rename_case(&loose, &ID.to_ascii_uppercase());
+                } else if case == "packed-log-spelling" {
+                    seed.git(&["pack-refs", "--all", "--prune"]);
+                    assert!(!loose.exists());
+                    rename_case(log.parent().unwrap(), "Mir-Dispatch");
+                } else {
+                    let sibling = seed.temp.path().join("sibling");
+                    seed.git(&["worktree", "add", "--detach", sibling.to_str().unwrap()]);
+                    let alias = format!("refs/heads/{}", BRANCH.to_ascii_uppercase());
+                    assert!(common.join(&alias).is_file());
+                    fs::write(
+                        common.join("worktrees/sibling/HEAD"),
+                        format!("ref: {alias}\n"),
+                    )
+                    .unwrap();
+                }
+                let before = merge_metadata(&held);
+                assert_eq!(
+                    remove_account_registration(
+                        &held,
+                        held.dispatch_registration(&handle.base_commit),
+                        Some(&proof),
+                    )
+                    .unwrap(),
+                    RegistrationRemoval::Retained(if case == "linked-head-spelling" {
+                        "branch-in-use"
+                    } else {
+                        "branch-spelling"
+                    }),
+                    "{case}"
+                );
+                assert!(!held.tree.path.exists() && !held.admin.path.exists());
+                assert_eq!(merge_metadata(&held), before, "{case}");
+            }
+        }
+
+        #[test]
+        fn account_finalize_distinguishes_branch_locks_and_moves() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for moved in [false, true] {
+                let seed = Seed::new();
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let reference = format!("refs/heads/{BRANCH}");
+                if moved {
+                    let oid =
+                        seed.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "moved"]);
+                    seed.git(&["update-ref", &reference, &oid]);
+                }
+                let lock = lock_slot(&held.common.path.join(&reference));
+                write_new(&lock, b"stale lock");
+                let before = merge_metadata(&held);
+                let result = remove_account_registration(
+                    &held,
+                    held.dispatch_registration(&handle.base_commit),
+                    Some(&proof),
+                );
+                if moved {
+                    assert_eq!(
+                        result.unwrap(),
+                        RegistrationRemoval::Retained("branch-moved")
+                    );
+                } else {
+                    assert!(
+                        matches!(
+                            result,
+                            Err(AccountWorktreeFailure::Git("update-ref", Some(1)))
+                        ),
+                        "{result:?}"
+                    );
+                }
+                assert!(!held.tree.path.exists() && !held.admin.path.exists());
+                assert_eq!(merge_metadata(&held), before);
+            }
+        }
+
+        #[test]
+        fn account_finalize_compare_rejects_move_after_branch_read() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let reference = format!("refs/heads/{BRANCH}");
+            let moved = seed.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "moved"]);
+            assert_ne!(moved, handle.base_commit);
+            let result = remove_account_registration_with(
+                &held,
+                held.dispatch_registration(&handle.base_commit),
+                Some(&proof),
+                &RemovalSeams {
+                    after_branch_read: Some(&|| {
+                        seed.git(&["update-ref", &reference, &moved]);
+                    }),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert!(
+                matches!(
+                    result,
+                    Err(AccountWorktreeFailure::Git("update-ref", Some(1)))
+                ),
+                "{result:?}"
+            );
+            assert_eq!(seed.git(&["rev-parse", &reference]), moved);
+            assert!(!held.tree.path.exists() && !held.admin.path.exists());
+        }
+
+        #[test]
+        fn account_finalize_deletes_symbolic_ref_after_branch_read() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let reference = format!("refs/heads/{BRANCH}");
+            let keep = "refs/heads/keep";
+            seed.git(&["branch", "--create-reflog", "keep", &handle.base_commit]);
+            let log = held.common.path.join("logs").join(keep);
+            let log_before = fs::read(&log).unwrap();
+            let result = remove_account_registration_with(
+                &held,
+                held.dispatch_registration(&handle.base_commit),
+                Some(&proof),
+                &RemovalSeams {
+                    after_branch_read: Some(&|| {
+                        seed.git(&["symbolic-ref", &reference, keep]);
+                    }),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert_eq!(result.unwrap(), RegistrationRemoval::Removed);
+            assert_eq!(seed.git(&["rev-parse", keep]), handle.base_commit);
+            assert_eq!(fs::read(log).unwrap(), log_before);
+            assert!(!held.common.path.join(reference).exists());
+            assert!(!held.tree.path.exists() && !held.admin.path.exists());
+        }
+
+        #[test]
+        fn account_finalize_checks_common_head_before_siblings() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for (common_uses, bad_head) in [(false, false), (true, true), (false, true)] {
+                let seed = Seed::new();
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let reference = format!("refs/heads/{BRANCH}");
+                let stale = held.admin.path.with_file_name("stale");
+                fs::create_dir(&stale).unwrap();
+                if bad_head {
+                    fs::create_dir(stale.join("HEAD")).unwrap();
+                }
+                if common_uses {
+                    seed.git(&["symbolic-ref", "HEAD", &reference]);
+                }
+                let before = snapshot(&stale);
+                let result = remove_account_registration(
+                    &held,
+                    held.dispatch_registration(&handle.base_commit),
+                    Some(&proof),
+                );
+                if common_uses {
+                    assert_eq!(
+                        result.unwrap(),
+                        RegistrationRemoval::Retained("branch-in-use")
+                    );
+                } else if bad_head {
+                    assert!(
+                        matches!(result, Err(AccountWorktreeFailure::Unsafe(_))),
+                        "{result:?}"
+                    );
+                } else {
+                    assert_eq!(result.unwrap(), RegistrationRemoval::Removed);
+                }
+                assert!(!held.tree.path.exists() && !held.admin.path.exists());
+                assert_eq!(
+                    held.common.path.join(&reference).exists(),
+                    common_uses || bad_head
+                );
+                assert!(stale.is_dir());
+                assert_eq!(snapshot(&stale), before);
+            }
+        }
+
+        #[test]
+        fn account_finalize_refuses_symlink_head_in_stale_admin() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            for common_uses in [false, true] {
+                let seed = Seed::new();
+                let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+                let reference = format!("refs/heads/{BRANCH}");
+                let stale = held.admin.path.with_file_name("stale");
+                let stale_head = stale.join("HEAD");
+                if common_uses {
+                    seed.git(&["symbolic-ref", "HEAD", &reference]);
+                }
+                fs::create_dir(&stale).unwrap();
+                symlink(held.common.path.join("HEAD"), &stale_head).unwrap();
+                let before = snapshot(&stale);
+                let result = remove_account_registration(
+                    &held,
+                    held.dispatch_registration(&handle.base_commit),
+                    Some(&proof),
+                );
+                assert!(
+                    matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if *path == stale_head),
+                    "common_uses={common_uses}: {result:?}"
+                );
+                assert!(!held.tree.path.exists() && !held.admin.path.exists());
+                assert_eq!(seed.git(&["rev-parse", &reference]), handle.base_commit);
+                assert_eq!(snapshot(&stale), before);
+            }
+        }
+
+        #[test]
+        fn account_finalize_deletes_only_candidate_packed_ref() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let common = &held.common.path;
+            let reference = format!("refs/heads/{BRANCH}");
+            seed.git(&["branch", "keep"]);
+            seed.git(&["pack-refs", "--all", "--prune"]);
+            let packed = common.join("packed-refs");
+            let log = common.join("logs/refs/heads/keep");
+            let log_before = fs::read(&log).unwrap();
+            let packed_before = fs::read_to_string(&packed).unwrap();
+            assert!(packed_before.contains(&reference));
+            assert!(packed_before.contains("refs/heads/keep"));
+            assert!(!common.join(&reference).exists());
+            assert!(!common.join("refs/heads/keep").exists());
+            let refs = || seed.git(&["for-each-ref", "--format=%(objectname) %(refname)"]);
+            let refs_before = refs();
+            assert_eq!(
+                remove_account_registration(
+                    &held,
+                    held.dispatch_registration(&handle.base_commit),
+                    Some(&proof),
+                )
+                .unwrap(),
+                RegistrationRemoval::Removed
+            );
+            assert!(!held.tree.path.exists() && !held.admin.path.exists());
+            assert!(!fs::read_to_string(packed).unwrap().contains(&reference));
+            assert!(!common.join("refs/heads/keep").exists());
+            assert_eq!(
+                refs().lines().collect::<Vec<_>>(),
+                refs_before
+                    .lines()
+                    .filter(|line| !line.ends_with(&reference))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(fs::read(log).unwrap(), log_before);
+            assert_eq!(
+                seed.git(&["rev-parse", "refs/heads/keep"]),
+                handle.base_commit
+            );
+        }
+
+        #[test]
+        fn account_finalize_rejects_markers_before_stat() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let marker = RemovalIdentity::read(&held.tree.child(".git").unwrap()).unwrap();
+            for (dir, name, admitted) in [
+                (&held.scratch, ".git", None),
+                (&held.tree, ".git", None),
+                (&held.tree, "nested/.GiT", Some(&marker)),
+                (&held.admin, ".git", None),
+            ] {
+                let forbidden = dir.path.join(name);
+                let before = fs::read(&forbidden).ok();
+                if before.is_none() {
+                    fs::create_dir_all(forbidden.parent().unwrap()).unwrap();
+                    write_new(&forbidden, b"foreign checkout");
+                }
+                let result = scope_admitted_directory(
+                    dir,
+                    &held.fence,
+                    RemovalLimits::ACCOUNT,
+                    admitted,
+                    &RemovalSeams {
+                        before_scope_stat: Some(&|path| {
+                            if path == forbidden {
+                                fs::remove_file(path).unwrap();
+                            }
+                        }),
+                        ..RemovalSeams::default()
+                    },
+                );
+                assert!(
+                    matches!(result, Err(AccountWorktreeFailure::Unsafe(path)) if path == forbidden)
+                );
+                assert_eq!(
+                    fs::read(&forbidden).unwrap(),
+                    before.as_deref().unwrap_or(b"foreign checkout")
+                );
+            }
+        }
+
+        #[test]
+        fn account_finalize_requires_marker_in_tree_scope() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let tree = &held.tree.path;
+            let admin = &held.admin.path;
+            let marker = tree.join(".git");
+            let archived = seed.temp.path().join("marker");
+            let marker_before = fs::read(&marker).unwrap();
+            let before = [tree, admin, &held.common.path].map(|path| snapshot(path));
+            let result = remove_account_registration_with(
+                &held,
+                held.dispatch_registration(&handle.base_commit),
+                Some(&proof),
+                &RemovalSeams {
+                    after_scope_identity: Some(&|| {
+                        if marker.exists() {
+                            fs::rename(&marker, &archived).unwrap();
+                        } else {
+                            fs::rename(&archived, &marker).unwrap();
+                        }
+                    }),
+                    before_remove_open: Some(&|path| {
+                        if path == tree {
+                            fs::rename(&marker, &archived).unwrap();
+                        }
+                    }),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert!(
+                matches!(result, Err(AccountWorktreeFailure::Unsafe(_))),
+                "{result:?}"
+            );
+            assert!(tree.is_dir() && admin.is_dir());
+            assert!(!marker.exists() && archived.is_file());
+            fs::rename(&archived, &marker).unwrap();
+            assert_eq!(fs::read(&marker).unwrap(), marker_before);
+            assert_eq!(
+                [tree, admin, &held.common.path].map(|path| snapshot(path)),
+                before
+            );
+        }
+
+        #[test]
+        fn account_finalize_rejects_admin_outside_worktrees() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let other = held.common.path.join("other");
+            let path = other.join("fabricated");
+            fs::create_dir_all(&path).unwrap();
+            let admin = held.fence.at(&path).unwrap();
+            let tree = &held.tree;
+            let marker = tree.path.join(".git");
+            fs::write(&marker, format!("gitdir: {}\n", path.display())).unwrap();
+            write_new(path.join("gitdir"), format!("{}\n", marker.display()));
+            write_new(path.join("commondir"), b"../..\n");
+            check_registration(tree, &admin).unwrap();
+            let paths = [&tree.path, &held.common.path];
+            let before = paths.map(|path| snapshot(path));
+            let result = remove_account_registration(
+                &held,
+                AccountRegistration {
+                    tree,
+                    admin: &admin,
+                    ..held.dispatch_registration(&handle.base_commit)
+                },
+                Some(&proof),
+            );
+            assert!(
+                matches!(result, Err(AccountWorktreeFailure::Unsafe(rejected)) if rejected == path)
+            );
+            assert!(tree.path.is_dir() && path.is_dir());
+            assert_eq!(paths.map(|path| snapshot(path)), before);
+        }
+
+        #[test]
+        fn account_finalize_rechecks_marker_bytes_after_scoping() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let tree = &held.tree.path;
+            let admin = &held.admin.path;
+            let marker = tree.join(".git");
+            let changed_bytes = b"gitdir: /other\n";
+            let tree_before = snapshot(tree);
+            let common_before = snapshot(&held.common.path);
+            let tree_scoped = std::cell::Cell::new(false);
+            let result = remove_account_registration_with(
+                &held,
+                held.dispatch_registration(&handle.base_commit),
+                Some(&proof),
+                &RemovalSeams {
+                    after_scope_identity: Some(&|| {
+                        if tree_scoped.replace(true) {
+                            fs::write(&marker, changed_bytes).unwrap();
+                        }
+                    }),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert!(
+                matches!(result, Err(AccountWorktreeFailure::Unsafe(_))),
+                "{result:?}"
+            );
+            assert!(tree.is_dir() && admin.is_dir());
+            assert_eq!(fs::read(&marker).unwrap(), changed_bytes);
+            assert_eq!(snapshot(tree), tree_before);
+            assert_eq!(snapshot(&held.common.path), common_before);
+        }
+
+        #[test]
+        fn account_finalize_rechecks_marker_identity_before_unlink() {
+            let proof = Fixture::new().confirmed_empty_proof();
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let tree = &held.tree.path;
+            let admin = &held.admin.path;
+            let early = tree.join("+early");
+            write_new(&early, b"keep");
+            let marker = tree.join(".git");
+            let archived = seed.temp.path().join("marker");
+            let marker_before = fs::read(&marker).unwrap();
+            let before = [tree, admin].map(|path| snapshot(path));
+            let tree_scoped = std::cell::Cell::new(false);
+            let result = remove_account_registration_with(
+                &held,
+                held.dispatch_registration(&handle.base_commit),
+                Some(&proof),
+                &RemovalSeams {
+                    after_scope_identity: Some(&|| {
+                        if tree_scoped.replace(true) {
+                            fs::rename(&marker, &archived).unwrap();
+                            fs::copy(&archived, &marker).unwrap();
+                        }
+                    }),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert!(
+                matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if *path == marker),
+                "{result:?}"
+            );
+            assert_eq!(
+                fs::read(&early).expect("+early was removed before refusal"),
+                b"keep"
+            );
+            assert_eq!(fs::read(&marker).unwrap(), marker_before);
+            assert_ne!(
+                fs::metadata(&marker).unwrap().ino(),
+                fs::metadata(&archived).unwrap().ino()
+            );
+            assert_eq!([tree, admin].map(|path| snapshot(path)), before);
+            assert_eq!(seed.git(&["rev-parse", BRANCH]), handle.base_commit);
+        }
+
+        #[test]
+        fn account_finalize_removes_only_owned_scratch() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let scratch = &handle.scratch;
+            let parent = scratch.parent().unwrap();
+            let sibling_handle = create_account_dispatch_worktree(
+                &seed.root,
+                "fedcba9876543210fedcba9876543210",
+                BRIEF,
+            )
+            .unwrap();
+            let sibling = &sibling_handle.scratch;
+            write_new(sibling.join("keep"), b"sibling");
+            let sibling_held = recheck_account_worktree(&seed.root, &sibling_handle).unwrap();
+            let sibling_scope = check_account_removal_scope(
+                &sibling_held,
+                &sibling_held.scratch,
+                RemovalLimits::ACCOUNT,
+            )
+            .unwrap();
+            let proof = Fixture::new().confirmed_empty_proof();
+            assert_eq!(
+                remove_account_scratch(&held, sibling_scope, Some(&proof)).unwrap(),
+                ScratchRemoval::Retained("scratch-changed")
+            );
+            let outside = seed.temp.path().join("outside");
+            fs::create_dir(&outside).unwrap();
+            write_new(outside.join("keep"), b"outside directory");
+            let outside_file = seed.temp.path().join("outside-file");
+            write_new(&outside_file, b"outside file");
+            let nested = scratch.join("nested/deeper");
+            fs::create_dir_all(&nested).unwrap();
+            let owned_file = nested.join("file with spaces");
+            write_new(&owned_file, b"owned");
+            let outside_hard_link = seed.temp.path().join("hard-link");
+            fs::hard_link(&owned_file, &outside_hard_link).unwrap();
+            symlink(&outside, nested.join("directory-link")).unwrap();
+            symlink(&outside_file, scratch.join("file-link")).unwrap();
+            let scope =
+                check_account_removal_scope(&held, &held.scratch, RemovalLimits::ACCOUNT).unwrap();
+            assert_eq!(
+                remove_account_scratch(&held, scope, Some(&proof)).unwrap(),
+                ScratchRemoval::Removed
+            );
+            assert!(!scratch.exists());
+            assert!(parent.is_dir());
+            assert_eq!(fs::read(sibling.join("keep")).unwrap(), b"sibling");
+            assert_eq!(
+                fs::read(outside.join("keep")).unwrap(),
+                b"outside directory"
+            );
+            assert_eq!(fs::read(outside_file).unwrap(), b"outside file");
+            assert_eq!(fs::read(outside_hard_link).unwrap(), b"owned");
+        }
+
+        #[test]
+        fn account_finalize_refuses_stale_scope_before_open() {
+            let seed = Seed::new();
+            let replacement = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let scratch = &handle.scratch;
+            write_new(scratch.join("keep"), b"first attempt");
+            let first = snapshot(scratch);
+            let scope_for_first = || {
+                check_account_removal_scope(&held, &held.scratch, RemovalLimits::ACCOUNT).unwrap()
+            };
+            let scope = scope_for_first();
+            let scope_with_matching_parent = scope_for_first();
+            let proof = Fixture::new().confirmed_empty_proof();
+            let assert_retained = |held, scope| {
+                let opened = std::cell::Cell::new(false);
+                let result = remove_account_scratch_with(
+                    held,
+                    scope,
+                    Some(&proof),
+                    &RemovalSeams {
+                        before_remove_open: Some(&|_| opened.set(true)),
+                        ..RemovalSeams::default()
+                    },
+                );
+                assert_eq!(result.unwrap(), ScratchRemoval::Retained("scratch-changed"));
+                assert!(!opened.get(), "stale scope reached the directory open");
+            };
+
+            let old_checkout = seed.root.with_file_name("old-checkout");
+            fs::rename(&seed.root, &old_checkout).unwrap();
+            fs::rename(&replacement.root, &seed.root).unwrap();
+            let replacement = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            assert_eq!(&replacement.scratch, scratch);
+            write_new(scratch.join("keep"), b"second attempt");
+            let second = snapshot(scratch);
+            let held = recheck_account_worktree(&seed.root, &replacement).unwrap();
+            assert_retained(&held, scope);
+            let old_scratch = old_checkout.join(scratch.strip_prefix(&seed.root).unwrap());
+            assert_eq!(snapshot(&old_scratch), first);
+            assert_eq!(snapshot(scratch), second);
+
+            // Put the second scratch under the first scope's saved parent.
+            let parent = scratch.parent().unwrap();
+            let second_parent = parent.with_file_name("second-scratch-parent");
+            let name = scratch.file_name().unwrap();
+            fs::rename(parent, &second_parent).unwrap();
+            fs::rename(old_scratch.parent().unwrap(), parent).unwrap();
+            let aside = scratch.with_file_name("aside");
+            fs::rename(scratch, &aside).unwrap();
+            fs::rename(second_parent.join(name), scratch).unwrap();
+            let rechecked = recheck_account_worktree(&seed.root, &replacement).unwrap();
+            assert_retained(&rechecked, scope_with_matching_parent);
+            assert_eq!(snapshot(&aside), first);
+            assert_eq!(snapshot(scratch), second);
+
+            // Replace just the parent so the saved scratch identity still matches.
+            let scope =
+                check_account_removal_scope(&rechecked, &rechecked.scratch, RemovalLimits::ACCOUNT)
+                    .unwrap();
+            let old_parent = parent.with_file_name("old-scratch-parent");
+            fs::rename(parent, &old_parent).unwrap();
+            fs::create_dir(parent).unwrap();
+            fs::rename(old_parent.join(name), scratch).unwrap();
+            let rechecked = recheck_account_worktree(&seed.root, &replacement).unwrap();
+            assert_retained(&rechecked, scope);
+            assert_eq!(snapshot(scratch), second);
+        }
+
+        #[test]
+        fn account_finalize_refuses_new_root_entry_before_unlink() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let scratch = &handle.scratch;
+            write_new(scratch.join("keep"), b"original");
+            let proof = Fixture::new().confirmed_empty_proof();
+            let scope =
+                check_account_removal_scope(&held, &held.scratch, RemovalLimits::ACCOUNT).unwrap();
+            write_new(scratch.join("new"), b"added after scope");
+            let before = snapshot(scratch);
+            let result = remove_account_scratch_with(
+                &held,
+                scope,
+                Some(&proof),
+                &RemovalSeams {
+                    before_unlink: Some(&|path| panic!("unexpected unlink of {path:?}")),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert_eq!(result.unwrap(), ScratchRemoval::Retained("scratch-changed"));
+            assert_eq!(snapshot(scratch), before);
+
+            // A recorded name already gone: refused before the earlier-sorted sibling is unlinked.
+            fs::remove_file(scratch.join("new")).unwrap();
+            write_new(scratch.join("z-missing"), b"recorded then removed");
+            let scope =
+                check_account_removal_scope(&held, &held.scratch, RemovalLimits::ACCOUNT).unwrap();
+            fs::remove_file(scratch.join("z-missing")).unwrap();
+            let before = snapshot(scratch);
+            let result = remove_account_scratch_with(
+                &held,
+                scope,
+                Some(&proof),
+                &RemovalSeams {
+                    before_unlink: Some(&|path| panic!("unexpected unlink of {path:?}")),
+                    ..RemovalSeams::default()
+                },
+            );
+            assert_eq!(result.unwrap(), ScratchRemoval::Retained("scratch-changed"));
+            assert_eq!(snapshot(scratch), before);
+        }
+
+        #[test]
+        fn account_finalize_preserves_mounted_or_replaced_scratch() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let scratch = &handle.scratch;
+            let nested = scratch.join("nested");
+            fs::create_dir(&nested).unwrap();
+            let file = nested.join("keep");
+            write_new(&file, b"original");
+            let original = snapshot(scratch);
+            let refused = |result, expected: &Path| {
+                assert!(
+                    matches!(result, Err(AccountWorktreeFailure::Unsafe(path))
+                    if path == expected),
+                    "expected refusal at {expected:?}"
+                );
+            };
+            refused(
+                check_account_removal_scope_with(
+                    &held,
+                    &held.scratch,
+                    RemovalLimits::ACCOUNT,
+                    &RemovalSeams {
+                        foreign_device: Some(&nested),
+                        ..RemovalSeams::default()
+                    },
+                ),
+                &nested,
+            );
+            refused(
+                check_account_removal_scope_with(
+                    &held,
+                    &held.scratch,
+                    RemovalLimits::ACCOUNT,
+                    &RemovalSeams {
+                        foreign_owner: Some(scratch),
+                        ..RemovalSeams::default()
+                    },
+                ),
+                scratch,
+            );
+            let scope = |limits| check_account_removal_scope(&held, &held.scratch, limits);
+            let change_owner = |uid: u32| {
+                Command::new("/usr/sbin/chown")
+                    .arg(uid.to_string())
+                    .arg(&file)
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+            };
+            if change_owner(held.fence.owner ^ 1) {
+                refused(scope(RemovalLimits::ACCOUNT), &file);
+                assert!(change_owner(held.fence.owner));
+            } else {
+                refused(
+                    check_account_removal_scope_with(
+                        &held,
+                        &held.scratch,
+                        RemovalLimits::ACCOUNT,
+                        &RemovalSeams {
+                            foreign_owner: Some(&file),
+                            ..RemovalSeams::default()
+                        },
+                    ),
+                    &file,
+                );
+            }
+            for limits in [
+                RemovalLimits {
+                    depth: 1,
+                    ..RemovalLimits::ACCOUNT
+                },
+                RemovalLimits {
+                    entries: 1,
+                    ..RemovalLimits::ACCOUNT
+                },
+            ] {
+                assert!(matches!(
+                    scope(limits),
+                    Err(AccountWorktreeFailure::Unsafe(_))
+                ));
+            }
+            let git = nested.join(".git");
+            fs::create_dir(&git).unwrap();
+            write_new(git.join("keep"), b"nested Git");
+            refused(scope(RemovalLimits::ACCOUNT), &git);
+            assert_eq!(fs::read(git.join("keep")).unwrap(), b"nested Git");
+            fs::remove_file(git.join("keep")).unwrap();
+            fs::remove_dir(&git).unwrap();
+            let fifo = nested.join("fifo");
+            assert!(
+                Command::new("/usr/bin/mkfifo")
+                    .arg(&fifo)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            refused(scope(RemovalLimits::ACCOUNT), &fifo);
+            assert!(fs::symlink_metadata(&fifo).unwrap().file_type().is_fifo());
+            fs::remove_file(&fifo).unwrap();
+            assert_eq!(snapshot(scratch), original);
+
+            let aside = scratch.with_file_name("aside");
+            let replace = || {
+                fs::rename(scratch, &aside).unwrap();
+                fs::create_dir(scratch).unwrap();
+                write_new(scratch.join("replacement"), b"replacement");
+            };
+            replace();
+            let other = held.fence.at(scratch).unwrap();
+            refused(
+                check_account_removal_scope(&held, &other, RemovalLimits::ACCOUNT),
+                scratch,
+            );
+            assert_eq!(snapshot(&aside), original);
+            fs::remove_file(scratch.join("replacement")).unwrap();
+            fs::remove_dir(scratch).unwrap();
+            fs::rename(&aside, scratch).unwrap();
+
+            refused(
+                check_account_removal_scope_with(
+                    &held,
+                    &held.scratch,
+                    RemovalLimits::ACCOUNT,
+                    &RemovalSeams {
+                        after_scope_identity: Some(&replace),
+                        ..RemovalSeams::default()
+                    },
+                ),
+                scratch,
+            );
+            assert_eq!(snapshot(&aside), original);
+            assert_eq!(
+                fs::read(scratch.join("replacement")).unwrap(),
+                b"replacement"
+            );
+        }
+
+        #[test]
+        fn account_finalize_retains_scratch_with_live_writer() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let scratch = &handle.scratch;
+            write_new(scratch.join("keep"), b"original");
+            let scope = || {
+                check_account_removal_scope(&held, &held.scratch, RemovalLimits::ACCOUNT).unwrap()
+            };
+            let before = snapshot(scratch);
+            let admitted = scope();
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", "read line && printf '%s' \"$line\" > writer"])
+                .current_dir(scratch)
+                .stdin(Stdio::piped())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let wait = executor_verifier::ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.with(|present| {
+                present.set(true);
+                let result = executor_verifier::poll_account_group_empty(&mut child, "verifier");
+                present.set(false);
+                result
+            });
+            let retained = remove_account_scratch(&held, admitted, None);
+            let after = scratch.is_dir().then(|| snapshot(scratch));
+            let live = crate::executor_process_unix::process_alive(-(child.id() as libc::pid_t));
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(b"still able to write\n")
+                .unwrap();
+            assert!(child.wait().unwrap().success());
+            // Check the poll's return type even when this invocation returns an error.
+            assert!(
+                (&wait as &dyn std::any::Any)
+                    .is::<std::result::Result<std::process::ExitStatus, executor_verifier::Error>>(
+                    )
+            );
+            assert!(
+                wait.unwrap_err()
+                    .to_string()
+                    .contains("not confirmed empty")
+            );
+            assert!(live.unwrap());
+            assert_eq!(
+                retained.unwrap(),
+                ScratchRemoval::Retained("group-not-confirmed-empty")
+            );
+            assert_eq!(after, Some(before));
+            assert_eq!(
+                fs::read(scratch.join("writer")).unwrap(),
+                b"still able to write"
+            );
+
+            let proof = Fixture::new().confirmed_empty_proof();
+            let changed = ScratchRemoval::Retained("scratch-changed");
+            let first = scratch.join("00-first");
+            let nested = scratch.join("01-nested");
+            fs::create_dir(&nested).unwrap();
+            write_new(nested.join("keep"), b"nested keep");
+            let remove = |before_unlink: &dyn Fn(&Path)| {
+                remove_account_scratch_with(
+                    &held,
+                    scope(),
+                    Some(&proof),
+                    &RemovalSeams {
+                        before_unlink: Some(before_unlink),
+                        ..RemovalSeams::default()
+                    },
+                )
+                .unwrap()
+            };
+            write_new(&first, b"first");
+            assert_eq!(
+                remove(&|path| {
+                    if path == first {
+                        write_new(nested.join("new"), b"new arrival");
+                    }
+                }),
+                changed
+            );
+            assert!(!first.exists());
+            assert_eq!(fs::read(nested.join("new")).unwrap(), b"new arrival");
+            assert_eq!(fs::read(nested.join("keep")).unwrap(), b"nested keep");
+            assert_eq!(fs::read(scratch.join("keep")).unwrap(), b"original");
+
+            let moved = seed.temp.path().join("moved");
+            write_new(&first, b"first");
+            let before = snapshot(&nested);
+            assert_eq!(
+                remove(&|path| {
+                    if path == first {
+                        fs::rename(&nested, &moved).unwrap();
+                        fs::create_dir(&nested).unwrap();
+                        for name in ["new", "keep"] {
+                            fs::rename(moved.join(name), nested.join(name)).unwrap();
+                        }
+                    }
+                }),
+                changed
+            );
+            assert_eq!(snapshot(&nested), before);
+
+            let keep = nested.join("keep");
+            assert_eq!(
+                remove(&|path| {
+                    if path == keep {
+                        fs::rename(&keep, moved.join("original")).unwrap();
+                        write_new(&keep, b"replacement");
+                    }
+                }),
+                changed
+            );
+            assert_eq!(fs::read(&keep).unwrap(), b"replacement");
+            assert_eq!(fs::read(moved.join("original")).unwrap(), b"nested keep");
+            assert_eq!(fs::read(nested.join("new")).unwrap(), b"new arrival");
+
+            assert_eq!(
+                remove(&|path| {
+                    if path == nested {
+                        write_new(nested.join("late"), b"late arrival");
+                    }
+                }),
+                changed
+            );
+            assert_eq!(fs::read(nested.join("late")).unwrap(), b"late arrival");
+            assert_eq!(fs::read(scratch.join("keep")).unwrap(), b"original");
+
+            let old_parent = seed.temp.path().join("old-parent");
+            assert_eq!(
+                remove(&|path| {
+                    if path == nested.join("late") {
+                        fs::rename(&nested, &old_parent).unwrap();
+                        fs::create_dir(&nested).unwrap();
+                    }
+                }),
+                changed
+            );
+            assert_eq!(fs::read(old_parent.join("late")).unwrap(), b"late arrival");
+            assert_eq!(fs::read(scratch.join("keep")).unwrap(), b"original");
+
+            let old_root = seed.temp.path().join("old-root");
+            assert_eq!(
+                remove(&|path| {
+                    if path == scratch {
+                        fs::rename(scratch, &old_root).unwrap();
+                        fs::create_dir(scratch).unwrap();
+                    }
+                }),
+                changed
+            );
+            assert!(scratch.is_dir());
+            assert!(old_root.is_dir());
+        }
+
+        fn rollback_seed() -> (Seed, CheckedWorktree, String, [String; 5]) {
+            let seed = Seed::new();
+            let root = &seed.root;
+            write_new(root.join(".gitattributes"), b"tracked text eol=crlf\n");
+            fs::write(root.join("tracked"), b"original lines\n").unwrap();
+            write_new(root.join(".gitignore"), b"/new/deep/[a]dded\n");
+            write_new(root.join("stage-elsewhere"), b"staged base");
+            write_new(root.join("dirty-elsewhere"), b"dirty base");
+            fs::create_dir(root.join("gone")).unwrap();
+            write_new(root.join("gone/only"), b"deleted file");
+            fs::create_dir(root.join("tasks")).unwrap();
+            write_new(root.join("tasks/plan.md"), b"original plan");
+            seed.git(&["add", "-A"]);
+            seed.git(&["commit", "-qm", "rollback base"]);
+            fs::write(root.join("tracked"), b"original lines\r\n").unwrap();
+            seed.git(&["add", "tracked"]);
+            seed.git(&["diff", "--cached", "--quiet"]);
+            fs::write(root.join("stage-elsewhere"), b"staged change").unwrap();
+            seed.git(&["add", "stage-elsewhere"]);
+            fs::write(root.join("dirty-elsewhere"), b"unstaged change").unwrap();
+
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let tree = &handle.path;
+            fs::write(tree.join("tracked"), b"new lines\r\n").unwrap();
+            fs::create_dir_all(tree.join("new/deep")).unwrap();
+            write_new(tree.join("new/deep/added"), b"new file");
+            fs::remove_file(tree.join("gone/only")).unwrap();
+            fs::set_permissions(tree.join("nested/text"), fs::Permissions::from_mode(0o755))
+                .unwrap();
+            fs::write(tree.join("tasks/plan.md"), b"denied change").unwrap();
+            seed.git_text(Some(tree), &["add", "-A"]);
+            seed.git_text(Some(tree), &["add", "-f", "new/deep/added"]);
+            seed.git_text(Some(tree), &["commit", "-qm", "rollback source"]);
+            let source = seed.git_text(Some(tree), &["rev-parse", "HEAD"]);
+            let paths = [
+                "tracked",
+                "new/deep/added",
+                "gone/only",
+                "nested/text",
+                "tasks/plan.md",
+            ];
+            (seed, handle, source, paths.map(str::to_owned))
+        }
+
+        fn rollback_files(root: &Path) -> Vec<(PathBuf, Vec<u8>, u32)> {
+            snapshot(root)
+                .into_iter()
+                .filter(|(path, _)| !path.starts_with(".mir"))
+                .map(|(path, bytes)| {
+                    let mode = fs::symlink_metadata(root.join(&path)).unwrap().mode();
+                    (path, bytes, mode & 0o111)
+                })
+                .collect()
+        }
+
+        #[test]
+        fn account_finalize_rolls_back_partial_apply() {
+            let (seed, handle, source, paths) = rollback_seed();
+            let root = &seed.root;
+            let base = &handle.base_commit;
+            let copy = seed.temp.path().join("legacy-rollback");
+            assert!(
+                Command::new("/bin/cp")
+                    .arg("-pR")
+                    .arg(root)
+                    .arg(&copy)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let legacy = create_dispatch_worktree(
+                &copy,
+                "legacy-rollback",
+                base,
+                "",
+                Some(&seed.temp.path().join("trees")),
+            )
+            .unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let plan = prepare_account_merge(&held, root, base, &source, &paths, false)
+                .unwrap()
+                .unwrap();
+            let hooks = held.common.path.join("hooks");
+            fs::create_dir(&hooks).unwrap();
+            let hook = seed.script("rollback-hook", ": > \"$0.ran\"\n");
+            for name in [
+                "post-checkout",
+                "post-index-change",
+                "reference-transaction",
+            ] {
+                fs::copy(&hook, hooks.join(name)).unwrap();
+            }
+            seed.git(&["config", "core.splitIndex", "true"]);
+            let before = merge_metadata(&held);
+            let index_state = |repo: &DispatchPath| {
+                (
+                    git_text(repo, &["ls-files", "-s", "-z"]).unwrap(),
+                    git_text(repo, &["diff", "--cached", "--binary"]).unwrap(),
+                )
+            };
+            let before_index = index_state(&DispatchPath::root(root).unwrap());
+            let before_files = rollback_files(root);
+            let error = apply_account_merge_with(
+                &held,
+                root,
+                base,
+                &source,
+                &plan,
+                Some(&mut |phase, path| {
+                    if (phase, path) == (MergePhase::AfterGit, paths[2].as_str()) {
+                        return Err(AccountWorktreeFailure::Compatibility("partial apply"));
+                    }
+                    Ok(())
+                }),
+            )
+            .unwrap_err();
+            assert_eq!(error.applied, paths[..3]);
+            assert_eq!(fs::read(root.join(&paths[0])).unwrap(), b"new lines\r\n");
+            assert!(root.join(&paths[1]).is_file());
+            assert!(!root.join(&paths[2]).exists());
+            assert!(
+                rollback_account_merge(&held, root, base, &source, &plan, &error.applied)
+                    .is_empty()
+            );
+
+            assert_eq!(
+                merge_result(&legacy, Some(&source), Some(&paths[..3]), false)
+                    .unwrap()
+                    .merged_files,
+                paths[..3]
+            );
+            let tracked = [
+                paths[0].clone(),
+                paths[2].clone(),
+                paths[3].clone(),
+                paths[4].clone(),
+            ]
+            .into();
+            assert!(
+                crate::executor_finalize::rollback(&legacy, &paths, &tracked, &mut |_, _| Ok(()))
+                    .is_empty()
+            );
+            assert_eq!(
+                index_state(&DispatchPath::root(root).unwrap()),
+                before_index
+            );
+            assert_eq!(index_state(legacy.repo()), before_index);
+            assert_eq!(rollback_files(root), before_files);
+            // Legacy's file-scoped clean may leave the two empty directories.
+            let mut legacy_files = rollback_files(&copy);
+            legacy_files.retain(|(path, bytes, _)| {
+                !(bytes == b"d" && (path == Path::new("new") || path == Path::new("new/deep")))
+            });
+            assert_eq!(legacy_files, before_files);
+            assert!(!root.join("new").exists());
+            assert_eq!(merge_metadata(&held), before);
+            check_merge_index(&held.invoking.0, base, true).unwrap();
+
+            // Exercise the mode-only entry too, including a partial state with the HEAD index.
+            // This time the top-level directory is present before planning.
+            fs::create_dir(root.join("new")).unwrap();
+            let plan = prepare_account_merge(&held, root, base, &source, &paths, false)
+                .unwrap()
+                .unwrap();
+            let before_files = rollback_files(root);
+            let error = apply_account_merge_with(
+                &held,
+                root,
+                base,
+                &source,
+                &plan,
+                Some(&mut |phase, path| {
+                    if (phase, path) == (MergePhase::AfterGit, paths[3].as_str()) {
+                        seed.git(&["-c", "core.splitIndex=false", "reset", "-q", "--", path]);
+                        seed.git(&["config", "core.filemode", "false"]);
+                        // Record matching stat data so Git cannot detect the mode via a stale slot.
+                        seed.git(&["-c", "core.splitIndex=false", "add", "--", path]);
+                        assert!(
+                            seed.git(&["ls-files", "-s", "--", path])
+                                .starts_with("100644 ")
+                        );
+                        return Err(AccountWorktreeFailure::Compatibility("mode index at HEAD"));
+                    }
+                    Ok(())
+                }),
+            )
+            .unwrap_err();
+            assert_eq!(error.applied, paths[..4]);
+            assert_eq!(
+                fs::metadata(root.join(&paths[3])).unwrap().mode() & 0o111,
+                0o111
+            );
+            assert!(
+                rollback_account_merge(&held, root, base, &source, &plan, &error.applied)
+                    .is_empty()
+            );
+            assert_eq!(rollback_files(root), before_files);
+            assert_eq!(seed.git(&["config", "core.filemode"]), "false");
+            assert!(root.join("new").is_dir());
+            assert!(!root.join("new/deep").exists());
+        }
+
+        #[test]
+        fn account_finalize_rollback_leaves_unowned_state() {
+            for fault in [
+                "foreign",
+                "owner",
+                "index",
+                "symlink",
+                "hardlink",
+                "alias",
+                "ignored",
+                "noop",
+                "command-failures",
+                "head",
+                "root",
+                "index-lock",
+                "split-index",
+                "split-link",
+                "index-link",
+                "empty-dir",
+                "empty-dir-status-error",
+                "stale-stat",
+            ] {
+                let (seed, handle, source, paths) = rollback_seed();
+                let root = &seed.root;
+                if fault == "alias" && !root.join("TRACKED").exists() {
+                    continue;
+                }
+                let base = &handle.base_commit;
+                let held = recheck_account_worktree(root, &handle).unwrap();
+                let _lock = lock_account_finalize(&held, Duration::ZERO)
+                    .unwrap()
+                    .unwrap();
+                let plan = prepare_account_merge(&held, root, base, &source, &paths, false)
+                    .unwrap()
+                    .unwrap();
+                let error = apply_account_merge_with(
+                    &held,
+                    root,
+                    base,
+                    &source,
+                    &plan,
+                    Some(&mut |phase, path| {
+                        if (phase, path) == (MergePhase::BeforeEntry, paths[2].as_str()) {
+                            return Err(AccountWorktreeFailure::Compatibility("before spawn"));
+                        }
+                        Ok(())
+                    }),
+                )
+                .unwrap_err();
+                assert_eq!(error.applied, paths[..2]);
+                let tracked = root.join(&paths[0]);
+                let added = root.join(&paths[1]);
+                let owner = added.with_file_name("owner");
+                let later = root.join(&paths[2]);
+                let canary = seed.temp.path().join("canary");
+                let inode = |path: &Path| fs::symlink_metadata(path).unwrap().ino();
+                let index = held.invoking.0.join("index");
+                let index_lock = lock_slot(&index);
+                let mut rollback_root = root.as_path();
+                let mut applied = error.applied;
+                let unsafe_item = |path: &Path| format!("unsafe:{}", path.display());
+                let expected = match fault {
+                    "foreign" => {
+                        fs::write(&tracked, b"foreign tracked").unwrap();
+                        fs::write(&added, b"foreign added").unwrap();
+                        vec![
+                            "residue:new/deep/added",
+                            "residue:tracked",
+                            "residue:new/deep",
+                            "residue:new",
+                            "target-residue",
+                        ]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                    }
+                    "owner" => {
+                        write_new(&owner, b"foreign sibling");
+                        vec!["residue:new/deep".into(), "residue:new".into()]
+                    }
+                    "index" => {
+                        seed.git(&["update-index", "--chmod=+x", "--", &paths[0]]);
+                        vec!["residue:tracked".into(), "target-residue".into()]
+                    }
+                    "symlink" => {
+                        write_new(&canary, b"new lines\r\n");
+                        fs::remove_file(&tracked).unwrap();
+                        symlink(&canary, &tracked).unwrap();
+                        vec!["residue:tracked".into(), "target-residue".into()]
+                    }
+                    "hardlink" => {
+                        fs::hard_link(&tracked, &canary).unwrap();
+                        vec!["residue:tracked".into(), "target-residue".into()]
+                    }
+                    "alias" => {
+                        fs::rename(&tracked, &canary).unwrap();
+                        fs::rename(&canary, root.join("TRACKED")).unwrap();
+                        vec!["residue:tracked".into(), "target-residue".into()]
+                    }
+                    "ignored" => {
+                        seed.git(&["reset", "-q", "--", &paths[1]]);
+                        fs::write(&added, b"foreign ignored").unwrap();
+                        vec![
+                            "residue:new/deep/added",
+                            "residue:new/deep",
+                            "residue:new",
+                            "target-residue",
+                        ]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                    }
+                    "noop" => {
+                        seed.git(&[
+                            "restore",
+                            "--source=HEAD",
+                            "--staged",
+                            "--worktree",
+                            "--",
+                            &paths[0],
+                        ]);
+                        seed.git(&["reset", "-q", "--", &paths[1]]);
+                        fs::remove_file(&added).unwrap();
+                        fs::set_permissions(
+                            root.join(&paths[3]),
+                            fs::Permissions::from_mode(0o755),
+                        )
+                        .unwrap();
+                        fs::write(root.join(&paths[4]), b"foreign skipped").unwrap();
+                        // Even if a caller supplies a skipped path, it is outside the plan.
+                        applied.push(paths[4].clone());
+                        vec![]
+                    }
+                    "command-failures" => {
+                        fs::set_permissions(&held.invoking.0, fs::Permissions::from_mode(0o555))
+                            .unwrap();
+                        vec![
+                            "reset:new/deep/added",
+                            "restore:tracked",
+                            "residue:new/deep",
+                            "residue:new",
+                            "target-residue",
+                        ]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                    }
+                    "head" => {
+                        let moved =
+                            seed.git(&["commit-tree", &format!("{base}^{{tree}}"), "-m", "moved"]);
+                        seed.git(&["update-ref", "HEAD", &moved]);
+                        vec!["main-moved".into()]
+                    }
+                    "root" => {
+                        rollback_root = seed.temp.path();
+                        vec![unsafe_item(rollback_root)]
+                    }
+                    "index-lock" => {
+                        write_new(&index_lock, b"foreign lock");
+                        vec![unsafe_item(&index_lock)]
+                    }
+                    "split-index" | "split-link" => {
+                        seed.git(&["update-index", "--split-index"]);
+                        let shared = PathBuf::from(seed.git(&[
+                            "rev-parse",
+                            "--path-format=absolute",
+                            "--shared-index-path",
+                        ]));
+                        if fault == "split-index" {
+                            vec![unsafe_item(&shared)]
+                        } else {
+                            fs::remove_file(shared).unwrap();
+                            vec![unsafe_item(&index)]
+                        }
+                    }
+                    "empty-dir" | "empty-dir-status-error" => {
+                        if fault == "empty-dir-status-error" {
+                            seed.git(&["config", "status.showUntrackedFiles", "bogus"]);
+                        }
+                        seed.git(&["reset", "-q", "--", &paths[1]]);
+                        fs::remove_file(&added).unwrap();
+                        fs::create_dir(&added).unwrap();
+                        // Unignore it: status lists an ignored empty directory but not an untracked one.
+                        fs::write(root.join(".gitignore"), b"").unwrap();
+                        [
+                            "residue:new/deep/added",
+                            "residue:new/deep",
+                            "residue:new",
+                            "target-residue",
+                        ]
+                        .map(str::to_owned)
+                        .to_vec()
+                    }
+                    "stale-stat" => {
+                        let stale = File::options()
+                            .write(true)
+                            .open(root.join("gone/only"))
+                            .unwrap();
+                        stale
+                            .set_modified(
+                                std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000),
+                            )
+                            .unwrap();
+                        vec![]
+                    }
+                    "index-link" => {
+                        let saved = seed.temp.path().join("saved-index");
+                        fs::hard_link(&index, saved).unwrap();
+                        vec![unsafe_item(&index)]
+                    }
+                    _ => unreachable!(),
+                };
+                let debug = || seed.git(&["ls-files", "--debug", "--", "gone/only"]);
+                let stale_record = (fault == "stale-stat").then(debug);
+                let before = rollback_files(root);
+                let index_before = fs::read(&index).unwrap();
+                let index_inode = inode(&index);
+                let tracked_before = inode(&tracked);
+                let later_before = inode(&later);
+                let failures =
+                    rollback_account_merge(&held, rollback_root, base, &source, &plan, &applied);
+                if fault == "command-failures" {
+                    fs::set_permissions(&held.invoking.0, fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+                assert_eq!(failures, expected, "{fault}");
+                assert_eq!(inode(&later), later_before, "{fault}");
+                match fault {
+                    "foreign" => {
+                        assert_eq!(fs::read(&tracked).unwrap(), b"foreign tracked");
+                        assert_eq!(fs::read(&added).unwrap(), b"foreign added");
+                        assert_eq!(fs::read(&index).unwrap(), index_before);
+                    }
+                    "owner" => {
+                        assert_eq!(fs::read(&owner).unwrap(), b"foreign sibling");
+                        assert!(!added.exists());
+                    }
+                    "index" => {
+                        assert!(
+                            seed.git(&["ls-files", "-s", &paths[0]])
+                                .starts_with("100755 ")
+                        );
+                        assert_eq!(fs::read(&tracked).unwrap(), b"new lines\r\n");
+                    }
+                    "symlink" => {
+                        assert_eq!(fs::read_link(&tracked).unwrap(), canary);
+                        assert_eq!(fs::read(&canary).unwrap(), b"new lines\r\n");
+                    }
+                    "hardlink" => assert_eq!(inode(&canary), inode(&tracked)),
+                    "alias" => {
+                        assert!(
+                            held.root
+                                .child("TRACKED")
+                                .unwrap()
+                                .has_exact_name()
+                                .unwrap()
+                        );
+                        assert_eq!(fs::read(&tracked).unwrap(), b"new lines\r\n");
+                    }
+                    "ignored" => assert_eq!(fs::read(&added).unwrap(), b"foreign ignored"),
+                    "empty-dir" | "empty-dir-status-error" => assert!(added.is_dir()),
+                    "stale-stat" => {
+                        assert!(!added.exists());
+                        assert_eq!(Some(debug()), stale_record);
+                    }
+                    "noop" => {
+                        assert_eq!(inode(&tracked), tracked_before);
+                        assert_eq!(inode(&index), index_inode);
+                        assert_eq!(
+                            fs::metadata(root.join(&paths[3])).unwrap().mode() & 0o111,
+                            0o111
+                        );
+                        assert_eq!(fs::read(root.join(&paths[4])).unwrap(), b"foreign skipped");
+                    }
+                    _ => {
+                        assert_eq!(rollback_files(root), before, "{fault}");
+                        assert_eq!(fs::read(&index).unwrap(), index_before, "{fault}");
+                    }
+                }
+            }
+            // Independently replace each identity with a complete copy at the same pathname.
+            let seed = Seed::new();
+            let linked = seed.temp.path().join("linked");
+            seed.git(&[
+                "worktree",
+                "add",
+                "-b",
+                "invoking",
+                linked.to_str().unwrap(),
+            ]);
+            let handle = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap();
+            fs::write(seed.root.join("tracked"), b"source").unwrap();
+            seed.git(&["commit", "-qam", "source"]);
+            let source = seed.git(&["rev-parse", "HEAD"]);
+            let base = &handle.base_commit;
+            let held = recheck_account_worktree(&linked, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let paths = ["tracked".to_owned()];
+            let plan = prepare_account_merge(&held, &linked, base, &source, &paths, false)
+                .unwrap()
+                .unwrap();
+            let applied = apply_account_merge(&held, &linked, base, &source, &plan).unwrap();
+            let index = held.invoking.0.join("index");
+            let before = fs::read(&index).unwrap();
+            let saved = seed.temp.path().join("identity-original");
+            for path in [&linked, &held.invoking.0, &held.common.path] {
+                fs::rename(path, &saved).unwrap();
+                assert!(
+                    Command::new("/bin/cp")
+                        .arg("-pR")
+                        .arg(&saved)
+                        .arg(path)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+                let failures =
+                    rollback_account_merge(&held, &linked, base, &source, &plan, &applied);
+                assert_eq!(fs::read(linked.join("tracked")).unwrap(), b"source");
+                assert_eq!(fs::read(&index).unwrap(), before);
+                fs::remove_dir_all(path).unwrap();
+                fs::rename(&saved, path).unwrap();
+                assert_eq!(failures, [format!("unsafe:{}", path.display())]);
+            }
+        }
+
+        #[test]
+        fn account_finalize_stages_legacy_merge_without_ref_move() {
+            let record = b"100644 0123456789abcdef 0\tstored\0";
+            assert!(matches_merge_index(
+                record,
+                "stored",
+                "100644",
+                "0123456789abcdef"
+            ));
+            assert!(!matches_merge_index(
+                record,
+                "different",
+                "100644",
+                "0123456789abcdef"
+            ));
+
+            let seed = Seed::new();
+            let root = &seed.root;
+            fs::create_dir(root.join("tasks")).unwrap();
+            write_new(root.join("tasks/plan.md"), b"original plan");
+            write_new(root.join("gone[1]"), b"old");
+            write_new(root.join("gone1"), b"unapproved");
+            seed.git(&["add", "-A"]);
+            seed.git(&["commit", "-qm", "merge base"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let tree = &handle.path;
+            fs::write(tree.join("tracked"), b"new\0bytes").unwrap();
+            fs::create_dir(tree.join("new")).unwrap();
+            write_new(tree.join("new/[literal]"), b"new file");
+            write_new(tree.join("new/sibling"), b"sibling");
+            fs::remove_file(tree.join("gone[1]")).unwrap();
+            fs::set_permissions(tree.join("nested/text"), fs::Permissions::from_mode(0o755))
+                .unwrap();
+            fs::write(tree.join("tasks/plan.md"), b"denied change").unwrap();
+            seed.git_text(Some(tree), &["add", "-A"]);
+            seed.git_text(Some(tree), &["commit", "-qm", "merge source"]);
+            let source = seed.git_text(Some(tree), &["rev-parse", "HEAD"]);
+            let base = &handle.base_commit;
+
+            let hooks = root.join(".git/hooks");
+            fs::create_dir(&hooks).unwrap();
+            let hook = seed.script("merge-hook", ": > \"$0.ran\"\n");
+            for name in [
+                "post-checkout",
+                "post-index-change",
+                "reference-transaction",
+            ] {
+                fs::copy(&hook, hooks.join(name)).unwrap();
+            }
+            seed.git(&["config", "core.splitIndex", "true"]);
+            let copy = seed.temp.path().join("legacy");
+            assert!(
+                Command::new("/bin/cp")
+                    .arg("-pR")
+                    .arg(root)
+                    .arg(&copy)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let oracle = create_dispatch_worktree(
+                &copy,
+                "legacy",
+                base,
+                "",
+                Some(&seed.temp.path().join("trees")),
+            )
+            .unwrap();
+            let changed = [
+                "tracked",
+                "new/[literal]",
+                "gone[1]",
+                "new/sibling",
+                "nested/text",
+                "tasks/plan.md",
+            ]
+            .map(str::to_owned);
+            let legacy = merge_result(&oracle, Some(&source), Some(&changed), false).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let plan = prepare_account_merge(&held, root, base, &source, &changed, false)
+                .unwrap()
+                .unwrap();
+            assert_eq!(plan.skipped, legacy.skipped);
+            let before = merge_metadata(&held);
+            assert_eq!(
+                apply_account_merge(&held, root, base, &source, &plan).unwrap(),
+                legacy.merged_files
+            );
+            assert_eq!(merge_metadata(&held), before);
+            check_merge_index(&held.invoking.0, base, true).unwrap();
+            assert_eq!(seed.git(&["rev-parse", "HEAD"]), *base);
+            let index = ["ls-files", "-s", "-z"];
+            assert_eq!(
+                git_text(&DispatchPath::root(root).unwrap(), &index).unwrap(),
+                git_text(oracle.repo(), &index).unwrap()
+            );
+            let files = |root: &Path| {
+                snapshot(root)
+                    .into_iter()
+                    .filter(|(path, _)| !path.starts_with(".mir"))
+                    .map(|(path, bytes)| {
+                        let mode = fs::symlink_metadata(root.join(&path)).unwrap().mode();
+                        (path, bytes, mode & 0o111)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(files(root), files(&copy));
+            assert_eq!(
+                fs::read(root.join("tasks/plan.md")).unwrap(),
+                b"original plan"
+            );
+        }
+
+        #[test]
+        fn account_finalize_apply_reports_partial() {
+            use MergePhase::{AfterGit, BeforeEntry};
+            for fault in [
+                "seam",
+                "link",
+                "replacement",
+                "missing",
+                "leaf-link",
+                "leaf-hardlink",
+                "wrong-mode",
+                "wrong-oid",
+                "remove-index",
+                "remove-leaf",
+                "remove-parent",
+                "git",
+                "head",
+                "index-lock",
+                "split-index",
+                "split-link",
+                "index-link",
+                "foreign-root",
+                "common-pointer",
+            ] {
+                let seed = Seed::new();
+                let root = &seed.root;
+                // Leave the parent in place when Git removes nested/text.
+                write_new(root.join("nested/keep"), b"keep the directory");
+                let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+                let tree = &handle.path;
+                fs::write(tree.join("tracked"), b"merged").unwrap();
+                fs::remove_file(tree.join("nested/text")).unwrap();
+                write_new(tree.join("later"), b"later");
+                seed.git_text(Some(tree), &["add", "-A"]);
+                seed.git_text(Some(tree), &["commit", "-qm", "partial source"]);
+                let source = seed.git_text(Some(tree), &["rev-parse", "HEAD"]);
+                let base = &handle.base_commit;
+                let held = recheck_account_worktree(root, &handle).unwrap();
+                let _lock = lock_account_finalize(&held, Duration::ZERO)
+                    .unwrap()
+                    .unwrap();
+                let changed = ["tracked", "nested/text", "later"].map(str::to_owned);
+                let plan = prepare_account_merge(&held, root, base, &source, &changed, false)
+                    .unwrap()
+                    .unwrap();
+                let index = held.invoking.0.join("index");
+                let lock = lock_slot(&index);
+                match fault {
+                    "head" => {
+                        seed.git(&["commit", "--allow-empty", "-qm", "moved"]);
+                    }
+                    "index-lock" => write_new(&lock, b"locked"),
+                    "split-index" | "split-link" => {
+                        seed.git(&["update-index", "--split-index"]);
+                        if fault == "split-link" {
+                            fs::remove_file(seed.git(&[
+                                "rev-parse",
+                                "--path-format=absolute",
+                                "--shared-index-path",
+                            ]))
+                            .unwrap();
+                        }
+                    }
+                    "index-link" => {
+                        let saved = index.with_extension("saved");
+                        fs::rename(&index, &saved).unwrap();
+                        fs::hard_link(saved, &index).unwrap();
+                    }
+                    _ => {}
+                }
+                let before = merge_metadata(&held);
+                let staged = fs::read(&index).unwrap();
+                let target = root.join("nested/text");
+                let saved = seed.temp.path().join("saved");
+                let pointer = held.invoking.0.join("commondir");
+                let mut started = false;
+                let apply_root = if fault == "foreign-root" {
+                    seed.temp.path()
+                } else {
+                    root
+                };
+                let error = apply_account_merge_with(
+                    &held,
+                    apply_root,
+                    base,
+                    &source,
+                    &plan,
+                    Some(&mut |phase, path| {
+                        started = true;
+                        match (fault, phase, path) {
+                            ("seam", BeforeEntry, "nested/text") => {
+                                return Err(AccountWorktreeFailure::Compatibility("injected"));
+                            }
+                            ("link" | "replacement", BeforeEntry, "nested/text") => {
+                                fs::rename(&target, &saved).unwrap();
+                                if fault == "link" {
+                                    symlink(&saved, &target).unwrap();
+                                } else {
+                                    write_new(&target, b"replacement");
+                                }
+                            }
+                            ("missing" | "leaf-link" | "leaf-hardlink", AfterGit, "tracked") => {
+                                let leaf = root.join(path);
+                                fs::rename(&leaf, &saved).unwrap();
+                                if fault == "leaf-link" {
+                                    symlink(&saved, &leaf).unwrap();
+                                }
+                                if fault == "leaf-hardlink" {
+                                    fs::hard_link(&saved, leaf).unwrap();
+                                }
+                            }
+                            ("wrong-oid" | "wrong-mode" | "remove-index", AfterGit, path) => {
+                                let (revision, mode) = match (fault, path) {
+                                    ("wrong-oid", "tracked") => (base.as_str(), "100644"),
+                                    ("wrong-mode", "tracked") => (source.as_str(), "100755"),
+                                    ("remove-index", "nested/text") => (base.as_str(), "100644"),
+                                    _ => return Ok(()),
+                                };
+                                let oid = seed.git(&["rev-parse", &format!("{revision}:{path}")]);
+                                seed.git(&[
+                                    "update-index",
+                                    "--add",
+                                    "--cacheinfo",
+                                    &format!("{mode},{oid},{path}"),
+                                ]);
+                            }
+                            ("remove-leaf", AfterGit, "nested/text") => {
+                                fs::create_dir_all(target.parent().unwrap()).unwrap();
+                                write_new(&target, b"restored leaf");
+                            }
+                            ("remove-parent", AfterGit, "nested/text") => {
+                                let parent = target.parent().unwrap();
+                                fs::rename(parent, &saved).unwrap();
+                                fs::create_dir(parent).unwrap();
+                                fs::copy(saved.join("keep"), parent.join("keep")).unwrap();
+                            }
+                            ("git", BeforeEntry, "nested/text") => write_new(&lock, b"locked"),
+                            ("common-pointer", BeforeEntry, "nested/text") => {
+                                write_new(&pointer, b".\n")
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    }),
+                )
+                .unwrap_err();
+                assert_eq!(merge_metadata(&held), before, "{fault}");
+                assert!(!root.join("later").exists(), "{fault}");
+                match fault {
+                    "head" | "index-lock" | "split-index" | "split-link" | "index-link"
+                    | "foreign-root" => {
+                        assert!(error.applied.is_empty(), "{fault}: {error:?}");
+                        assert!(!started, "{fault}");
+                        assert_eq!(fs::read(&index).unwrap(), staged);
+                        assert_eq!(
+                            fs::read(root.join("tracked")).unwrap(),
+                            b"original\0bytes\n"
+                        );
+                    }
+                    "git" | "remove-index" | "remove-leaf" | "remove-parent" => {
+                        assert_eq!(error.applied, changed[..2]);
+                        if fault != "git" {
+                            assert!(
+                                error
+                                    .cause
+                                    .to_string()
+                                    .contains("merge verification failed")
+                            );
+                        }
+                    }
+                    "common-pointer" => {
+                        assert_eq!(error.applied, ["tracked"]);
+                        unsafe_at(error.cause, &pointer);
+                        assert_eq!(fs::read(&target).unwrap(), b"tracked text\n");
+                    }
+                    _ => {
+                        assert_eq!(error.applied, ["tracked"], "{fault}: {error:?}");
+                        let staged = if fault == "wrong-oid" { "" } else { "tracked" };
+                        assert_eq!(seed.git(&["diff", "--cached", "--name-only"]), staged);
+                        if matches!(fault, "seam" | "link" | "replacement") {
+                            assert_eq!(fs::read(root.join("tracked")).unwrap(), b"merged");
+                            let prior_leaf = if fault == "seam" { &target } else { &saved };
+                            assert_eq!(fs::read(prior_leaf).unwrap(), b"tracked text\n");
+                            assert_eq!(
+                                fs::read(&target).unwrap(),
+                                if fault == "replacement" {
+                                    &b"replacement"[..]
+                                } else {
+                                    &b"tracked text\n"[..]
+                                }
+                            );
+                        } else {
+                            assert!(
+                                error
+                                    .cause
+                                    .to_string()
+                                    .contains("merge verification failed"),
+                                "{fault}: {error:?}"
+                            );
+                            assert_eq!(fs::read(&target).unwrap(), b"tracked text\n");
+                        }
+                    }
+                }
+            }
+
+            for fault in [
+                None,
+                Some("after-write"),
+                Some("before-root"),
+                Some("after-root"),
+            ] {
+                let seed = Seed::new();
+                let linked = seed.temp.path().join("linked");
+                let saved = seed.temp.path().join("saved-linked");
+                seed.git(&[
+                    "worktree",
+                    "add",
+                    "-b",
+                    "invoking",
+                    linked.to_str().unwrap(),
+                ]);
+                let handle = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap();
+                fs::write(seed.root.join("tracked"), b"merged in linked").unwrap();
+                seed.git(&["commit", "-qam", "linked source"]);
+                let source = seed.git(&["rev-parse", "HEAD"]);
+                let base = &handle.base_commit;
+                let held = recheck_account_worktree(&linked, &handle).unwrap();
+                let _lock = lock_account_finalize(&held, Duration::ZERO)
+                    .unwrap()
+                    .unwrap();
+                let admin = &held.invoking.0;
+                let reference = admin.join("refs/worktree/marker");
+                fs::create_dir_all(reference.parent().unwrap()).unwrap();
+                write_new(reference, format!("{base}\n"));
+                // The account rejects extensions.worktreeConfig. Preserve this dormant file too.
+                write_new(admin.join("config.worktree"), b"");
+                let plan = prepare_account_merge(
+                    &held,
+                    &linked,
+                    base,
+                    &source,
+                    &["tracked".into()],
+                    false,
+                )
+                .unwrap()
+                .unwrap();
+                if fault.is_none() {
+                    for dir in [&linked, admin, &held.common.path] {
+                        assert_replaced_identity(dir, || {
+                            apply_account_merge(&held, &linked, base, &source, &plan)
+                                .map(|_| None)
+                                .map_err(|error| {
+                                    assert!(error.applied.is_empty());
+                                    error.cause
+                                })
+                        });
+                    }
+                }
+                let metadata = || {
+                    let mut invoking = snapshot(admin);
+                    invoking.retain(|(path, _)| {
+                        ["HEAD", "logs/HEAD", "refs", "config.worktree"]
+                            .iter()
+                            .any(|prefix| path.starts_with(prefix))
+                    });
+                    (merge_metadata(&held), invoking)
+                };
+                let git = Git {
+                    tree: &linked,
+                    dir: admin,
+                    common: Some(&held.common.path),
+                    home: Some(&held.scratch.path.join("home")),
+                    seams: &AccountWorktreeSeams::default(),
+                };
+                let check_head = || {
+                    assert_eq!(git_oid(git.head().unwrap()), *base);
+                    assert_eq!(
+                        git.run("symbolic-ref", ["symbolic-ref", "HEAD"]).unwrap(),
+                        b"refs/heads/invoking\n"
+                    );
+                };
+                check_head();
+                for path in [
+                    "HEAD",
+                    "logs/HEAD",
+                    "refs/worktree/marker",
+                    "config.worktree",
+                ] {
+                    assert!(admin.join(path).is_file(), "{path}");
+                }
+                let before = metadata();
+                let result = apply_account_merge_with(
+                    &held,
+                    &linked,
+                    base,
+                    &source,
+                    &plan,
+                    Some(&mut |phase, _| {
+                        match (fault, phase) {
+                            (Some("after-write"), AfterGit) => {
+                                return Err(AccountWorktreeFailure::Compatibility(
+                                    "injected after write",
+                                ));
+                            }
+                            (Some("before-root"), BeforeEntry) | (Some("after-root"), AfterGit) => {
+                                fs::rename(&linked, &saved).unwrap();
+                                fs::create_dir(&linked).unwrap();
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    }),
+                );
+                match fault {
+                    None => assert_eq!(result.unwrap(), ["tracked"]),
+                    Some("before-root") => {
+                        let error = result.unwrap_err();
+                        assert!(error.applied.is_empty(), "{error:?}");
+                        unsafe_at(error.cause, &linked);
+                    }
+                    Some(_) => {
+                        let error = result.unwrap_err();
+                        assert_eq!(error.applied, ["tracked"]);
+                        assert!(
+                            matches!(error.cause, AccountWorktreeFailure::MergeVerification(..)),
+                            "{error:?}"
+                        );
+                    }
+                }
+                if saved.exists() {
+                    assert!(!linked.join("tracked").exists());
+                    fs::remove_dir(&linked).unwrap();
+                    fs::rename(&saved, &linked).unwrap();
+                }
+                assert_eq!(metadata(), before, "{fault:?}");
+                check_head();
+                if fault == Some("before-root") {
+                    assert_eq!(
+                        fs::read(linked.join("tracked")).unwrap(),
+                        b"original\0bytes\n"
+                    );
+                } else {
+                    assert_eq!(
+                        fs::read(linked.join("tracked")).unwrap(),
+                        b"merged in linked"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn account_finalize_folds_denied_merge_names() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            seed.git(&["config", "core.ignoreCase", "false"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            let blob = seed.git(&["rev-parse", "HEAD:tracked"]);
+            let git = |args: &[&str]| seed.git_text(Some(&held.tree.path), args);
+            let denied = [
+                ".Claude/settings.json",
+                ".AI-HARNESS/settings.json",
+                "TASKS/plan.md",
+                "ta\u{17f}ks/plan.md",
+                "tas\u{212a}s/plan.md",
+                "Docs/x",
+                "Tasks/tdd.json",
+                "tasks/TDD.json",
+                "한글/new.md",
+            ];
+            let ordered = ["Config/first", "Config/planted", "config/planted"];
+            let exact = "tasks/tdd.json";
+            let aliases: [&[&str]; 9] = [
+                &["tasks/plan.md", "Tasks/other.md", exact],
+                &["Shape", "shape/child"],
+                &["shape/child", "Shape"],
+                &["Foo/a", "foo/b"],
+                &["foo/b", "Foo/a"],
+                &["nested/Sub/a", "nested/sub/b"],
+                &["Bar", "bar"],
+                &[exact, "Tasks/tdd.json"],
+                &["tasks/TDD.json", "Tasks/tdd.json", exact],
+            ];
+            // Stage byte-distinct Git paths without asking the filesystem to store them together.
+            for path in denied
+                .into_iter()
+                .chain(ordered)
+                .chain([exact])
+                .chain(aliases.into_iter().flatten().copied())
+            {
+                git(&[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &format!("100644,{blob},{path}"),
+                ]);
+            }
+            git(&["commit", "-qm", "folded source"]);
+            let source = git(&["rev-parse", "HEAD"]);
+            let prepare = |paths: &[&str], allow_self_modify| {
+                let changed = paths.iter().map(|path| (*path).into()).collect::<Vec<_>>();
+                prepare_account_merge(&held, root, base, &source, &changed, allow_self_modify)
+            };
+            let names = |directory: &File| {
+                let mut names = BTreeSet::new();
+                visit_directory(directory, |name| {
+                    if !matches!(name.as_bytes(), b"." | b"..") {
+                        names.insert(name.to_owned());
+                    }
+                    Ok::<_, io::Error>(true)
+                })
+                .unwrap();
+                names
+            };
+            let index = held.invoking.0.join("index");
+            let before_index = fs::read(&index).unwrap();
+            let before_names = names(&held.root.descriptor);
+            let before_files = snapshot(root);
+            let unchanged = || {
+                assert_eq!(names(&held.root.descriptor), before_names);
+                assert_eq!(snapshot(root), before_files);
+                assert_eq!(fs::read(&index).unwrap(), before_index);
+            };
+            for paths in [
+                denied.as_slice(),
+                &ordered,
+                &["config/planted", "Config/first", "Config/planted"],
+            ] {
+                let plan = prepare(paths, false).unwrap().unwrap();
+                assert_eq!(plan.skipped, paths);
+                assert!(plan.paths.is_empty());
+                assert!(
+                    apply_account_merge(&held, root, base, &source, &plan)
+                        .unwrap()
+                        .is_empty()
+                );
+                unchanged();
+            }
+            for path in [denied[0], denied[1], "Docs/x", "Config/first"] {
+                let plan = prepare(&[path], true).unwrap().unwrap();
+                assert_eq!(plan.paths[0].path, path);
+            }
+            for path in ["tasks/TDD.json", "Tasks/tdd.json", "TASKS/plan.md"] {
+                assert_eq!(prepare(&[path], true).unwrap().unwrap().skipped, [path]);
+            }
+            unchanged();
+            // A protected root stored under a Unicode alias spelling is still that root.
+            let stored_alias = root.join("ta\u{17f}ks");
+            fs::create_dir(&stored_alias).unwrap();
+            let alias_names = names(&held.root.descriptor);
+            assert!(alias_names.contains(OsStr::new("ta\u{17f}ks")));
+            if root.join("tasks").is_dir() {
+                for allow_self_modify in [false, true] {
+                    let paths = [denied[3]];
+                    let plan = prepare(&paths, allow_self_modify).unwrap().unwrap();
+                    assert_eq!(plan.skipped, paths);
+                    assert!(
+                        apply_account_merge(&held, root, base, &source, &plan)
+                            .unwrap()
+                            .is_empty()
+                    );
+                    assert_eq!(names(&held.root.descriptor), alias_names);
+                }
+                assert_eq!(fs::read_dir(&stored_alias).unwrap().count(), 0);
+            } else {
+                eprintln!(
+                    "skipping the stored Unicode alias case: the fixture volume does not fold U+017F"
+                );
+            }
+            fs::remove_dir(&stored_alias).unwrap();
+            unchanged();
+            for paths in aliases {
+                unsafe_at(
+                    prepare(paths, false).unwrap_err(),
+                    &root.join(paths.last().unwrap()),
+                );
+                unchanged();
+            }
+
+            fs::create_dir(root.join("한글")).unwrap();
+            let changed = [exact, "한글/new.md"];
+            let plan = prepare(&changed, false).unwrap().unwrap();
+            assert!(plan.skipped.is_empty());
+            assert_eq!(
+                apply_account_merge(&held, root, base, &source, &plan).unwrap(),
+                changed
+            );
+            let mut expected = before_names;
+            expected.extend(["tasks".into(), "한글".into()]);
+            assert_eq!(names(&held.root.descriptor), expected);
+            for (dir, leaf) in [("tasks", "tdd.json"), ("한글", "new.md")] {
+                let entry = held.root.child(dir).unwrap();
+                assert_eq!(names(&entry.open_file().unwrap()), [leaf.into()].into());
+                assert_eq!(
+                    fs::read(root.join(dir).join(leaf)).unwrap(),
+                    b"original\0bytes\n"
+                );
+            }
+        }
+
+        #[test]
+        fn account_finalize_refuses_linked_protected_name() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            write_new(root.join("tasks"), b"linked");
+            fs::hard_link(root.join("tasks"), root.join("note")).unwrap();
+            seed.git(&["add", "tasks", "note"]);
+            seed.git(&["commit", "-qm", "linked base"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let tree = &handle.path;
+            let git = |args: &[&str]| seed.git_text(Some(tree), args);
+            fs::write(tree.join("note"), b"changed").unwrap();
+            write_new(tree.join("ordinary"), b"new");
+            git(&["add", "note", "ordinary"]);
+            git(&["commit", "-qm", "linked source"]);
+            let source = git(&["rev-parse", "HEAD"]);
+            let index = held.invoking.0.join("index");
+            let before_index = fs::read(&index).unwrap();
+            let before_files = snapshot(root);
+            for allow_self_modify in [false, true] {
+                let changed = ["note".to_owned(), "ordinary".to_owned()];
+                let result = prepare_account_merge(
+                    &held,
+                    root,
+                    &handle.base_commit,
+                    &source,
+                    &changed,
+                    allow_self_modify,
+                );
+                unsafe_at(result.unwrap_err(), &root.join("note"));
+                assert_eq!(fs::read(&index).unwrap(), before_index);
+                assert_eq!(snapshot(root), before_files);
+                assert!(!root.join("ordinary").exists());
+            }
+        }
+
+        #[test]
+        fn account_finalize_refuses_case_alias_paths() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            for dir in ["config", "tasks", "caf\u{e9}"] {
+                fs::create_dir(root.join(dir)).unwrap();
+            }
+            let folds_case = root.join("Config").is_dir();
+            let nfc = "caf\u{e9}";
+            let nfd = "cafe\u{301}";
+            let stored_unicode = fs::read_dir(root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .find(|name| name == nfc || name == nfd)
+                .unwrap();
+            let alternate_unicode = if stored_unicode == nfc { nfd } else { nfc };
+            let folds_unicode = root.join(alternate_unicode).is_dir();
+            write_new(root.join("config/keep"), b"protected");
+            write_new(root.join("tasks/tdd.json"), b"base");
+            if !folds_case {
+                write_new(root.join("tasks/TDD.json"), b"base");
+            }
+            write_new(root.join(&stored_unicode).join("keep"), b"base");
+            seed.git(&["config", "core.ignoreCase", "false"]);
+            seed.git(&["add", "-A"]);
+            let base_blob = seed.git(&["hash-object", "tasks/tdd.json"]);
+            seed.git(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("100644,{base_blob},tasks/TDD.json"),
+            ]);
+            seed.git(&["commit", "-qm", "alias base"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let tree = &handle.path;
+            let git = |args: &[&str]| seed.git_text(Some(tree), args);
+            let blob = seed.git(&["rev-parse", "HEAD:tracked"]);
+            let alternate_leaf = format!("{alternate_unicode}/planted");
+            for path in [
+                "Config/planted",
+                "tasks/tdd.json",
+                "tasks/TDD.json",
+                &alternate_leaf,
+            ] {
+                git(&[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &format!("100644,{blob},{path}"),
+                ]);
+            }
+            git(&["commit", "-qm", "alias source"]);
+            let source = git(&["rev-parse", "HEAD"]);
+            let base = &handle.base_commit;
+            let index = held.invoking.0.join("index");
+            let before_index = fs::read(&index).unwrap();
+            let before_files = snapshot(root);
+            for (paths, alias, folded) in [
+                (vec!["Config/planted"], "Config", folds_case),
+                (
+                    vec!["tasks/tdd.json", "tasks/TDD.json"],
+                    "tasks/TDD.json",
+                    folds_case,
+                ),
+                (
+                    vec![alternate_leaf.as_str()],
+                    alternate_unicode,
+                    folds_unicode,
+                ),
+            ] {
+                let changed = paths.into_iter().map(str::to_owned).collect::<Vec<_>>();
+                let result = prepare_account_merge(&held, root, base, &source, &changed, false);
+                if folded || alias == "tasks/TDD.json" {
+                    unsafe_at(result.unwrap_err(), &root.join(alias));
+                } else {
+                    // Without folding the alias is its own name: a protected or new non-ASCII root.
+                    let plan = result.unwrap().unwrap();
+                    assert!(plan.paths.is_empty());
+                    assert_eq!(plan.skipped, changed);
+                    assert!(!root.join(alias).exists(), "{alias}");
+                }
+                assert_eq!(fs::read(&index).unwrap(), before_index);
+                assert_eq!(snapshot(root), before_files);
+            }
+
+            if folds_case {
+                // Change only a spelling after planning, keeping inode identities intact.
+                for (name, alias, path) in [
+                    ("config", "Config", "config/keep"),
+                    ("nested", "Nested", "nested/text"),
+                ] {
+                    let changed = ["tracked".to_owned(), path.to_owned()];
+                    let plan = prepare_account_merge(&held, root, base, &source, &changed, false)
+                        .unwrap()
+                        .unwrap();
+                    let saved = seed.temp.path().join("rename");
+                    fs::rename(root.join(name), &saved).unwrap();
+                    fs::rename(&saved, root.join(alias)).unwrap();
+                    let error = apply_account_merge(&held, root, base, &source, &plan).unwrap_err();
+                    assert!(error.applied.is_empty(), "{error:?}");
+                    unsafe_at(error.cause, &root.join(name));
+                    assert_eq!(fs::read(&index).unwrap(), before_index);
+                    fs::rename(root.join(alias), &saved).unwrap();
+                    fs::rename(&saved, root.join(name)).unwrap();
+                    assert_eq!(snapshot(root), before_files);
+                }
+
+                let plan = prepare_account_merge(
+                    &held,
+                    root,
+                    base,
+                    &source,
+                    &["nested/text".into()],
+                    false,
+                )
+                .unwrap()
+                .unwrap();
+                let saved = seed.temp.path().join("rename");
+                let rename = |from: &str, to: &str| {
+                    fs::rename(root.join(from), &saved).unwrap();
+                    fs::rename(&saved, root.join(to)).unwrap();
+                };
+                let error = apply_account_merge_with(
+                    &held,
+                    root,
+                    base,
+                    &source,
+                    &plan,
+                    Some(&mut |phase, _| {
+                        if phase == MergePhase::BeforeEntry {
+                            rename("nested", "Nested");
+                        }
+                        Ok(())
+                    }),
+                )
+                .unwrap_err();
+                assert!(error.applied.is_empty(), "{error:?}");
+                unsafe_at(error.cause, &root.join("nested"));
+                rename("Nested", "nested");
+                assert_eq!(fs::read(&index).unwrap(), before_index);
+                assert_eq!(snapshot(root), before_files);
+            }
+        }
+
+        fn unsafe_at(error: AccountWorktreeFailure, expected: &Path) {
+            assert!(
+                matches!(&error, AccountWorktreeFailure::Unsafe(path) if path == expected),
+                "expected Unsafe({}), got {error:?}",
+                expected.display()
+            );
+        }
+
+        fn fifo(path: &Path) {
+            assert!(
+                Command::new("/usr/bin/mkfifo")
+                    .arg(path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+
+        #[test]
+        fn account_finalize_lock_excludes_legacy() {
+            const CHILD: &str = "FIXTURE_FINALIZE_LOCK";
+            if std::env::var_os(CHILD).is_none() {
+                // Keep unrelated test subprocesses from inheriting these descriptors before exec.
+                let output = child_command(
+                    module_path!(),
+                    "account_finalize_lock_excludes_legacy",
+                    false,
+                )
+                .env(CHILD, "1")
+                .env("TMPDIR", std::env::temp_dir())
+                .output()
+                .unwrap();
+                passed_once(&output);
+                return;
+            }
+            use crate::executor_finalize::FinalizeLock;
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let account = |timeout| lock_account_finalize(&held, timeout);
+            let legacy = || FinalizeLock::acquire(root, Duration::ZERO).unwrap();
+            let zero = Duration::ZERO;
+            let mir = root.join(".mir");
+            let name = "dispatch-finalize.lock";
+            let lock = mir.join(name);
+            let first = account(zero).unwrap().unwrap();
+            assert_eq!(fs::metadata(&lock).unwrap().mode() & 0o7777, 0o600);
+            assert!(legacy().is_none());
+            drop(first);
+            drop(legacy().unwrap());
+            fs::remove_file(&lock).unwrap();
+
+            let old = legacy().unwrap();
+            fs::write(&lock, b"existing bytes").unwrap();
+            assert!(account(zero).unwrap().is_none());
+            for (budget, expected) in [(75, &[50, 25][..]), (8, &[8][..])] {
+                use std::cell::Cell;
+                let timeout = Duration::from_millis(budget);
+                let elapsed = Cell::new(zero);
+                let calls = Cell::new(0);
+                let mut pauses = Vec::new();
+                let file = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&lock)
+                    .unwrap();
+                let result = poll_finalize_lock(
+                    file,
+                    timeout,
+                    || {
+                        calls.set(calls.get() + 1);
+                        assert!(calls.get() <= 4, "clock calls exceeded fixture budget");
+                        elapsed.get()
+                    },
+                    |pause| {
+                        assert!(pause > zero, "pause must be positive");
+                        assert!(
+                            pause <= timeout - elapsed.get(),
+                            "pause exceeds remaining time"
+                        );
+                        assert!(
+                            pause <= Duration::from_millis(50),
+                            "pause exceeds poll interval"
+                        );
+                        pauses.push(pause);
+                        elapsed.set(elapsed.get() + pause);
+                    },
+                );
+                assert!(result.unwrap().is_none());
+                assert_eq!(
+                    pauses,
+                    expected
+                        .iter()
+                        .copied()
+                        .map(Duration::from_millis)
+                        .collect::<Vec<_>>()
+                );
+            }
+            drop(old);
+            drop(account(zero).unwrap().unwrap());
+            assert!(legacy().is_some());
+            assert_eq!(fs::read(&lock).unwrap(), b"existing bytes");
+
+            let fence = held.fence;
+            let dir = fence
+                .admit_child(Some(&held.root), ".mir")
+                .unwrap()
+                .unwrap();
+            let entry = dir.child(name).unwrap();
+            let mut existing = open_finalize_lock(&entry, &lock, &fence, |_| {}).unwrap();
+            let mut bytes = Vec::new();
+            existing.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, b"existing bytes");
+            existing.set_len(bytes.len() as u64).unwrap();
+            let wrong_owner = Fences {
+                owner: fence.owner.wrapping_add(1),
+                ..fence
+            };
+            let wrong_device = Fences {
+                device: fence.device ^ 1,
+                ..fence
+            };
+            for foreign in [wrong_owner, wrong_device] {
+                unsafe_at(
+                    open_finalize_lock(&entry, &lock, &foreign, |_| {}).unwrap_err(),
+                    &lock,
+                );
+            }
+            let outside = seed.temp.path().join(name);
+            let saved = root.join("saved-mir");
+            for replace in [false, true] {
+                let error = open_finalize_lock(&entry, &lock, &fence, |phase| {
+                    if phase == SlotPhase::BeforeOpen {
+                        fs::rename(&lock, &outside).unwrap();
+                        if replace {
+                            write_new(&lock, b"replacement");
+                        }
+                    }
+                })
+                .unwrap_err();
+                unsafe_at(error, &lock);
+                assert_eq!(
+                    fs::read(&lock).ok().as_deref(),
+                    replace.then_some(b"replacement".as_slice())
+                );
+                assert_eq!(fs::read(&outside).unwrap(), b"existing bytes");
+                fs::rename(&outside, &lock).unwrap();
+            }
+            fs::rename(&lock, &outside).unwrap();
+            let checked_late_slot = std::cell::Cell::new(false);
+            let late = open_finalize_lock(&entry, &lock, &fence, |phase| match phase {
+                SlotPhase::Observed => write_new(&lock, b"late contender"),
+                SlotPhase::BeforeOpen => checked_late_slot.set(true),
+                SlotPhase::AfterOpen => {}
+            })
+            .unwrap();
+            assert!(checked_late_slot.get());
+            assert_eq!(fs::read(&lock).unwrap(), b"late contender");
+            drop(late);
+            fs::remove_file(&lock).unwrap();
+            for kind in ["symlink", "hard link", "FIFO", "directory"] {
+                match kind {
+                    "symlink" => symlink(&outside, &lock).unwrap(),
+                    "hard link" => fs::hard_link(&outside, &lock).unwrap(),
+                    "FIFO" => fifo(&lock),
+                    _ => fs::create_dir(&lock).unwrap(),
+                }
+                unsafe_at(account(zero).unwrap_err(), &lock);
+                if kind == "directory" {
+                    fs::remove_dir(&lock).unwrap();
+                } else {
+                    fs::remove_file(&lock).unwrap();
+                }
+                assert_eq!(fs::read(&outside).unwrap(), b"existing bytes", "{kind}");
+            }
+            fs::rename(&mir, &saved).unwrap();
+            symlink(seed.temp.path(), &mir).unwrap();
+            unsafe_at(account(zero).unwrap_err(), &mir);
+            fs::remove_file(&mir).unwrap();
+            write_new(&mir, b"file");
+            unsafe_at(account(zero).unwrap_err(), &mir);
+            fs::remove_file(&mir).unwrap();
+            fs::create_dir(&mir).unwrap();
+            fs::set_permissions(&mir, fs::Permissions::from_mode(0o777)).unwrap();
+            unsafe_at(account(zero).unwrap_err(), &mir);
+            assert!(!lock.exists());
+            assert_eq!(fs::read(&outside).unwrap(), b"existing bytes");
+            child_completed();
+        }
+
+        #[test]
+        fn account_finalize_refuses_dirty_or_moved_targets() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            fs::create_dir_all(root.join("docs/retained")).unwrap();
+            write_new(root.join("docs/retained/base"), b"base");
+            seed.git(&["add", "docs"]);
+            seed.git(&["commit", "-qm", "status pathspec seed"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            let tree = &held.tree.path;
+            let check = || recheck_account_merge_state(&held, root, base, base).unwrap();
+            assert_eq!(check(), None);
+            let direct_pointer = held.common.path.join("commondir");
+            write_new(&direct_pointer, b".\n");
+            let result = recheck_account_merge_state(&held, root, base, base);
+            assert!(
+                matches!(result, Err(AccountWorktreeFailure::Unsafe(path)) if path == direct_pointer)
+            );
+            fs::remove_file(direct_pointer).unwrap();
+            seed.git(&["switch", "-qc", "same-base"]);
+            assert_eq!(check(), None);
+            write_new(tree.join(".mir-dispatch/extra"), b"ignored");
+            assert_eq!(check(), None);
+
+            // Unchanged content with a new stat makes status try to refresh the index.
+            let tracked = tree.join("tracked");
+            File::open(&tracked)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+            let index = held.admin.path.join("index");
+            let before = fs::read(&index).unwrap();
+            assert_eq!(check(), None);
+            assert_eq!(fs::read(&index).unwrap(), before);
+            for path in ["tracked", "untracked", "new-directory/file"] {
+                let path = tree.join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, b"dirty").unwrap();
+                assert_eq!(check(), Some("dispatch-dirty"), "{path:?}");
+                fs::remove_file(path).unwrap();
+                seed.git_text(Some(tree), &["restore", "--", "tracked"]);
+            }
+
+            write_new(tree.join("untracked"), b"dirty");
+            seed.git_text(
+                Some(tree),
+                &["commit", "--allow-empty", "-qm", "dispatch moved"],
+            );
+            let source = seed.git_text(Some(tree), &["rev-parse", "HEAD"]);
+            seed.git(&["commit", "--allow-empty", "-qm", "main moved"]);
+            assert_eq!(check(), Some("main-moved"));
+            seed.git(&["reset", "--hard", base]);
+            assert_eq!(check(), Some("dispatch-moved"));
+            assert_eq!(
+                recheck_account_merge_state(&held, root, base, &source).unwrap(),
+                Some("dispatch-dirty")
+            );
+            fs::remove_file(tree.join("untracked")).unwrap();
+            assert_eq!(
+                recheck_account_merge_state(&held, root, base, &source).unwrap(),
+                None
+            );
+            let plan = |paths: &[&str]| {
+                prepare_account_merge(
+                    &held,
+                    root,
+                    base,
+                    &source,
+                    &paths.iter().map(|p| (*p).into()).collect::<Vec<_>>(),
+                    false,
+                )
+            };
+            let invoking_index = held.invoking.0.join("index");
+            let saved = invoking_index.with_extension("saved");
+            let changed = ["tracked".to_owned()];
+            let merge_index = |dispatch| {
+                if dispatch {
+                    recheck_account_merge_state(&held, root, base, &source)
+                } else {
+                    prepare_account_merge(&held, root, base, &source, &changed, false)
+                        .map(|plan| plan.err())
+                }
+            };
+            for (dispatch, git_dir, worktree, version) in [
+                (false, &held.invoking.0, None, "2"),
+                (true, &held.admin.path, Some(tree.as_path()), "4"),
+            ] {
+                let index = git_dir.join("index");
+                let git = |args: &[&str]| seed.git_text(worktree, args);
+                git(&["update-index", "--index-version", version]);
+                assert_eq!(merge_index(dispatch).unwrap(), None);
+                let shared = git_dir.join("sharedindex.unreferenced");
+                fs::create_dir(&shared).unwrap();
+                unsafe_at(merge_index(dispatch).unwrap_err(), &shared);
+                fs::remove_dir(shared).unwrap();
+                git(&["update-index", "--split-index"]);
+                let shared = PathBuf::from(git(&[
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--shared-index-path",
+                ]));
+                assert_eq!(shared.parent(), Some(git_dir.as_path()));
+                let shared_bytes = fs::read(&shared).unwrap();
+                let index_bytes = fs::read(&index).unwrap();
+                File::open(&shared)
+                    .unwrap()
+                    .set_modified(std::time::UNIX_EPOCH)
+                    .unwrap();
+                assert_eq!(
+                    fs::metadata(&shared).unwrap().modified().unwrap(),
+                    std::time::UNIX_EPOCH
+                );
+                let refusal = merge_index(dispatch);
+                assert_eq!(
+                    fs::metadata(&shared).unwrap().modified().unwrap(),
+                    std::time::UNIX_EPOCH
+                );
+                assert_eq!(fs::read(&shared).unwrap(), shared_bytes);
+                assert_eq!(fs::read(&index).unwrap(), index_bytes);
+                unsafe_at(refusal.unwrap_err(), &shared);
+                let outside = seed.temp.path().join("shared-index");
+                fs::rename(&shared, &outside).unwrap();
+                unsafe_at(merge_index(dispatch).unwrap_err(), &index);
+                assert_eq!(fs::read(&outside).unwrap(), shared_bytes);
+                assert_eq!(
+                    fs::metadata(&outside).unwrap().modified().unwrap(),
+                    std::time::UNIX_EPOCH
+                );
+                assert_eq!(fs::read(&index).unwrap(), index_bytes);
+                fs::rename(outside, &shared).unwrap();
+                git(&["update-index", "--no-split-index"]);
+                fs::remove_file(shared).unwrap();
+            }
+            fs::write(root.join("tracked"), b"dirty").unwrap();
+            assert_eq!(plan(&["tracked"]).unwrap().unwrap_err(), "main-dirty");
+            assert!(plan(&["missing"]).unwrap().is_ok());
+            seed.git(&["restore", "--", "tracked"]);
+            fs::create_dir_all(held.common.path.join("info")).unwrap();
+            fs::write(
+                held.common.path.join("info/exclude"),
+                b"ignored\n*.ignored\n",
+            )
+            .unwrap();
+            for path in ["untracked", "ignored", "parent"] {
+                write_new(root.join(path), b"dirty");
+            }
+            symlink("absent", root.join("linked")).unwrap();
+            fs::create_dir(root.join("empty-directory")).unwrap();
+            for path in [
+                "untracked",
+                "ignored",
+                "parent/child",
+                "linked/child",
+                "empty-directory",
+            ] {
+                assert_eq!(plan(&[path]).unwrap().unwrap_err(), "main-dirty", "{path}");
+            }
+            write_new(root.join("docs/retained/local"), b"skipped but dirty");
+            assert_eq!(
+                plan(&["docs/retained/local"]).unwrap().unwrap_err(),
+                "main-dirty"
+            );
+            assert_eq!(
+                plan(&["tracked", "docs/retained"]).unwrap().unwrap_err(),
+                "main-dirty"
+            );
+            fs::create_dir(root.join("docs/retained/untracked")).unwrap();
+            write_new(
+                root.join("docs/retained/untracked/leaf"),
+                b"status enumerates this file",
+            );
+            let targets = ["docs/retained".to_owned()];
+            let args = merge_status_args(&targets).collect::<Vec<_>>();
+            let status = Git {
+                tree: root,
+                dir: &held.invoking.0,
+                common: Some(&held.common.path),
+                home: Some(&held.scratch.path.join("home")),
+                seams: &AccountWorktreeSeams::default(),
+            };
+            let has_leaf = |args: Vec<&str>| {
+                status
+                    .run("status", args)
+                    .unwrap()
+                    .split(|byte| *byte == 0)
+                    .any(|line| line == b"? docs/retained/untracked/leaf")
+            };
+            assert_eq!(
+                args,
+                [
+                    "--literal-pathspecs",
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--untracked-files=all",
+                    "--ignored=matching",
+                    "--",
+                    "docs/retained",
+                ]
+            );
+            assert!(has_leaf(args.clone()));
+            let mut normal = args;
+            normal[4] = "--untracked-files=normal";
+            assert!(!has_leaf(normal));
+            fs::remove_file(root.join("docs/retained/untracked/leaf")).unwrap();
+            for number in 0..4300 {
+                write_new(
+                    root.join(format!(
+                        "docs/retained/{number}-{}.ignored",
+                        "x".repeat(240)
+                    )),
+                    b"",
+                );
+            }
+            fs::remove_file(root.join("docs/retained/local")).unwrap();
+            assert_eq!(
+                plan(&["tracked", "docs/retained"]).unwrap().unwrap_err(),
+                "main-dirty"
+            );
+            write_new(root.join("file"), b"outside literal pathspec");
+            assert!(plan(&[":(literal)file"]).unwrap().is_ok());
+            fs::rename(&invoking_index, &saved).unwrap();
+            symlink(&saved, &invoking_index).unwrap();
+            assert!(plan(&[]).unwrap().unwrap().paths.is_empty());
+            fs::remove_file(&invoking_index).unwrap();
+            fs::rename(&saved, &invoking_index).unwrap();
+            let other = seed.temp.path();
+            let result = recheck_account_merge_state(&held, other, base, base);
+            assert!(matches!(result, Err(AccountWorktreeFailure::Unsafe(path)) if path == other));
+            for dir in [root, tree, &held.admin.path] {
+                assert_replaced_identity(dir, || {
+                    recheck_account_merge_state(&held, root, base, &source)
+                });
+            }
+
+            let linked = seed.temp.path().join("invoking-linked");
+            seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+            let linked_handle = create_account_dispatch_worktree(
+                &linked,
+                "11111111111111111111111111111111",
+                BRIEF,
+            )
+            .unwrap();
+            let linked_held = recheck_account_worktree(&linked, &linked_handle).unwrap();
+            let _lock = lock_account_finalize(&linked_held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                recheck_account_merge_state(&linked_held, &linked, base, base).unwrap(),
+                None
+            );
+            let linked_plan = |path, changed: &[String]| {
+                prepare_account_merge(&linked_held, path, base, base, changed, false)
+            };
+            let changed = ["tracked".into()];
+            assert!(linked_plan(&linked, &changed).unwrap().is_ok());
+            assert!(
+                matches!(linked_plan(root, &changed), Err(AccountWorktreeFailure::Unsafe(path)) if path == *root)
+            );
+            let pointer = linked_handle.invoking.0.join("commondir");
+            let original = fs::read(&pointer).unwrap();
+            fs::write(&pointer, b"/invalid\n").unwrap();
+            assert!(
+                matches!(linked_plan(&linked, &changed), Err(AccountWorktreeFailure::Unsafe(path)) if path == pointer)
+            );
+            fs::write(&pointer, original).unwrap();
+            for dir in [&linked_handle.invoking.0, &linked_held.common.path] {
+                assert_replaced_identity(dir, || {
+                    recheck_account_merge_state(&linked_held, &linked, base, base)
+                });
+                assert_replaced_identity(dir, || linked_plan(&linked, &changed).map(|_| None));
+            }
+        }
+
+        #[test]
+        fn account_merge_index_ignores_eoie_lookalike_in_tree() {
+            for hash_len in [20usize, 32] {
+                // A v2 index with no entries and one TREE extension whose last child record starts with "EOIE".
+                let mut payload = vec![b'x'; 25];
+                payload.extend_from_slice(b"EOIEabc\0");
+                payload.extend_from_slice(b"1 0\n");
+                payload.extend(std::iter::repeat_n(7u8, hash_len));
+                let mut index = b"DIRC".to_vec();
+                index.extend_from_slice(&2u32.to_be_bytes());
+                index.extend_from_slice(&0u32.to_be_bytes());
+                index.extend_from_slice(b"TREE");
+                index.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+                index.extend_from_slice(&payload);
+                let footer = index.len() + hash_len - (12 + hash_len);
+                assert_eq!(
+                    &index[footer - hash_len..][..4],
+                    b"EOIE",
+                    "fixture places the look-alike"
+                );
+                index.extend(std::iter::repeat_n(0u8, hash_len));
+                assert_eq!(
+                    merge_index_without_link(&index, hash_len),
+                    Some(()),
+                    "{hash_len}"
+                );
+            }
+        }
+
+        #[test]
+        fn account_finalize_rejects_nonregular_merge_paths() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            write_new(root.join("mode"), b"executable");
+            let gitlink = seed.git(&["rev-parse", "HEAD"]);
+            seed.git(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{gitlink},head-module"),
+            ]);
+            seed.git(&["add", "mode"]);
+            seed.git(&["commit", "-qm", "mode seed"]);
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            let tree = &held.tree.path;
+            let git = |args: &[&str]| seed.git_text(Some(tree), args);
+            fs::write(tree.join("tracked"), b"changed").unwrap();
+            fs::remove_file(tree.join("nested/text")).unwrap();
+            fs::remove_file(tree.join("tracked-link")).unwrap();
+            fs::set_permissions(tree.join("mode"), fs::Permissions::from_mode(0o755)).unwrap();
+            symlink("tracked", tree.join("source-link")).unwrap();
+            for path in [
+                ":(literal)added",
+                ".claude/skipped",
+                ".ai-harness/skipped",
+                "added",
+                "config/skipped",
+                "docs/skipped",
+                "source-directory/file",
+                "tasks/plan.md",
+                "tasks/tdd.json",
+                "tasks/other",
+            ] {
+                let path = tree.join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                write_new(path, b"new");
+            }
+            git(&["add", "-A", "--", ":!.mir-dispatch"]);
+            git(&["update-index", "--force-remove", "head-module"]);
+            git(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{base},module"),
+            ]);
+            fs::create_dir(tree.join("module")).unwrap();
+            git(&["commit", "-qm", "source"]);
+            let source = git(&["rev-parse", "HEAD"]);
+            assert_eq!(
+                recheck_account_merge_state(&held, root, base, &source).unwrap(),
+                None
+            );
+            let plan = |paths: &[&str], lift| {
+                prepare_account_merge(
+                    &held,
+                    root,
+                    base,
+                    &source,
+                    &paths.iter().map(|p| (*p).into()).collect::<Vec<_>>(),
+                    lift,
+                )
+            };
+            let tracked = root.join("tracked");
+            fs::write(&tracked, b"dirty").unwrap();
+            for paths in [["tracked", "source-link"], ["source-link", "tracked"]] {
+                unsafe_at(plan(&paths, false).unwrap_err(), &root.join("source-link"));
+            }
+            fs::write(&tracked, b"original\0bytes\n").unwrap();
+
+            let index = held.invoking.0.join("index");
+            let before_index = fs::read(&index).unwrap();
+            let head_module = root.join("head-module");
+            fs::create_dir_all(&head_module).unwrap();
+            let before_files = snapshot(root);
+            let paths = [
+                ":(literal)added",
+                ".claude/skipped",
+                ".ai-harness/skipped",
+                "config/skipped",
+                "docs/skipped",
+                "nested/text",
+                "tasks/plan.md",
+                "tracked",
+                "mode",
+                "tasks/tdd.json",
+                "tasks/other",
+            ];
+            File::open(root.join("tracked"))
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+            let accepted = plan(&paths, false).unwrap().unwrap();
+            assert_eq!(
+                accepted.skipped,
+                [
+                    ".claude/skipped",
+                    ".ai-harness/skipped",
+                    "config/skipped",
+                    "docs/skipped",
+                    "tasks/plan.md",
+                    "tasks/other"
+                ]
+            );
+            assert_eq!(
+                accepted
+                    .paths
+                    .iter()
+                    .map(|entry| entry.path.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    ":(literal)added",
+                    "nested/text",
+                    "tracked",
+                    "mode",
+                    "tasks/tdd.json"
+                ]
+            );
+            for (entry, (head, mode)) in accepted.paths.iter().zip([
+                (None, Some("100644")),
+                (Some("100644"), None),
+                (Some("100644"), Some("100644")),
+                (Some("100644"), Some("100755")),
+                (None, Some("100644")),
+            ]) {
+                assert_eq!(entry.head_mode.as_deref(), head);
+                let expected = mode.map_or(AccountMergeAction::Remove, |mode| {
+                    AccountMergeAction::Checkout {
+                        mode: mode.into(),
+                        oid: git(&["rev-parse", &format!("HEAD:{}", entry.path)]),
+                    }
+                });
+                assert_eq!(entry.action, expected);
+            }
+            let lifted = plan(&paths, true).unwrap().unwrap();
+            assert_eq!(lifted.skipped, ["tasks/plan.md", "tasks/other"]);
+            assert_eq!(
+                lifted.paths[1..5]
+                    .iter()
+                    .map(|entry| entry.path.as_str())
+                    .collect::<Vec<_>>(),
+                paths[1..5]
+            );
+
+            let refuse = |path| {
+                assert!(
+                    matches!(
+                        plan(&[":(literal)added", path], false),
+                        Err(AccountWorktreeFailure::Unsafe(_))
+                    ),
+                    "{path}"
+                )
+            };
+            let head_link = root.join("tracked-link");
+            fs::remove_file(&head_link).unwrap();
+            refuse("tracked-link");
+            symlink("tracked", &head_link).unwrap();
+            fs::remove_dir(&head_module).unwrap();
+            refuse("head-module");
+            fs::create_dir(&head_module).unwrap();
+            for path in [
+                "source-link",
+                "module",
+                "source-directory",
+                ".mir-dispatch/foreign",
+                ".MIR-DISPATCH/foreign",
+                "nested/.git/foreign",
+                "nested/.GiT/foreign",
+                "/absolute",
+                "nested/missing/../foreign",
+                "nul\0path",
+                "nested/./text",
+                "./tracked",
+                "nested//text",
+                "tracked/",
+            ] {
+                refuse(path);
+            }
+            let mir = root.join(".mir");
+            let saved_mir = seed.temp.path().join("saved-mir");
+            fs::rename(&mir, &saved_mir).unwrap();
+            refuse(".mir/foreign");
+            refuse(".MIR/foreign");
+            fs::rename(&saved_mir, &mir).unwrap();
+            let reserved = root.join(".mir-dispatch");
+            fs::create_dir(&reserved).unwrap();
+            let alias = ".mir-di\u{17f}patch";
+            let spelling = root.join(alias);
+            match fs::symlink_metadata(&spelling) {
+                Ok(info) => {
+                    let original = fs::symlink_metadata(&reserved).unwrap();
+                    assert_eq!((info.dev(), info.ino()), (original.dev(), original.ino()));
+                    let input = seed.temp.path().join("alias-tree");
+                    let directory = git(&["rev-parse", "HEAD:source-directory"]);
+                    write_new(&input, format!("040000 tree {directory}\t{alias}\n"));
+                    let tree =
+                        seed.git_with_stdin(None, &["mktree"], File::open(input).unwrap().into());
+                    let commit = git(&["commit-tree", &tree, "-p", &source, "-m", "alias seed"]);
+                    let approved = format!("{alias}/file");
+                    let outcome = prepare_account_merge(
+                        &held,
+                        root,
+                        base,
+                        &commit,
+                        std::slice::from_ref(&approved),
+                        false,
+                    );
+                    unsafe_at(outcome.unwrap_err(), &root.join(approved));
+                    assert_eq!(fs::read_dir(&reserved).unwrap().count(), 0);
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    eprintln!(
+                        "alias arm skipped: test volume does not equate {alias} and .mir-dispatch"
+                    );
+                }
+                Err(error) => panic!("{spelling:?}: {error}"),
+            }
+            fs::remove_dir(&reserved).unwrap();
+            let added = root.join("added");
+            write_new(&added, b"untracked obstruction");
+            for paths in [["added", "source-link"], ["source-link", "added"]] {
+                unsafe_at(plan(&paths, false).unwrap_err(), &root.join("source-link"));
+            }
+            fs::remove_file(added).unwrap();
+            fs::remove_file(&tracked).unwrap();
+            symlink("missing", &tracked).unwrap();
+            refuse("tracked");
+            assert_eq!(fs::read_link(&tracked).unwrap(), Path::new("missing"));
+            fs::remove_file(&tracked).unwrap();
+            fifo(&tracked);
+            refuse("tracked");
+            assert!(
+                fs::symlink_metadata(&tracked)
+                    .unwrap()
+                    .file_type()
+                    .is_fifo()
+            );
+            fs::remove_file(&tracked).unwrap();
+            write_new(&tracked, b"original\0bytes\n");
+
+            let nested = root.join("nested");
+            let outside = seed.temp.path().join("nested");
+            fs::rename(&nested, &outside).unwrap();
+            symlink(&outside, &nested).unwrap();
+            refuse("nested/text");
+            assert_eq!(fs::read_link(&nested).unwrap(), outside);
+            fs::remove_file(&nested).unwrap();
+            write_new(&nested, b"non-directory parent");
+            refuse("nested/text");
+            fs::remove_file(&nested).unwrap();
+            fs::rename(&outside, &nested).unwrap();
+            let marker = nested.join(".gIT");
+            write_new(&marker, b"nested git marker");
+            refuse("nested/text");
+            assert_eq!(fs::read(&marker).unwrap(), b"nested git marker");
+            fs::remove_file(marker).unwrap();
+
+            let lock = lock_slot(&index);
+            write_new(&lock, b"held");
+            refuse("tracked");
+            assert_eq!(fs::read(&lock).unwrap(), b"held");
+            fs::remove_file(lock).unwrap();
+            let saved = index.with_extension("saved");
+            fs::rename(&index, &saved).unwrap();
+            unsafe_at(plan(&["added"], false).unwrap_err(), &index);
+            fs::create_dir(&index).unwrap();
+            unsafe_at(plan(&["tracked"], false).unwrap_err(), &index);
+            fs::remove_dir(&index).unwrap();
+            fs::rename(saved, &index).unwrap();
+            let alias = seed.temp.path().join("index-alias");
+            fs::hard_link(&index, &alias).unwrap();
+            refuse("tracked");
+            assert_eq!(fs::read(alias).unwrap(), before_index);
+            assert_eq!(fs::read(&index).unwrap(), before_index);
+            assert_eq!(snapshot(root), before_files);
+            assert_eq!(seed.git(&["rev-parse", "HEAD"]), *base);
+        }
+
+        fn assert_replaced_identity(
+            dir: &Path,
+            recheck: impl FnOnce() -> AccountResult<Option<&'static str>>,
+        ) {
+            let move_entries = |from: &Path, to: &Path| {
+                for entry in fs::read_dir(from).unwrap() {
+                    let entry = entry.unwrap();
+                    fs::rename(entry.path(), to.join(entry.file_name())).unwrap();
+                }
+            };
+            let saved = dir.with_extension("saved");
+            fs::rename(dir, &saved).unwrap();
+            fs::create_dir(dir).unwrap();
+            // Preserve the identities of nested directories, including both linked admins.
+            move_entries(&saved, dir);
+            let result = recheck();
+            move_entries(dir, &saved);
+            fs::remove_dir(dir).unwrap();
+            fs::rename(saved, dir).unwrap();
+            assert!(
+                matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if path == dir),
+                "{dir:?}: {result:?}"
+            );
+        }
+
+        #[test]
+        fn account_metadata_pointer_refuses_carriage_return() {
+            let seed = Seed::new();
+            let common = seed.temp.path().join("common");
+            fs::create_dir(&common).unwrap();
+            let base = seed.temp.path();
+            let spelled = common.as_os_str().as_bytes();
+            for content in [
+                [spelled, b"\r\n"].concat(),
+                [spelled, b"\r"].concat(),
+                [spelled, b"/\rx\n"].concat(),
+            ] {
+                let result = metadata_path(base, &content, b"");
+                assert!(
+                    matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if path == base),
+                    "{content:?}: {result:?}"
+                );
+            }
+            assert_eq!(
+                metadata_path(base, &[spelled, b"\n"].concat(), b"").unwrap(),
+                common
+            );
+        }
+
+        #[test]
+        fn account_finalize_rechecks_held_common() {
+            let seed = Seed::new();
+            let linked = seed.temp.path().join("linked");
+            seed.git(&["worktree", "add", "-b", "linked", linked.to_str().unwrap()]);
+            let handle = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&linked, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            let check = || recheck_account_merge_state(&held, &linked, base, base).unwrap();
+            assert_eq!(check(), None);
+
+            let other = seed.temp.path().join("other.git");
+            let other_path = other.to_str().unwrap();
+            seed.git(&[
+                "-c",
+                "protocol.file.allow=always",
+                "clone",
+                "--bare",
+                "--no-hardlinks",
+                ".",
+                other_path,
+            ]);
+            assert_eq!(
+                seed.git(&["--git-dir", other_path, "rev-parse", BRANCH]),
+                *base
+            );
+            assert_eq!(
+                seed.git(&["--git-dir", other_path, "rev-parse", "linked"]),
+                *base
+            );
+            let invoking = &held.invoking.0;
+            let dispatch_pointer = held.admin.path.join("commondir");
+            let invoking_pointer = invoking.join("commondir");
+            for pointer in [&dispatch_pointer, &invoking_pointer] {
+                let original = fs::read(pointer).unwrap();
+                fs::write(pointer, format!("{other_path}\n")).unwrap();
+                assert_eq!(held.admin.identity().unwrap(), handle.admin_identity);
+                assert_eq!(held.common.identity().unwrap(), handle.common.1);
+                held.fence
+                    .at(invoking)
+                    .unwrap()
+                    .check_identity(held.invoking.1)
+                    .unwrap();
+                let result = recheck_account_merge_state(&held, &linked, base, base);
+                assert!(
+                    matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if path == pointer),
+                    "{result:?}"
+                );
+                if pointer == &dispatch_pointer {
+                    let gate = account_gate_inputs(&held, &linked, base, base);
+                    assert!(
+                        matches!(gate, Err(AccountWorktreeFailure::Unsafe(path)) if path == *pointer)
+                    );
+                    let source = commit_account_source(&held, ID);
+                    assert!(
+                        matches!(source, Err(AccountWorktreeFailure::Unsafe(path)) if path == *pointer)
+                    );
+                    let status = Git {
+                        tree: &held.tree.path,
+                        dir: &held.admin.path,
+                        home: None,
+                        common: Some(&held.common.path),
+                        seams: &AccountWorktreeSeams::default(),
+                    }
+                    .has_output("status", ["status", "--porcelain=v2", "-z"]);
+                    assert!(
+                        matches!(status, Err(AccountWorktreeFailure::Unsafe(path)) if path == *pointer)
+                    );
+                }
+                fs::write(pointer, original).unwrap();
+            }
+
+            seed.git(&["commit", "--allow-empty", "-qm", "held ref moved"]);
+            let moved = seed.git(&["rev-parse", "HEAD"]);
+            seed.git(&["update-ref", "refs/heads/linked", &moved]);
+            assert_eq!(check(), Some("main-moved"));
+            seed.git(&["update-ref", "refs/heads/linked", base]);
+            let dispatch_ref = format!("refs/heads/{BRANCH}");
+            seed.git(&["update-ref", &dispatch_ref, &moved]);
+            assert_eq!(check(), Some("dispatch-moved"));
+            seed.git(&["update-ref", &dispatch_ref, base]);
+
+            let git = Git {
+                tree: &held.tree.path,
+                dir: &held.admin.path,
+                common: Some(&held.common.path),
+                home: None,
+                seams: &AccountWorktreeSeams::default(),
+            };
+            assert_eq!(
+                git.run("config", ["config", "--get", "core.excludesFile"])
+                    .unwrap(),
+                b"/dev/null\n"
+            );
+            fs::create_dir_all(other.join("info")).unwrap();
+            fs::write(other.join("info/exclude"), b"/held-dirty\n").unwrap();
+            write_new(held.tree.path.join("held-dirty"), b"held work");
+            assert_eq!(check(), Some("dispatch-dirty"));
+
+            let before_commit = |command: &Command| {
+                assert!(command.get_envs().any(|(key, value)| {
+                    key == "GIT_COMMON_DIR" && value == Some(held.common.path.as_os_str())
+                }));
+            };
+            let seams = AccountWorktreeSeams {
+                before_source_commit: Some(&before_commit),
+                ..Default::default()
+            };
+            let source = commit_account_source_with_seams(&held, ID, &seams).unwrap();
+            assert_eq!(seed.git(&["rev-parse", BRANCH]), source);
+            assert_eq!(
+                seed.git(&["--git-dir", other_path, "rev-parse", BRANCH]),
+                *base
+            );
+            assert_eq!(
+                account_gate_inputs(&held, &linked, base, &source)
+                    .unwrap()
+                    .changed,
+                ["held-dirty"]
+            );
+        }
+
+        #[test]
+        fn account_finalize_uses_admitted_fence() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let owner = fs::metadata(root).unwrap().uid();
+            let held =
+                recheck_account_worktree_with_root_owner(root, &handle, Some(owner ^ 1)).unwrap();
+            assert_ne!(held.root.fence().unwrap().owner, held.fence.owner);
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            assert_eq!(
+                recheck_account_merge_state(&held, root, base, base).unwrap(),
+                None
+            );
+            let profile = b"[repo]\nslug = \"seed\"\n";
+            write_new(root.join(".mir/repo-profile.toml"), profile);
+            assert_eq!(
+                read_account_profile(&held).unwrap().as_deref(),
+                Some(profile.as_slice())
+            );
+            let reviewer = write_account_reviewer_with(&held, || Ok("{}".into()), |_| {}).unwrap();
+            let persisted =
+                persist_account_evidence(&held, root, ID, None, Some(&reviewer)).unwrap();
+            assert_eq!(fs::read(persisted.join("reviewer.json")).unwrap(), reviewer);
+        }
+
+        #[test]
+        fn account_finalize_rechecks_oversize_status() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let _lock = lock_account_finalize(&held, Duration::ZERO)
+                .unwrap()
+                .unwrap();
+            let base = &handle.base_commit;
+            let prefix = "x".repeat(220);
+            for index in 0..=METADATA_LIMIT / prefix.len() {
+                write_new(held.tree.path.join(format!("{prefix}{index}")), b"");
+            }
+            let git = Git {
+                tree: &held.tree.path,
+                dir: &held.admin.path,
+                common: Some(&held.common.path),
+                home: None,
+                seams: &AccountWorktreeSeams::default(),
+            };
+            let full = git.run(
+                "status",
+                ["status", "--porcelain=v2", "-z", "--untracked-files=all"],
+            );
+            assert!(matches!(full, Err(AccountWorktreeFailure::Io(error))
+                if error.to_string() == "Git output exceeded limit"));
+            assert_eq!(
+                recheck_account_merge_state(&held, root, base, base).unwrap(),
+                Some("dispatch-dirty")
+            );
+        }
+
+        #[test]
+        fn account_finalize_reviewer_matches_legacy_bytes() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let legacy =
+                create_dispatch_worktree(root, "legacy", "HEAD", BRIEF, Some(seed.temp.path()))
+                    .unwrap();
+            let dispatch = held.tree.path.join(".mir-dispatch");
+            fs::remove_dir_all(&dispatch).unwrap();
+            let path = dispatch.join("reviewer.json");
+            let legacy_path = legacy.tree().join(".mir-dispatch/reviewer.json");
+
+            for failed_render in [Err("renderer error".into()), Ok("{".into())] {
+                let invalid = write_account_reviewer_with(&held, || failed_render, |_| {});
+                assert!(matches!(invalid, Err(AccountWorktreeFailure::Evidence(_))));
+            }
+            assert!(!dispatch.exists());
+
+            for passed in [true, false] {
+                let evidence = ReviewEvidence {
+                    passed,
+                    reason: "token=fixture-reason".into(),
+                    content: "Bearer fixture-content".into(),
+                    provider: "fixture".into(),
+                };
+                let previous_inode = (!passed).then(|| {
+                    fs::write(&path, "stale".repeat(100)).unwrap();
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+                    fs::metadata(&path).unwrap().ino()
+                });
+                let rendered = render_reviewer(&evidence).unwrap();
+                secure_write_contained(&legacy_path, &rendered, false).unwrap();
+                write_account_reviewer(&held, &evidence).unwrap();
+                let expected = format!(
+                    "{{\"passed\": {passed}, \"reason\": \"token=[REDACTED]\", \
+                     \"content\": \"Bearer [REDACTED]\", \"provider\": \"fixture\"}}\n"
+                );
+                assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+                assert_eq!(fs::read(&legacy_path.io).unwrap(), expected.as_bytes());
+                let meta = fs::metadata(&path).unwrap();
+                assert_eq!(meta.mode() & 0o7777, 0o600);
+                if let Some(inode) = previous_inode {
+                    assert_eq!(meta.ino(), inode);
+                }
+                assert_eq!(fs::metadata(&dispatch).unwrap().mode() & 0o7777, 0o700);
+                let actual = persist_account_evidence(&held, root, ID, None, None).unwrap();
+                let persisted = persist_dispatch_artifacts(&legacy, root, None).unwrap();
+                assert_eq!(
+                    fs::read(actual.join("reviewer.json")).unwrap(),
+                    fs::read(persisted.join("reviewer.json")).unwrap()
+                );
+                assert_eq!(
+                    fs::read(actual.join("reviewer.json")).unwrap(),
+                    expected.as_bytes()
+                );
+            }
+        }
+
+        #[test]
+        fn account_finalize_persists_written_reviewer_bytes() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let source = held.tree.path.join(".mir-dispatch");
+            let name = "reviewer.json";
+            let input = source.join(name);
+            let evidence = ReviewEvidence {
+                passed: true,
+                reason: "token=fixture-secret".into(),
+                content: String::new(),
+                provider: "fixture".into(),
+            };
+            let substituted = br#"{"passed":false,"reason":"another verdict"}"#;
+            write_new(source.join("result.json"), b"{\"ok\":true}");
+            write_new(source.join("events.jsonl"), b"{\"event\":1}\n");
+            write_new(source.join("dispatch-events.jsonl"), b"{\"event\":2}\n");
+
+            for change in ["edited", "replaced", "leaf-absent", "source-absent"] {
+                let written = write_account_reviewer(&held, &evidence).unwrap();
+                assert_eq!(fs::read(&input).unwrap(), written, "{change}");
+                match change {
+                    "edited" => fs::write(&input, substituted).unwrap(),
+                    "replaced" => {
+                        let replacement = source.join("replacement");
+                        write_new(&replacement, substituted);
+                        fs::rename(replacement, &input).unwrap();
+                    }
+                    "leaf-absent" => fs::remove_file(&input).unwrap(),
+                    "source-absent" => fs::remove_dir_all(&source).unwrap(),
+                    _ => unreachable!(),
+                }
+
+                let destination = root.join("tasks/dispatch").join(change);
+                let output = destination.join(name);
+                let actual = persist_account_evidence_with_seam(
+                    &held,
+                    root,
+                    change,
+                    None,
+                    Some(&written),
+                    |path, _| {
+                        assert_ne!(path, input, "{change}: reviewer source was opened");
+                        assert_eq!(fs::read(&output).unwrap(), written, "{change}: write order");
+                    },
+                )
+                .unwrap();
+                assert_eq!(actual, destination);
+                assert_eq!(fs::read(&output).unwrap(), written, "{change}");
+
+                let baseline =
+                    persist_account_evidence(&held, root, "baseline", None, None).unwrap();
+                let siblings = |dir: &Path| {
+                    let mut files = snapshot(dir);
+                    files.retain(|(path, _)| path != Path::new(name));
+                    files
+                };
+                assert_eq!(siblings(&actual), siblings(&baseline), "{change}");
+                fs::remove_dir_all(baseline).unwrap();
+            }
+
+            // A supplied payload bypasses both source slot validation and rendering.
+            fs::create_dir(&source).unwrap();
+            fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::create_dir(&input).unwrap();
+            let bytes = b"{\n  \"passed\": true\n}\n";
+            let destination = persist_account_evidence(&held, root, ID, None, Some(bytes)).unwrap();
+            assert_eq!(fs::read(destination.join(name)).unwrap(), bytes);
+        }
+
+        #[test]
+        fn account_finalize_rejects_linked_reviewer() {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let mut held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let dispatch = held.tree.path.join(".mir-dispatch");
+            let path = dispatch.join("reviewer.json");
+            let saved = dispatch.with_extension("saved");
+            let outside = seed.temp.path().join("outside");
+            fs::create_dir(&outside).unwrap();
+            let canary = outside.join("reviewer.json");
+            write_new(&canary, b"outside");
+            let evidence = ReviewEvidence {
+                passed: true,
+                reason: "approved".into(),
+                content: String::new(),
+                provider: "fixture".into(),
+            };
+            let assert_unsafe = |error, expected: &Path| {
+                assert!(
+                    matches!(&error, AccountWorktreeFailure::Unsafe(path) if path == expected),
+                    "expected Unsafe({}), got {error:?}",
+                    expected.display()
+                );
+                assert_eq!(fs::read(&canary).unwrap(), b"outside");
+                assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+            };
+
+            let before = snapshot(&dispatch);
+            fs::rename(&dispatch, &saved).unwrap();
+            symlink(&outside, &dispatch).unwrap();
+            let invalid = write_account_reviewer_with(&held, || Ok("{".into()), |_| {});
+            assert!(matches!(invalid, Err(AccountWorktreeFailure::Evidence(_))));
+            assert_unsafe(
+                write_account_reviewer(&held, &evidence).unwrap_err(),
+                &dispatch,
+            );
+            assert_eq!(snapshot(&saved), before);
+            fs::remove_file(&dispatch).unwrap();
+            write_new(&dispatch, b"not a directory");
+            assert_unsafe(
+                write_account_reviewer(&held, &evidence).unwrap_err(),
+                &dispatch,
+            );
+            assert_eq!(fs::read(&dispatch).unwrap(), b"not a directory");
+            assert_eq!(snapshot(&saved), before);
+            fs::remove_file(&dispatch).unwrap();
+            fs::rename(&saved, &dispatch).unwrap();
+
+            let real_descriptor =
+                std::mem::replace(&mut held.root.descriptor, File::open("/dev/null").unwrap());
+            let info = real_descriptor.metadata().unwrap();
+            assert_unsafe(
+                write_account_reviewer(&held, &evidence).unwrap_err(),
+                &held.root.path,
+            );
+            assert_eq!(snapshot(&dispatch), before);
+            held.root.descriptor = real_descriptor;
+
+            if info.uid() != 0 {
+                fs::set_permissions(&dispatch, fs::Permissions::from_mode(0o500)).unwrap();
+                let result = write_account_reviewer(&held, &evidence);
+                fs::set_permissions(&dispatch, fs::Permissions::from_mode(0o700)).unwrap();
+                assert_unsafe(result.unwrap_err(), &path);
+                assert_eq!(snapshot(&dispatch), before);
+            }
+
+            for kind in ["symlink", "hard link", "FIFO", "directory"] {
+                match kind {
+                    "symlink" => symlink(&canary, &path).unwrap(),
+                    "hard link" => fs::hard_link(&canary, &path).unwrap(),
+                    "FIFO" => fifo(&path),
+                    _ => fs::create_dir(&path).unwrap(),
+                }
+                assert_unsafe(write_account_reviewer(&held, &evidence).unwrap_err(), &path);
+                if kind == "directory" {
+                    fs::remove_dir(&path).unwrap();
+                } else {
+                    fs::remove_file(&path).unwrap();
+                }
+                assert_eq!(snapshot(&dispatch), before, "{kind}");
+            }
+
+            let late = write_account_reviewer_with(
+                &held,
+                || render_reviewer(&evidence),
+                |phase| {
+                    if phase == SlotPhase::Observed {
+                        write_new(&path, b"late occupant");
+                    }
+                },
+            );
+            assert!(
+                matches!(late, Err(AccountWorktreeFailure::Collision(pathname)) if pathname == path)
+            );
+            assert_eq!(fs::read(&path).unwrap(), b"late occupant");
+            let original = dispatch.join("original");
+            for replacement in [true, false] {
+                let error = write_account_reviewer_with(
+                    &held,
+                    || render_reviewer(&evidence),
+                    |phase| {
+                        if phase == SlotPhase::BeforeOpen {
+                            fs::rename(&path, &original).unwrap();
+                            if replacement {
+                                write_new(&path, b"replacement");
+                            }
+                        }
+                    },
+                );
+                assert_unsafe(error.unwrap_err(), &path);
+                assert_eq!(fs::read(&original).unwrap(), b"late occupant");
+                if replacement {
+                    assert_eq!(fs::read(&path).unwrap(), b"replacement");
+                    fs::remove_file(&path).unwrap();
+                    fs::rename(&original, &path).unwrap();
+                } else {
+                    assert!(!path.exists());
+                    fs::remove_file(&original).unwrap();
+                }
+            }
+            write_new(&path, b"occupied at observation");
+            let remove_at_observed = |phase| {
+                if phase == SlotPhase::Observed {
+                    fs::remove_file(&path).unwrap();
+                }
+            };
+            let error = write_account_reviewer_with(
+                &held,
+                || render_reviewer(&evidence),
+                remove_at_observed,
+            )
+            .unwrap_err();
+            assert_unsafe(error, &path);
+            assert!(!path.exists());
+
+            let other = dispatch.join("other.json");
+            write_new(&other, b"occupied at observation");
+            let fence = held.fence;
+            let dir = fence.at(&dispatch).unwrap();
+            let result = write_evidence_file(
+                &fence,
+                &dir,
+                "other.json",
+                true,
+                b"replacement".as_slice(),
+                0o600,
+                Into::into,
+                |phase| {
+                    if phase == SlotPhase::Observed {
+                        fs::remove_file(&other).unwrap();
+                    }
+                },
+            );
+            assert!(matches!(
+                result,
+                Err(AccountWorktreeFailure::Io(error)) if error.kind() == io::ErrorKind::NotFound
+            ));
+            assert_eq!(snapshot(&dispatch), before);
+
+            let moved = held.tree.path.with_extension("moved");
+            fs::rename(&held.tree.path, &moved).unwrap();
+            let error = write_account_reviewer_with(
+                &held,
+                || panic!("tree must be verified first"),
+                |_| {},
+            );
+            assert_unsafe(error.unwrap_err(), &held.tree.path);
+            assert_eq!(snapshot(&moved.join(".mir-dispatch")), before);
+        }
+
+        #[test]
+        fn account_finalize_refuses_unpinned_invoking_root() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let other = seed.temp.path().join("other");
+            fs::create_dir(&other).unwrap();
+            assert_eq!(
+                fs::metadata(&other).unwrap().uid(),
+                fs::metadata(root).unwrap().uid()
+            );
+            let check = |supplied: &Path| {
+                let base = &handle.base_commit;
+                for (caller, error) in [
+                    (
+                        "persist",
+                        persist_account_evidence(&held, supplied, ID, None, None).err(),
+                    ),
+                    (
+                        "prepare",
+                        prepare_account_verification_tree(&held, supplied, base).err(),
+                    ),
+                    (
+                        "gate",
+                        account_gate_inputs(&held, supplied, base, base).err(),
+                    ),
+                ] {
+                    assert!(
+                        matches!(&error, Some(AccountWorktreeFailure::Unsafe(path)) if path == supplied),
+                        "{caller}: expected Unsafe({}), got {error:?}",
+                        supplied.display()
+                    );
+                }
+            };
+            let before = snapshot(root);
+            let registrations = snapshot(&root.join(".git/worktrees"));
+            check(&other);
+            assert!(snapshot(&other).is_empty());
+            assert_eq!(snapshot(root), before);
+            assert_eq!(snapshot(&root.join(".git/worktrees")), registrations);
+
+            let moved = seed.temp.path().join("moved");
+            fs::rename(root, &moved).unwrap();
+            fs::rename(other, root).unwrap();
+            check(root);
+            assert!(snapshot(root).is_empty());
+            assert_eq!(snapshot(&moved), before);
+            assert_eq!(snapshot(&moved.join(".git/worktrees")), registrations);
+        }
+
+        #[test]
+        fn account_finalize_refuses_evidence_slot_changes() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let source = held.tree.path.join(".mir-dispatch");
+            let input = source.join("reviewer.json");
+            let other = source.join("other.json");
+            let output = root.join("tasks/dispatch").join(ID).join("reviewer.json");
+            let check = |seam: &dyn Fn(SlotPhase)| {
+                let result = persist_account_evidence_with_seam(
+                    &held,
+                    root,
+                    ID,
+                    None,
+                    None,
+                    |path, phase| {
+                        if path == input {
+                            seam(phase);
+                        }
+                    },
+                );
+                assert!(
+                    matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if *path == input),
+                    "expected Unsafe({}), got {result:?}",
+                    input.display()
+                );
+                assert!(!output.exists());
+            };
+
+            write_new(&input, b"{\"original\":true}");
+            fs::hard_link(&input, &other).unwrap();
+            check(&|phase| {
+                if phase == SlotPhase::AfterOpen {
+                    fs::remove_file(&other).unwrap();
+                }
+            });
+            assert_eq!(fs::metadata(&input).unwrap().nlink(), 2);
+            fs::remove_file(&other).unwrap();
+
+            write_new(&other, b"{\"replacement\":true}");
+            check(&|phase| {
+                if phase == SlotPhase::BeforeOpen {
+                    fs::rename(&other, &input).unwrap();
+                }
+            });
+            assert_eq!(fs::read(&input).unwrap(), b"{\"replacement\":true}");
+
+            check(&|phase| {
+                if phase == SlotPhase::AfterOpen {
+                    fs::hard_link(&input, &other).unwrap();
+                }
+            });
+            assert_eq!(fs::metadata(&input).unwrap().nlink(), 2);
+
+            fs::remove_file(&other).unwrap();
+            check(&|phase| {
+                if phase == SlotPhase::BeforeOpen {
+                    fs::rename(&input, &other).unwrap();
+                    symlink(&other, &input).unwrap();
+                }
+            });
+            check(&|_| panic!("a slot observed as a symlink must be rejected before open"));
+            fs::remove_file(&input).unwrap();
+            fifo(&input);
+            check(&|_| panic!("a slot observed as a FIFO must be rejected before open"));
+        }
+
+        #[test]
+        fn account_dispatch_refuses_non_file_local_profile() {
+            for kind in ["unreadable directory", "directory", "fifo"] {
+                let seed = Seed::new();
+                let mir = seed.root.join(".mir");
+                fs::create_dir_all(&mir).unwrap();
+                let profile = mir.join("repo-profile.toml");
+                if kind == "fifo" {
+                    fifo(&profile);
+                } else {
+                    fs::create_dir(&profile).unwrap();
+                }
+                if kind == "unreadable directory" {
+                    fs::set_permissions(&profile, fs::Permissions::from_mode(0o000)).unwrap();
+                }
+                let seams = AccountWorktreeSeams::default();
+                let result = allocate_account_worktree(&seed.root, ID, BRIEF, &seams);
+                if kind == "unreadable directory" {
+                    fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                let error = result.unwrap_err();
+                assert!(
+                    matches!(&error.cause, AccountWorktreeFailure::Unsafe(path) if *path == profile),
+                    "{kind}: {error:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn account_finalize_checks_file_fence_after_open() {
+            let seed = Seed::new();
+            let dir = seed.temp.path().join("slot");
+            fs::create_dir(&dir).unwrap();
+            let leaf = dir.join("leaf");
+            write_new(&leaf, b"leaf");
+            let info = fs::metadata(&leaf).unwrap();
+            let held = Directory {
+                path: dir.clone(),
+                descriptor: File::open(&dir).unwrap(),
+                creation: None,
+                observed_owner: None,
+            };
+            for (owner, device) in [(info.uid() ^ 1, info.dev()), (info.uid(), info.dev() ^ 1)] {
+                let fence = Fences {
+                    owner,
+                    device,
+                    foreign_device: None,
+                };
+                let entry = held.child("leaf").unwrap();
+                let result = open_regular_slot(
+                    &entry,
+                    &leaf,
+                    Some(&fence),
+                    Parent::open_file,
+                    Into::into,
+                    |_| {},
+                );
+                assert!(
+                    matches!(&result, Err(AccountWorktreeFailure::Unsafe(path)) if *path == leaf),
+                    "{owner} {device}: {result:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn account_dispatch_preserves_existing_evidence_open_error() {
+            let seed = Seed::new();
+            seed.tracked_evidence();
+            let outside = seed.temp.path().join("canary");
+            write_new(&outside, b"unchanged");
+            let swap = |tree: &Path| {
+                let brief = tree.join(".mir-dispatch/brief.md");
+                fs::remove_file(&brief).unwrap();
+                symlink(&outside, brief).unwrap();
+            };
+            let seams = AccountWorktreeSeams {
+                before_evidence: Some(&swap),
+                ..Default::default()
+            };
+            let error = allocate_account_worktree(&seed.root, ID, BRIEF, &seams).unwrap_err();
+            assert!(
+                matches!(&error.cause, AccountWorktreeFailure::Io(e) if e.raw_os_error() == Some(libc::ELOOP)),
+                "{error:?}"
+            );
+            assert_eq!(fs::read(&outside).unwrap(), b"unchanged");
+        }
+
+        #[test]
+        fn account_finalize_evidence_matches_legacy_bytes() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let legacy =
+                create_dispatch_worktree(root, "legacy", "HEAD", BRIEF, Some(seed.temp.path()))
+                    .unwrap();
+            let source = held.tree.path.join(".mir-dispatch");
+            let brief = "hello token=private-value\npassword=private\nBearer private-value\n\
+                -----BEGIN PRIVATE KEY-----\nbody\n-----END PRIVATE KEY-----\n\
+                sk-proj-abcdefghijklmnop ghp_abcdefghijklmnopqrstuvwxyz xoxb-abcdefghijklmnop \
+                AKIAABCDEFGHIJKLMNOP AIzaabcdefghijklmnopqrstuvwxyz\n";
+            let inputs = [
+                ("reviewer.json", "{\n  \"ok\": true\n}"),
+                ("brief.md", brief),
+                ("status.json", "{\n  \"state\": \"created\"\n}"),
+                (
+                    "result.json",
+                    "{\n  \"token\": \"private-value\",\n  \"ok\": true,\n  \"nested\": [\"Bearer private-value\"]\n}",
+                ),
+                (
+                    "events.jsonl",
+                    "{\"password\":\"private-value\"}\n\n{\"text\":\"normal\"}\n",
+                ),
+                ("dispatch-events.jsonl", "{\"api_key\":\"private-value\"}\n"),
+            ];
+            for (name, text) in inputs {
+                fs::write(source.join(name), text).unwrap();
+                fs::write(legacy.path.join(".mir-dispatch").join(name), text).unwrap();
+            }
+            let actual = persist_account_evidence(&held, root, ID, None, None).unwrap();
+            assert_eq!(actual, root.join("tasks/dispatch").join(ID));
+            for dir in actual.ancestors().take(3) {
+                assert_eq!(fs::metadata(dir).unwrap().mode() & 0o7777, 0o700);
+            }
+            let old_brief = actual.join("brief.md");
+            fs::write(&old_brief, "stale".repeat(100)).unwrap();
+            fs::set_permissions(&old_brief, fs::Permissions::from_mode(0o644)).unwrap();
+            persist_account_evidence(&held, root, ID, None, None).unwrap();
+            let expected = persist_dispatch_artifacts(&legacy, root, None).unwrap();
+            let names = |dir| {
+                fs::read_dir(dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(names(&actual), names(&expected));
+            assert_eq!(names(&actual).len(), inputs.len());
+            for (name, _) in inputs {
+                let file = actual.join(name);
+                assert_eq!(
+                    fs::read(&file).unwrap(),
+                    fs::read(expected.join(name)).unwrap(),
+                    "{name}"
+                );
+                assert_eq!(fs::metadata(file).unwrap().mode() & 0o7777, 0o600, "{name}");
+            }
+            fs::rename(&source, source.with_extension("saved")).unwrap();
+            let empty = persist_account_evidence(&held, root, "empty", None, None).unwrap();
+            assert_eq!(empty, root.join("tasks/dispatch/empty"));
+            assert!(names(&empty).is_empty());
+        }
+
+        #[test]
+        fn account_finalize_rejects_linked_evidence() {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            let persist = || persist_account_evidence(&held, root, ID, None, None);
+            let source = held.tree.path.join(".mir-dispatch");
+            let outside = seed.temp.path().join("outside");
+            fs::create_dir(&outside).unwrap();
+            let canary = outside.join("result.json");
+            write_new(&canary, b"{\"outside\":true}");
+            assert!(matches!(
+                persist_account_evidence(&held, root, ID, Some(&outside), None),
+                Err(AccountWorktreeFailure::Compatibility(_))
+            ));
+            assert!(matches!(
+                persist_account_evidence(&held, root, "../escape", None, None),
+                Err(AccountWorktreeFailure::Evidence(Error::Invalid(_)))
+            ));
+            assert!(!root.join("tasks").exists());
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+
+            let input = source.join("result.json");
+            write_new(&input, b"{\"initial\":true}");
+            let destination = persist().unwrap();
+            let output = destination.join("result.json");
+            let previous = snapshot(&destination);
+            let assert_unsafe = |error: AccountWorktreeFailure, path: &Path| {
+                assert!(
+                    matches!(&error, AccountWorktreeFailure::Unsafe(actual) if actual == path),
+                    "expected Unsafe({}), got {error:?}",
+                    path.display()
+                );
+            };
+            let assert_outside = || {
+                assert_eq!(fs::read(&canary).unwrap(), b"{\"outside\":true}");
+                assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+            };
+            let refuse = |path: &Path| {
+                assert_unsafe(persist().unwrap_err(), path);
+                assert_outside();
+            };
+            // Use real descriptors and vary the expected metadata without chown or mounts.
+            let info = fs::metadata(root).unwrap();
+            for (owner, device) in [(info.uid() ^ 1, info.dev()), (info.uid(), info.dev() ^ 1)] {
+                let fence = Fences {
+                    owner,
+                    device,
+                    foreign_device: None,
+                };
+                assert_unsafe(fence.at(&destination).err().unwrap(), &destination);
+                for path in [&input, &output] {
+                    assert_unsafe(
+                        regular_file(path, &fs::metadata(path).unwrap(), Some(&fence)).unwrap_err(),
+                        path,
+                    );
+                }
+            }
+            fs::remove_file(source.join("brief.md")).unwrap();
+            fs::remove_file(source.join("status.json")).unwrap();
+            let file = parent(Path::new("/"), &input).unwrap().open_file().unwrap();
+            assert!(Parent::is_nonblocking(&file).unwrap());
+            fs::remove_file(&input).unwrap();
+            for kind in ["symlink", "hard link", "directory", "fifo"] {
+                match kind {
+                    "symlink" => symlink(&canary, &input).unwrap(),
+                    "hard link" => fs::hard_link(&canary, &input).unwrap(),
+                    "directory" => fs::create_dir(&input).unwrap(),
+                    _ => fifo(&input),
+                }
+                refuse(&input);
+                if kind == "directory" {
+                    fs::remove_dir(&input)
+                } else {
+                    fs::remove_file(&input)
+                }
+                .unwrap();
+                assert_eq!(snapshot(&destination), previous);
+            }
+            for path in [
+                source.clone(),
+                root.join("tasks"),
+                root.join("tasks/dispatch"),
+                destination.clone(),
+            ] {
+                let saved = path.with_extension("saved");
+                fs::rename(&path, &saved).unwrap();
+                symlink(&outside, &path).unwrap();
+                refuse(&path);
+                fs::remove_file(&path).unwrap();
+                write_new(&path, b"not a directory");
+                refuse(&path);
+                assert_eq!(fs::read(&path).unwrap(), b"not a directory");
+                fs::remove_file(&path).unwrap();
+                fs::rename(saved, path).unwrap();
+                assert_eq!(snapshot(&destination), previous);
+            }
+            write_new(&input, b"{\"replacement\":true}");
+            let saved = output.with_extension("saved");
+            fs::rename(&output, &saved).unwrap();
+            for kind in ["symlink", "hard link", "fifo"] {
+                match kind {
+                    "symlink" => symlink(&canary, &output).unwrap(),
+                    "hard link" => fs::hard_link(&canary, &output).unwrap(),
+                    _ => fifo(&output),
+                }
+                let _reader = (kind == "fifo").then(|| {
+                    fs::OpenOptions::new()
+                        .read(true)
+                        .custom_flags(libc::O_NONBLOCK)
+                        .open(&output)
+                        .unwrap()
+                });
+                refuse(&output);
+                fs::remove_file(&output).unwrap();
+                fs::rename(&saved, &output).unwrap();
+                assert_eq!(snapshot(&destination), previous);
+                fs::rename(&output, &saved).unwrap();
+            }
+            fs::rename(saved, &output).unwrap();
+            // A later file must remain untouched when rendering an earlier file fails.
+            let later = source.join("dispatch-events.jsonl");
+            write_new(&later, b"{}");
+            for (name, invalid) in [
+                ("result.json", &b"{"[..]),
+                ("events.jsonl", b"{}\n{"),
+                ("result.json", b"\xff"),
+            ] {
+                let target = destination.join(name);
+                fs::write(&target, b"keep").unwrap();
+                fs::write(source.join(name), invalid).unwrap();
+                let error = persist().unwrap_err();
+                if invalid == b"\xff" {
+                    assert!(
+                        matches!(error, AccountWorktreeFailure::Io(e) if e.kind() == io::ErrorKind::InvalidData)
+                    );
+                } else {
+                    assert!(
+                        matches!(error, AccountWorktreeFailure::Evidence(_)),
+                        "{name}: {error:?}"
+                    );
+                }
+                assert_eq!(fs::read(target).unwrap(), b"keep", "{name}");
+                assert!(!destination.join("dispatch-events.jsonl").exists());
+                fs::remove_file(source.join(name)).unwrap();
+            }
+        }
+    }
+
+    pub(super) struct AccountGateInputs {
+        pub(super) changed: Vec<String>,
+        pub(super) secrets: Vec<String>,
+    }
+
+    fn read_account_profile(held: &RecheckedWorktree) -> AccountResult<Option<Vec<u8>>> {
+        use AccountWorktreeFailure::{Io, Unsafe};
+        let root = &held.root;
+        let fence = &held.fence;
+        let Some(mir) = fence
+            .admit_child(Some(root), ".mir")
+            .map_err(|_| Unsafe(root.path.join(".mir")))?
+        else {
+            return Ok(None);
+        };
+        let name = "repo-profile.toml";
+        let path = mir.path.join(name);
+        let mut file = match open_regular_slot(
+            &mir.child(name)?,
+            &path,
+            Some(fence),
+            Parent::open_file,
+            |_| Unsafe(path.clone()),
+            |_| {},
+        ) {
+            Ok(file) => file,
+            Err(Io(error)) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Unsafe(path)),
+        };
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
+    }
+
+    pub(super) struct VerificationTree {
+        pub(super) tree: Directory,
+        pub(super) admin: Directory,
+    }
+
+    impl VerificationTree {
+        pub(super) fn registration(&self) -> AccountRegistration<'_> {
+            AccountRegistration {
+                tree: &self.tree,
+                admin: &self.admin,
+                branch: None,
+            }
+        }
+    }
+
+    pub(super) fn verify_account_attempt(
+        held: &RecheckedWorktree,
+        root: &Path,
+        source: &str,
+        ids: &[&str],
+        verifiers: &[VerifiedAccountVerifier],
+        timeout: Option<Duration>,
+        groups: &mut AttemptGroups,
+    ) -> AccountResult<String> {
+        verify_account_attempt_with(
+            held,
+            root,
+            source,
+            ids,
+            verifiers,
+            timeout,
+            groups,
+            &AccountWorktreeSeams::default(),
+            |_| {},
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn verify_account_attempt_with(
+        held: &RecheckedWorktree,
+        root: &Path,
+        source: &str,
+        ids: &[&str],
+        verifiers: &[VerifiedAccountVerifier],
+        timeout: Option<Duration>,
+        groups: &mut AttemptGroups,
+        seams: &AccountWorktreeSeams<'_>,
+        before_create: impl FnMut(&str),
+    ) -> AccountResult<String> {
+        if dispatch_is_dirty(held, source, seams)? {
+            return Ok("dispatch-dirty".into());
+        }
+        let tree = prepare_account_verification_tree(held, root, source)?;
+        let outcome = verify_account_source(
+            &tree,
+            ids,
+            verifiers,
+            &held.scratch.path,
+            timeout,
+            groups,
+            before_create,
+        );
+        let Some(proof) = groups.proof(held) else {
+            return Ok("group-unconfirmed".into());
+        };
+        if !matches!(
+            remove_account_registration(held, tree.registration(), Some(proof)),
+            Ok(RegistrationRemoval::Removed)
+        ) {
+            return Ok("verification-cleanup-failed".into());
+        }
+        match outcome.map_err(AccountWorktreeFailure::Verifier)? {
+            Some((Verification::Timeout, _)) => Ok("verification-timeout".into()),
+            Some((Verification::Failed, id)) => Ok(format!("verification-failed:{id}")),
+            _ if dispatch_is_dirty(held, source, seams)? => Ok("dispatch-dirty".into()),
+            _ => Ok("approved".into()),
+        }
+    }
+
+    pub(super) fn verify_account_source<'a>(
+        tree: &VerificationTree,
+        ids: &[&'a str],
+        verifiers: &[VerifiedAccountVerifier],
+        scratch: &Path,
+        timeout: Option<Duration>,
+        groups: &mut AttemptGroups,
+        mut before_create: impl FnMut(&str),
+    ) -> std::result::Result<Option<(Verification, &'a str)>, DispatchGateError> {
+        if ids.is_empty() || ids.len() != verifiers.len() {
+            return Err(DispatchGateError::Compatibility);
+        }
+        for (&id, verifier) in ids.iter().zip(verifiers) {
+            tree.tree.verify().map_err(|_| DispatchGateError::Scope)?;
+            tree.admin.verify().map_err(|_| DispatchGateError::Scope)?;
+            let run = run_account_verifier_with(
+                verifier,
+                &tree.tree.path,
+                scratch,
+                timeout,
+                &mut before_create,
+            );
+            groups.record_verifier(&run);
+            let (result, _) = run.map_err(|error| match error {
+                AccountVerifierError::BeforeSpawn(source)
+                | AccountVerifierError::AfterSpawn(source) => source,
+            })?;
+            match result {
+                Verification::Success => {}
+                Verification::Timeout | Verification::Failed => return Ok(Some((result, id))),
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn prepare_account_verification_tree(
+        held: &RecheckedWorktree,
+        root: &Path,
+        source: &str,
+    ) -> AccountResult<VerificationTree> {
+        prepare_account_verification_tree_with_seams(
+            held,
+            root,
+            source,
+            &AccountWorktreeSeams::default(),
+        )
+    }
+
+    pub(super) fn prepare_account_verification_tree_with_seams(
+        held: &RecheckedWorktree,
+        root: &Path,
+        source: &str,
+        seams: &AccountWorktreeSeams<'_>,
+    ) -> AccountResult<VerificationTree> {
+        held.verify_root(root)?;
+        let path = held.scratch.path.join("verify");
+        held.scratch.verify()?;
+        if exists(&held.scratch.child("verify")?)? {
+            return Err(AccountWorktreeFailure::Collision(path));
+        }
+        let scratch = held.scratch.descriptor.metadata()?;
+        let fence = Fences {
+            device: scratch.dev(),
+            owner: scratch.uid(),
+            foreign_device: None,
+        };
+        let home = fence.at(&held.scratch.path.join("home"))?;
+        held.common.verify()?;
+        let profile = read_account_profile(held)?;
+        // Git will interpret this slot again when the common directory is its git-dir.
+        if exists(&held.common.child("commondir")?)? {
+            return Err(AccountWorktreeFailure::Unsafe(
+                held.common.path.join("commondir"),
+            ));
+        }
+        Git {
+            tree: root,
+            dir: &held.common.path,
+            common: None,
+            home: Some(&home.path),
+            seams,
+        }
+        .run(
+            "worktree add",
+            "-c gc.auto=0 -c maintenance.auto=false worktree add -q --detach --"
+                .split_ascii_whitespace()
+                .map(OsStr::new)
+                .chain([path.as_os_str(), OsStr::new(source)]),
+        )?;
+        if let Some(after_add) = seams.after_add {
+            after_add(&path);
+        }
+        let unsafe_path = |path| move |_| AccountWorktreeFailure::Unsafe(path);
+        let check = || {
+            let tree = fence.at(&path)?;
+            let marker = tree.read(".git")?;
+            let admin_path = metadata_path(&path, &marker, b"gitdir: ")?;
+            let common = &held.common.path;
+            if admin_path.parent() != Some(common.join("worktrees").as_path()) {
+                return Err(AccountWorktreeFailure::Unsafe(admin_path));
+            }
+            let admin = fence.at(&admin_path)?;
+            check_registration_marker(&tree, &admin, &marker)?;
+            check_git_inputs(common, &admin_path, None, None)?;
+            if admin.read("HEAD")? != format!("{source}\n").as_bytes() {
+                return Err(AccountWorktreeFailure::Unsafe(admin_path.join("HEAD")));
+            }
+            Ok(VerificationTree { tree, admin })
+        };
+        let verify = check().map_err(unsafe_path(path))?;
+        if let Some(bytes) = profile {
+            let tree = &verify.tree;
+            let mir = fence
+                .admit_child(Some(tree), ".mir")
+                .and_then(|dir| fence.ensure(tree, ".mir", dir, &mut Vec::new()))
+                .map_err(unsafe_path(tree.path.join(".mir")))?;
+            let name = "repo-profile.toml";
+            let write_profile = || {
+                let existed = exists(&mir.child(name)?)?;
+                write_evidence_file(
+                    &fence,
+                    &mir,
+                    name,
+                    existed,
+                    &bytes[..],
+                    0o600,
+                    Into::into,
+                    |_| {},
+                )
+            };
+            write_profile().map_err(unsafe_path(mir.path.join(name)))?;
+        }
+        Ok(verify)
+    }
+
+    pub(super) fn account_gate_inputs(
+        held: &RecheckedWorktree,
+        root: &Path,
+        base: &str,
+        source: &str,
+    ) -> AccountResult<AccountGateInputs> {
+        held.verify_root(root)?;
+        let profile = read_account_profile(held)?.unwrap_or_default();
+        let secrets = executor_verifier::parse_secret_patterns(
+            std::str::from_utf8(&profile).unwrap_or_default(),
+        );
+        let git = Git {
+            tree: &held.tree.path,
+            dir: &held.admin.path,
+            common: Some(&held.common.path),
+            home: Some(&held.scratch.path.join("home")),
+            seams: &AccountWorktreeSeams::default(),
+        };
+        let bytes = git.run(
+            "diff-tree",
+            [
+                "diff-tree",
+                "-r",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                "--ignore-submodules=none",
+                base,
+                source,
+                "--",
+            ],
+        )?;
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|_| AccountWorktreeFailure::Compatibility("non-UTF-8 Git path"))?;
+        let changed = text
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Ok(AccountGateInputs { changed, secrets })
+    }
+
+    pub(super) fn account_gate_reason(
+        inputs: &AccountGateInputs,
+        options: &GateOptions,
+        verifier_count: usize,
+    ) -> AccountResult<Option<String>> {
+        if options.allow_harness_self_modify {
+            return Err(AccountWorktreeFailure::Compatibility(
+                "harness self-modification",
+            ));
+        }
+        executor_verifier::gate_path_reason(
+            &inputs.changed,
+            options.expect_changes,
+            false,
+            &inputs.secrets,
+            &options.allowlist,
+            verifier_count > 0,
+        )
+        .map_err(AccountWorktreeFailure::Gate)
+    }
+
+    pub(super) fn recheck_account_worktree<'a>(
+        root: &Path,
+        handle: &'a CheckedWorktree,
+    ) -> AccountResult<RecheckedWorktree<'a>> {
+        recheck_account_worktree_with_root_owner(root, handle, None)
+    }
+
+    fn recheck_account_worktree_with_root_owner<'a>(
+        root: &Path,
+        handle: &'a CheckedWorktree,
+        observed_owner: Option<u32>,
+    ) -> AccountResult<RecheckedWorktree<'a>> {
+        let unsafe_path = |path: &Path| AccountWorktreeFailure::Unsafe(path.to_owned());
+        let root_dir = Directory {
+            path: root.to_owned(),
+            descriptor: parent(Path::new("/"), root)
+                .and_then(|entry| entry.open_file())
+                .map_err(|_| unsafe_path(root))?,
+            creation: None,
+            observed_owner,
+        };
+        root_dir.verify().map_err(|_| unsafe_path(root))?;
+        let fence = Fences {
+            owner: current_uid(root)?,
+            ..root_dir.fence()?
+        };
+        let open = |path: &Path| fence.at(path).map_err(|_| unsafe_path(path));
+        let id = handle.path.file_name().ok_or_else(|| unsafe_path(root))?;
+        let tree = open(&root.join(".mir/dispatch-worktrees").join(id))?;
+        tree.check_identity(handle.identities.0)?;
+        let scratch = open(&root.join(".mir/dispatch-verify").join(id))?;
+        scratch.check_identity(handle.identities.1)?;
+        let (common, invoking, invoking_identity) =
+            checkout_metadata(&fence, &root_dir, Some(handle))?;
+        common.check_identity(handle.common.1)?;
+        let admin = open(&common.path.join("worktrees").join(id))?;
+        admin.check_identity(handle.admin_identity)?;
+        check_registration(&tree, &admin).map_err(|_| unsafe_path(&tree.path))?;
+        check_git_inputs(&common.path, &invoking, None, Some(&admin.path)).map_err(|error| {
+            match error {
+                AccountWorktreeFailure::Unsafe(_) | AccountWorktreeFailure::Collision(_) => error,
+                _ => unsafe_path(&common.path),
+            }
+        })?;
+        check_git_parents(&fence, &common).map_err(|(path, _)| unsafe_path(&path))?;
+        let mut git = Git {
+            tree: root,
+            dir: &invoking,
+            common: None,
+            home: None,
+            seams: &AccountWorktreeSeams::default(),
+        };
+        let config = common.path.join("config");
+        check_config(&git, &common).map_err(|error| match error {
+            AccountWorktreeFailure::Compatibility(UNSUPPORTED_SIGNING) => error,
+            _ => unsafe_path(&config),
+        })?;
+        git.tree = &tree.path;
+        git.dir = &admin.path;
+        let refname = format!("refs/heads/{}", handle.branch);
+        git.check_linked_head(&refname)
+            .map_err(|_| unsafe_path(&tree.path))?;
+        // The recorded base commit fixes the object format of the attempt.
+        let format: &[u8] = if handle.base_commit.len() == 64 {
+            b"sha256\n"
+        } else {
+            b"sha1\n"
+        };
+        if git
+            .run(
+                "rev-parse format",
+                ["rev-parse", "--show-object-format=storage"],
+            )
+            .map_err(|_| unsafe_path(&config))?
+            != format
+        {
+            return Err(unsafe_path(&config));
+        }
+        git.run("show-ref", ["show-ref", "--exists", &refname])
+            .map_err(|_| unsafe_path(&common.path.join(&refname)))?;
+        Ok(RecheckedWorktree {
+            root: root_dir,
+            fence,
+            invoking: (invoking, invoking_identity),
+            tree,
+            admin,
+            scratch,
+            scratch_identity: handle.identities.1,
+            tree_identity: handle.identities.0,
+            common,
+            branch: &handle.branch,
+            base_commit: &handle.base_commit,
+        })
+    }
+
+    pub(super) fn create_source_index(path: &Path) -> io::Result<File> {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+    }
+
+    fn stage_source_tree(
+        git: &Git<'_>,
+        scratch: &Directory,
+        before: &str,
+    ) -> AccountResult<String> {
+        scratch.verify()?;
+        // Own the index and any lock left by a failed Git command.
+        let private = tempfile::Builder::new()
+            .prefix("source-index-")
+            .tempdir_in(&scratch.path)?;
+        let index = private.path().join("index");
+        let result = (|| {
+            create_source_index(&index)?;
+            let run = |action, args: &[&str]| {
+                git.run_with_env(
+                    action,
+                    ["-c", "core.splitIndex=false"]
+                        .into_iter()
+                        .chain(args.iter().copied()),
+                    &[("GIT_INDEX_FILE", index.as_os_str())],
+                )
+            };
+            run("read-tree", &["read-tree", before])?;
+            run("add", &["add", "-A"])?;
+            run("reset", &["reset", "-q", before, "--", ".mir-dispatch"])?;
+            Ok(git_oid(run("write-tree", &["write-tree"])?))
+        })();
+        let residue = private.path().to_owned();
+        private
+            .close()
+            .map_err(|_| AccountWorktreeFailure::Unsafe(residue))?;
+        result
+    }
+
+    fn git_oid(output: Vec<u8>) -> String {
+        // These plumbing commands emit one hexadecimal object ID on success.
+        String::from_utf8_lossy(&output).trim_end().to_owned()
+    }
+
+    pub(super) fn check_source_tree(git: &Git<'_>, base: &str, staged: &str) -> AccountResult<()> {
+        let runtime = |tree| git.run("ls-tree", ["ls-tree", "-z", tree, "--", ".mir-dispatch"]);
+        if runtime(staged)? != runtime(base)? {
+            return Err(AccountWorktreeFailure::Unsafe(
+                git.tree.join(".mir-dispatch"),
+            ));
+        }
+        let entries = |tree| git.run("ls-tree", ["ls-tree", "-rz", tree]);
+        let old = entries(base)?;
+        let old_links: std::collections::HashSet<_> = old
+            .split(|&byte| byte == 0)
+            .filter(|entry| entry.starts_with(b"160000 "))
+            .collect();
+        let new = entries(staged)?;
+        for entry in new.split(|&byte| byte == 0) {
+            if entry.starts_with(b"160000 ") && !old_links.contains(entry) {
+                let path = entry
+                    .splitn(2, |&byte| byte == b'\t')
+                    .nth(1)
+                    .ok_or_else(|| AccountWorktreeFailure::Unsafe(git.tree.to_owned()))?;
+                return Err(AccountWorktreeFailure::Unsafe(
+                    git.tree.join(OsStr::from_bytes(path)),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_source_commit(
+        git: &Git<'_>,
+        before: &str,
+        after: &str,
+        refname: &str,
+    ) -> AccountResult<()> {
+        let unsafe_tree = || AccountWorktreeFailure::Unsafe(git.tree.to_owned());
+        let object = git
+            .run("cat-file", ["cat-file", "commit", after])
+            .map_err(|_| unsafe_tree())?;
+        let parents = object
+            .split(|&byte| byte == b'\n')
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.strip_prefix(b"parent "));
+        if !parents.eq([before.as_bytes()]) || git.check_linked_head(refname).is_err() {
+            return Err(unsafe_tree());
+        }
+        Ok(())
+    }
+
+    pub(super) fn commit_account_source(
+        held: &RecheckedWorktree,
+        id: &str,
+    ) -> AccountResult<String> {
+        commit_account_source_with_seams(held, id, &AccountWorktreeSeams::default())
+    }
+
+    pub(super) fn commit_account_source_with_seams(
+        held: &RecheckedWorktree,
+        id: &str,
+        seams: &AccountWorktreeSeams<'_>,
+    ) -> AccountResult<String> {
+        let home = held.scratch.path.join("home");
+        let git = Git {
+            tree: &held.tree.path,
+            dir: &held.admin.path,
+            common: Some(&held.common.path),
+            home: Some(&home),
+            seams,
+        };
+        let refname = format!("refs/heads/{}", held.branch);
+        let commit_ref = format!("{refname}^{{commit}}");
+        let ref_oid = || {
+            git.run("rev-parse dispatch", ["rev-parse", "--verify", &commit_ref])
+                .map(git_oid)
+        };
+        let unsafe_tree = || AccountWorktreeFailure::Unsafe(git.tree.to_owned());
+        let check_head = || git.check_linked_head(&refname).map_err(|_| unsafe_tree());
+        let before = ref_oid()?;
+        check_head()?;
+        let tree = stage_source_tree(&git, &held.scratch, &before)?;
+        let base_tree = git_oid(git.run(
+            "rev-parse tree",
+            ["rev-parse", "--verify", &format!("{before}^{{tree}}")],
+        )?);
+        if let Some(after_stage) = seams.after_source_stage {
+            after_stage();
+        }
+        if tree == base_tree {
+            check_head()?;
+            if ref_oid()? != before {
+                return Err(unsafe_tree());
+            }
+            return Ok(before);
+        }
+
+        check_source_tree(&git, &base_tree, &tree)?;
+        let mut scan = AccountScan::new();
+        let branch_logs = held.common.path.join("logs/refs/heads/mir-dispatch");
+        let branch_leaf = held
+            .branch
+            .strip_prefix("mir-dispatch/")
+            .ok_or_else(unsafe_tree)?;
+        check_git_files(&branch_logs, GitFiles::Named(&[branch_leaf]), &mut scan)?;
+        check_git_files(
+            &held.admin.path.join("logs"),
+            GitFiles::Named(&["HEAD"]),
+            &mut scan,
+        )?;
+        // The dispatch index is installed after the ref moves: refuse a slot it cannot take.
+        check_index_slot(&held.admin.path, &mut scan)?;
+
+        let message = format!("mir-dispatch {id}");
+        let after = git_oid(git.run_with_env(
+            "commit-tree",
+            [
+                "-c",
+                "gc.auto=0",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "i18n.commitEncoding=UTF-8",
+                "commit-tree",
+                &tree,
+                "-p",
+                &before,
+                "-m",
+                &message,
+            ],
+            &[
+                ("GIT_AUTHOR_NAME", OsStr::new("Mir Dispatch")),
+                ("GIT_AUTHOR_EMAIL", OsStr::new("mir-dispatch@invalid")),
+                ("GIT_COMMITTER_NAME", OsStr::new("Mir Dispatch")),
+                ("GIT_COMMITTER_EMAIL", OsStr::new("mir-dispatch@invalid")),
+            ],
+        )?);
+        check_source_commit(&git, &before, &after, &refname)?;
+        git.run(
+            "update-ref",
+            [
+                "update-ref",
+                "--no-deref",
+                "-m",
+                &message,
+                &refname,
+                &after,
+                &before,
+            ],
+        )?;
+        check_head()?;
+        git.run(
+            "read-tree",
+            ["-c", "core.splitIndex=false", "read-tree", &after],
+        )?;
+        Ok(after)
+    }
 }
 
 #[cfg(all(test, unix))]
+#[allow(dead_code)]
+mod account_worktree_fixture {
+    include!("../tests/account_worktree.rs");
+}
+
+#[cfg(all(test, unix))]
+#[path = "executor_worktree_finalize_tests.rs"]
+mod account_finalize_tests;
+
+#[cfg(all(test, unix))]
 mod account_worktree_tests {
-    use super::{account_worktree::*, *};
-    #[allow(dead_code)]
-    mod fixture {
-        include!("../tests/account_worktree.rs");
-    }
+    use super::{account_worktree::*, account_worktree_fixture as fixture, *};
+    use crate::executor_verifier::{AttemptGroups, GateOptions, Verification, evaluate_merge_gate};
     use fixture::{BRANCH, BRIEF, ID, Seed, snapshot, write_new};
     use std::cell::Cell;
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+    pub(super) fn attempt_groups(held: &RecheckedWorktree) -> AttemptGroups {
+        use crate::executor_verifier::confirm_account_provider_group;
+        use std::{os::unix::process::CommandExt, process::Stdio};
+
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "read unused"])
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        AttemptGroups::new(confirm_account_provider_group(&mut child).unwrap(), held)
+    }
+
+    #[test]
+    fn account_finalize_refuses_split_index_before_verification() {
+        use crate::account_executor::admit_account_verifiers;
+        use crate::executor_verifier::account_verifier_tests::{Fixture, local};
+        use serde_json::json;
+
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let fixture = Fixture::new();
+        fixture.compile("pass", "int main(void) { return 0; }");
+        let ids = ["pass"];
+        let config = local(json!({"verifiers": {"pass": [fixture.path("pass")]}}));
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &ids).unwrap();
+        let mut groups = attempt_groups(&held);
+        let before = snapshot(&handle.scratch);
+        seed.git_text(Some(&handle.path), &["update-index", "--split-index"]);
+        let shared = seed.git_text(
+            Some(&handle.path),
+            &["rev-parse", "--path-format=absolute", "--shared-index-path"],
+        );
+
+        let actual = verify_account_attempt(
+            &held,
+            &seed.root,
+            &handle.base_commit,
+            &ids,
+            &verifiers,
+            None,
+            &mut groups,
+        );
+        assert!(
+            matches!(&actual, Err(AccountWorktreeFailure::Unsafe(path))
+            if path == Path::new(&shared)),
+            "{actual:?}"
+        );
+        assert_eq!(snapshot(&handle.scratch), before);
+        assert!(!handle.scratch.join("verify").exists());
+        assert!(!seed.root.join(".git/worktrees/verify").exists());
+    }
+
+    #[test]
+    fn account_finalize_verification_cleanup_precedes_review() {
+        use crate::account_executor::{DispatchGateError, admit_account_verifiers};
+        use crate::executor_verifier::account_verifier_tests::{Fixture, local};
+        use serde_json::json;
+        use std::time::Duration;
+
+        let control = Seed::new();
+        let mode_path = control.temp.path().join("mode");
+        let dispatch_path = control.temp.path().join("dispatch");
+        let trace = control.temp.path().join("trace");
+        let fixture = Fixture::new();
+        let ids = ["z-first", "a-second"];
+        let script = r#"set -e
+read -r mode < "$1"
+read -r dispatch < "$2"
+printf '%s\n' "$4" >> "$3"
+case "$4:$mode" in
+  z-first:fail) exit 1;;
+  z-first:timeout) exec /bin/sleep 30;;
+  z-first:locked) /usr/bin/git worktree lock "$PWD"; touch "$dispatch/dirty"; exit 1;;
+  z-first:broken) rm .git; exit 1;;
+  z-first:dirty-after) touch "$dispatch/dirty";;
+  z-first:fail-dirty) touch "$dispatch/dirty"; exit 1;;
+  z-first:split-after) /usr/bin/git -C "$dispatch" update-index --split-index;;
+  z-first:later-pre-spawn*)
+    case "$mode" in
+      later-pre-spawn-locked) /usr/bin/git worktree lock "$PWD";;
+      later-pre-spawn-broken) rm .git;;
+    esac
+    mv "$5" "$5.saved";;
+esac
+"#;
+        let second = fixture.path(ids[1]);
+        let saved_second = second.with_extension("saved");
+        for id in ids {
+            fixture.compile(id, &format!(
+                "#include <unistd.h>\nint main(void) {{ return execl(\"/bin/sh\", \"sh\", \"-c\", {}, \"verify\", {}, {}, {}, \"{id}\", {}, (char *)0); }}",
+                json!(script), json!(mode_path), json!(dispatch_path), json!(trace), json!(second),
+            ));
+        }
+        let config = json!({"verifiers": {
+            "z-first": [fixture.path(ids[0])], "a-second": [fixture.path(ids[1])]
+        }});
+        let verifiers =
+            admit_account_verifiers(&fixture.home, &local(config.clone()), &ids).unwrap();
+        for (mode, expected, runs, retained) in [
+            ("pass", "approved", 2, false),
+            ("fail", "verification-failed:z-first", 1, false),
+            ("timeout", "verification-timeout", 1, false),
+            ("locked", "verification-cleanup-failed", 1, true),
+            ("broken", "verification-cleanup-failed", 1, true),
+            ("dirty-before", "dispatch-dirty", 0, false),
+            ("dirty-after", "dispatch-dirty", 2, false),
+            ("fail-dirty", "verification-failed:z-first", 1, false),
+            ("split-after", "", 2, false),
+            ("later-pre-spawn", "", 1, false),
+            (
+                "later-pre-spawn-locked",
+                "verification-cleanup-failed",
+                1,
+                true,
+            ),
+            (
+                "later-pre-spawn-broken",
+                "verification-cleanup-failed",
+                1,
+                true,
+            ),
+            ("pre-spawn", "", 0, false),
+            ("prepare", "", 0, true),
+        ] {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(root, &handle).unwrap();
+            // A distinct source OID with identical files exercises status-only checks.
+            let mut source =
+                seed.git(&["commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "source"]);
+            if mode == "prepare" {
+                write_new(root.join(".mir/repo-profile.toml"), b"invoking");
+                write_new(handle.path.join(".mir"), b"file in source");
+                source = commit_account_source(&held, ID).unwrap();
+            }
+            let timeout = (mode == "timeout").then(|| Duration::from_secs(1));
+            let later_pre_spawn = mode.starts_with("later-pre-spawn");
+            fs::write(&mode_path, format!("{mode}\n")).unwrap();
+            if !matches!(
+                mode,
+                "broken" | "later-pre-spawn-broken" | "pre-spawn" | "prepare" | "split-after"
+            ) {
+                let legacy = create_dispatch_worktree(
+                    root,
+                    "legacy",
+                    &handle.base_commit,
+                    BRIEF,
+                    Some(seed.temp.path()),
+                )
+                .unwrap();
+                let options = GateOptions {
+                    verification_commands: ids.map(str::to_owned).into(),
+                    verify_timeout: timeout.map(|d| json!(d.as_secs())),
+                    source_commit: Some(source.clone()),
+                    expect_changes: false,
+                    scratch_root: seed.temp.path().into(),
+                    ..GateOptions::default()
+                };
+                fs::create_dir(root.join("config")).unwrap();
+                write_new(
+                    root.join("config/mir-executor.local.json"),
+                    config.to_string(),
+                );
+                fs::write(&dispatch_path, format!("{}\n", legacy.path.display())).unwrap();
+                if mode == "dirty-before" {
+                    write_new(legacy.path.join("dirty"), b"legacy");
+                }
+                let gate = evaluate_merge_gate(&legacy, &options);
+                if later_pre_spawn {
+                    fs::rename(&saved_second, &second).unwrap();
+                }
+                if mode == "later-pre-spawn" {
+                    assert!(gate.is_err(), "{mode}");
+                } else {
+                    assert_eq!(gate.unwrap().reason, expected, "{mode}");
+                }
+            }
+            fs::write(&trace, b"").unwrap();
+            fs::write(&dispatch_path, format!("{}\n", handle.path.display())).unwrap();
+            if mode == "dirty-before" {
+                write_new(handle.path.join("dirty"), b"account");
+            }
+            let verify_tree = handle.scratch.join("verify");
+            let verify_admin = root.join(".git/worktrees/verify");
+            let status_calls = Cell::new(0);
+            let seams = AccountWorktreeSeams {
+                before_status: Some(&|| {
+                    assert!(
+                        !verify_tree.exists(),
+                        "{mode}: status with verification tree"
+                    );
+                    assert!(
+                        !verify_admin.exists(),
+                        "{mode}: status with verification admin"
+                    );
+                    status_calls.set(status_calls.get() + 1);
+                }),
+                ..AccountWorktreeSeams::default()
+            };
+            let artifact = fixture.path(ids[0]);
+            let saved = artifact.with_extension("saved");
+            if mode == "pre-spawn" {
+                fs::rename(&artifact, &saved).unwrap();
+            }
+            let mut groups = attempt_groups(&held);
+            let actual = verify_account_attempt_with(
+                &held,
+                root,
+                &source,
+                &ids,
+                &verifiers,
+                timeout,
+                &mut groups,
+                &seams,
+                |_| {},
+            );
+            if later_pre_spawn {
+                fs::rename(&saved_second, &second).unwrap();
+            }
+            match mode {
+                "pre-spawn" | "later-pre-spawn" => {
+                    if mode == "pre-spawn" {
+                        fs::rename(saved, artifact).unwrap();
+                    }
+                    assert!(
+                        matches!(actual, Err(AccountWorktreeFailure::Verifier(
+                        DispatchGateError::VerifierScratch { source, .. }
+                    )) if matches!(*source, DispatchGateError::Supply)),
+                        "{mode}"
+                    );
+                }
+                "split-after" => assert!(
+                    matches!(
+                        actual,
+                        Err(AccountWorktreeFailure::Unsafe(path))
+                            if path.parent() == Some(held.admin.path.as_path())
+                                && path.file_name().unwrap().as_encoded_bytes().starts_with(b"sharedindex.")
+                    ),
+                    "{mode}"
+                ),
+                "prepare" => assert!(matches!(actual, Err(AccountWorktreeFailure::Unsafe(path))
+                    if path == handle.scratch.join("verify/.mir"))),
+                _ => assert_eq!(actual.unwrap(), expected, "{mode}"),
+            }
+            assert_eq!(
+                status_calls.get(),
+                match mode {
+                    "pass" | "dirty-after" => 2,
+                    _ => 1,
+                },
+                "{mode}: status launches"
+            );
+            assert_eq!(verify_tree.exists(), retained, "{mode}: verification tree");
+            assert_eq!(
+                verify_admin.exists(),
+                retained,
+                "{mode}: verification admin"
+            );
+            assert!(
+                handle.path.is_dir() && handle.scratch.is_dir() && groups.proof(&held).is_some()
+            );
+            assert_eq!(
+                seed.git(&["branch", "--list", BRANCH]),
+                format!("+ {BRANCH}")
+            );
+            let homes = fs::read_dir(&handle.scratch)
+                .unwrap()
+                .map(|entry| entry.unwrap())
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .as_encoded_bytes()
+                        .starts_with(b"mir-account-home-")
+                })
+                .count();
+            let refused = mode == "pre-spawn" || later_pre_spawn;
+            assert_eq!(homes, runs + usize::from(refused), "{mode}");
+            if mode != "timeout" {
+                assert_eq!(
+                    fs::read_to_string(&trace)
+                        .unwrap()
+                        .lines()
+                        .collect::<Vec<_>>(),
+                    ids[..runs],
+                    "{mode}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn account_finalize_retains_unconfirmed_verifier_group() {
+        use crate::account_executor::admit_account_verifiers;
+        use crate::executor_verifier::{
+            ACCOUNT_VERIFIER_GROUP_STILL_PRESENT,
+            account_verifier_tests::{Fixture, local},
+        };
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let fixture = Fixture::new();
+        fixture.compile("pass", "int main(void) { return 0; }");
+        let config = local(serde_json::json!({"verifiers": {"pass": [fixture.path("pass")]}}));
+        let ids = ["pass", "pass"];
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &ids).unwrap();
+        let canary = handle.scratch.join("canary");
+        write_new(&canary, b"keep");
+        let before = snapshot(&handle.scratch);
+        let mut groups = attempt_groups(&held);
+        let mut runs = 0;
+        let result = verify_account_attempt_with(
+            &held,
+            &seed.root,
+            &handle.base_commit,
+            &ids,
+            &verifiers,
+            None,
+            &mut groups,
+            &AccountWorktreeSeams::default(),
+            |prefix| {
+                if prefix == "mir-account-home-" {
+                    runs += 1;
+                    ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(runs == 2);
+                }
+            },
+        );
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(false);
+        assert_eq!(result.unwrap(), "group-unconfirmed");
+        assert_eq!(runs, 2);
+        assert!(handle.scratch.join("verify/.git").is_file());
+        assert!(seed.root.join(".git/worktrees/verify/HEAD").is_file());
+        assert!(handle.path.join(".git").is_file());
+        let mut after = snapshot(&handle.scratch);
+        after.retain(|(path, _)| !path.starts_with("verify"));
+        for prefix in [b"mir-account-home-".as_slice(), b"mir-account-tmp-"] {
+            let entries = after.len();
+            after.retain(|(path, _)| !path.as_os_str().as_encoded_bytes().starts_with(prefix));
+            assert_eq!(entries - after.len(), 2);
+        }
+        assert_eq!(after, before);
+        assert!(groups.proof(&held).is_none());
+    }
+
+    #[test]
+    fn account_finalize_runs_after_provider_group_is_empty() {
+        use crate::account_executor::{DispatchGateError, admit_account_verifiers};
+        use crate::executor_process_unix::{process_alive, signal_group};
+        use crate::executor_verifier::{
+            ACCOUNT_VERIFIER_GROUP_STILL_PRESENT, AccountVerifierError, AttemptGroups,
+            account_verifier_tests::{Fixture, local},
+            confirm_account_provider_group, run_account_verifier_with,
+        };
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        use std::process::Stdio;
+
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let provider = |force_present| {
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", "/bin/sleep 30 & printf '%s\\n' \"$!\"; read unused"])
+                .current_dir(&handle.scratch)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let mut pipe = BufReader::new(child.stdout.take().unwrap());
+            let mut line = String::new();
+            pipe.read_line(&mut line).unwrap();
+            let descendant = line.trim().parse().unwrap();
+            assert!(process_alive(descendant).unwrap());
+
+            ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(force_present);
+            let confirmation = confirm_account_provider_group(&mut child);
+            ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(false);
+            let descendant_alive = process_alive(descendant).unwrap();
+            // Clean up the stand-in even if the confirmation path regresses.
+            signal_group(&child, libc::SIGKILL);
+            child.wait().unwrap();
+            assert!(
+                !descendant_alive,
+                "provider descendant survived confirmation"
+            );
+            assert_eq!(pipe.read_line(&mut line).unwrap(), 0);
+            assert!(confirm_account_provider_group(&mut child).is_err());
+            confirmation
+        };
+        let mut groups = AttemptGroups::new(provider(false).unwrap(), &held);
+        assert!(provider(true).is_err());
+        assert!(groups.proof(&held).is_some());
+
+        let second =
+            create_account_dispatch_worktree(&seed.root, "fedcba9876543210fedcba9876543210", BRIEF)
+                .unwrap();
+        let other = recheck_account_worktree(&seed.root, &second).unwrap();
+        assert!(groups.proof(&other).is_none());
+
+        let fixture = Fixture::new();
+        fixture.compile("proof", "int main(void) { return 0; }");
+        let config = local(serde_json::json!({"verifiers": {"proof": [fixture.path("proof")]}}));
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &["proof"]).unwrap();
+        let run = |scratch: &Path| {
+            run_account_verifier_with(&verifiers[0], &handle.path, scratch, None, |_| {})
+        };
+        let refused = run(&handle.scratch.join("missing"));
+        assert!(matches!(
+            refused,
+            Err(AccountVerifierError::BeforeSpawn(DispatchGateError::Scope))
+        ));
+        groups.record_verifier(&refused);
+        assert!(groups.proof(&held).is_some());
+        let artifact = fixture.path("proof");
+        let saved = artifact.with_extension("saved");
+        fs::rename(&artifact, &saved).unwrap();
+        let refused = run(&handle.scratch);
+        fs::rename(saved, artifact).unwrap();
+        assert!(matches!(
+            &refused,
+            Err(AccountVerifierError::BeforeSpawn(DispatchGateError::VerifierScratch {
+                source, ..
+            })) if matches!(**source, DispatchGateError::Supply)
+        ));
+        groups.record_verifier(&refused);
+        assert!(groups.proof(&held).is_some());
+
+        let confirmed = run(&handle.scratch);
+        assert!(confirmed.is_ok(), "{confirmed:?}");
+        groups.record_verifier(&confirmed);
+        assert!(groups.proof(&held).is_some());
+
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(true);
+        let unconfirmed = run(&handle.scratch);
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(false);
+        assert!(matches!(
+            unconfirmed,
+            Err(AccountVerifierError::AfterSpawn(_))
+        ));
+        groups.record_verifier(&unconfirmed);
+        assert!(groups.proof(&held).is_none());
+        let confirmed_again = run(&handle.scratch);
+        assert!(confirmed_again.is_ok(), "{confirmed_again:?}");
+        groups.record_verifier(&confirmed_again);
+        assert!(groups.proof(&held).is_none());
+    }
+
+    #[test]
+    fn account_verifier_timeout_bounds_final_poll() {
+        use crate::account_executor::admit_account_verifiers;
+        use crate::executor_verifier::account_verifier_tests::{Fixture, local};
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let tree =
+            prepare_account_verification_tree(&held, &seed.root, &handle.base_commit).unwrap();
+        let fixture = Fixture::new();
+        // Exits about 3 ms after start: after a 1 ms deadline, before a fixed 5 ms poll.
+        let source = "#include <unistd.h>\nint main(void) { usleep(3000); return 0; }\n";
+        fixture.compile("late", source);
+        let config = local(serde_json::json!({"verifiers": {"late": [fixture.path("late")]}}));
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &["late"]).unwrap();
+        let timeout = Some(std::time::Duration::from_millis(1));
+        let outcome = verify_account_source(
+            &tree,
+            &["late"],
+            &verifiers,
+            &handle.scratch,
+            timeout,
+            &mut attempt_groups(&held),
+            |_| {},
+        );
+        assert_eq!(outcome.unwrap(), Some((Verification::Timeout, "late")));
+    }
+
+    #[test]
+    fn account_finalize_kills_verifier_descendants() {
+        use crate::account_executor::{DispatchGateError, admit_account_verifiers};
+        use crate::executor_process_unix::process_alive;
+        use crate::executor_verifier::{
+            ACCOUNT_VERIFIER_GROUP_STILL_PRESENT,
+            account_verifier_tests::{Fixture, local},
+        };
+        use std::time::Duration;
+
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let tree =
+            prepare_account_verification_tree(&held, &seed.root, &handle.base_commit).unwrap();
+        let root = &tree.tree.path;
+        let tracked = root.join("tracked");
+        let original = fs::read(&tracked).unwrap();
+        let seen = root.join("seen");
+        let descendant = root.join("descendant");
+        write_new(
+            root.join("verify.sh"),
+            br#"set -e
+case "$1" in */executor-verifier-second) exec cat tracked > seen;; esac
+mode=$(cat mode)
+[ "$mode" != probe ] || exit 0
+trap '' TERM
+( sleep 0.3; printf tampered > tracked ) &
+printf '%s\n' "$!" > descendant
+case "$mode" in fail) exit 1;; timeout) exec sleep 5;; esac
+"#,
+        );
+        let fixture = Fixture::new();
+        let ids = ["first", "second"];
+        let commands = ids
+            .into_iter()
+            .map(|id| {
+                fixture.compile(
+                    id,
+                    r#"#include <unistd.h>
+int main(int argc, char **argv) {
+    if (getpid() != getpgrp()) return 1;
+    return execl("/bin/sh", "sh", "verify.sh", argv[0], (char *)0);
+}"#,
+                );
+                (id.into(), serde_json::json!([fixture.path(id)]))
+            })
+            .collect::<serde_json::Map<_, _>>();
+        let config = local(serde_json::json!({"verifiers": commands}));
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &ids).unwrap();
+        for (mode, expected) in [
+            ("pass", None),
+            ("fail", Some((Verification::Failed, "first"))),
+            ("timeout", Some((Verification::Timeout, "first"))),
+        ] {
+            fs::write(root.join("mode"), mode).unwrap();
+            let timeout = (mode == "timeout").then(|| Duration::from_millis(150));
+            let outcome = verify_account_source(
+                &tree,
+                &ids,
+                &verifiers,
+                &handle.scratch,
+                timeout,
+                &mut attempt_groups(&held),
+                |_| {},
+            );
+            assert_eq!(outcome.unwrap(), expected, "{mode}");
+            let pid = fs::read_to_string(&descendant)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            assert!(
+                !process_alive(pid).unwrap(),
+                "{mode}: descendant {pid} survived"
+            );
+            fs::remove_file(&descendant).unwrap();
+            if mode == "pass" {
+                assert_eq!(fs::read(&seen).unwrap(), original);
+                fs::remove_file(&seen).unwrap();
+            } else {
+                assert!(!seen.exists());
+            }
+            std::thread::sleep(Duration::from_millis(350));
+            assert_eq!(fs::read(&tracked).unwrap(), original, "{mode}");
+        }
+
+        // Model a group the kernel continues to report after SIGKILL and reap.
+        fs::write(root.join("mode"), "probe").unwrap();
+        let mut groups = attempt_groups(&held);
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(true);
+        let result = verify_account_source(
+            &tree,
+            &ids,
+            &verifiers,
+            &handle.scratch,
+            None,
+            &mut groups,
+            |_| {},
+        );
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(false);
+        let Err(DispatchGateError::VerifierScratch { source, paths }) = result else {
+            panic!("expected verifier scratch error, got {result:?}");
+        };
+        assert!(matches!(*source, DispatchGateError::Verifier(ref error)
+            if error.to_string().contains("not confirmed empty")));
+        assert!(
+            paths
+                .iter()
+                .all(|path| path.parent() == Some(&handle.scratch) && path.is_dir())
+        );
+        assert!(!seen.exists());
+    }
+
+    #[test]
+    fn account_finalize_uses_only_verified_verifier() {
+        use crate::account_executor::{DispatchGateError, admit_account_verifiers};
+        use crate::executor_verifier::account_verifier_tests::{Fixture, local};
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let tree =
+            prepare_account_verification_tree(&held, &seed.root, &handle.base_commit).unwrap();
+        let root = &tree.tree.path;
+        let trace = root.join("trace");
+        let script = br#"set -e
+id=${1##*/executor-verifier-}
+printf '%s %s\n' "$id" "$PWD" >> trace
+if [ -f move ]; then read -r dir < move; rm move; mv "$dir" "$dir.old"; mkdir "$dir"; fi
+case "$(cat mode)" in fail-"$id") exit 1;; sleep-"$id") exec sleep 5;; esac
+"#;
+        write_new(root.join("verify.sh"), script);
+        let fixture = Fixture::new();
+        let ids = ["z-first", "a-second"];
+        let commands = ids.into_iter().map(|id| {
+            fixture.compile(id, "#include <unistd.h>\nint main(int argc, char **argv) {\nreturn execl(\"/bin/sh\", \"sh\", \"verify.sh\", argv[0], (char *)0);\n}");
+            (id.into(), serde_json::json!([fixture.path(id)]))
+        }).collect::<serde_json::Map<_, _>>();
+        let config = local(serde_json::json!({"verifiers": commands}));
+        let verifiers = admit_account_verifiers(&fixture.home, &config, &ids).unwrap();
+        let run = |ids, handles, timeout| {
+            verify_account_source(
+                &tree,
+                ids,
+                handles,
+                &handle.scratch,
+                timeout,
+                &mut attempt_groups(&held),
+                |_| {},
+            )
+        };
+        let dispatch = snapshot(&handle.path);
+        let lines = ids.map(|id| format!("{id} {}", root.display()));
+        let assert_trace = |count| {
+            let actual = fs::read_to_string(&trace).unwrap();
+            assert_eq!(actual.lines().collect::<Vec<_>>(), lines[..count]);
+            fs::remove_file(&trace).unwrap();
+        };
+        for (ids, handles) in [(&[][..], &[][..]), (&ids[..1], &verifiers[..])] {
+            assert!(run(ids, handles, None).is_err());
+            assert!(!trace.exists());
+        }
+        for (mode, expected, count) in [
+            ("fail-a-second", Some((Verification::Failed, "a-second")), 2),
+            ("fail-z-first", Some((Verification::Failed, "z-first")), 1),
+            ("sleep-z-first", Some((Verification::Timeout, "z-first")), 1),
+            ("pass", None, 2),
+        ] {
+            fs::write(root.join("mode"), mode).unwrap();
+            let timeout = (mode == "sleep-z-first").then(|| std::time::Duration::from_millis(500));
+            assert_eq!(run(&ids, &verifiers, timeout).unwrap(), expected);
+            assert_trace(count);
+        }
+        for dir in [root, &tree.admin.path] {
+            write_new(root.join("move"), format!("{}\n", dir.display()));
+            assert!(matches!(
+                run(&ids, &verifiers, None),
+                Err(DispatchGateError::Scope)
+            ));
+            assert!(matches!(
+                run(&ids, &verifiers, None),
+                Err(DispatchGateError::Scope)
+            ));
+            fs::remove_dir(dir).unwrap();
+            fs::rename(dir.with_extension("old"), dir).unwrap();
+            assert_trace(1);
+        }
+        fs::rename(seed.script("swap", ": > trace\n"), fixture.path(ids[0])).unwrap();
+        assert!(
+            matches!(run(&ids, &verifiers, None), Err(DispatchGateError::VerifierScratch { source, .. })
+            if matches!(*source, DispatchGateError::Supply))
+        );
+        assert!(!trace.exists());
+        assert_eq!(snapshot(&handle.path), dispatch);
+    }
+
+    #[test]
+    fn account_finalize_verifies_detached_source() {
+        let seed = Seed::new();
+        seed.git(&["branch", "-M", "main"]);
+        let profile = ".mir/repo-profile.toml";
+        fs::create_dir(seed.root.join(".mir")).unwrap();
+        write_new(seed.root.join(profile), b"invoking");
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        fs::write(handle.path.join(profile), b"dispatch").unwrap();
+        fs::write(handle.path.join("tracked"), b"source bytes\n").unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        let sibling = seed.temp.path().join("verify");
+        seed.git(&["worktree", "add", "--detach", sibling.to_str().unwrap()]);
+        let sibling_admin = held.common.path.join("worktrees/verify");
+        let sibling_state = || {
+            (
+                fs::read(sibling.join(".git")).unwrap(),
+                snapshot(&sibling_admin),
+            )
+        };
+        let sibling_before = sibling_state();
+        let hooks = seed.root.join(".git/hooks");
+        fs::create_dir(&hooks).unwrap();
+        let canary = seed.script("hook", ": > \"$0.ran\"\n");
+        for name in "post-checkout reference-transaction post-index-change".split_whitespace() {
+            fs::copy(&canary, hooks.join(name)).unwrap();
+        }
+        let index = || fs::read(seed.root.join(".git/index")).unwrap();
+        let dispatch = || [&held.tree.path, &held.admin.path].map(|path| snapshot(path));
+        let dispatch_marker = || fs::read(handle.path.join(".git")).unwrap();
+        let before = (index(), dispatch(), dispatch_marker());
+        let verify = prepare_account_verification_tree(&held, &seed.root, &source).unwrap();
+        let (tree, admin) = (verify.tree.path, verify.admin.path);
+        assert_eq!(tree, handle.scratch.join("verify"));
+        assert_eq!(admin, held.common.path.join("worktrees/verify1"));
+        let read = |path| fs::read_to_string(path).unwrap();
+        let (gitdir, marker) = (admin.display(), tree.display());
+        assert_eq!(read(tree.join(".git")), format!("gitdir: {gitdir}\n"));
+        assert_eq!(read(admin.join("gitdir")), format!("{marker}/.git\n"));
+        assert_eq!(read(admin.join("HEAD")), format!("{source}\n"));
+        assert_eq!(read(tree.join(profile)), "invoking");
+        assert_eq!(fs::read(tree.join("tracked")).unwrap(), b"source bytes\n");
+        assert_eq!(sibling_state(), sibling_before);
+        assert_eq!(fs::read_dir(hooks).unwrap().count(), 3);
+        assert_eq!(seed.git(&["rev-parse", "main"]), handle.base_commit);
+        assert_eq!(seed.git(&["rev-parse", BRANCH]), source);
+        assert_eq!((index(), dispatch(), dispatch_marker()), before);
+    }
+
+    #[test]
+    fn account_finalize_refuses_verification_metadata() {
+        for change in [
+            "marker link",
+            "admin parent",
+            "backlink",
+            "commondir",
+            "symbolic HEAD",
+            "other HEAD",
+            "admin link",
+        ] {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            fs::write(handle.path.join("tracked"), b"source\n").unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let source = commit_account_source(&held, ID).unwrap();
+            assert_ne!(source, handle.base_commit);
+            let admin = held.common.path.join("worktrees/verify");
+            let moved = admin.with_file_name("nested").join("verify");
+            let after_add = |tree: &Path| {
+                let marker = tree.join(".git");
+                match change {
+                    "marker link" => {
+                        let copy = seed.temp.path().join("marker-copy");
+                        fs::rename(&marker, &copy).unwrap();
+                        symlink(copy, marker).unwrap();
+                    }
+                    "admin parent" => {
+                        fs::create_dir(moved.parent().unwrap()).unwrap();
+                        fs::rename(&admin, &moved).unwrap();
+                        fs::write(marker, format!("gitdir: {}\n", moved.display())).unwrap();
+                    }
+                    "backlink" => fs::write(admin.join("gitdir"), b"/different/.git\n").unwrap(),
+                    "commondir" => fs::write(admin.join("commondir"), b"../elsewhere\n").unwrap(),
+                    "symbolic HEAD" => {
+                        fs::write(admin.join("HEAD"), format!("ref: refs/heads/{BRANCH}\n"))
+                            .unwrap();
+                        assert_eq!(seed.git(&["rev-parse", BRANCH]), source);
+                    }
+                    "other HEAD" => {
+                        fs::write(admin.join("HEAD"), format!("{}\n", handle.base_commit)).unwrap()
+                    }
+                    "admin link" => symlink("HEAD", admin.join("extra")).unwrap(),
+                    _ => unreachable!(),
+                }
+            };
+            let seams = AccountWorktreeSeams {
+                after_add: Some(&after_add),
+                ..Default::default()
+            };
+            let result =
+                prepare_account_verification_tree_with_seams(&held, &seed.root, &source, &seams);
+            let tree = handle.scratch.join("verify");
+            let registration = if change == "admin parent" {
+                moved
+            } else {
+                admin
+            };
+            assert!(tree.is_dir() && registration.is_dir(), "{change}: residue");
+            assert!(
+                matches!(result.err(), Some(AccountWorktreeFailure::Unsafe(path)) if path == tree),
+                "{change}: expected Unsafe({})",
+                tree.display()
+            );
+        }
+    }
+
+    #[test]
+    fn account_finalize_refuses_configured_checkout_hook() {
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        seed.git(&["config", "hook.canary.command", ": > hook-ran"]);
+        seed.git(&["config", "hook.canary.event", "post-checkout"]);
+        let result = recheck_account_worktree(&seed.root, &handle);
+        assert!(!handle.path.join("hook-ran").exists());
+        assert!(!handle.scratch.join("verify").exists());
+        assert!(matches!(result, Err(AccountWorktreeFailure::Unsafe(path))
+            if path == seed.root.join(".git/config")));
+        let allocation =
+            create_account_dispatch_worktree(&seed.root, "fedcba9876543210fedcba9876543210", BRIEF)
+                .unwrap_err();
+        assert!(matches!(
+            allocation.cause,
+            AccountWorktreeFailure::Compatibility("unsupported local Git config")
+        ));
+        assert!(allocation.left.is_empty());
+        let control = seed.temp.path().join("hook-control");
+        seed.git(&["worktree", "add", "--detach", control.to_str().unwrap()]);
+        assert!(control.join("hook-ran").is_file());
+    }
+
+    #[test]
+    fn account_finalize_refuses_common_commondir() {
+        let seed = Seed::new();
+        let linked = seed.temp.path().join("linked");
+        seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+        let handle = create_account_dispatch_worktree(&linked, ID, BRIEF).unwrap();
+        let other = seed.temp.path().join("other.git");
+        seed.git(&[
+            "-c",
+            "protocol.file.allow=always",
+            "clone",
+            "--bare",
+            "--no-hardlinks",
+            ".",
+            other.to_str().unwrap(),
+        ]);
+        let other_registrations = other.join("worktrees");
+        assert!(!other_registrations.exists());
+        let common = seed.root.join(".git");
+        let pointer = common.join("commondir");
+        write_new(&pointer, format!("{}\n", other.display()));
+        let held = recheck_account_worktree(&linked, &handle).unwrap();
+        let before = snapshot(&common.join("worktrees"));
+        let assert_refused_without_registration = || {
+            let result = prepare_account_verification_tree(&held, &linked, &handle.base_commit);
+            assert_eq!(snapshot(&common.join("worktrees")), before);
+            assert!(!other_registrations.exists());
+            assert!(!handle.scratch.join("verify").exists());
+            assert!(
+                matches!(result.err(), Some(AccountWorktreeFailure::Unsafe(path)) if path == pointer)
+            );
+        };
+        assert_refused_without_registration();
+        fs::remove_file(&pointer).unwrap();
+        symlink("absent-common", &pointer).unwrap();
+        assert_refused_without_registration();
+    }
+
+    #[test]
+    fn account_finalize_pins_absolute_worktree_links() {
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        seed.git(&["config", "worktree.useRelativePaths", "true"]);
+        let profile = ".mir/repo-profile.toml";
+        let raw = b"\xff\0invoking";
+        write_new(seed.root.join(profile), raw);
+        let [index, lock] = ["index", "index.lock"].map(|name| seed.root.join(".git").join(name));
+        fs::write(&index, b"unparseable index").unwrap();
+        write_new(&lock, b"occupied index lock");
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let config = held.common.path.join("config");
+        let before = fs::read(&config).unwrap();
+        let result = prepare_account_verification_tree(&held, &seed.root, &handle.base_commit);
+        assert_eq!(fs::read(&config).unwrap(), before, "common config changed");
+        let verify = result.unwrap();
+        assert_eq!(fs::read(verify.tree.path.join(profile)).unwrap(), raw);
+        assert_eq!(fs::read(index).unwrap(), b"unparseable index");
+        assert_eq!(fs::read(lock).unwrap(), b"occupied index lock");
+        let marker = verify.tree.path.join(".git");
+        assert_eq!(
+            fs::read_to_string(&marker).unwrap(),
+            format!("gitdir: {}\n", verify.admin.path.display())
+        );
+        assert_eq!(
+            fs::read_to_string(verify.admin.path.join("gitdir")).unwrap(),
+            format!("{}\n", marker.display())
+        );
+    }
+
+    #[test]
+    fn account_finalize_ignores_home_attributes() {
+        let seed = Seed::new();
+        write_new(seed.root.join("lines.txt"), b"a\nb\n");
+        seed.git(&["add", "lines.txt"]);
+        seed.git(&["commit", "-qm", "LF fixture"]);
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let outside = seed.temp.path().join("outside-attributes");
+        write_new(&outside, b"*.txt eol=crlf\n");
+        for home in [handle.scratch.join("home"), seed.temp.path().join("home")] {
+            let git = home.join(".config/git");
+            fs::create_dir_all(&git).unwrap();
+            symlink(&outside, git.join("attributes")).unwrap();
+        }
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let verify =
+            prepare_account_verification_tree(&held, &seed.root, &handle.base_commit).unwrap();
+        assert_eq!(
+            fs::read(verify.tree.path.join("lines.txt")).unwrap(),
+            b"a\nb\n"
+        );
+        let control = seed.temp.path().join("attributes-control");
+        seed.git(&["worktree", "add", "--detach", control.to_str().unwrap()]);
+        assert_eq!(fs::read(control.join("lines.txt")).unwrap(), b"a\r\nb\r\n");
+    }
+
+    #[test]
+    fn account_finalize_ignores_home_excludes() {
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let outside = seed.temp.path().join("outside-ignore");
+        write_new(&outside, b"job-canary\n");
+        for home in [handle.scratch.join("home"), seed.temp.path().join("home")] {
+            let git = home.join(".config/git");
+            fs::create_dir_all(&git).unwrap();
+            symlink(&outside, git.join("ignore")).unwrap();
+        }
+        assert_eq!(seed.git(&["check-ignore", "job-canary"]), "job-canary");
+        write_new(handle.path.join("job-canary"), b"source bytes\n");
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        assert_eq!(
+            seed.git(&["ls-tree", "--name-only", &source, "--", "job-canary"]),
+            "job-canary"
+        );
+    }
+
+    #[test]
+    fn account_finalize_refuses_profile_link_with_symlinks_disabled() {
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let profile = ".mir/repo-profile.toml";
+        write_new(seed.root.join(profile), b"invoking");
+        fs::create_dir(handle.path.join(".mir")).unwrap();
+        let outside = seed.temp.path().join("outside-profile");
+        write_new(&outside, b"outside");
+        symlink(&outside, handle.path.join(profile)).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        seed.git(&["config", "core.symlinks", "false"]);
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let result = prepare_account_verification_tree(&held, &seed.root, &source);
+        assert_eq!(fs::read(&outside).unwrap(), b"outside");
+        let leaf = handle.scratch.join("verify").join(profile);
+        assert!(matches!(result.err(), Some(AccountWorktreeFailure::Unsafe(path)) if path == leaf));
+        assert_eq!(leaf.read_link().unwrap(), outside);
+        let control = seed.temp.path().join("symlinks-control");
+        seed.git(&[
+            "worktree",
+            "add",
+            "--detach",
+            control.to_str().unwrap(),
+            &source,
+        ]);
+        let materialized = control.join(profile);
+        assert!(fs::symlink_metadata(&materialized).unwrap().is_file());
+        assert_eq!(
+            fs::read(materialized).unwrap(),
+            outside.as_os_str().as_encoded_bytes()
+        );
+    }
+
+    #[test]
+    fn account_finalize_refuses_unsafe_verification_tree() {
+        let profile = ".mir/repo-profile.toml";
+        let links = [None, Some(".mir"), Some(profile)].map(|name| (name, false));
+        let wrong_types = [".mir", profile, ".MIR"].map(|name| (Some(name), true));
+        for (target, regular) in links.into_iter().chain(wrong_types) {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            write_new(seed.root.join(profile), b"invoking");
+            if target == Some(".MIR") && !seed.root.join(".MIR").is_dir() {
+                continue;
+            }
+            let verify = handle.scratch.join("verify");
+            let outside = seed.temp.path().join("outside");
+            write_new(&outside, b"outside");
+            if let Some(target) = target {
+                let mut leaf = handle.path.join(target);
+                if regular && target == profile {
+                    leaf.push("tracked");
+                }
+                fs::create_dir_all(leaf.parent().unwrap()).unwrap();
+                if regular {
+                    write_new(leaf, b"tracked file");
+                } else {
+                    symlink(&outside, leaf).unwrap();
+                }
+            } else {
+                symlink("absent", &verify).unwrap();
+            }
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let source = commit_account_source(&held, ID).unwrap();
+            let result = prepare_account_verification_tree(&held, &seed.root, &source);
+            let admin = held.common.path.join("worktrees/verify");
+            match (target, result.err().unwrap()) {
+                (None, AccountWorktreeFailure::Collision(path)) => assert_eq!(path, verify),
+                (Some(name), AccountWorktreeFailure::Unsafe(p)) => {
+                    assert_eq!(p, verify.join(name.to_ascii_lowercase()));
+                }
+                (_, error) => panic!("{error}"),
+            }
+            assert_eq!(admin.is_dir(), target.is_some());
+            assert_eq!(fs::read(outside).unwrap(), b"outside");
+        }
+    }
+
+    #[test]
+    fn account_finalize_gate_matches_legacy_reasons() {
+        let seed = Seed::new();
+        let target = seed.git(&["rev-parse", "HEAD"]);
+        let gitlink = format!("160000,{target},module");
+        seed.git(&["update-index", "--add", "--cacheinfo", &gitlink]);
+        seed.git(&[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.module.path",
+            "module",
+        ]);
+        seed.git(&[
+            "config",
+            "-f",
+            ".gitmodules",
+            "submodule.module.ignore",
+            "all",
+        ]);
+        seed.git(&["add", ".gitmodules"]);
+        seed.git(&["commit", "-qm", "base with module"]);
+        let root = &seed.root;
+        let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+        let base = &handle.base_commit;
+        let held = recheck_account_worktree(root, &handle).unwrap();
+        let legacy =
+            create_dispatch_worktree(root, "legacy", base, BRIEF, Some(seed.temp.path())).unwrap();
+        let compare = |source: &str, options: &GateOptions, reason: &str| {
+            let inputs = account_gate_inputs(&held, root, base, source).unwrap();
+            let mut options = options.clone();
+            options.source_commit = Some(source.into());
+            let legacy = evaluate_merge_gate(&legacy, &options).unwrap();
+            assert_eq!(legacy.reason, reason);
+            assert_eq!(inputs.changed, legacy.changed_files);
+            let actual = account_gate_reason(&inputs, &options, 0).unwrap();
+            assert_eq!(actual.as_deref(), Some(reason));
+            inputs
+        };
+        let mut options = GateOptions::default();
+        let profile = root.join(".mir/repo-profile.toml");
+        write_new(&profile, [0xff]);
+        compare(base, &options, "empty-diff fail-closed");
+        fs::remove_file(&profile).unwrap();
+
+        fs::create_dir(handle.path.join("tasks")).unwrap();
+        let tdd = handle.path.join("tasks/tdd.json");
+        write_new(&tdd, b"{}\n");
+        let source = commit_account_source(&held, ID).unwrap();
+        options.allowlist = vec!["tasks/tdd.json".into()];
+        assert_eq!(
+            compare(&source, &options, "no-verification-commands (fail-closed)").changed,
+            ["tasks/tdd.json"]
+        );
+        fs::remove_file(tdd).unwrap();
+        options.allowlist.clear();
+
+        options.expect_changes = false;
+        compare(base, &options, "no-verification-commands (fail-closed)");
+        fs::write(handle.path.join("tracked"), b"changed").unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        compare(&source, &options, "out-of-allowlist:tracked");
+        options.allowlist = vec!["tracked".into()];
+        let inputs = compare(&source, &options, "no-verification-commands (fail-closed)");
+        fs::create_dir(root.join("config")).unwrap();
+        write_new(
+            root.join("config/mir-executor.local.json"),
+            br#"{"verifiers":{"ok":["/usr/bin/true"]}}"#,
+        );
+        write_new(legacy.path.join("dirty.txt"), b"dirty\n");
+        let mut verified_options = options.clone();
+        verified_options.source_commit = Some(source.clone());
+        verified_options.verification_commands = vec!["ok".into()];
+        let legacy_gate = evaluate_merge_gate(&legacy, &verified_options).unwrap();
+        assert_eq!(legacy_gate.reason, "dispatch-dirty");
+        assert_eq!(legacy_gate.changed_files, inputs.changed);
+        assert_eq!(
+            account_gate_reason(&inputs, &verified_options, 1).unwrap(),
+            None
+        );
+        options.allow_harness_self_modify = true;
+        assert!(matches!(
+            account_gate_reason(&inputs, &options, 1),
+            Err(AccountWorktreeFailure::Compatibility(_))
+        ));
+        options.allow_harness_self_modify = false;
+        options.allowlist.clear();
+        write_new(&profile, b"[boundaries]\nsecrets = ['tracked', 42]\n");
+        assert_eq!(
+            compare(&source, &options, "secret-path:tracked").secrets,
+            ["tracked"]
+        );
+        fs::create_dir(handle.path.join("docs")).unwrap();
+        write_new(handle.path.join("docs/a\nb"), b"denied");
+        let source = commit_account_source(&held, ID).unwrap();
+        fs::write(&profile, [0xff]).unwrap();
+        compare(
+            &source,
+            &options,
+            "denied-harness:docs/a\nb; changed=['docs/a\\nb', 'tracked']",
+        );
+        fs::remove_file(&profile).unwrap();
+
+        write_new(
+            handle.path.join(".mir-dispatch/order"),
+            b"tracked\nmodule\n",
+        );
+        seed.git(&["config", "diff.orderFile", ".mir-dispatch/order"]);
+        let before = source;
+        fs::remove_dir(handle.path.join("module")).unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        write_new(handle.path.join(base), b"matches the base OID\n");
+        let inputs = account_gate_inputs(&held, root, base, &source).unwrap();
+        assert_eq!(inputs.changed, ["docs/a\nb", "module", "tracked"]);
+        let inputs = account_gate_inputs(&held, root, &before, &source).unwrap();
+        let reason = account_gate_reason(&inputs, &options, 0).unwrap();
+        assert_eq!(reason.as_deref(), Some("out-of-allowlist:module"));
+
+        let blob = seed.git(&["rev-parse", "HEAD:tracked"]);
+        let input = seed.temp.path().join("non-utf8-tree");
+        write_new(&input, format!("100644 blob {blob}\t\"bad\\377\"\n"));
+        let tree = seed.git_with_stdin(None, &["mktree"], fs::File::open(input).unwrap().into());
+        let source = seed.git(&["commit-tree", &tree, "-m", "non-UTF-8 path"]);
+        assert!(matches!(
+            account_gate_inputs(&held, root, base, &source),
+            Err(AccountWorktreeFailure::Compatibility(_))
+        ));
+    }
+
+    #[test]
+    fn account_finalize_refuses_unchecked_profile() {
+        let seed = Seed::new();
+        let root = &seed.root;
+        let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(root, &handle).unwrap();
+        let base = &handle.base_commit;
+        let inputs = || account_gate_inputs(&held, root, base, base);
+        let mir = root.join(".mir");
+        let profile = mir.join("repo-profile.toml");
+        assert!(inputs().unwrap().secrets.is_empty());
+        for content in [b"[bad".as_slice(), b"\xff"] {
+            fs::write(&profile, content).unwrap();
+            assert!(inputs().unwrap().secrets.is_empty());
+        }
+        fs::remove_file(&profile).unwrap();
+        let unsafe_at = |expected: &Path| {
+            assert!(
+                matches!(inputs(), Err(AccountWorktreeFailure::Unsafe(path)) if path == expected)
+            );
+        };
+        symlink(root.join("tracked"), &profile).unwrap();
+        unsafe_at(&profile);
+        fs::remove_file(&profile).unwrap();
+        fs::hard_link(root.join("tracked"), &profile).unwrap();
+        unsafe_at(&profile);
+        fs::remove_file(&profile).unwrap();
+        fs::create_dir(&profile).unwrap();
+        unsafe_at(&profile);
+        fs::rename(&mir, root.join("moved-mir")).unwrap();
+        symlink("moved-mir", &mir).unwrap();
+        unsafe_at(&mir);
+    }
+
+    #[test]
+    fn account_finalize_commits_only_job_tree() {
+        let seed = Seed::new();
+        seed.git(&["branch", "-M", "main"]);
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let tree = &handle.path;
+        let before = fs::read(seed.root.join(".git/index")).unwrap();
+        fs::write(tree.join("tracked"), b"changed").unwrap();
+        fs::remove_file(tree.join("nested/text")).unwrap();
+        write_new(tree.join("[x]"), b"glob");
+        write_new(tree.join(".gitignore"), b"ignored\n");
+        write_new(tree.join("ignored"), b"ignored");
+        write_new(tree.join("exec"), b"exec");
+        fs::set_permissions(tree.join("exec"), fs::Permissions::from_mode(0o755)).unwrap();
+        write_new(tree.join(".mir-dispatch/log"), b"runtime");
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let source = commit_account_source(&held, ID).unwrap();
+        assert_eq!(seed.git(&["rev-parse", BRANCH]), source);
+        assert_eq!(seed.git(&["rev-parse", "main"]), handle.base_commit);
+        assert_eq!(fs::read(seed.root.join(".git/index")).unwrap(), before);
+        let git = |args: &[&str]| seed.git_text(Some(tree), args);
+        let format = "--format=%P%n%an <%ae>%n%cn <%ce>%n%s";
+        let identity = "Mir Dispatch <mir-dispatch@invalid>";
+        let changes = "A\t.gitignore\nA\t[x]\nA\texec\nD\tnested/text\nM\ttracked";
+        let parent = &handle.base_commit;
+        let expected = format!("{parent}\n{identity}\n{identity}\nmir-dispatch {ID}\n\n{changes}");
+        assert_eq!(git(&["show", format, "--name-status", "HEAD"]), expected);
+        assert!(git(&["ls-tree", "HEAD", "--", "exec"]).starts_with("100755 blob "));
+        assert_eq!(git(&["status", "--porcelain", "--", ":!.mir-dispatch"]), "");
+        for state in [
+            "clean",
+            "assume-unchanged",
+            "skip-worktree",
+            "diff.external",
+            "CHERRY_PICK_HEAD",
+            "MERGE_HEAD",
+            "tracked-runtime",
+            "existing-gitlink",
+            "commitEncoding",
+        ] {
+            let seed = Seed::new();
+            seed.git(&["branch", "-M", "main"]);
+            if state == "tracked-runtime" {
+                seed.tracked_evidence();
+            } else if state == "existing-gitlink" {
+                let target = seed.git(&["rev-parse", "HEAD"]);
+                seed.git(&[
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    &format!("160000,{target},module"),
+                ]);
+                seed.git(&["commit", "-qm", "existing module"]);
+            }
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let git = |args: &[&str]| seed.git_text(Some(&handle.path), args);
+            let canary = seed.script("external-diff", ": > \"$0.ran\"\n");
+            let index = fs::read(seed.root.join(".git/index")).unwrap();
+            let base = &handle.base_commit;
+            match state {
+                "assume-unchanged" | "skip-worktree" => {
+                    git(&["update-index", &format!("--{state}"), "tracked"]);
+                    if state == "skip-worktree" {
+                        fs::remove_file(handle.path.join("tracked")).unwrap();
+                    } else {
+                        fs::write(handle.path.join("tracked"), b"changed").unwrap();
+                    }
+                }
+                "diff.external" => {
+                    seed.git(&[
+                        "config",
+                        "diff.external",
+                        &format!("\"{}\"", canary.display()),
+                    ]);
+                    seed.git(&["config", "diff.trustExitCode", "true"]);
+                    fs::write(handle.path.join("tracked"), b"changed").unwrap();
+                }
+                "CHERRY_PICK_HEAD" | "MERGE_HEAD" => {
+                    let other = seed.git(&["commit-tree", "HEAD^{tree}", "-m", "other"]);
+                    write_new(seed.admin().join(state), format!("{other}\n"));
+                }
+                "commitEncoding" => {
+                    let forged = format!("x\nparent {}", "0".repeat(base.len()));
+                    seed.git(&["config", "i18n.commitEncoding", &forged]);
+                }
+                _ => {}
+            }
+            if state != "clean" {
+                write_new(handle.path.join("job"), b"job");
+            }
+            let scratch = snapshot(&handle.scratch);
+            let dispatch_index = fs::read(seed.admin().join("index")).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let source = commit_account_source(&held, ID).unwrap();
+            assert_eq!(git(&["rev-parse", "HEAD"]), source, "{state}");
+            assert_eq!(seed.git(&["rev-parse", "main"]), *base, "{state}");
+            assert_eq!(
+                fs::read(seed.root.join(".git/index")).unwrap(),
+                index,
+                "{state}"
+            );
+            assert_eq!(snapshot(&handle.scratch), scratch, "{state}");
+            assert!(!canary.with_extension("ran").exists(), "{state}");
+            if state == "clean" {
+                assert_eq!(source, *base);
+                assert_eq!(
+                    fs::read(seed.admin().join("index")).unwrap(),
+                    dispatch_index
+                );
+                continue;
+            }
+            assert_eq!(
+                git(&["show", format, "-s", &source]),
+                format!("{base}\n{identity}\n{identity}\nmir-dispatch {ID}"),
+                "{state}"
+            );
+            assert_eq!(git(&["show", "HEAD:job"]), "job", "{state}");
+            let raw = git(&["cat-file", "commit", &source]);
+            assert!(!raw.contains("\nencoding "), "{state}");
+            assert_eq!(
+                git(&["ls-tree", "HEAD", "--", ".mir-dispatch"]),
+                git(&["ls-tree", base, "--", ".mir-dispatch"]),
+                "{state}"
+            );
+            if state == "existing-gitlink" {
+                let module = git(&["ls-tree", "HEAD", "--", "module"]);
+                assert!(module.starts_with("160000 commit "));
+                assert_eq!(module, git(&["ls-tree", base, "--", "module"]));
+            }
+            if matches!(state, "assume-unchanged" | "diff.external") {
+                assert_eq!(git(&["show", "HEAD:tracked"]), "changed", "{state}");
+            } else if state == "skip-worktree" {
+                assert_eq!(git(&["ls-tree", "HEAD", "--", "tracked"]), "");
+            }
+            assert_eq!(
+                git(&[
+                    "diff-index",
+                    "--cached",
+                    "--name-only",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "HEAD"
+                ]),
+                "",
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn account_finalize_commit_never_runs_hooks_or_signing() {
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let hooks = seed.root.join(".git/hooks");
+        fs::create_dir(&hooks).unwrap();
+        let canary = seed.script("canary", ": > \"$0.ran\"\n");
+        let names = "pre-commit prepare-commit-msg commit-msg post-commit post-rewrite \
+                     post-index-change reference-transaction pre-auto-gc";
+        for name in names.split_whitespace() {
+            fs::copy(&canary, hooks.join(name)).unwrap();
+        }
+        write_new(handle.path.join("job"), b"job");
+        let recheck = || recheck_account_worktree(&seed.root, &handle);
+        let observed = Cell::new(false);
+        let before_commit = |command: &Command| {
+            let args: Vec<_> = command.get_args().collect();
+            for option in ["gc.auto=0", "maintenance.auto=false"] {
+                assert!(
+                    args.windows(2)
+                        .any(|pair| pair[0] == "-c" && pair[1] == option),
+                    "{option}"
+                );
+            }
+            observed.set(true);
+        };
+        let seams = AccountWorktreeSeams {
+            before_source_commit: Some(&before_commit),
+            ..Default::default()
+        };
+        let head = commit_account_source_with_seams(&recheck().unwrap(), ID, &seams).unwrap();
+        assert!(observed.get());
+        assert_eq!(fs::read_dir(hooks).unwrap().count(), 8);
+        let refused = || matches!(recheck(), Err(AccountWorktreeFailure::Compatibility(_)));
+        seed.git(&["config", "commit.gpgSign", "true"]);
+        assert!(refused(), "commit.gpgSign");
+        seed.git(&["config", "gpg.program", canary.to_str().unwrap()]);
+        assert!(refused(), "both signing settings");
+        seed.git(&["config", "--unset", "commit.gpgSign"]);
+        assert!(refused(), "gpg.program");
+        assert_eq!(seed.git(&["rev-parse", BRANCH]), head);
+        assert!(!canary.with_extension("ran").exists());
+    }
+
+    #[test]
+    fn account_finalize_refuses_invalid_source_commit() {
+        use AccountWorktreeFailure::{Git as GitFailure, Unsafe};
+        for reason in [
+            "ref",
+            "gitlink",
+            "core.excludesfile",
+            "exclude",
+            "branch-log",
+            "head-log",
+            "stale",
+            "stale-clean",
+            "detached",
+            "detached-clean",
+            "index-lock",
+            "index-dir",
+        ] {
+            let seed = Seed::new();
+            seed.git(&["branch", "-M", "main"]);
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let base = &handle.base_commit;
+            let common = seed.root.join(".git");
+            let refname = format!("refs/heads/{BRANCH}");
+            let other = seed.git(&["commit-tree", "HEAD^{tree}", "-m", "other"]);
+            if !reason.ends_with("-clean") {
+                write_new(handle.path.join("job"), b"job");
+            }
+            let outside = seed.temp.path().join("outside");
+            write_new(&outside, b"job\n");
+            let unsafe_path = match reason {
+                "gitlink" => {
+                    let nested = handle.path.join("embedded");
+                    fs::create_dir(&nested).unwrap();
+                    write_new(
+                        nested.join(".git"),
+                        format!("gitdir: {}\n", common.display()),
+                    );
+                    nested
+                }
+                "core.excludesfile" => {
+                    seed.git(&["config", "core.excludesFile", outside.to_str().unwrap()]);
+                    common.join("config")
+                }
+                "exclude" | "branch-log" | "head-log" => {
+                    let leaf = match reason {
+                        "exclude" => common.join("info/exclude"),
+                        "branch-log" => common.join("logs").join(&refname),
+                        _ => seed.admin().join("logs/HEAD"),
+                    };
+                    fs::create_dir_all(leaf.parent().unwrap()).unwrap();
+                    if leaf.exists() {
+                        fs::remove_file(&leaf).unwrap();
+                    }
+                    fs::hard_link(&outside, &leaf).unwrap();
+                    leaf
+                }
+                "index-lock" => {
+                    let lock = seed.admin().join("index.lock");
+                    write_new(&lock, b"");
+                    lock
+                }
+                "index-dir" => {
+                    let index = seed.admin().join("index");
+                    fs::remove_file(&index).unwrap();
+                    fs::create_dir(&index).unwrap();
+                    index
+                }
+                _ => handle.path.clone(),
+            };
+            let before = fs::read(common.join("index")).unwrap();
+            let dispatch_index = fs::read(seed.admin().join("index")).ok();
+            let held = recheck_account_worktree(&seed.root, &handle);
+            if matches!(reason, "core.excludesfile" | "exclude") {
+                assert!(
+                    matches!(held, Err(Unsafe(path)) if path == unsafe_path),
+                    "{reason}"
+                );
+            } else {
+                let held = held.unwrap();
+                let detach = || fs::write(seed.admin().join("HEAD"), format!("{base}\n")).unwrap();
+                if reason == "ref" {
+                    detach();
+                }
+                let mutable = || {
+                    (
+                        snapshot(&seed.admin()),
+                        snapshot(&common.join("logs")),
+                        snapshot(&handle.scratch),
+                    )
+                };
+                let state = std::cell::RefCell::new(mutable());
+                let after_stage = || {
+                    if reason.starts_with("stale") {
+                        seed.git(&["update-ref", &refname, &other, base]);
+                    } else if reason.starts_with("detached") {
+                        detach();
+                    }
+                    *state.borrow_mut() = mutable();
+                };
+                let seams = AccountWorktreeSeams {
+                    after_source_stage: Some(&after_stage),
+                    ..Default::default()
+                };
+                let result = commit_account_source_with_seams(&held, ID, &seams);
+                if reason == "stale" {
+                    assert!(
+                        matches!(result, Err(GitFailure("update-ref", Some(128)))),
+                        "{result:?}"
+                    );
+                } else {
+                    assert!(
+                        matches!(&result, Err(Unsafe(path)) if *path == unsafe_path),
+                        "{reason}: {result:?}"
+                    );
+                }
+                assert_eq!(mutable(), state.into_inner(), "{reason}");
+            }
+            assert_eq!(
+                seed.git(&["rev-parse", BRANCH]),
+                if reason.starts_with("stale") {
+                    &other
+                } else {
+                    base
+                }
+                .as_str()
+            );
+            assert_eq!(seed.git(&["rev-parse", "main"]), *base, "{reason}");
+            assert_eq!(fs::read(common.join("index")).unwrap(), before, "{reason}");
+            assert_eq!(
+                fs::read(seed.admin().join("index")).ok(),
+                dispatch_index,
+                "{reason}"
+            );
+            assert_eq!(fs::read(outside).unwrap(), b"job\n", "{reason}");
+        }
+
+        let seed = Seed::new();
+        let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        let git = Git {
+            tree: &held.tree.path,
+            dir: &held.admin.path,
+            common: Some(&held.common.path),
+            home: None,
+            seams: &AccountWorktreeSeams::default(),
+        };
+        let base = &handle.base_commit;
+        let occupied = handle.scratch.join("occupied-index");
+        write_new(&occupied, b"owned");
+        assert_eq!(
+            create_source_index(&occupied).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(occupied).unwrap(), b"owned");
+        let base_tree = seed.git(&["rev-parse", "HEAD^{tree}"]);
+        let refname = format!("refs/heads/{BRANCH}");
+        let merge = seed.git(&[
+            "commit-tree",
+            &base_tree,
+            "-p",
+            base,
+            "-p",
+            &seed.git(&["commit-tree", &base_tree, "-m", "other"]),
+            "-m",
+            "merge",
+        ]);
+        assert!(
+            matches!(check_source_commit(&git, base, &merge, &refname), Err(Unsafe(path)) if path == handle.path)
+        );
+        let child = seed.git(&["commit-tree", &base_tree, "-p", base, "-m", "child"]);
+        fs::write(seed.admin().join("HEAD"), format!("{child}\n")).unwrap();
+        assert!(
+            matches!(check_source_commit(&git, base, &child, &refname), Err(Unsafe(path)) if path == handle.path)
+        );
+        seed.tracked_evidence();
+        let contaminated = seed.git(&["rev-parse", "HEAD^{tree}"]);
+        assert!(matches!(check_source_tree(&git, &base_tree, &contaminated),
+                         Err(Unsafe(path)) if path == handle.path.join(".mir-dispatch")));
+        let module_tree = |target| {
+            seed.git(&[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{target},module"),
+            ]);
+            seed.git(&["write-tree"])
+        };
+        let old = module_tree(base);
+        let changed = module_tree(&child);
+        assert!(matches!(check_source_tree(&git, &old, &changed),
+                         Err(Unsafe(path)) if path == handle.path.join("module")));
+    }
 
     #[test]
     fn account_dispatch_worktree_and_scratch_are_contained() {
@@ -2790,6 +11840,12 @@ mod account_worktree_tests {
         );
         assert_eq!(handle.branch, BRANCH);
         assert_eq!(handle.base_commit, seed.git(&["rev-parse", "HEAD"]));
+        let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+        assert_eq!(held.tree.path, handle.path);
+        assert_eq!(held.admin.path, seed.admin());
+        assert_eq!(held.scratch.path, handle.scratch);
+        assert_eq!(held.common.path, seed.root.join(".git"));
+        assert_eq!(held.branch, handle.branch);
         for path in [
             seed.root.join(".mir"),
             seed.tree().parent().unwrap().to_owned(),
@@ -2843,6 +11899,7 @@ mod account_worktree_tests {
         assert_eq!(handle.path, linked.join(".mir/dispatch-worktrees").join(ID));
         assert_eq!(handle.scratch, linked.join(".mir/dispatch-verify").join(ID));
         assert!(seed.admin().is_dir());
+        assert_rechecked_identities(&linked, &handle);
 
         let seed = Seed::separate();
         let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
@@ -2851,7 +11908,232 @@ mod account_worktree_tests {
             seed.git_text(Some(&handle.path), &["symbolic-ref", "HEAD"]),
             format!("refs/heads/{BRANCH}")
         );
+        assert_rechecked_identities(&seed.root, &handle);
         fixture::child_completed();
+    }
+
+    fn assert_rechecked_identities(root: &Path, handle: &CheckedWorktree) {
+        let held = recheck_account_worktree(root, handle).unwrap();
+        assert_eq!(
+            (
+                held.tree.identity().unwrap(),
+                held.scratch.identity().unwrap()
+            ),
+            handle.identities
+        );
+        assert_eq!(held.admin.identity().unwrap(), handle.admin_identity);
+        assert_eq!(held.common.path, handle.common.0);
+        assert_eq!(held.common.identity().unwrap(), handle.common.1);
+        assert_eq!(
+            directory_identity(&handle.invoking.0).unwrap(),
+            handle.invoking.1
+        );
+    }
+
+    fn replace_with_copy(path: &Path, backup: &Path) {
+        fs::rename(path, backup).unwrap();
+        let status = std::process::Command::new("/bin/cp")
+            .env_clear()
+            .args(["-RP"])
+            .arg(backup)
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_ne!(
+            directory_identity(path).unwrap(),
+            directory_identity(backup).unwrap()
+        );
+    }
+
+    #[test]
+    fn account_finalize_rejects_replaced_registration() {
+        for change in [
+            "tree",
+            "gitdir",
+            "HEAD",
+            "scratch",
+            "link",
+            "ref",
+            "config",
+            "invalid-config",
+            "admin",
+            "common",
+            "invoking",
+            "marker",
+            "commondir",
+            "backlink",
+            "alias",
+            "redirect",
+            "local-ref-link",
+            "alternates",
+            "format",
+            "case",
+        ] {
+            let seed = Seed::new();
+            let linked = seed.temp.path().join("linked");
+            let root = if matches!(
+                change,
+                "common" | "invoking" | "commondir" | "backlink" | "case"
+            ) {
+                seed.git(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
+                &linked
+            } else {
+                &seed.root
+            };
+            let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+            let outside = seed.temp.path().join("outside");
+            write_new(&outside, b"outside canary");
+            let common = seed.root.join(".git");
+            let admin = seed.admin();
+            let expected = match change {
+                "tree" => {
+                    let moved = seed.temp.path().join("old-tree");
+                    fs::rename(&handle.path, &moved).unwrap();
+                    fs::create_dir(&handle.path).unwrap();
+                    fs::copy(moved.join(".git"), handle.path.join(".git")).unwrap();
+                    handle.path.clone()
+                }
+                "gitdir" => {
+                    let backlink = format!("{}\n", outside.display());
+                    fs::write(seed.admin().join("gitdir"), backlink).unwrap();
+                    handle.path.clone()
+                }
+                "HEAD" => {
+                    seed.git_text(Some(&handle.path), &["switch", "-c", "other"]);
+                    handle.path.clone()
+                }
+                "scratch" => {
+                    fs::rename(&handle.scratch, seed.temp.path().join("old-scratch")).unwrap();
+                    fs::create_dir(&handle.scratch).unwrap();
+                    handle.scratch.clone()
+                }
+                "link" => {
+                    let link = common.join("outside-link");
+                    symlink(&outside, &link).unwrap();
+                    assert_eq!(fs::read(&link).unwrap(), b"outside canary");
+                    link
+                }
+                "ref" => {
+                    let reference = common.join("refs/heads").join(BRANCH);
+                    fs::remove_file(&reference).unwrap();
+                    reference
+                }
+                "config" => {
+                    seed.unsupported_metadata("filter.example.clean", "cat");
+                    common.join("config")
+                }
+                "invalid-config" => {
+                    let config = common.join("config");
+                    fs::write(&config, b"[unterminated\n").unwrap();
+                    config
+                }
+                "admin" => {
+                    replace_with_copy(&admin, &seed.temp.path().join("old-admin"));
+                    admin
+                }
+                "common" => {
+                    let backup = seed.temp.path().join("old-common");
+                    replace_with_copy(&common, &backup);
+                    // Keep both registered admin identities so this isolates the common directory.
+                    fs::remove_dir_all(common.join("worktrees")).unwrap();
+                    fs::rename(backup.join("worktrees"), common.join("worktrees")).unwrap();
+                    common
+                }
+                "invoking" => {
+                    replace_with_copy(&handle.invoking.0, &seed.temp.path().join("old-invoking"));
+                    handle.invoking.0.clone()
+                }
+                "marker" => {
+                    let marker = root.join(".git");
+                    fs::rename(&marker, seed.temp.path().join("old-marker")).unwrap();
+                    marker
+                }
+                "commondir" | "backlink" => {
+                    let name = if change == "commondir" {
+                        "commondir"
+                    } else {
+                        "gitdir"
+                    };
+                    let pointer = handle.invoking.0.join(name);
+                    fs::remove_file(&pointer).unwrap();
+                    pointer
+                }
+                "alias" => {
+                    write_new(
+                        common.join("refs/heads/alias"),
+                        format!("ref: refs/heads/{BRANCH}\n"),
+                    );
+                    fs::write(admin.join("HEAD"), b"ref: refs/heads/alias\n").unwrap();
+                    assert_eq!(
+                        seed.git_text(Some(&handle.path), &["symbolic-ref", "HEAD"]),
+                        format!("refs/heads/{BRANCH}")
+                    );
+                    handle.path.clone()
+                }
+                "redirect" => {
+                    let reference = common.join("refs/heads").join(BRANCH);
+                    fs::copy(&reference, common.join("refs/heads/other")).unwrap();
+                    fs::write(reference, b"ref: refs/heads/other\n").unwrap();
+                    handle.path.clone()
+                }
+                "local-ref-link" => {
+                    let target = seed.temp.path().join("outside-ref");
+                    write_new(&target, format!("ref: refs/heads/{BRANCH}\n"));
+                    let link = admin.join("refs/worktree/alias");
+                    fs::create_dir_all(link.parent().unwrap()).unwrap();
+                    assert!(target.is_absolute());
+                    symlink(&target, &link).unwrap();
+                    assert_eq!(fs::read(&link).unwrap(), fs::read(&target).unwrap());
+                    let head = admin.join("HEAD");
+                    let original = fs::read(&head).unwrap();
+                    fs::write(&head, b"ref: refs/worktree/alias\n").unwrap();
+                    assert_eq!(
+                        seed.git_text(Some(&handle.path), &["symbolic-ref", "HEAD"]),
+                        format!("refs/heads/{BRANCH}")
+                    );
+                    fs::write(head, original).unwrap();
+                    admin.join("refs")
+                }
+                "alternates" => {
+                    seed.unsupported_metadata("alternates", "");
+                    assert!(
+                        seed.git_text(Some(&handle.path), &["count-objects", "-v"])
+                            .contains("alternate: ")
+                    );
+                    common.join("objects/info/alternates")
+                }
+                "case" => {
+                    // Same admin directory reached by another spelling on a case-insensitive volume.
+                    let name = handle.invoking.0.file_name().unwrap().to_str().unwrap();
+                    let variant = handle.invoking.0.with_file_name(name.to_uppercase());
+                    if !variant.is_dir() {
+                        continue;
+                    }
+                    let marker = root.join(".git");
+                    fs::write(&marker, format!("gitdir: {}\n", variant.display())).unwrap();
+                    marker
+                }
+                "format" => {
+                    seed.git(&["config", "core.repositoryFormatVersion", "1"]);
+                    seed.git(&["config", "extensions.objectFormat", "sha256"]);
+                    let reference = common.join("refs/heads").join(BRANCH);
+                    fs::write(reference, format!("{}\n", "a".repeat(64))).unwrap();
+                    common.join("config")
+                }
+                _ => unreachable!(),
+            };
+            let before = snapshot(seed.temp.path());
+            let error = recheck_account_worktree(root, &handle)
+                .err()
+                .unwrap_or_else(|| panic!("{change}: accepted changed attempt"));
+            assert!(
+                matches!(&error, AccountWorktreeFailure::Unsafe(path) if *path == expected),
+                "{change}: {error:?}, expected {expected:?}"
+            );
+            assert_eq!(snapshot(seed.temp.path()), before, "{change}");
+            assert_eq!(fs::read(&outside).unwrap(), b"outside canary", "{change}");
+        }
     }
 
     #[test]
@@ -3250,6 +12532,7 @@ mod account_worktree_tests {
         Git {
             tree: root,
             dir: &root.join(".git"),
+            common: None,
             home: None,
             seams: &seams,
         }

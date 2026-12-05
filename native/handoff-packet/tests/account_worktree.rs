@@ -111,7 +111,12 @@ impl Seed {
         self.git_with_stdin(linked, args, Stdio::null())
     }
 
-    fn git_with_stdin(&self, linked: Option<&Path>, args: &[&str], stdin: Stdio) -> String {
+    pub(crate) fn git_with_stdin(
+        &self,
+        linked: Option<&Path>,
+        args: &[&str],
+        stdin: Stdio,
+    ) -> String {
         let root = if let Some(tree) = linked {
             assert_eq!(tree, self.tree());
             tree

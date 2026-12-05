@@ -3,7 +3,7 @@
 //! Callers supply the dispatch, environment and scratch boundary explicitly. This
 //! library never merges, commits, discovers repositories or launches a provider.
 //! Verifiers execute argv directly in a detached checkout of the selected commit.
-//! A timeout kills and reaps the immediate child, like Python subprocess.run;
+//! A legacy timeout kills and reaps the immediate child, like Python subprocess.run;
 //! descendant process groups are not part of that contract.
 //! Dispatch metadata and profile paths remain caller-owned trusted inputs, as in
 //! the Python oracle: profile copying follows symlinks and is not a sandbox.
@@ -280,11 +280,13 @@ fn secret_patterns(repo: &Path) -> Result<Vec<String>> {
     let Ok(bytes) = fs::read(repo.join(".mir/repo-profile.toml")) else {
         return Ok(Vec::new());
     };
-    let text = String::from_utf8(bytes)?;
+    Ok(parse_secret_patterns(&String::from_utf8(bytes)?))
+}
+pub(crate) fn parse_secret_patterns(text: &str) -> Vec<String> {
     let Ok(profile) = text.parse::<toml::Value>() else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    Ok(profile
+    profile
         .get("boundaries")
         .and_then(|v| v.get("secrets"))
         .and_then(toml::Value::as_array)
@@ -292,7 +294,7 @@ fn secret_patterns(repo: &Path) -> Result<Vec<String>> {
         .flatten()
         .filter_map(toml::Value::as_str)
         .map(str::to_owned)
-        .collect())
+        .collect()
 }
 fn is_secret(path: &str, patterns: &[String]) -> Result<bool> {
     for pattern in patterns {
@@ -472,7 +474,7 @@ fn verifier_env(
     Ok((env, Some(home)))
 }
 
-fn timeout_duration(value: Option<&Value>) -> Result<Option<Duration>> {
+pub(crate) fn timeout_duration(value: Option<&Value>) -> Result<Option<Duration>> {
     match value.filter(|v| !v.is_null()) {
         None => Ok(None),
         Some(value) => {
@@ -490,12 +492,20 @@ fn timeout_duration(value: Option<&Value>) -> Result<Option<Duration>> {
     }
 }
 
-#[derive(Debug)]
-enum Verification {
-    Success,
-    Failed,
-    Timeout,
+mod outcome {
+    #[derive(Debug)]
+    #[cfg_attr(all(test, unix), derive(PartialEq, Eq))]
+    pub(crate) enum Verification {
+        Success,
+        Failed,
+        Timeout,
+    }
 }
+#[cfg(all(test, unix))]
+pub(crate) use outcome::Verification;
+#[cfg(not(all(test, unix)))]
+use outcome::Verification;
+
 fn run_verifier(
     argv: &[String],
     root: &Path,
@@ -612,28 +622,308 @@ fn wait_for_verifier(mut child: Child, timeout: Option<Duration>) -> Result<Veri
 }
 
 #[cfg(all(test, unix))]
-fn run_account_verifier(
+thread_local! {
+    pub(crate) static ACCOUNT_VERIFIER_GROUP_STILL_PRESENT: std::cell::Cell<bool> = const {
+        std::cell::Cell::new(false)
+    };
+}
+
+#[cfg(all(test, unix))]
+#[derive(Debug)]
+pub(crate) struct GroupsConfirmedEmpty(());
+
+#[cfg(all(test, unix))]
+#[derive(Debug)]
+pub(crate) struct ProviderGroupConfirmed(());
+
+/// The provider must have been started as the leader of its own process group.
+#[cfg(all(test, unix))]
+pub(crate) fn confirm_account_provider_group(child: &mut Child) -> Result<ProviderGroupConfirmed> {
+    confirm_account_group_empty(child, "provider", false)?;
+    Ok(ProviderGroupConfirmed(()))
+}
+
+#[cfg(all(test, unix))]
+pub(crate) struct AttemptGroups {
+    scratch: crate::adoption_fs::Identity,
+    proof: Option<GroupsConfirmedEmpty>,
+}
+
+#[cfg(all(test, unix))]
+impl AttemptGroups {
+    pub(crate) fn new(
+        ProviderGroupConfirmed(()): ProviderGroupConfirmed,
+        held: &crate::executor_worktree::RecheckedWorktree,
+    ) -> Self {
+        Self {
+            scratch: held.scratch_identity(),
+            proof: Some(GroupsConfirmedEmpty(())),
+        }
+    }
+
+    pub(crate) fn record_verifier(&mut self, result: &AccountVerifierRun) {
+        // BeforeSpawn covers Scope, Verifier, and VerifierScratch wrapping
+        // Supply or Verifier from setup or a failed spawn.
+        if matches!(result, Err(AccountVerifierError::AfterSpawn(_))) {
+            self.proof = None;
+        }
+    }
+
+    pub(crate) fn proof(
+        &self,
+        held: &crate::executor_worktree::RecheckedWorktree,
+    ) -> Option<&GroupsConfirmedEmpty> {
+        if self.scratch == held.scratch_identity() {
+            self.proof.as_ref()
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+fn wait_for_account_verifier(
+    mut child: Child,
+    timeout: Option<Duration>,
+) -> Result<(Verification, GroupsConfirmedEmpty)> {
+    use crate::executor_process_unix::{available, child_exited};
+    use std::os::fd::AsRawFd;
+
+    fn drain(pipe: &mut (impl Read + AsRawFd), bytes: &mut Vec<u8>) -> io::Result<()> {
+        // The runner is the sole reader. Read only the bytes already queued,
+        // so an inherited writer cannot stall the timeout or final drain.
+        let count = available(pipe.as_raw_fd())?;
+        pipe.take(count as u64).read_to_end(bytes)?;
+        Ok(())
+    }
+
+    let started = Instant::now();
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let mut output = Vec::new();
+    let mut errors = Vec::new();
+    let mut drain_output = || -> io::Result<()> {
+        let missing_pipe = || io::Error::other("missing account verifier output pipe");
+        drain(stdout.as_mut().ok_or_else(missing_pipe)?, &mut output)?;
+        drain(stderr.as_mut().ok_or_else(missing_pipe)?, &mut errors)
+    };
+    let timed_out = (|| loop {
+        // Keep the leader unreaped until the group has been signaled.
+        match child_exited(&child) {
+            Ok(true) => break Ok(false),
+            Ok(false) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => break Err(error),
+        }
+        if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+            break Ok(true);
+        }
+        drain_output()?;
+        // Like the legacy loop, never poll past the deadline.
+        thread::sleep(timeout.map_or(Duration::from_millis(5), |limit| {
+            limit
+                .saturating_sub(started.elapsed())
+                .min(Duration::from_millis(5))
+        }));
+    })();
+
+    let status =
+        confirm_account_group_empty(&mut child, "verifier", !matches!(timed_out, Ok(false)))?;
+    let proof = GroupsConfirmedEmpty(());
+    if timed_out? {
+        return Ok((Verification::Timeout, proof));
+    }
+    drain_output()?;
+    String::from_utf8(output)?;
+    String::from_utf8(errors)?;
+    let verification = if status.success() {
+        Verification::Success
+    } else {
+        Verification::Failed
+    };
+    Ok((verification, proof))
+}
+
+#[cfg(all(test, unix))]
+fn confirm_account_group_empty(
+    child: &mut Child,
+    owner: &str,
+    kill_leader: bool,
+) -> Result<std::process::ExitStatus> {
+    let signaled = crate::executor_process_unix::signal_owned_group(child, libc::SIGKILL);
+    if kill_leader {
+        let _ = child.kill();
+    }
+    signaled.map_err(|_| group_confirmation_error(owner, child.id()))?;
+    poll_account_group_empty(child, owner)
+}
+
+#[cfg(all(test, unix))]
+fn group_confirmation_error(owner: &str, pgid: u32) -> Error {
+    Error::Invalid(format!("{owner} process group {pgid} not confirmed empty"))
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn poll_account_group_empty(
+    child: &mut Child,
+    owner: &str,
+) -> Result<std::process::ExitStatus> {
+    use crate::executor_process_unix::process_alive;
+
+    let pgid = child.id();
+    let started = Instant::now();
+    let group_error = || group_confirmation_error(owner, pgid);
+    poll_account_group(
+        Duration::from_millis(500),
+        || started.elapsed(),
+        thread::sleep,
+        || child.try_wait(),
+        || Ok(ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.get() || process_alive(-(pgid as libc::pid_t))?),
+    )
+    .map_err(|_| group_error())?
+    .ok_or_else(group_error)
+}
+
+#[cfg(all(test, unix))]
+fn poll_account_group<T>(
+    timeout: Duration,
+    mut elapsed: impl FnMut() -> Duration,
+    mut pause: impl FnMut(Duration),
+    mut poll_leader: impl FnMut() -> io::Result<Option<T>>,
+    mut group_present: impl FnMut() -> io::Result<bool>,
+) -> io::Result<Option<T>> {
+    while elapsed() <= timeout {
+        if let Some(status) = poll_leader()?
+            && elapsed() <= timeout
+            && !group_present()?
+            && elapsed() <= timeout
+        {
+            return Ok(Some(status));
+        }
+        let now = elapsed();
+        let remaining = timeout.saturating_sub(now);
+        if remaining.is_zero() {
+            break;
+        }
+        pause(remaining.min(Duration::from_millis(5)));
+    }
+    Ok(None)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn account_group_confirmation_respects_deadline() {
+    use std::cell::Cell;
+    let ms = Duration::from_millis;
+    for (overshoot, leader_delay, probe_delay, present, expected, probes) in [
+        (0, 0, 0, true, None, vec![7]),
+        (0, 0, 0, false, Some(()), vec![7]),
+        (1, 0, 0, false, None, vec![]),
+        (0, 1, 0, false, None, vec![]),
+        (0, 0, 1, false, None, vec![7]),
+    ] {
+        let clock = Cell::new(ms(0));
+        let mut pauses = Vec::new();
+        let mut leader_polls = Vec::new();
+        let mut group_polls = Vec::new();
+        let result = poll_account_group(
+            ms(7),
+            || clock.get(),
+            |pause| {
+                pauses.push(pause);
+                clock.set(
+                    clock.get() + pause + ms(if clock.get() == ms(5) { overshoot } else { 0 }),
+                );
+            },
+            || {
+                let now = clock.get();
+                leader_polls.push(now);
+                if now >= ms(7) {
+                    clock.set(now + ms(leader_delay));
+                    Ok(Some(()))
+                } else {
+                    Ok(None)
+                }
+            },
+            || {
+                group_polls.push(clock.get());
+                clock.set(clock.get() + ms(probe_delay));
+                Ok(present)
+            },
+        )
+        .unwrap();
+        assert_eq!(pauses, [ms(5), ms(2)]);
+        assert_eq!(
+            leader_polls,
+            if overshoot == 0 {
+                vec![ms(0), ms(5), ms(7)]
+            } else {
+                vec![ms(0), ms(5)]
+            }
+        );
+        assert_eq!(group_polls, probes.into_iter().map(ms).collect::<Vec<_>>());
+        assert_eq!(result, expected);
+    }
+}
+
+#[cfg(all(test, unix))]
+#[derive(Debug)]
+pub(crate) enum AccountVerifierError {
+    BeforeSpawn(crate::account_executor::DispatchGateError),
+    AfterSpawn(crate::account_executor::DispatchGateError),
+}
+
+#[cfg(all(test, unix))]
+pub(crate) type AccountVerifierRun =
+    std::result::Result<(Verification, GroupsConfirmedEmpty), AccountVerifierError>;
+
+#[cfg(all(test, unix))]
+pub(crate) fn run_account_verifier(
     verifier: &crate::account_executor::VerifiedAccountVerifier,
     root: &Path,
     scratch: &Path,
     timeout: Option<Duration>,
 ) -> std::result::Result<Verification, crate::account_executor::DispatchGateError> {
     run_account_verifier_with(verifier, root, scratch, timeout, |_| {})
+        .map(|(result, _)| result)
+        .map_err(|error| match error {
+            AccountVerifierError::BeforeSpawn(source)
+            | AccountVerifierError::AfterSpawn(source) => source,
+        })
 }
 
 #[cfg(all(test, unix))]
-fn run_account_verifier_with(
+pub(crate) fn run_account_verifier_with(
     verifier: &crate::account_executor::VerifiedAccountVerifier,
     root: &Path,
     scratch: &Path,
     timeout: Option<Duration>,
+    before_create: impl FnMut(&str),
+) -> AccountVerifierRun {
+    use crate::account_executor::DispatchGateError;
+
+    let (child, paths) = spawn_account_verifier(verifier, root, scratch, before_create)
+        .map_err(AccountVerifierError::BeforeSpawn)?;
+    wait_for_account_verifier(child, timeout).map_err(|error| {
+        AccountVerifierError::AfterSpawn(DispatchGateError::VerifierScratch {
+            source: Box::new(DispatchGateError::Verifier(error)),
+            paths,
+        })
+    })
+}
+
+#[cfg(all(test, unix))]
+fn spawn_account_verifier(
+    verifier: &crate::account_executor::VerifiedAccountVerifier,
+    root: &Path,
+    scratch: &Path,
     mut before_create: impl FnMut(&str),
-) -> std::result::Result<Verification, crate::account_executor::DispatchGateError> {
+) -> std::result::Result<(Child, [PathBuf; 2]), crate::account_executor::DispatchGateError> {
     use crate::{
         account_executor::{DispatchGateError, SYSTEM_PATH},
         adoption_fs,
     };
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::{fs::MetadataExt, process::CommandExt};
 
     // Open the scratch directory itself through its absolute, no-follow chain.
     let anchor = scratch.join("verifier-scratch-anchor");
@@ -675,7 +965,7 @@ fn run_account_verifier_with(
     let (tmp_path, tmp) =
         allocate("mir-account-tmp-").map_err(|error| directory_error(&home_path, error))?;
 
-    let result = (|| {
+    let child = (|| {
         tmp.set_private_mode()
             .map_err(|error| directory_error(&tmp_path, error))?;
         let path = verifier.path();
@@ -689,7 +979,8 @@ fn run_account_verifier_with(
             .env("TMPDIR", &tmp_path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::piped())
+            .process_group(0);
         // The pass adds close-on-exec without closing live descriptors. A
         // descriptor opened without close-on-exec by another thread between
         // the pass and spawn can still be inherited.
@@ -715,18 +1006,21 @@ fn run_account_verifier_with(
             }
             (None, None) => {}
         }
-        let child = command.spawn().map_err(|error| {
+        command.spawn().map_err(|error| {
             DispatchGateError::Verifier(Error::Worktree(crate::executor_worktree::path_io(
                 error, path,
             )))
-        })?;
-        wait_for_verifier(child, timeout).map_err(DispatchGateError::Verifier)
+        })
     })();
     // Both directories belong to the caller's scratch, including on failure.
-    result.map_err(|source| DispatchGateError::VerifierScratch {
-        source: Box::new(source),
-        paths: [home_path, tmp_path],
-    })
+    let paths = [home_path, tmp_path];
+    match child {
+        Ok(child) => Ok((child, paths)),
+        Err(source) => Err(DispatchGateError::VerifierScratch {
+            source: Box::new(source),
+            paths,
+        }),
+    }
 }
 
 fn read_pipe(mut pipe: impl Read) -> io::Result<Vec<u8>> {
@@ -815,6 +1109,39 @@ fn isolated(
     result
 }
 
+pub(crate) fn gate_path_reason(
+    changed: &[String],
+    expect_changes: bool,
+    allow_self_modify: bool,
+    secrets: &[String],
+    allowlist: &[String],
+    has_verifiers: bool,
+) -> Result<Option<String>> {
+    if expect_changes && changed.is_empty() {
+        return Ok(Some("empty-diff fail-closed".into()));
+    }
+    if let Some(path) = changed.iter().find(|path| denied(path, allow_self_modify)) {
+        return Ok(Some(format!(
+            "denied-harness:{path}; changed={}",
+            changed_repr(changed)?
+        )));
+    }
+    for path in changed {
+        if is_secret(path, secrets)? {
+            return Ok(Some(format!("secret-path:{path}")));
+        }
+    }
+    for path in changed {
+        if !path_allowed(path, allowlist)? {
+            return Ok(Some(format!("out-of-allowlist:{path}")));
+        }
+    }
+    if !has_verifiers {
+        return Ok(Some("no-verification-commands (fail-closed)".into()));
+    }
+    Ok(None)
+}
+
 /// Preserve gate ordering: timeout policy, pinned diff, harness/secrets/allowlist,
 /// verifier definitions, dispatch cleanliness, isolated execution and cleanup,
 /// then dispatch cleanliness again. Cleanup failure overrides verifier outcomes.
@@ -849,30 +1176,25 @@ pub fn evaluate_merge_gate(wt: &DispatchWorktree, options: &GateOptions) -> Resu
         reason,
         changed_files: changed.clone(),
     };
-    if options.expect_changes && changed.is_empty() {
-        return Ok(gate("empty-diff fail-closed".into()));
-    }
-    for path in &changed {
-        if denied(path, options.allow_harness_self_modify) {
-            return Ok(gate(format!(
-                "denied-harness:{path}; changed={}",
-                changed_repr(&changed)?
-            )));
-        }
-    }
-    let secrets = secret_patterns(&wt.main_repo_root)?;
-    for path in &changed {
-        if is_secret(path, &secrets)? {
-            return Ok(gate(format!("secret-path:{path}")));
-        }
-    }
-    for path in &changed {
-        if !path_allowed(path, &options.allowlist)? {
-            return Ok(gate(format!("out-of-allowlist:{path}")));
-        }
-    }
-    if options.verification_commands.is_empty() {
-        return Ok(gate("no-verification-commands (fail-closed)".into()));
+    // Keep the legacy profile read behind the empty-diff and harness checks.
+    let secrets = if (options.expect_changes && changed.is_empty())
+        || changed
+            .iter()
+            .any(|path| denied(path, options.allow_harness_self_modify))
+    {
+        Vec::new()
+    } else {
+        secret_patterns(&wt.main_repo_root)?
+    };
+    if let Some(reason) = gate_path_reason(
+        &changed,
+        options.expect_changes,
+        options.allow_harness_self_modify,
+        &secrets,
+        &options.allowlist,
+        !options.verification_commands.is_empty(),
+    )? {
+        return Ok(gate(reason));
     }
     let ids: Vec<_> = options
         .verification_commands
@@ -1007,7 +1329,7 @@ mod spawn_tests {
 }
 
 #[cfg(all(test, unix))]
-mod account_verifier_tests {
+pub(crate) mod account_verifier_tests {
     use super::*;
     use crate::account_executor::{DispatchGateError, admit_account_verifiers, target_triple};
     use serde_json::json;
@@ -1025,15 +1347,15 @@ mod account_verifier_tests {
     );
     const SCOPE: (&str, i32) = ("mir executor: account project scope refused\n", 2);
 
-    struct Fixture {
+    pub(crate) struct Fixture {
         tree: tempfile::TempDir,
-        home: PathBuf,
+        pub(crate) home: PathBuf,
         checkout: PathBuf,
         scratch: PathBuf,
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let base = std::env::temp_dir().canonicalize().unwrap();
             assert!(base.ancestors().all(|path| matches!(
                 fs::symlink_metadata(path.join(".git")),
@@ -1059,7 +1381,7 @@ mod account_verifier_tests {
             }
         }
 
-        fn path(&self, id: &str) -> PathBuf {
+        pub(crate) fn path(&self, id: &str) -> PathBuf {
             self.home.join(BIN).join(format!("executor-verifier-{id}"))
         }
 
@@ -1107,9 +1429,26 @@ mod account_verifier_tests {
             let fixture = include_str!("../tests/account_executor.rs");
             let (_, source) = fixture.split_once("const PROVIDER: &str = r#\"").unwrap();
             let (source, _) = source.split_once("\"#;").unwrap();
+            self.compile(ID, source);
+        }
+
+        pub(crate) fn confirmed_empty_proof(&self) -> GroupsConfirmedEmpty {
+            self.compile_stand_in();
+            let verifier = admit_account_verifiers(&self.home, &self.config(ID), &[ID])
+                .unwrap()
+                .pop()
+                .unwrap();
+            let (result, proof) =
+                run_account_verifier_with(&verifier, &self.checkout, &self.scratch, None, |_| {})
+                    .unwrap();
+            assert!(matches!(result, Verification::Success));
+            proof
+        }
+
+        pub(crate) fn compile(&self, id: &str, source: &str) {
             let file = self.tree.path().join("stand-in.c");
             fs::write(&file, source).unwrap();
-            let path = self.path(ID);
+            let path = self.path(id);
             let output = self
                 .command(Path::new("/usr/bin/cc"))
                 .arg(&file)
@@ -1118,7 +1457,7 @@ mod account_verifier_tests {
                 .output()
                 .unwrap();
             assert!(output.status.success(), "{output:?}");
-            self.pin(ID, &fs::read(path).unwrap());
+            self.pin(id, &fs::read(path).unwrap());
         }
 
         fn assert_empty(&self) {
@@ -1126,7 +1465,7 @@ mod account_verifier_tests {
         }
     }
 
-    fn local(value: Value) -> LocalConfig {
+    pub(crate) fn local(value: Value) -> LocalConfig {
         LocalConfig::parse(&value.to_string()).unwrap()
     }
 

@@ -24,6 +24,14 @@ impl ReviewEvidence {
         json!({"passed":self.passed,"reason":self.reason,"content":self.content,"provider":self.provider})
     }
 }
+
+pub(crate) fn render_reviewer(evidence: &ReviewEvidence) -> std::result::Result<String, String> {
+    crate::executor_ledger_json::render(
+        r#"{"passed":null,"reason":null,"content":null,"provider":null}"#,
+        &evidence.to_value(),
+    )
+}
+
 #[derive(Debug)]
 pub struct ReviewOutput {
     pub evidence: ReviewEvidence,

@@ -5,7 +5,7 @@ use crate::{
     executor_dispatch::DispatchOutcome,
     executor_local::LocalConfig,
     executor_registry::JobRegistry,
-    executor_review::ReviewEvidence,
+    executor_review::{ReviewEvidence, render_reviewer},
     executor_verifier::{self, GateOptions},
     executor_worktree::{self, DispatchWorktree},
 };
@@ -107,7 +107,7 @@ pub struct FinalizeResult {
     pub merged_files: Vec<String>,
 }
 impl FinalizeResult {
-    fn new(action: &str, reason: impl Into<String>, merged_files: Vec<String>) -> Self {
+    pub(crate) fn new(action: &str, reason: impl Into<String>, merged_files: Vec<String>) -> Self {
         Self {
             action: action.into(),
             reason: reason.into(),
@@ -294,7 +294,7 @@ fn targets_dirty(root: &executor_worktree::DispatchPath, paths: &[String]) -> Re
     args.extend(paths.iter().map(String::as_str));
     Ok(!git_text(root, &args)?.is_empty())
 }
-fn rollback(
+pub(crate) fn rollback(
     wt: &DispatchWorktree,
     paths: &[String],
     tracked: &BTreeSet<String>,
@@ -426,11 +426,7 @@ fn completed(
     }
     if let Some(review) = reviewer.as_mut() {
         let evidence = review(wt, &gate.changed_files)?;
-        let evidence_text = crate::executor_ledger_json::render(
-            r#"{"passed":null,"reason":null,"content":null,"provider":null}"#,
-            &evidence.to_value(),
-        )
-        .map_err(Error::Invalid)?;
+        let evidence_text = render_reviewer(&evidence).map_err(Error::Invalid)?;
         executor_worktree::secure_write_contained(
             &wt.tree().join(".mir-dispatch/reviewer.json"),
             &evidence_text,
