@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -25,7 +26,12 @@ from mir.core.capabilities.config import (
     CapabilityConfigError,
     load_capability_config,
 )
-from mir.core.capabilities.host_approval_client import HostApprovalClient, ProvenHostAbsence
+from mir.core.capabilities.host_approval_client import (
+    HostApprovalClient,
+    HostApprovalRefusal,
+    ProvenHostAbsence,
+    VerifiedHostApproval,
+)
 from mir.core.capabilities.manager import CapabilityError, CapabilityManager, GitClient
 from tests.test_host_approval_client import scenario as scenario
 
@@ -1189,3 +1195,569 @@ def test_manager_assigns_runtime_homes_once(preview, mode):
         ("codex_home", manager.codex_home),
         ("capability_home", manager.capability_home),
     ]
+
+
+@pytest.fixture
+def converted_guard(tmp_path, monkeypatch):
+    work = Preview(tmp_path / "work", tmp_path)
+    monkeypatch.setenv("HOME", str(work.account))
+    for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "MIR_CAPABILITY_HOME"):
+        monkeypatch.delenv(variable, raising=False)
+    client = SimpleNamespace(
+        mode=lambda: SimpleNamespace(
+            mode="converted",
+            account_home=os.fsencode(work.account),
+            state_root=os.fsencode(work.state),
+            capability_home=os.fsencode(work.capability),
+        ),
+        admit=unexpected,
+    )
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    monkeypatch.setattr(subprocess, "Popen", unexpected)
+    manager = work.manager(client)
+    return work, manager, client
+
+
+@pytest.fixture
+def converted_plan(converted_guard):
+    work, manager, _ = converted_guard
+    candidate = replace(
+        load_capability_config(schema4(work.next_provider)), source_url=manager.config.source_url
+    )
+    return work, manager, candidate
+
+
+def planning_inputs(work, *, schema=2):
+    return {
+        "registry": {"schema_version": schema, "consumers": {}},
+        "bindings": {},
+        "project_locks": {str(work.project): None},
+        "verified_project_paths": {str(work.project): None},
+        "verified_active_trees": {},
+    }
+
+
+def captured_enrollment(config, entry, *, binding=None):
+    plugins = {
+        name: {"path": config.plugins[name], "sha256": digest}
+        for name, digest in entry["plugins"].items()
+    }
+    lock = {
+        "schema_version": 1,
+        "source": {"url": config.source_url, "ref": config.source_ref, "commit": entry["commit"]},
+        "profile": entry["profile"],
+        "plugins": plugins,
+        "agents": {
+            path: {"project_path": path, "sha256": "a" * 64}
+            for path in config.resolve_profile(entry["profile"])[1].agents
+        },
+        "registration": {"status": "active"},
+        "synced_at": "fixture",
+    }
+    if binding is not None:
+        lock.update(schema_version=2, consumer_binding=binding)
+        for name, metadata in plugins.items():
+            metadata["package_kind"] = config.plugin_kinds[name]
+    return json.dumps(lock).encode()
+
+
+def admission_verdict(work):
+    root = work.state.stat()
+    return VerifiedHostApproval(
+        approval_id="f" * 64,
+        _capability_home=os.fsencode(work.capability),
+        root_identity={"device": root.st_dev, "inode": root.st_ino},
+    )
+
+
+def admit_captures(work, manager, client, candidate, hashes, captures):
+    lock = work.capability / ".apply.lock"
+
+    def capture():
+        assert lock.is_dir()
+        return captures
+
+    return manager._converted_guarded_admission(
+        candidate,
+        "code_app",
+        [CORE],
+        hashes,
+        client=client,
+        capture=capture,
+        export_tree=work.next_provider,
+        export_lock=work.next_provider / LOCK,
+        export_proof=(FETCH_ORIGIN, REMOTE),
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    json.loads((FIXTURES / "registry-change.json").read_bytes()),
+    ids=lambda case: case["name"],
+)
+def test_converted_apply_recomputes_registry_union_under_guard(
+    converted_plan, converted_guard, case, monkeypatch
+):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    exported = planning_inputs(work, schema=case["schema_version"])
+    peer = str(work.root / "peer")
+    hashes = {CORE: "a" * 64, PEER: "d" * 64}
+    binding = case["peer_binding"]
+    historical_digest = "b" * 64 if binding else hashes[PEER]
+    row = {
+        "commit": case["peer_commit"],
+        "profile": "code_app",
+        "plugins": {PEER: historical_digest},
+    }
+    if binding is not None:
+        row["binding"] = binding
+    fresh = {
+        "registry": {
+            "schema_version": case["schema_version"],
+            "active_commit": case["peer_commit"],
+            "consumers": {peer: row},
+        },
+        "bindings": {} if binding is None else {peer: binding},
+        "project_locks": {
+            **exported["project_locks"],
+            peer: captured_enrollment(manager.config, row, binding=binding),
+        },
+    }
+    fresh["verified_project_paths"] = fresh["project_locks"].copy()
+    fresh["verified_active_trees"] = {peer: fresh["project_locks"][peer]} if binding else {}
+
+    lock = work.capability / ".apply.lock"
+    build_plan = manager._converted_registration_plan
+
+    def build_under_guard(*args, **kwargs):
+        assert lock.is_dir()
+        with monkeypatch.context() as trap:
+            trap.setattr(os, "open", unexpected)
+            trap.setattr(Path, "open", unexpected)
+            trap.setattr(Path, "lstat", unexpected)
+            trap.setattr(Path, "stat", unexpected)
+            trap.setattr(Path, "resolve", unexpected)
+            return build_plan(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "_converted_registration_plan", build_under_guard)
+
+    def admit(captures):
+        return admit_captures(work, manager, client, candidate, hashes, captures)
+
+    before = snapshot(work.root)
+    mixed = {**fresh, "project_locks": exported["project_locks"]}
+    with pytest.raises(CapabilityError) as error:
+        admit(mixed)
+    assert (error.value.reason, error.value.member) == ("missing", "peer-project-lock")
+    assert not lock.exists()
+
+    verdict = admission_verdict(work)
+    requests = []
+
+    def approve(inputs):
+        assert lock.is_dir()
+        requests.append(inputs)
+        if inputs["registration_union"] != case["guarded_plugins"]:
+            raise HostApprovalRefusal("mismatch", "registration_union")
+        return verdict
+
+    client.admit = approve
+    with pytest.raises(CapabilityError) as error:
+        admit(exported)
+    assert (error.value.reason, error.value.member) == ("mismatch", "registration_union")
+    assert not lock.exists()
+    assert requests[0]["registration_union"] == case["export_plugins"]
+
+    home = work.capability.stat()
+    writes = []
+
+    def trace(operation):
+        def call(path, *args, dir_fd=None, **kwargs):
+            info = os.fstat(dir_fd)
+            writes.append((operation.__name__, path, info.st_dev, info.st_ino))
+            return operation(path, *args, dir_fd=dir_fd, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(os, "mkdir", trace(os.mkdir))
+    monkeypatch.setattr(os, "rmdir", trace(os.rmdir))
+    result = admit(fresh)
+    assert requests[1:] == [
+        {
+            "export_tree": work.next_provider,
+            "lock_path": work.next_provider / LOCK,
+            "registration_union": case["guarded_plugins"],
+            "plugin_paths": candidate.plugins,
+            "actual_origin": FETCH_ORIGIN,
+            "fetched_commit": REMOTE,
+        }
+    ]
+    assert result.approval_id == verdict.approval_id
+    with pytest.raises(AttributeError):
+        result.approval_id = "0" * 64
+    assert result.plan.registration_union == tuple(case["guarded_plugins"])
+    registry = json.loads(result.plan.registry)
+    assert registry["consumers"][peer] == row
+    assert registry["active_plugins"] == hashes
+    assert fresh["registry"]["consumers"] == {peer: row}
+    assert set(fresh["bindings"]) <= {peer}
+    assert writes == [
+        ("mkdir", ".apply.lock", home.st_dev, home.st_ino),
+        ("rmdir", ".apply.lock", home.st_dev, home.st_ino),
+    ]
+    after = snapshot(work.root)
+    capability = work.capability.relative_to(work.root)
+    assert after.pop(capability)[:2] == before.pop(capability)[:2]
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    ("fault", "member"),
+    [
+        ("home-path", "capability-home"),
+        ("root-identity", "root-identity"),
+        ("home-inode", "capability-home"),
+        ("relative-home", "reply"),
+        ("empty-id", "approval-id"),
+        ("exception", None),
+    ],
+)
+def test_converted_guarded_admission_cleans_lock(
+    converted_plan, converted_guard, monkeypatch, fault, member
+):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    lock = work.capability / ".apply.lock"
+    verdict = admission_verdict(work)
+    identity = module._directory_identity
+
+    def changed_identity(path):
+        monkeypatch.setattr(module, "_directory_identity", identity)
+        device, inode = identity(path)
+        return device, inode + 1
+
+    def admit(inputs):
+        assert lock.is_dir()
+        if fault == "exception":
+            raise RuntimeError("fixture admission failed")
+        if fault == "home-path":
+            return replace(verdict, _capability_home=os.fsencode(work.outside))
+        if fault == "relative-home":
+            return replace(verdict, _capability_home=b"relative")
+        if fault == "empty-id":
+            return replace(verdict, approval_id="")
+        if fault == "root-identity":
+            root = verdict.root_identity
+            return replace(verdict, root_identity={**root, "inode": root["inode"] + 1})
+        monkeypatch.setattr(module, "_directory_identity", changed_identity)
+        return verdict
+
+    client.admit = admit
+    with pytest.raises(CapabilityError if member else RuntimeError) as error:
+        admit_captures(work, manager, client, candidate, {CORE: "a" * 64}, planning_inputs(work))
+    reasons = {"reply": "unexpected_reply", "approval-id": "missing"}
+    if member:
+        assert (error.value.reason, error.value.member) == (reasons.get(member, "mismatch"), member)
+    else:
+        assert str(error.value) == "fixture admission failed"
+    assert not lock.exists()
+
+
+def test_converted_plan_refuses_different_project_path_attestation(converted_plan):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work)
+    args = (candidate, REMOTE, "code_app", [CORE], {CORE: "a" * 64})
+    manager._converted_registration_plan(*args, **captures)
+    captures["verified_project_paths"][str(work.project)] = b"{}"
+    with pytest.raises(CapabilityError) as error:
+        manager._converted_registration_plan(*args, **captures)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-paths")
+
+
+@pytest.mark.parametrize(
+    ("omitted", "member"),
+    [
+        ("registry", "registry"),
+        ("bindings", "bindings"),
+        ("project_locks", "current-project-lock"),
+        ("current", "current-project-lock"),
+        ("verified_project_paths", "project-paths"),
+    ],
+)
+def test_converted_plan_refuses_omitted_capture(converted_plan, monkeypatch, omitted, member):
+    work, manager, candidate = converted_plan
+    inputs = planning_inputs(work)
+    if omitted == "current":
+        inputs["project_locks"].clear()
+    else:
+        del inputs[omitted]
+    monkeypatch.setattr(module, "_read_json", unexpected)
+    monkeypatch.setattr(manager, "_load_registry", unexpected)
+    monkeypatch.setattr(manager, "_load_consumer_bindings", unexpected)
+    monkeypatch.setattr(manager, "_load_lock", unexpected)
+    monkeypatch.setattr(module.secrets, "token_hex", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        manager._converted_registration_plan(
+            candidate, REMOTE, "code_app", [CORE], {CORE: "a" * 64}, **inputs
+        )
+    assert (error.value.reason, error.value.member) == ("missing", member)
+
+
+@pytest.mark.parametrize(
+    "enrollment",
+    ["new", "legacy", "bound", "missing-lock", "bad-agents", "unverified-active", "stale-active"],
+)
+def test_converted_plan_rechecks_enrollment_after_transition(
+    converted_plan, monkeypatch, enrollment
+):
+    work, manager, candidate = converted_plan
+    original = manager._enrollment_config
+    assert original.source_schema_version == 1 < candidate.source_schema_version
+    packs = dict(candidate.packs)
+    packs["code_app"] = replace(packs["code_app"], agents=(".claude/agents/new-fixture.md",))
+    candidate = replace(candidate, packs=packs)
+    current = str(work.project)
+    existing, minted = "e" * 64, "f" * 64
+    issued = []
+
+    def mint(size):
+        assert size == 32
+        issued.append(minted)
+        return minted
+
+    monkeypatch.setattr(module.secrets, "token_hex", mint)
+    inputs = planning_inputs(work)
+    if enrollment != "new":
+        row = {"commit": LOCKED, "profile": "code_app", "plugins": {CORE: "a" * 64}}
+        inputs["registry"]["consumers"][current] = row
+        if enrollment in {"bound", "unverified-active", "stale-active"}:
+            row["binding"] = inputs["bindings"][current] = existing
+            inputs["registry"].update(schema_version=3, active_commit=LOCKED)
+        if enrollment != "missing-lock":
+            lock_config = (
+                candidate
+                if current in inputs["bindings"] or enrollment == "bad-agents"
+                else original
+            )
+            inputs["project_locks"][current] = captured_enrollment(
+                lock_config, row, binding=inputs["bindings"].get(current)
+            )
+        payload = inputs["project_locks"][current]
+        inputs["verified_project_paths"][current] = payload
+        if enrollment == "bound":
+            inputs["verified_active_trees"][current] = payload
+        elif enrollment == "unverified-active":
+            del inputs["verified_active_trees"]
+        elif enrollment == "stale-active":
+            inputs["verified_active_trees"][current] = payload + b"\n"
+    before = snapshot(work.root)
+
+    def plan():
+        with monkeypatch.context() as trap:
+            trap.setattr(os, "open", unexpected)
+            trap.setattr(Path, "open", unexpected)
+            trap.setattr(Path, "lstat", unexpected)
+            trap.setattr(Path, "stat", unexpected)
+            trap.setattr(Path, "resolve", unexpected)
+            return manager._converted_registration_plan(
+                candidate, REMOTE, "code_app", [CORE], {CORE: "a" * 64}, **inputs
+            )
+
+    if enrollment in {"missing-lock", "bad-agents", "unverified-active", "stale-active"}:
+        with pytest.raises(CapabilityError) as error:
+            plan()
+        assert (error.value.reason, error.value.member) == ("invalid", "current-enrollment")
+        assert issued == []
+    else:
+        result = plan()
+        binding = existing if enrollment == "bound" else minted
+        registry = json.loads(result.registry)
+        assert registry["schema_version"] == 3
+        assert registry["active_commit"] == REMOTE
+        assert registry["consumers"][current]["binding"] == binding
+        assert json.loads(result.bindings) == {current: binding}
+        assert issued == ([] if enrollment == "bound" else [minted])
+    assert manager.config is manager._enrollment_config is original
+    assert snapshot(work.root) == before
+
+
+def test_converted_plan_freezes_sorted_digest_union(converted_plan, monkeypatch):
+    work, manager, _ = converted_plan
+    monkeypatch.setattr(module.secrets, "token_hex", unexpected)
+    result = manager._converted_registration_plan(
+        manager.config,
+        REMOTE,
+        "code_app",
+        [CORE, PEER],
+        {CORE: "a" * 64, PEER: "d" * 64},
+        **planning_inputs(work),
+    )
+    assert result.registration_union == (PEER, CORE)
+    assert not json.loads(result.bindings)
+    with pytest.raises(AttributeError):
+        result.registration_union = ()
+
+
+def test_converted_guard_refuses_existing_lock(converted_guard):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    lock.mkdir()
+    before = snapshot(work.capability)
+    with pytest.raises(CapabilityError):
+        with manager._converted_apply_guard():
+            unexpected()
+    assert snapshot(work.capability) == before
+
+
+def test_converted_guard_removes_only_its_lock_on_error(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    cap_before = snapshot(work.capability)
+    project_before = snapshot(work.project)
+    lock = work.capability / ".apply.lock"
+    mkdir, rmdir = os.mkdir, os.rmdir
+    writes = []
+
+    def trace(operation):
+        def write(path, *args, dir_fd=None, **kwargs):
+            info = os.fstat(dir_fd)
+            writes.append((operation.__name__, path, info.st_dev, info.st_ino))
+            return operation(path, *args, dir_fd=dir_fd, **kwargs)
+
+        return write
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "mkdir", trace(mkdir))
+        patch.setattr(os, "rmdir", trace(rmdir))
+        with pytest.raises(RuntimeError, match="fixture admission failed"):
+            with manager._converted_apply_guard():
+                assert lock.is_dir()
+                assert snapshot(work.project) == project_before
+                during = snapshot(work.capability)
+                assert set(during) == set(cap_before) | {Path(".apply.lock")}
+                assert during[Path(".")][2:4] != cap_before[Path(".")][2:4]
+                raise RuntimeError("fixture admission failed")
+    info = work.capability.stat()
+    assert writes == [
+        ("mkdir", ".apply.lock", info.st_dev, info.st_ino),
+        ("rmdir", ".apply.lock", info.st_dev, info.st_ino),
+    ]
+    cap_after = snapshot(work.capability)
+    assert cap_after.pop(Path("."))[:2] == cap_before.pop(Path("."))[:2]
+    assert cap_after == cap_before
+    assert snapshot(work.project) == project_before
+
+
+def test_converted_guard_refuses_replaced_lock_at_cleanup(converted_guard):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    moved = work.capability / "moved"
+    with pytest.raises(CapabilityError) as error:
+        with manager._converted_apply_guard():
+            lock.rename(moved)
+            lock.mkdir()
+    assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
+    assert lock.is_dir()
+    assert moved.is_dir()
+
+
+def test_converted_guard_refuses_lock_swapped_before_open(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    moved = work.capability / "moved"
+    open_dir = os.open
+
+    def swap(path, flags, *args, **kwargs):
+        if path == ".apply.lock":
+            lock.rename(moved)
+            lock.mkdir()
+        return open_dir(path, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(CapabilityError) as error:
+        patch.setattr(os, "open", swap)
+        with manager._converted_apply_guard():
+            unexpected()
+    assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
+    assert lock.is_dir()
+    assert moved.is_dir()
+
+
+def test_converted_guard_refuses_home_swapped_during_body(converted_guard):
+    work, manager, _ = converted_guard
+    moved = work.capability.with_name("moved")
+    with pytest.raises(CapabilityError) as error:
+        with manager._converted_apply_guard():
+            work.capability.rename(moved)
+            (work.capability / ".apply.lock").mkdir(parents=True)
+    assert (error.value.reason, error.value.member) == ("mismatch", "capability-home")
+    assert (work.capability / ".apply.lock").is_dir()
+    assert (moved / ".apply.lock").is_dir()
+
+
+@pytest.mark.parametrize("change", ["absent", "replacement", "linked-ancestor"])
+def test_converted_guard_requires_original_home(converted_guard, change):
+    work, manager, _ = converted_guard
+    original = work.capability
+    moved = original.with_name("moved")
+    original.rename(moved)
+    if change == "replacement":
+        original.mkdir()
+    elif change == "linked-ancestor":
+        manager._capability_home_anchor = original / moved.name
+        original.symlink_to(moved.parent, target_is_directory=True)
+    before = snapshot(work.root)
+    with pytest.raises(CapabilityError):
+        with manager._converted_apply_guard():
+            unexpected()
+    assert snapshot(work.root) == before
+
+
+def test_converted_guard_compares_the_walked_home_identity(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    original = work.capability
+    original.rename(original.with_name("moved"))
+    original.mkdir()
+    monkeypatch.setattr(manager, "_assert_capability_home_safe", lambda **_: None)
+    before = snapshot(work.root)
+    with pytest.raises(CapabilityError) as error:
+        with manager._converted_apply_guard():
+            unexpected()
+    assert (error.value.reason, error.value.member) == ("invalid", "capability-home")
+    assert snapshot(work.root) == before
+
+
+def test_converted_guard_removes_its_lock_on_normal_exit(converted_guard):
+    work, manager, _ = converted_guard
+    with manager._converted_apply_guard():
+        assert (work.capability / ".apply.lock").is_dir()
+    assert not (work.capability / ".apply.lock").exists()
+
+
+def test_converted_guard_keeps_lock_it_cannot_open(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    open_dir = os.open
+
+    def refuse(path, flags, *args, **kwargs):
+        if path == ".apply.lock":
+            raise PermissionError("fixture open refusal")
+        return open_dir(path, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(CapabilityError) as error:
+        patch.setattr(os, "open", refuse)
+        with manager._converted_apply_guard():
+            unexpected()
+    assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
+    assert (work.capability / ".apply.lock").is_dir()
+
+
+def test_converted_guard_cleanup_refusal_keeps_body_error(converted_guard):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    with pytest.raises(CapabilityError) as error:
+        with manager._converted_apply_guard():
+            lock.rename(work.capability / "moved")
+            lock.mkdir()
+            raise RuntimeError("fixture body failure")
+    assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
+    assert isinstance(error.value.__context__, RuntimeError)
+    assert lock.is_dir()

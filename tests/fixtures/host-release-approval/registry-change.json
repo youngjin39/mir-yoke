@@ -1,0 +1,18 @@
+[
+  {
+    "name": "unbound-schema-2",
+    "schema_version": 2,
+    "peer_commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "peer_binding": null,
+    "export_plugins": ["mir-core"],
+    "guarded_plugins": ["fixture-peer", "mir-core"]
+  },
+  {
+    "name": "retained-schema-3",
+    "schema_version": 3,
+    "peer_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "peer_binding": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "export_plugins": ["mir-core"],
+    "guarded_plugins": ["fixture-peer", "mir-core"]
+  }
+]

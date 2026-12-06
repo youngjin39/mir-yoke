@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import typing
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy, deepcopy
@@ -935,6 +937,25 @@ def cloud_sync_reason(path: Path) -> str | None:
     return None
 
 
+class _ConvertedRegistrationPlan(typing.NamedTuple):
+    registration_union: tuple[str, ...]
+    registry: bytes
+    bindings: bytes
+
+
+class _ConvertedCaptures(typing.TypedDict):
+    registry: dict
+    bindings: dict[str, str]
+    project_locks: dict[str, bytes | None]
+    verified_project_paths: dict[str, bytes | None]
+    verified_active_trees: typing.NotRequired[dict[str, bytes]]
+
+
+class _ConvertedAdmission(typing.NamedTuple):
+    approval_id: str
+    plan: _ConvertedRegistrationPlan
+
+
 class CapabilityManager:
     """Status, check, sync, and update operations for a project consumer."""
 
@@ -1175,6 +1196,200 @@ class CapabilityManager:
                 pass
             else:
                 guard.rmdir()
+
+    @contextmanager
+    def _converted_apply_guard(self) -> Iterator[None]:
+        """Anchor the fixture-only guard to the existing capability home."""
+        path = self._capability_home_anchor
+        name = ".apply.lock"
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        with contextlib.ExitStack() as descriptors:
+            try:
+                parent = os.open(path.anchor, flags)
+                descriptors.callback(os.close, parent)
+                for part in path.parts[1:]:
+                    parent = os.open(part, flags, dir_fd=parent)
+                    descriptors.callback(os.close, parent)
+                home = os.fstat(parent)
+                if (home.st_dev, home.st_ino) != self._capability_home_identity:
+                    raise OSError("capability home identity changed")
+            except OSError as exc:
+                raise CapabilityError(
+                    "unsafe capability home", reason="invalid", member="capability-home"
+                ) from exc
+
+            def check_home() -> None:
+                try:
+                    self._assert_capability_home_safe(allow_missing=False)
+                except CapabilityError as exc:
+                    raise CapabilityError(
+                        "capability home changed", reason="mismatch", member="capability-home"
+                    ) from exc
+
+            check_home()
+            try:
+                os.mkdir(name, dir_fd=parent)
+                created = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                lock = os.open(name, flags, dir_fd=parent)
+                descriptors.callback(os.close, lock)
+                owned = os.fstat(lock)
+            except OSError as exc:
+                raise CapabilityError(
+                    "cannot acquire apply lock", reason="invalid", member="apply-lock"
+                ) from exc
+
+            def check_lock() -> None:
+                check_home()
+                named = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(created, owned) or not os.path.samestat(named, owned):
+                    raise CapabilityError("lock changed", reason="mismatch", member="apply-lock")
+
+            try:
+                check_lock()
+                yield
+            finally:
+                try:
+                    check_lock()
+                    os.rmdir(name, dir_fd=parent)
+                except OSError as exc:
+                    raise CapabilityError(
+                        "cannot release apply lock", reason="invalid", member="apply-lock"
+                    ) from exc
+
+    def _converted_registration_plan(
+        self,
+        candidate: CapabilityConfig,
+        commit: str,
+        profile: str,
+        selected_plugins: Sequence[str],
+        plugin_hashes: dict[str, str],
+        *,
+        registry: dict | None = None,
+        bindings: dict[str, str] | None = None,
+        project_locks: dict[str, bytes | None] | None = None,
+        verified_project_paths: dict[str, bytes | None] | None = None,
+        verified_active_trees: dict[str, bytes] | None = None,
+    ) -> _ConvertedRegistrationPlan:
+        """Plan from captures. Verification maps attest paths and receipt/trees for those bytes."""
+        current = os.path.normcase(str(self.project_root))
+        for member, omitted in (
+            ("registry", registry is None),
+            ("bindings", bindings is None),
+            ("current-project-lock", project_locks is None or current not in project_locks),
+            ("project-paths", verified_project_paths is None),
+        ):
+            if omitted:
+                raise CapabilityError("capture is missing", reason="missing", member=member)
+        rows, schema = registry.get("consumers"), registry.get("schema_version")
+        if type(schema) is not int or schema not in (1, 2, 3) or not isinstance(rows, dict):
+            raise CapabilityError("invalid registry capture", reason="invalid", member="registry")
+        if any(not isinstance(row, dict) for row in rows.values()):
+            raise CapabilityError("invalid consumer rows", reason="invalid", member="registry")
+        pin = registry.get("active_commit")
+        if schema == 3 and rows and (not isinstance(pin, str) or not _SHA.fullmatch(pin)):
+            raise CapabilityError("invalid active commit", reason="invalid", member="registry")
+        if any(project_locks.get(peer) is None for peer in rows.keys() - {current}):
+            raise CapabilityError("peer lock missing", reason="missing", member="peer-project-lock")
+        if verified_project_paths != project_locks:
+            raise CapabilityError("unverified paths", reason="invalid", member="project-paths")
+        if bindings.keys() - rows.keys() or any(
+            not isinstance(pin, str) or not _CONSUMER_BINDING.fullmatch(pin)
+            for pin in bindings.values()
+        ):
+            raise CapabilityError("invalid binding capture", reason="invalid", member="bindings")
+        pending = copy(self)
+        pending.config = candidate
+        try:
+            pending._converted_locks = {
+                key: None if data is None else _read_json(self.lock_path, contents=data)
+                for key, data in project_locks.items()
+            }
+        except (CapabilityError, UnicodeError) as exc:
+            raise CapabilityError("invalid lock", reason="invalid", member="project-lock") from exc
+        pending._converted_verified_trees = {
+            key
+            for key, data in (verified_active_trees or {}).items()
+            if data and project_locks.get(key) == data
+        }
+        try:
+            binding = pending._current_binding_for_apply(
+                pending._converted_locks[current], registry, bindings, current, preview=True
+            )
+        except CapabilityError as exc:
+            raise CapabilityError(str(exc), reason="invalid", member="current-enrollment") from exc
+        if binding is None and candidate.source_schema_version >= 3:
+            binding = secrets.token_hex(32)
+        rows, bindings = rows.copy(), bindings.copy()
+        rows[current] = {
+            "commit": commit,
+            "profile": profile,
+            "plugins": {name: plugin_hashes[name] for name in selected_plugins},
+        }
+        if binding is not None:
+            rows[current]["binding"] = bindings[current] = binding
+        migrated = (
+            schema == 3 or candidate.source_schema_version >= 3 and rows.keys() == bindings.keys()
+        )
+        if migrated:
+            names = pending._registered_plugin_names(rows, bindings)
+            active = {name: plugin_hashes[name] for name in sorted(names)}
+        else:
+            active = pending._consumer_union(
+                rows, commit, plugin_hashes, pending_key=current, bindings=bindings
+            )
+        if not active:
+            raise CapabilityError("invalid registration", reason="invalid", member="registry")
+        prospective = dict(registry, schema_version=3 if migrated else 2, consumers=rows)
+        prospective.update(active_commit=commit, active_plugins=active)
+        return _ConvertedRegistrationPlan(
+            tuple(sorted(active)), json.dumps(prospective).encode(), json.dumps(bindings).encode()
+        )
+
+    def _converted_guarded_admission(
+        self,
+        candidate: CapabilityConfig,
+        profile: str,
+        selected_plugins: Sequence[str],
+        plugin_hashes: dict[str, str],
+        *,
+        client: HostApprovalClient,
+        capture: Callable[[], _ConvertedCaptures],
+        export_tree: Path,
+        export_lock: Path,
+        export_proof: tuple[str, str],
+    ) -> _ConvertedAdmission:
+        """Admit a fresh fixture capture through the injected client."""
+        from .host_approval_client import HostApprovalRefusal
+
+        actual_origin, fetched_commit = export_proof
+        with self._converted_apply_guard():
+            plan = self._converted_registration_plan(
+                candidate, fetched_commit, profile, selected_plugins, plugin_hashes, **capture()
+            )
+            try:
+                verdict = client.admit(
+                    {
+                        "export_tree": export_tree,
+                        "lock_path": export_lock,
+                        "actual_origin": actual_origin,
+                        "fetched_commit": fetched_commit,
+                        "registration_union": list(plan.registration_union),
+                        "plugin_paths": candidate.plugins,
+                    }
+                )
+                returned_home, root = verdict.capability_home, verdict.root_identity
+                approval_id = verdict.approval_id
+            except HostApprovalRefusal as exc:
+                raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+            home = self._capability_home_anchor
+            home_matches = returned_home == os.fsencode(home)
+            if not home_matches or _directory_identity(home) != self._capability_home_identity:
+                raise CapabilityError("home changed", reason="mismatch", member="capability-home")
+            if root is None or (root["device"], root["inode"]) != self._host_state_identity:
+                raise CapabilityError("root changed", reason="mismatch", member="root-identity")
+            if not approval_id:
+                raise CapabilityError("approval ID missing", reason="missing", member="approval-id")
+            return _ConvertedAdmission(approval_id, plan)
 
     def _load_lock(self) -> dict[str, object] | None:
         self._assert_project_lock_path_safe()
@@ -1417,6 +1632,10 @@ class CapabilityManager:
             or not isinstance(required, dict)
         ):
             return False
+        if hasattr(self, "_converted_locks"):
+            return self._legacy_lock_fields_match(
+                self._converted_locks.get(raw_root), entry, commit, required
+            )
         legacy_mir = root / ".mir"
         legacy_lock_path = legacy_mir / "capability-lock.json"
         try:
@@ -1432,6 +1651,9 @@ class CapabilityManager:
         ):
             return False
         lock = captured_lock if captured_lock is not None else _read_json(legacy_lock_path)
+        return self._legacy_lock_fields_match(lock, entry, commit, required)
+
+    def _legacy_lock_fields_match(self, lock, entry, commit, required) -> bool:
         if lock is None:
             return False
         source = lock.get("source")
@@ -2247,6 +2469,8 @@ class CapabilityManager:
         return consumer_union if consumer_union == active_plugins else None
 
     def _registry_consumer_root(self, raw_root: object) -> Path | None:
+        if hasattr(self, "_converted_locks"):
+            return Path(raw_root) if raw_root in self._converted_locks else None
         if not isinstance(raw_root, str):
             return None
         raw_root = _strip_verbatim_prefix(raw_root)
@@ -2280,6 +2504,11 @@ class CapabilityManager:
         *,
         captured_lock: dict[str, object] | None = None,
     ) -> bool:
+        if hasattr(self, "_converted_locks"):
+            key = os.path.normcase(str(root))
+            return key in self._converted_verified_trees and self._consumer_lock_fields_match(
+                self._converted_locks[key], entry, commit, binding, None, captured_lock
+            )
         lock_path = root / ".mir" / "capability-lock.json"
         try:
             mir_mode = (root / ".mir").lstat().st_mode
@@ -2297,6 +2526,11 @@ class CapabilityManager:
             lock = captured_lock if captured_lock is not None else _read_json(lock_path)
         except CapabilityError:
             return False
+        return self._consumer_lock_fields_match(lock, entry, commit, binding, root, captured_lock)
+
+    def _consumer_lock_fields_match(
+        self, lock, entry, commit, binding, root, captured_lock
+    ) -> bool:
         source = lock.get("source") if lock else None
         locked_plugins = lock.get("plugins") if lock else None
         required = entry.get("plugins")
@@ -2320,6 +2554,8 @@ class CapabilityManager:
                 or lock.get("consumer_binding") != binding
             ):
                 return False
+        if root is None:
+            return self._consumer_plugin_fields_match(locked_plugins, required)
         try:
             preview = captured_lock is not None
             receipt = self._preview_receipt() if preview else _read_json(self.active_receipt_path)
@@ -2334,6 +2570,9 @@ class CapabilityManager:
                     pass
         except (CapabilityError, OSError, KeyError, ValueError):
             return False
+        return self._consumer_plugin_fields_match(locked_plugins, required)
+
+    def _consumer_plugin_fields_match(self, locked_plugins: dict, required: dict) -> bool:
         return all(
             (
                 self._enrolled_plugin_matches(plugin, metadata, digest)
