@@ -21,6 +21,13 @@ pub fn count_consecutive_codex_failures(
     change_id_prefix: &str,
 ) -> Result<usize> {
     let registry = JobRegistry::open(jobs_db_path).map_err(Error::Registry)?;
+    consecutive_failures(&registry, change_id_prefix)
+}
+
+pub(crate) fn consecutive_failures(
+    registry: &JobRegistry,
+    change_id_prefix: &str,
+) -> Result<usize> {
     let mut statement = registry
         .connection()
         .prepare("SELECT change_id,status,stderr FROM jobs ORDER BY started_at DESC")
@@ -344,12 +351,15 @@ fn state(
     Ok(())
 }
 fn append(p: &executor_worktree::DispatchPath, v: Value) -> Result<()> {
+    executor_worktree::secure_write_contained(p, &render_attempt_event(v)?, true)
+        .map_err(Error::Worktree)
+}
+pub(crate) fn render_attempt_event(v: Value) -> Result<String> {
     let text = crate::executor_ledger_json::render(
         r#"{"kind":null,"dispatch_id":null,"attempt":null,"exit_code":null,"error_sig":null,"lane_unavailable":null,"retryable":null,"reason":null,"consecutive_failures":null,"threshold":null,"attempts":null}"#,
         &v,
     ).map_err(Error::Invalid)?;
-    let text = executor_worktree::compact_json(&text).map_err(Error::Worktree)?;
-    executor_worktree::secure_write_contained(p, &text, true).map_err(Error::Worktree)
+    executor_worktree::compact_json(&text).map_err(Error::Worktree)
 }
 fn outcome(
     w: &DispatchWorktree,
@@ -546,83 +556,122 @@ where
     );
     let budget = usize::try_from(o.max_codex_attempts)
         .map_err(|_| Error::Invalid("attempt budget exceeds platform capacity".into()))?;
-    let mut last = CodexAttempt::default();
-    for attempt in 1..=budget {
-        event(
-            c,
-            "dispatch_state",
-            json!({"dispatch_id":o.dispatch_id,"state":"running","evidence":{"attempt":attempt}}),
-        );
-        hook(
-            c,
-            "before_run",
-            vec![worktree_wire(&w), json!(attempt)],
-            json!({}),
-        )?;
-        let started = Instant::now();
-        let mut r = runner(&w, attempt)?;
-        if !c.provider_hook_applied {
-            if let Some(policy) = result_policy
-                && let Some(replacement) = policy.after_provider_call(&r)?
-            {
-                r = replacement;
-            }
-            let tokens = r
-                .tokens_used
-                .iter()
-                .cloned()
-                .collect::<std::collections::BTreeMap<_, _>>();
-            let reply = hook(
+    bounded_attempts(
+        o,
+        &w,
+        budget,
+        c,
+        |c, attempt| {
+            event(
                 c,
-                "after_provider_call",
+                "dispatch_state",
+                json!({"dispatch_id":o.dispatch_id,"state":"running","evidence":{"attempt":attempt}}),
+            );
+            hook(
+                c,
+                "before_run",
+                vec![worktree_wire(&w), json!(attempt)],
+                json!({}),
+            )?;
+            let started = Instant::now();
+            let mut r = runner(&w, attempt)?;
+            if !c.provider_hook_applied {
+                if let Some(policy) = result_policy
+                    && let Some(replacement) = policy.after_provider_call(&r)?
+                {
+                    r = replacement;
+                }
+                let tokens = r
+                    .tokens_used
+                    .iter()
+                    .cloned()
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                let reply = hook(
+                    c,
+                    "after_provider_call",
+                    vec![
+                        json!({"$type":"codex_attempt","value":r.to_value()}),
+                        json!({"prompt_sha256":crate::digest::sha256(c.provider_options.as_ref().and_then(|v|v["prompt"].as_str()).unwrap_or(&o.brief_text).as_bytes()),"model":r.model_id.as_ref().map_or_else(||c.provider_options.as_ref().map_or(Value::Null,|v|v["model"].clone()),|v|json!(v)),"reasoning_effort":c.provider_options.as_ref().map_or(Value::Null,|v|v["reasoning_effort"].clone()),"tool_version":r.tool_version,"attempt":attempt,"elapsed_seconds":started.elapsed().as_secs_f64(),"token_usage":if tokens.is_empty(){Value::Null}else{json!(tokens)}}),
+                    ],
+                    json!({}),
+                )?;
+                if !reply["result"].is_null() {
+                    let value = &reply["result"];
+                    r = CodexAttempt::from_value(if value["$type"] == "codex_attempt" {
+                        &value["value"]
+                    } else {
+                        value
+                    })?;
+                } else if !reply["handle"].is_null() {
+                    return Err(Error::Type(
+                        "after_provider_call returned an unsupported object".into(),
+                    ));
+                }
+            }
+            hook(
+                c,
+                "after_run",
                 vec![
+                    worktree_wire(&w),
+                    json!(attempt),
                     json!({"$type":"codex_attempt","value":r.to_value()}),
-                    json!({"prompt_sha256":crate::digest::sha256(c.provider_options.as_ref().and_then(|v|v["prompt"].as_str()).unwrap_or(&o.brief_text).as_bytes()),"model":r.model_id.as_ref().map_or_else(||c.provider_options.as_ref().map_or(Value::Null,|v|v["model"].clone()),|v|json!(v)),"reasoning_effort":c.provider_options.as_ref().map_or(Value::Null,|v|v["reasoning_effort"].clone()),"tool_version":r.tool_version,"attempt":attempt,"elapsed_seconds":started.elapsed().as_secs_f64(),"token_usage":if tokens.is_empty(){Value::Null}else{json!(tokens)}}),
                 ],
                 json!({}),
             )?;
-            if !reply["result"].is_null() {
-                let value = &reply["result"];
-                r = CodexAttempt::from_value(if value["$type"] == "codex_attempt" {
-                    &value["value"]
-                } else {
-                    value
-                })?;
-            } else if !reply["handle"].is_null() {
-                return Err(Error::Type(
-                    "after_provider_call returned an unsupported object".into(),
-                ));
+            if let Some(policy) = result_policy {
+                policy.after_run(&w.result_path, &r)?;
             }
-        }
-        hook(
-            c,
-            "after_run",
-            vec![
-                worktree_wire(&w),
-                json!(attempt),
-                json!({"$type":"codex_attempt","value":r.to_value()}),
-            ],
-            json!({}),
-        )?;
-        if let Some(policy) = result_policy {
-            policy.after_run(&w.result_path, &r)?;
-        }
+            Ok(r)
+        },
+        |c, projection| match projection {
+            AttemptProjection::State(name, fields) => state(c, &w, name, fields),
+            AttemptProjection::Event(value) => append(&events, value),
+        },
+    )
+}
+
+pub(crate) enum AttemptProjection {
+    State(&'static str, Value),
+    Event(Value),
+}
+
+pub(crate) fn bounded_attempts<C, E: From<Error>>(
+    o: &DispatchOptions,
+    w: &DispatchWorktree,
+    budget: usize,
+    context: &mut C,
+    mut run: impl FnMut(&mut C, usize) -> std::result::Result<CodexAttempt, E>,
+    mut project: impl FnMut(&mut C, AttemptProjection) -> std::result::Result<(), E>,
+) -> std::result::Result<DispatchOutcome, E> {
+    let c = context;
+    let mut last = CodexAttempt::default();
+    for attempt in 1..=budget {
+        let r = run(c, attempt)?;
         if r.exit_code == 0 {
-            state(c, &w, "codex_completed", json!({"attempt":attempt}))?;
-            append(
-                &events,
-                json!({"kind":"codex_success","dispatch_id":o.dispatch_id,"attempt":attempt}),
+            project(
+                c,
+                AttemptProjection::State("codex_completed", json!({"attempt":attempt})),
             )?;
-            return Ok(outcome(&w, r, attempt, None));
+            project(
+                c,
+                AttemptProjection::Event(
+                    json!({"kind":"codex_success","dispatch_id":o.dispatch_id,"attempt":attempt}),
+                ),
+            )?;
+            return Ok(outcome(w, r, attempt, None));
         }
-        append(
-            &events,
-            json!({"kind":"codex_failure","dispatch_id":o.dispatch_id,"attempt":attempt,"exit_code":r.exit_code,"error_sig":r.error_sig,"lane_unavailable":r.lane_unavailable,"retryable":r.retryable}),
+        project(
+            c,
+            AttemptProjection::Event(
+                json!({"kind":"codex_failure","dispatch_id":o.dispatch_id,"attempt":attempt,"exit_code":r.exit_code,"error_sig":r.error_sig,"lane_unavailable":r.lane_unavailable,"retryable":r.retryable}),
+            ),
         )?;
         let reason = if r.lane_unavailable {
-            append(
-                &events,
-                json!({"kind":"lane_unavailable","dispatch_id":o.dispatch_id,"attempt":attempt}),
+            project(
+                c,
+                AttemptProjection::Event(
+                    json!({"kind":"lane_unavailable","dispatch_id":o.dispatch_id,"attempt":attempt}),
+                ),
             )?;
             Some("lane-unavailable".to_owned())
         } else if !r.retryable {
@@ -632,38 +681,53 @@ where
                 .filter(|s| !s.is_empty())
                 .cloned()
                 .unwrap_or_else(|| "non-retryable".into());
-            append(
-                &events,
-                json!({"kind":"non_retryable_blocker","dispatch_id":o.dispatch_id,"attempt":attempt,"reason":reason}),
+            project(
+                c,
+                AttemptProjection::Event(
+                    json!({"kind":"non_retryable_blocker","dispatch_id":o.dispatch_id,"attempt":attempt,"reason":reason}),
+                ),
             )?;
             Some(reason)
         } else {
             None
         };
         if let Some(reason) = reason {
-            state(c, &w, "blocked", json!({"reason":reason,"attempt":attempt}))?;
-            return Ok(outcome(&w, r, attempt, Some(reason)));
+            project(
+                c,
+                AttemptProjection::State("blocked", json!({"reason":reason,"attempt":attempt})),
+            )?;
+            return Ok(outcome(w, r, attempt, Some(reason)));
         }
         last = r;
     }
-    state(c, &w, "codex_failed", json!({"attempts":budget}))?;
+    project(
+        c,
+        AttemptProjection::State("codex_failed", json!({"attempts":budget})),
+    )?;
     let consecutive = o
         .prior_consecutive_codex_failures
         .checked_add(1)
         .ok_or_else(|| Error::Invalid("consecutive failures overflow".into()))?;
     let reason = if consecutive >= o.outage_threshold {
-        append(
-            &events,
-            json!({"kind":"codex_outage_halt","dispatch_id":o.dispatch_id,"consecutive_failures":consecutive,"threshold":o.outage_threshold}),
+        project(
+            c,
+            AttemptProjection::Event(
+                json!({"kind":"codex_outage_halt","dispatch_id":o.dispatch_id,"consecutive_failures":consecutive,"threshold":o.outage_threshold}),
+            ),
         )?;
         "codex-outage"
     } else {
-        append(
-            &events,
-            json!({"kind":"retry_exhausted","dispatch_id":o.dispatch_id,"attempts":budget}),
+        project(
+            c,
+            AttemptProjection::Event(
+                json!({"kind":"retry_exhausted","dispatch_id":o.dispatch_id,"attempts":budget}),
+            ),
         )?;
         "retry-exhausted"
     };
-    state(c, &w, "blocked", json!({"reason":reason}))?;
-    Ok(outcome(&w, last, budget, Some(reason.into())))
+    project(
+        c,
+        AttemptProjection::State("blocked", json!({"reason":reason})),
+    )?;
+    Ok(outcome(w, last, budget, Some(reason.into())))
 }

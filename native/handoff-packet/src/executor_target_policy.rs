@@ -553,7 +553,7 @@ impl NativePolicy {
         root: &Path,
         args: &mut Value,
     ) -> Result<PathBuf, PolicyFailure> {
-        match self.family_target(config_root, cwd, root, args) {
+        match self.family_target(config_root, cwd, root, args, false) {
             Ok(Some(target)) => {
                 set_root(args, &target)?;
                 Ok(target)
@@ -570,7 +570,7 @@ impl NativePolicy {
         environment: &BTreeMap<OsString, OsString>,
     ) -> Result<(), PolicyFailure> {
         let target = self
-            .family_target(config_root, cwd, root, args)?
+            .family_target(config_root, cwd, root, args, false)?
             .unwrap_or_else(|| root.to_owned());
         self.check_repository(cwd, &target, args, environment)?;
         if target != root {
@@ -861,12 +861,29 @@ impl NativePolicy {
         }
         self.check_repository(cwd, root, args, environment)
     }
+    #[cfg(unix)]
+    pub(crate) fn check_dispatch_alias(
+        &self,
+        root: &Path,
+        cwd: &Path,
+        args: &Value,
+    ) -> Result<(), crate::account_executor::DispatchGateError> {
+        use crate::account_executor::DispatchGateError;
+        let target = self
+            .family_target(root, cwd, root, args, true)
+            .map_err(|error| DispatchGateError::Policy(error.message))?;
+        if target.is_some_and(|target| target != root) {
+            return Err(DispatchGateError::Scope);
+        }
+        Ok(())
+    }
     fn family_target(
         &self,
         config_root: &Path,
         cwd: &Path,
         root: &Path,
         args: &Value,
+        dispatch: bool,
     ) -> Result<Option<PathBuf>, PolicyFailure> {
         let Some(family) = family(args) else {
             return Ok(None);
@@ -920,6 +937,9 @@ impl NativePolicy {
                     return Err(unknown.render(&vars));
                 };
                 let target = resolve(path, config_root).map_err(io_failure)?;
+                if dispatch {
+                    return Ok(Some(target));
+                }
                 vars.insert("family_root", path_text(&target)?);
                 let requested = resolve(root, cwd).map_err(io_failure)?;
                 let current_root = resolve(config_root, cwd).map_err(io_failure)?;
@@ -959,6 +979,290 @@ impl NativePolicy {
         Ok(())
     }
 }
+#[cfg(unix)]
+use crate::{
+    account_executor::{DispatchGateError, dispatch_file, read_staged_dispatch_input},
+    executor_brief_profile::{ACCOUNT_BRIEF_LIMIT, AccountBrief, prepare_account_brief},
+    executor_local::LocalConfig,
+};
+
+#[cfg(unix)]
+#[derive(Debug)]
+#[allow(dead_code, reason = "consumed by the staged dispatch orchestration")]
+pub(crate) struct AccountDispatchTarget {
+    pub root: PathBuf,
+    pub args: Value,
+    pub local: LocalConfig,
+    pub profile: toml::Value,
+    pub brief: AccountBrief,
+    pub route: Option<Value>,
+    pub route_warning: String,
+    pub policy_warning: String,
+    pub ledger: Option<crate::python_json::Value>,
+    pub jobs_db: PathBuf,
+    pub checkout_stamp: crate::account_executor::DispatchCheckoutStamp,
+    pub verifiers: Vec<crate::account_executor::VerifiedAccountVerifier>,
+}
+
+#[cfg(unix)]
+pub(crate) fn checked_dispatch_db(root: &Path, db: &Path) -> Result<PathBuf, DispatchGateError> {
+    use crate::executor_registry::JobRegistry;
+    let db = dispatch_file(root, db)?;
+    if !JobRegistry::account_path_allowed(&db, root) {
+        return Err(DispatchGateError::Scope);
+    }
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut path = db.as_os_str().to_owned();
+        path.push(suffix);
+        let path = Path::new(&path);
+        if dispatch_file(root, path)? != path || !JobRegistry::account_path_allowed(path, root) {
+            return Err(DispatchGateError::Scope);
+        }
+    }
+    Ok(db)
+}
+
+#[cfg(unix)]
+fn dispatch_input(root: &Path, name: &str) -> Result<Option<Vec<u8>>, DispatchGateError> {
+    read_staged_dispatch_input(
+        root,
+        &root.join(name),
+        ACCOUNT_BRIEF_LIMIT,
+        &format!("{name} exceeds {ACCOUNT_BRIEF_LIMIT} bytes"),
+    )
+    .map(|input| input.map(|(_, bytes)| bytes))
+}
+
+#[cfg(unix)]
+pub(crate) fn dispatch_config(root: &Path) -> Result<LocalConfig, DispatchGateError> {
+    use crate::executor_dispatch_provider::Error::Local;
+    LocalConfig::read_dispatch_config(root).map_err(|error| match error {
+        DispatchGateError::Provider(Local(error)) => DispatchGateError::Policy(error.to_string()),
+        other => other,
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn dispatch_profile(root: &Path) -> Result<toml::Value, DispatchGateError> {
+    let Some(bytes) = dispatch_input(root, ".mir/repo-profile.toml")? else {
+        return Ok(toml::Value::Table(Default::default()));
+    };
+    std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| DispatchGateError::Policy("invalid .mir/repo-profile.toml".into()))
+}
+
+#[cfg(unix)]
+pub(crate) struct AccountDispatchForm {
+    brief: AccountBrief,
+    route: Option<Value>,
+    warning: String,
+    policy: crate::executor_policy::Policy,
+    verifiers: Result<Vec<String>, DispatchGateError>,
+}
+
+/// Inspect only checked inputs in the invoking checkout. Supply, ledger, DB
+/// and checkout-stamp validation belong to preparation, after the form check.
+#[cfg(unix)]
+pub(crate) fn inspect_account_dispatch(
+    root: &Path,
+    cwd: &Path,
+    home: &Path,
+    args: &Value,
+    local: &LocalConfig,
+    native: Option<&NativePolicy>,
+    profile: Option<&toml::Value>,
+) -> Result<AccountDispatchForm, DispatchGateError> {
+    use crate::{
+        executor_dispatch_cli::project_from_profile,
+        executor_dispatch_provider::account_agent_route_with_lock,
+        executor_policy::{Policy, StagedAgentCriteria, merge},
+    };
+    let compatibility = DispatchGateError::Compatibility;
+    let brief = prepare_account_brief(root, cwd, args, local)?;
+    for key in ["allow_paths", "verify_cmds"] {
+        if !args[key].is_null() && args[key] != json!([]) && args[key] != brief.controls[key] {
+            return Err(compatibility);
+        }
+    }
+    let ids: Vec<_> = brief.controls["verify_cmds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let verifiers = crate::account_executor::account_verifier_form(home, local, &ids);
+    if verifiers
+        .as_ref()
+        .is_err_and(DispatchGateError::unsupported_form)
+    {
+        return Err(compatibility);
+    }
+    let routing = |name: &str| -> Result<Option<Value>, DispatchGateError> {
+        dispatch_input(root, name)?
+            .map(|bytes| {
+                serde_json::from_slice(&bytes)
+                    .map_err(|error| DispatchGateError::Policy(format!("{name}: {error}")))
+            })
+            .transpose()
+    };
+    let source = routing("config/sub-agent-policy.json")?.unwrap_or_else(|| json!({}));
+    let lock = routing("config/model-routing.lock.json")?;
+    if !source.is_object()
+        || lock
+            .as_ref()
+            .is_some_and(|lock| !lock["policy"].is_object())
+    {
+        return Err(DispatchGateError::Policy(
+            "routing policy must be a JSON object".into(),
+        ));
+    }
+    let name = brief.target_agent();
+    let criteria = lock
+        .as_ref()
+        .and_then(|lock| lock.get("agent_criteria"))
+        .map(|criteria| {
+            criteria.as_object().ok_or_else(|| {
+                DispatchGateError::Policy(
+                    "model-routing lock `agent_criteria` must be a JSON object".into(),
+                )
+            })
+        })
+        .transpose()?;
+    let entry = criteria
+        .and_then(|criteria| criteria.get(name))
+        .map(|entry| {
+            entry.as_object().ok_or_else(|| {
+                DispatchGateError::Policy(format!(
+                    "model-routing lock `agent_criteria[{name}]` must be a JSON object"
+                ))
+            })
+        })
+        .transpose()?;
+    let policy = Policy::resolve(
+        &lock
+            .as_ref()
+            .map_or(source.clone(), |lock| merge(&source, &lock["policy"])),
+    );
+    let snapshot = policy.snapshot();
+    let spec = &snapshot["delegation"]["project_declaration"];
+    if spec["path"]
+        .as_str()
+        .is_some_and(|path| path != ".mir/repo-profile.toml")
+    {
+        return Err(compatibility);
+    }
+    let (slug, declared) = project_from_profile(profile, profile, spec);
+    let requested = args["execution_backend"].as_str();
+    let (route, warning) = account_agent_route_with_lock(
+        root,
+        brief.target_agent(),
+        &policy,
+        native,
+        requested,
+        (slug.as_deref(), declared.as_deref()),
+        Some(StagedAgentCriteria(entry)),
+    )?;
+    let agent_backend = route
+        .as_ref()
+        .and_then(|route| route["execution_backend"].as_str());
+    if ((profile.is_some() || policy.mode() == "force_claude")
+        && policy.backend(
+            requested,
+            slug.as_deref(),
+            declared.as_deref(),
+            agent_backend,
+        ) != "codex")
+        || agent_backend.is_some_and(|backend| backend != "codex")
+        || route
+            .as_ref()
+            .is_some_and(|route| route["sandbox"] == "danger-full-access")
+    {
+        return Err(compatibility);
+    }
+    Ok(AccountDispatchForm {
+        brief,
+        route,
+        warning,
+        policy,
+        verifiers,
+    })
+}
+
+#[cfg(unix)]
+pub(crate) fn prepare_account_dispatch(
+    root: &Path,
+    cwd: &Path,
+    home: &Path,
+    mut args: Value,
+    local: LocalConfig,
+    profile: toml::Value,
+    form: AccountDispatchForm,
+) -> Result<AccountDispatchTarget, DispatchGateError> {
+    use crate::executor_execute::{validate_ledger_bytes, value_path};
+    let AccountDispatchForm {
+        brief,
+        route,
+        warning,
+        policy,
+        verifiers,
+    } = form;
+    let category = args["category"].as_str().unwrap_or("");
+    let category_route = policy.category(category);
+    for key in ["model", "reasoning_effort"] {
+        let explicit = args[key].as_str();
+        let effective = explicit
+            .or_else(|| route.as_ref()?.get(key)?.as_str().filter(|s| !s.is_empty()))
+            .or_else(|| category_route[key].as_str());
+        if let Some(value) = effective {
+            if key == "model" {
+                policy
+                    .guard(value, "codex", explicit.is_some())
+                    .map_err(DispatchGateError::Policy)?;
+            }
+            args[key] = json!(value);
+        }
+    }
+    for key in ["allow_paths", "verify_cmds"] {
+        args[key] = brief.controls[key].clone();
+    }
+    let verifiers = crate::account_executor::verify_account_verifiers(home, verifiers?)?;
+    let ledger = dispatch_input(root, "tasks/tdd.json")?;
+    let ledger = match (args["change_id"].as_str(), args["category"].as_str()) {
+        (Some(change), Some(category)) => Some(
+            validate_ledger_bytes(&root.join("tasks/tdd.json"), ledger, change, category)
+                .map_err(DispatchGateError::Policy)?,
+        ),
+        (None, None) => None,
+        _ => {
+            return Err(DispatchGateError::Policy(
+                "--change-id and --category must be supplied together".into(),
+            ));
+        }
+    };
+    let raw_db = if args["jobs_db"].is_null() {
+        root.join("tasks/jobs.db")
+    } else {
+        value_path(&args["jobs_db"], cwd)
+    };
+    let jobs_db = checked_dispatch_db(root, &raw_db)?;
+    Ok(AccountDispatchTarget {
+        root: root.into(),
+        args,
+        local,
+        profile,
+        brief,
+        route,
+        route_warning: warning,
+        policy_warning: policy.warning,
+        ledger,
+        jobs_db,
+        checkout_stamp: crate::account_executor::Scope::dispatch_checkout_stamp(root, cwd)?,
+        verifiers,
+    })
+}
+
 fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,

@@ -823,12 +823,8 @@ impl AccountScan {
 #[cfg(unix)]
 #[derive(Clone, Copy)]
 pub(crate) enum GitMetadataTree {
-    Sweep {
-        omit_registrations: bool,
-    },
-    #[cfg(test)]
+    Sweep { omit_registrations: bool },
     Objects,
-    #[cfg(test)]
     Refs,
 }
 
@@ -845,11 +841,7 @@ pub(crate) fn scan_git_metadata(
             _ => return Ok(false),
         }
     }
-    let object_files = match tree {
-        #[cfg(test)]
-        GitMetadataTree::Objects => true,
-        _ => false,
-    };
+    let object_files = matches!(tree, GitMetadataTree::Objects);
     scan_git_metadata_entries(path, tree, object_files, scan, 0)
 }
 
@@ -874,11 +866,7 @@ fn scan_git_metadata_entries(
                 omit_registrations: true
             }
         );
-    let transient_refs = match tree {
-        #[cfg(test)]
-        GitMetadataTree::Refs => true,
-        _ => false,
-    };
+    let transient_refs = matches!(tree, GitMetadataTree::Refs);
     let Ok(entries) = fs::read_dir(path) else {
         return Ok(false);
     };

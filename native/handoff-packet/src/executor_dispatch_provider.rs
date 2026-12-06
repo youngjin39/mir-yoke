@@ -4,7 +4,7 @@ use crate::{
     executor_dispatch::CodexAttempt,
     executor_local::LocalConfig,
     executor_policy::{self, Policy},
-    executor_transport::{CallOptions, Client, Error as TransportError},
+    executor_transport::{CallOptions, Client, Error as TransportError, TurnResult},
 };
 use serde_json::{Value, json};
 use std::{
@@ -17,11 +17,41 @@ use std::{
 
 #[cfg(unix)]
 use crate::{
-    account_executor::{DispatchGateError, VerifiedCodex, dispatch_file, read_dispatch_input},
+    account_executor::{
+        DispatchGateError, VerifiedCodex, dispatch_file, read_dispatch_input,
+        read_staged_dispatch_input,
+    },
     executor_brief_profile::ACCOUNT_BRIEF_LIMIT,
     executor_policy::{AgentReadError, AgentReader},
     executor_target_policy::NativePolicy,
+    executor_transport::account::{self, AccountTransportError},
+    executor_verifier::{self, ProviderGroupConfirmed},
+    executor_worktree::RecheckedWorktree,
 };
+
+#[cfg(unix)]
+pub use crate::executor_transport::account::RetainedTransport;
+
+#[cfg(unix)]
+#[derive(Debug)]
+pub enum AccountWorkerError {
+    Refused(DispatchGateError),
+    BeforeSpawn(TransportError),
+    GroupUnconfirmed(executor_verifier::Error, RetainedTransport),
+    Output(Error, ProviderGroupConfirmed),
+}
+
+#[cfg(unix)]
+impl From<AccountTransportError> for AccountWorkerError {
+    fn from(error: AccountTransportError) -> Self {
+        match error {
+            AccountTransportError::BeforeSpawn(error) => Self::BeforeSpawn(error),
+            AccountTransportError::GroupUnconfirmed(error, retained) => {
+                Self::GroupUnconfirmed(error, retained)
+            }
+        }
+    }
+}
 
 /// Inputs shared by account worker and reviewer invocations.
 #[cfg(unix)]
@@ -29,9 +59,22 @@ pub struct AccountCodexRun<'a> {
     pub backend: &'a str,
     pub approvals: Option<&'a str>,
     pub session: &'a str,
-    pub events: &'a Path,
+    pub worktree: &'a RecheckedWorktree<'a>,
     pub initialize_timeout: Duration,
     pub kill_timeout: Duration,
+}
+
+#[cfg(all(test, unix))]
+type AfterSupplyRecheck = fn(&Path);
+#[cfg(all(test, unix))]
+type BeforeProgressWrite = fn(&str) -> Result<()>;
+
+#[cfg(all(test, unix))]
+thread_local! {
+    pub(crate) static AFTER_SUPPLY_RECHECK: std::cell::Cell<Option<AfterSupplyRecheck>> =
+        const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_PROGRESS_WRITE: std::cell::Cell<Option<BeforeProgressWrite>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Validate the effective lane and options before the caller enters job scope.
@@ -48,11 +91,19 @@ pub fn account_codex_options(
     dispatch_file(root, &root.join("config/mir-executor.local.json"))?;
     let local = LocalConfig::load(root)
         .map_err(|error| DispatchGateError::Provider(Error::Local(error)))?;
-    let sandbox = effective_sandbox(&local, request).map_err(DispatchGateError::Provider)?;
+    account_snapshot_options(&local, request)
+}
+
+#[cfg(unix)]
+pub(crate) fn account_snapshot_options(
+    local: &LocalConfig,
+    request: &CodexRequest<'_>,
+) -> std::result::Result<CallOptions, DispatchGateError> {
+    let sandbox = effective_sandbox(local, request).map_err(DispatchGateError::Provider)?;
     if sandbox == "danger-full-access" {
         return Err(DispatchGateError::Compatibility);
     }
-    validate_timeouts(&local, request).map_err(DispatchGateError::Provider)?;
+    validate_timeouts(local, request).map_err(DispatchGateError::Provider)?;
     build_codex_options(request, sandbox).map_err(DispatchGateError::Provider)
 }
 
@@ -63,20 +114,130 @@ pub fn account_codex_attempt(
     root: &Path,
     request: &CodexRequest<'_>,
     run: &AccountCodexRun<'_>,
-    teardown: &mut dyn FnMut(bool),
-) -> std::result::Result<CodexAttempt, DispatchGateError> {
-    let options = account_codex_options(root, request, run.backend, run.approvals)?;
-    let command = provider.command(request.cwd, run.events, run.session)?;
-    provider.recheck()?;
-    codex_attempt_with_teardown(
+) -> std::result::Result<(CodexAttempt, ProviderGroupConfirmed), AccountWorkerError> {
+    let options = account_codex_options(root, request, run.backend, run.approvals)
+        .map_err(AccountWorkerError::Refused)?;
+    account_codex_attempt_prepared(provider, root, options, run)
+}
+
+#[cfg(unix)]
+pub(crate) fn account_codex_attempt_prepared(
+    provider: &VerifiedCodex,
+    root: &Path,
+    options: CallOptions,
+    run: &AccountCodexRun<'_>,
+) -> std::result::Result<(CodexAttempt, ProviderGroupConfirmed), AccountWorkerError> {
+    let mut sinks = run
+        .worktree
+        .provider_sinks(root, Path::new(&options.cwd))
+        .map_err(|_| AccountWorkerError::Refused(DispatchGateError::Scope))?;
+    let command = account_codex_command(provider, &sinks, run.session)?;
+    let requested_model = options.model.clone();
+    let mut progress_error = None;
+    let mut append = |text: &str| {
+        sinks
+            .append(text)
+            .map_err(|error| Error::Output(error.to_string()))
+    };
+    let mut write: EventWriter<'_> = Some(&mut append);
+    // Time the provider turn only, as legacy does after its supply checks.
+    let started = Instant::now();
+    let turn = account::run(
         command,
         options,
         run.initialize_timeout,
         run.kill_timeout,
-        Some(run.events),
-        teardown,
+        &mut |method, _| progress_event(&mut write, started, method, &mut progress_error),
     )
-    .map_err(DispatchGateError::Provider)
+    .map_err(AccountWorkerError::from)?;
+    let attempt = finish_codex_attempt(
+        turn.result,
+        turn.initialized,
+        progress_error,
+        requested_model,
+        started,
+        &mut write,
+    );
+    match attempt {
+        Ok(attempt) => Ok((attempt, turn.group)),
+        Err(error) => Err(AccountWorkerError::Output(error, turn.group)),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn account_codex_command(
+    provider: &VerifiedCodex,
+    sinks: &crate::executor_worktree::CheckedProviderSinks<'_, '_>,
+    session: &str,
+) -> std::result::Result<Command, AccountWorkerError> {
+    let command = provider
+        .command(sinks, session)
+        .map_err(AccountWorkerError::Refused)?;
+    provider.recheck().map_err(AccountWorkerError::Refused)?;
+    #[cfg(test)]
+    if let Some(hook) = AFTER_SUPPLY_RECHECK.with(std::cell::Cell::take) {
+        hook(sinks.tree());
+    }
+    sinks
+        .verify()
+        .map_err(|_| AccountWorkerError::Refused(DispatchGateError::Scope))?;
+    Ok(command)
+}
+
+#[cfg(all(test, unix))]
+mod account_sink_tests {
+    use super::*;
+    use crate::{
+        executor_verifier::account_verifier_tests::Fixture,
+        executor_worktree::{
+            account_worktree_fixture::{BRIEF, ID, Seed},
+            create_account_dispatch_worktree, recheck_account_worktree,
+        },
+    };
+    use std::fs;
+
+    #[test]
+    fn account_sink_refuses_dispatch_replaced_after_supply_recheck() {
+        let seed = Seed::new();
+        let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &job).unwrap();
+        let dispatch = job.path.join(".mir-dispatch");
+        fs::write(dispatch.join("tmp/count-spawns"), "").unwrap();
+
+        let fixture = Fixture::new();
+        let provider = fixture.codex();
+
+        AFTER_SUPPLY_RECHECK.with(|hook| {
+            hook.set(Some(|tree| {
+                let dispatch = tree.join(".mir-dispatch");
+                let retained = tree.join(".mir-dispatch-retained");
+                fs::rename(&dispatch, &retained).unwrap();
+                fs::create_dir(&dispatch).unwrap();
+                fs::rename(retained.join("tmp"), dispatch.join("tmp")).unwrap();
+            }));
+        });
+        let result = account_codex_attempt(
+            &provider,
+            &seed.root,
+            &CodexRequest::new(BRIEF, &job.path),
+            &AccountCodexRun {
+                backend: "codex",
+                approvals: None,
+                session: "sample",
+                worktree: &held,
+                initialize_timeout: Duration::from_secs(5),
+                kill_timeout: Duration::from_secs(1),
+            },
+        );
+        assert!(job.path.join(".mir-dispatch-retained").is_dir());
+        assert!(dispatch.join("tmp/count-spawns").is_file());
+        assert!(!dispatch.join("tmp/transport-spawns").exists());
+        assert!(!dispatch.join("events.jsonl").exists());
+        assert!(matches!(
+            result,
+            Err(AccountWorkerError::Refused(DispatchGateError::Scope))
+        ));
+    }
 }
 
 /// Resolve with the native selection rules and a checked reader for selected definitions.
@@ -93,8 +254,37 @@ pub fn account_agent_route(
     executor_policy::validate_agent_name(name).map_err(DispatchGateError::Policy)?;
     dispatch_file(root, &root.join("config/model-routing.lock.json"))?;
     dispatch_file(root, &root.join("config/mir-executor.local.json"))?;
+    account_agent_route_with_lock(
+        root,
+        name,
+        policy,
+        native,
+        requested,
+        (slug, declared),
+        None,
+    )
+}
+
+#[cfg(unix)]
+pub(crate) fn account_agent_route_with_lock(
+    root: &Path,
+    name: &str,
+    policy: &Policy,
+    native: Option<&NativePolicy>,
+    requested: Option<&str>,
+    (slug, declared): (Option<&str>, Option<&str>),
+    criteria: Option<executor_policy::StagedAgentCriteria<'_>>,
+) -> std::result::Result<(Option<Value>, String), DispatchGateError> {
+    use std::cell::RefCell;
+
+    executor_policy::validate_agent_name(name).map_err(DispatchGateError::Policy)?;
     let read = |path: &Path| {
-        read_dispatch_input(
+        let read_input = if criteria.is_some() {
+            read_staged_dispatch_input
+        } else {
+            read_dispatch_input
+        };
+        read_input(
             root,
             path,
             ACCOUNT_BRIEF_LIMIT,
@@ -103,7 +293,19 @@ pub fn account_agent_route(
         .map(|input| input.map(|(_, bytes)| bytes))
         .map_err(AgentReadError::Account)
     };
-    let reader = AgentReader::Account(&read);
+    let definitions = RefCell::new(std::collections::BTreeMap::<PathBuf, Option<Vec<u8>>>::new());
+    let read_once = |path: &Path| {
+        let mut definitions = definitions.borrow_mut();
+        if let Some(bytes) = definitions.get(path) {
+            return Ok(bytes.clone());
+        }
+        let bytes = read(path)?;
+        definitions.insert(path.to_owned(), bytes.clone());
+        Ok(bytes)
+    };
+    let reader = criteria.map_or(AgentReader::Account(&read), |criteria| {
+        AgentReader::AccountSnapshot(&read_once, criteria)
+    });
     if let Some(selection) = native.and_then(|policy| policy.agent_route.as_ref())
         && let Some(route) = selection
             .resolve_with_reader(root, name, policy, requested, slug, declared, reader)
@@ -113,8 +315,18 @@ pub fn account_agent_route(
             .map(|route| (Some(route), String::new()))
             .map_err(AgentReadError::account_error);
     }
-    executor_policy::agent_route_with_reader(root, name, policy, reader)
-        .map_err(AgentReadError::account_error)
+    let (agent, warning) = executor_policy::agent_route_with_reader(root, name, policy, reader)
+        .map_err(AgentReadError::account_error)?;
+    let warning = if criteria.is_some()
+        && agent
+            .as_ref()
+            .is_some_and(|agent| agent["execution_backend"] == "codex")
+    {
+        policy.warning.clone()
+    } else {
+        warning
+    };
+    Ok((agent, warning))
 }
 
 pub const CLAUDE_PROMPT: &str = "Read the task brief at .mir-dispatch/brief.md and implement it fully in this worktree. Do not edit tasks/plan.md.";
@@ -331,20 +543,21 @@ fn tokens(raw: &Value) -> Vec<(String, i64)> {
     .collect()
 }
 
-fn event(path: Option<&Path>, value: &Value) -> Result<()> {
-    if let Some(path) = path {
-        let layout = if value["event"] == "progress" {
-            r#"{"transport":null,"event":null,"duration_s":null,"method":null}"#
-        } else {
-            r#"{"exit_code":null,"duration_s":null,"error_sig":null,"transport":null,"threadId":null,"lane_unavailable":null}"#
-        };
-        let text = crate::executor_ledger_json::render(layout, value).map_err(Error::Output)?;
-        let text = crate::executor_worktree::compact_json(&text)
-            .map_err(|e| Error::Output(e.to_string()))?;
-        crate::executor_worktree::secure_write(path, &text, true)
-            .map_err(|e| Error::Output(e.to_string()))?;
-    }
-    Ok(())
+type EventWriter<'a> = Option<&'a mut dyn FnMut(&str) -> Result<()>>;
+
+fn event(write: &mut EventWriter<'_>, value: &Value) -> Result<()> {
+    let Some(write) = write else {
+        return Ok(());
+    };
+    let layout = if value["event"] == "progress" {
+        r#"{"transport":null,"event":null,"duration_s":null,"method":null}"#
+    } else {
+        r#"{"exit_code":null,"duration_s":null,"error_sig":null,"transport":null,"threadId":null,"lane_unavailable":null}"#
+    };
+    let text = crate::executor_ledger_json::render(layout, value).map_err(Error::Output)?;
+    let text =
+        crate::executor_worktree::compact_json(&text).map_err(|e| Error::Output(e.to_string()))?;
+    write(&text)
 }
 
 fn unavailable(error: &TransportError) -> bool {
@@ -355,6 +568,29 @@ fn unavailable(error: &TransportError) -> bool {
             ..
         }
     )
+}
+
+fn progress_event(
+    write: &mut EventWriter<'_>,
+    started: Instant,
+    method: &str,
+    error: &mut Option<Error>,
+) -> std::result::Result<(), String> {
+    let mut write_progress = || {
+        #[cfg(all(test, unix))]
+        if let Some(before_write) = BEFORE_PROGRESS_WRITE.get() {
+            before_write(method)?;
+        }
+        event(
+            write,
+            &json!({"transport":"app-server","event":"progress","duration_s":started.elapsed().as_secs_f64(),"method":method}),
+        )
+    };
+    write_progress().map_err(|failure| {
+        let message = failure.to_string();
+        *error = Some(failure);
+        message
+    })
 }
 
 /// Run one app-server turn, preserving transport metadata and error classes.
@@ -388,20 +624,20 @@ pub fn codex_attempt_with_teardown(
     let requested_model = options.model.clone();
     options.approval_policy = "never".into();
     let mut progress_error = None;
+    let mut append = events_file.map(|path| {
+        move |text: &str| {
+            crate::executor_worktree::secure_write(path, text, true)
+                .map_err(|error| Error::Output(error.to_string()))
+        }
+    });
+    let mut write: EventWriter<'_> = append.as_mut().map(|append| append as &mut _);
     let mut initialized = false;
     let result = match Client::spawn_uninitialized(command, kill_timeout, teardown) {
         Ok(mut client) => {
             let result = client.initialize(initialize_timeout).and_then(|()| {
                 initialized = true;
                 client.call(options, &mut |method, _| {
-                match event(events_file, &json!({"transport":"app-server", "event":"progress", "duration_s":started.elapsed().as_secs_f64(), "method":method})) {
-                    Ok(()) => Ok(()),
-                    Err(error) => {
-                        let message = error.to_string();
-                        progress_error = Some(error);
-                        Err(message)
-                    }
-                }
+                    progress_event(&mut write, started, method, &mut progress_error)
                 })
             });
             client.close();
@@ -410,6 +646,24 @@ pub fn codex_attempt_with_teardown(
         }
         Err(error) => Err(error),
     };
+    finish_codex_attempt(
+        result,
+        initialized,
+        progress_error,
+        requested_model,
+        started,
+        &mut write,
+    )
+}
+
+pub(crate) fn finish_codex_attempt(
+    result: std::result::Result<TurnResult, TransportError>,
+    initialized: bool,
+    progress_error: Option<Error>,
+    requested_model: Option<String>,
+    started: Instant,
+    write: &mut EventWriter<'_>,
+) -> Result<CodexAttempt> {
     #[cfg(unix)]
     if crate::executor_process_unix::interruption() != 0 {
         return Err(Error::Output("\0interrupted".into()));
@@ -466,8 +720,26 @@ pub fn codex_attempt_with_teardown(
     if !initialized && let Some(fields) = completion.as_object_mut() {
         fields.remove("threadId");
     }
-    event(events_file, &completion)?;
+    event(write, &completion)?;
     Ok(attempt)
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::*;
+
+    #[test]
+    fn log_disabled_event_skips_formatting_failure() {
+        // Compacting formatted JSON rejects values beyond the parser's depth limit.
+        let nested = (0..130).fold(Value::Null, |inner, _| Value::Array(vec![inner]));
+        let value = json!({"event":"progress","method":nested});
+        let mut write = |_: &str| panic!("formatting should fail before writing");
+        assert!(matches!(
+            event(&mut Some(&mut write), &value),
+            Err(Error::Output(_))
+        ));
+        event(&mut None, &value).unwrap();
+    }
 }
 
 #[derive(Debug, Default)]

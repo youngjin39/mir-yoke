@@ -1039,10 +1039,18 @@ pub fn write_status(worktree: &DispatchWorktree, state: &str, fields: &Value) ->
         Err(Error::Io(e)) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
+    private_write(
+        &worktree.tree.join(".mir-dispatch/status.json"),
+        &render_status(&text, state, fields)?,
+        false,
+    )
+}
+
+fn render_status(text: &str, state: &str, fields: &Value) -> Result<String> {
     let mut data = if text.trim().is_empty() {
         json!({})
     } else {
-        serde_json::from_str(&text)?
+        serde_json::from_str(text)?
     };
     let data_object = data
         .as_object_mut()
@@ -1087,13 +1095,8 @@ pub fn write_status(worktree: &DispatchWorktree, state: &str, fields: &Value) ->
         }
     }
     layout.push('}');
-    let text = crate::executor_ledger_json::render(&layout, &redact_structured_value(&data)?)
-        .map_err(Error::Invalid)?;
-    private_write(
-        &worktree.tree.join(".mir-dispatch/status.json"),
-        &text,
-        false,
-    )
+    crate::executor_ledger_json::render(&layout, &redact_structured_value(&data)?)
+        .map_err(Error::Invalid)
 }
 
 /// Inspect only the explicitly supplied worktree; no consumer discovery.
@@ -1700,31 +1703,44 @@ mod artifact_diagnostic_tests {
     }
 }
 
-#[cfg(all(test, unix))]
-pub(crate) use account_worktree::RecheckedWorktree;
+#[cfg(unix)]
+pub use account_worktree::{
+    AccountWorktreeError, AccountWorktreeFailure, CheckedWorktree, RecheckedWorktree,
+    create_account_dispatch_worktree, finalize_account_dispatch, recheck_account_worktree,
+};
+#[cfg(unix)]
+pub(crate) use account_worktree::{
+    CheckedProviderSinks, VerifierSupply, finalize_account_dispatch_with_supply,
+};
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+pub(crate) const ACCOUNT_GIT_METADATA_LIMIT: usize = 1024 * 1024;
+
+#[cfg(unix)]
 mod account_worktree {
     use super::*;
     use crate::account_executor::{
         DispatchGateError, VerifiedAccountVerifier, admit_account_verifiers,
     };
     use crate::adoption_fs::{
-        Parent, VerifierDirectory, close_descriptors_on_exec, open_verifier_directory, parent,
-        set_mode, visit_directory,
+        Parent, StagedFile, VerifierDirectory, close_descriptors_on_exec, owns_file, parent,
+        set_mode,
     };
+    use crate::adoption_fs::{open_verifier_directory, visit_directory};
     use crate::executor_dispatch::DispatchOutcome;
-    use crate::executor_finalize::{self, FinalizeOptions, FinalizeResult, Reviewer};
+    use crate::executor_dispatch_provider::{AccountWorkerError, RetainedTransport};
+    use crate::executor_finalize::{self, FinalizeOptions, FinalizeResult};
     use crate::executor_local::LocalConfig;
     use crate::executor_process_unix::{nonblocking, signal_group};
-    use crate::executor_review::{ReviewEvidence, render_reviewer};
+    use crate::executor_review::{AccountReviewer, ReviewEvidence, render_reviewer};
     use crate::executor_sweep::{AccountScan, GitMetadataTree, scan_git_metadata};
     use crate::executor_verifier::{
-        self, AccountVerifierError, AttemptGroups, GateOptions, GroupsConfirmedEmpty, Verification,
-        run_account_verifier_with,
+        self, AccountVerifierError, AttemptGroups, GateOptions, GroupsConfirmedEmpty,
+        ProviderGroupConfirmed, Verification, run_account_verifier_with,
     };
     use std::collections::{BTreeMap, BTreeSet};
     use std::ffi::OsString;
+    use std::io::{BufRead, BufReader, Seek};
     use std::{
         fs::File,
         os::{
@@ -1736,12 +1752,35 @@ mod account_worktree {
     };
 
     const GIT: &str = "/usr/bin/git";
-    const METADATA_LIMIT: usize = 1024 * 1024;
+    const METADATA_LIMIT: usize = ACCOUNT_GIT_METADATA_LIMIT;
+    const STATUS_LIMIT: usize = 64 * 1024;
+    // Documents have a 1 MiB input budget. JSONL has no total cap: bound each
+    // record to 1 MiB, including its terminator, before parsing or rendering.
+    const ARCHIVE_INPUT_LIMIT: u64 = 1024 * 1024;
+    const ARCHIVE_RECORD_LIMIT: u64 = 1024 * 1024;
+
+    fn check_status_size(text: &str) -> io::Result<()> {
+        if text.len() > STATUS_LIMIT {
+            return Err(crate::account_executor::file_limit(
+                "dispatch status",
+                STATUS_LIMIT as u64,
+            ));
+        }
+        Ok(())
+    }
+
+    fn read_bounded_status(file: &mut File) -> io::Result<String> {
+        let mut text = String::new();
+        file.take(STATUS_LIMIT as u64 + 1)
+            .read_to_string(&mut text)?;
+        check_status_size(&text)?;
+        Ok(text)
+    }
 
     type AccountResult<T> = std::result::Result<T, AccountWorktreeFailure>;
 
     #[derive(Debug)]
-    pub(super) enum AccountWorktreeFailure {
+    pub enum AccountWorktreeFailure {
         Collision(PathBuf),
         Compatibility(&'static str),
         Unsafe(PathBuf),
@@ -1753,6 +1792,8 @@ mod account_worktree {
         Verifier(DispatchGateError),
         MergeVerification(PathBuf, Box<Self>),
         Finalize(executor_finalize::Error),
+        GroupUnconfirmed,
+        ReviewGroupUnconfirmed(RetainedTransport),
     }
 
     impl fmt::Display for AccountWorktreeFailure {
@@ -1771,6 +1812,9 @@ mod account_worktree {
                 Self::Evidence(error) => error.fmt(f),
                 Self::Gate(error) => error.fmt(f),
                 Self::Finalize(error) => error.fmt(f),
+                Self::GroupUnconfirmed | Self::ReviewGroupUnconfirmed(_) => {
+                    f.write_str("group-unconfirmed")
+                }
                 Self::Verifier(error) => write!(f, "{error:?}"),
                 Self::MergeVerification(path, cause) => {
                     write!(
@@ -1796,24 +1840,33 @@ mod account_worktree {
     }
 
     #[derive(Debug)]
-    pub(super) struct AccountWorktreeError {
-        pub(super) cause: AccountWorktreeFailure,
+    pub struct AccountWorktreeError {
+        pub cause: AccountWorktreeFailure,
         // Named slots that may contain residue, including objects moved from those slots.
-        pub(super) left: Vec<PathBuf>,
+        pub left: Vec<PathBuf>,
     }
 
     #[derive(Debug)]
-    pub(super) struct CheckedWorktree {
-        pub(super) path: PathBuf,
-        pub(super) scratch: PathBuf,
+    pub struct CheckedWorktree {
+        pub path: PathBuf,
+        pub scratch: PathBuf,
         pub(super) branch: String,
         pub(super) base_commit: String,
         pub(super) identities: (Identity, Identity),
         pub(super) admin_identity: Identity,
         pub(super) common: (PathBuf, Identity),
         pub(super) invoking: (PathBuf, Identity),
+        provider_dirs: (Identity, Identity),
+        brief: AllocationBrief,
     }
 
+    #[derive(Debug)]
+    struct AllocationBrief {
+        file: File,
+        text: String,
+    }
+
+    #[cfg(test)]
     #[derive(Default)]
     pub(super) struct AccountWorktreeSeams<'a> {
         pub(super) foreign_device: Option<PathBuf>,
@@ -1851,6 +1904,7 @@ mod account_worktree {
         PathBuf::from(lock)
     }
 
+    #[cfg(test)]
     #[derive(PartialEq, Eq)]
     enum SlotPhase {
         Observed,
@@ -1881,7 +1935,7 @@ mod account_worktree {
         fence: Option<&Fences<'_>>,
         open: fn(&Parent) -> io::Result<File>,
         open_error: impl Fn(io::Error) -> AccountWorktreeFailure,
-        seam: impl Fn(SlotPhase),
+        #[cfg(test)] seam: impl Fn(SlotPhase),
     ) -> AccountResult<File> {
         let slot = entry.slot_metadata()?;
         let kind = slot.st_mode & libc::S_IFMT;
@@ -1892,8 +1946,10 @@ mod account_worktree {
         if kind != libc::S_IFREG || slot.st_nlink != 1 {
             return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
         }
+        #[cfg(test)]
         seam(SlotPhase::BeforeOpen);
         let file = open(entry).map_err(open_error)?;
+        #[cfg(test)]
         seam(SlotPhase::AfterOpen);
         let info = file.metadata()?;
         #[allow(
@@ -1909,7 +1965,15 @@ mod account_worktree {
     }
 
     fn metadata_bytes(entry: &Parent, path: &Path) -> AccountResult<Vec<u8>> {
-        let file = open_regular_slot(entry, path, None, Parent::open_file, Into::into, |_| {})?;
+        let file = open_regular_slot(
+            entry,
+            path,
+            None,
+            Parent::open_file,
+            Into::into,
+            #[cfg(test)]
+            |_| {},
+        )?;
         let mut bytes = Vec::new();
         file.take(METADATA_LIMIT as u64 + 1)
             .read_to_end(&mut bytes)?;
@@ -1955,6 +2019,7 @@ mod account_worktree {
         pub(super) path: PathBuf,
         descriptor: File,
         creation: Option<VerifierDirectory>,
+        #[cfg(test)]
         observed_owner: Option<u32>,
     }
 
@@ -1985,8 +2050,14 @@ mod account_worktree {
             let info = self.descriptor.metadata()?;
             Ok(Fences {
                 device: info.dev(),
+                #[cfg(test)]
                 owner: self.observed_owner.unwrap_or_else(|| info.uid()),
+                #[cfg(not(test))]
+                owner: info.uid(),
+                #[cfg(test)]
                 foreign_device: None,
+                #[cfg(not(test))]
+                lifetime: std::marker::PhantomData,
             })
         }
 
@@ -2010,12 +2081,19 @@ mod account_worktree {
     struct Fences<'a> {
         device: u64,
         owner: u32,
+        #[cfg(test)]
         foreign_device: Option<&'a Path>,
+        #[cfg(not(test))]
+        lifetime: std::marker::PhantomData<&'a Path>,
     }
 
     impl Fences<'_> {
         fn device(&self, path: &Path, info: &fs::Metadata) -> AccountResult<()> {
-            if info.dev() != self.device || self.foreign_device == Some(path) {
+            #[cfg(test)]
+            if self.foreign_device == Some(path) {
+                return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
+            }
+            if info.dev() != self.device {
                 return Err(AccountWorktreeFailure::Unsafe(path.to_owned()));
             }
             Ok(())
@@ -2042,6 +2120,7 @@ mod account_worktree {
                 path,
                 descriptor,
                 creation,
+                #[cfg(test)]
                 observed_owner: None,
             };
             if check_marker {
@@ -2300,6 +2379,7 @@ mod account_worktree {
         pub(super) dir: &'a Path,
         pub(super) common: Option<&'a Path>,
         pub(super) home: Option<&'a Path>,
+        #[cfg(test)]
         pub(super) seams: &'a AccountWorktreeSeams<'a>,
     }
 
@@ -2360,10 +2440,12 @@ mod account_worktree {
             retain_stdout: impl FnMut(&[u8]) -> AccountResult<()>,
         ) -> AccountResult<()> {
             let is_add = action == "worktree add";
+            let program = Path::new(GIT);
+            #[cfg(test)]
             let program = if is_add {
                 self.seams.add_program.as_deref().unwrap_or(Path::new(GIT))
             } else {
-                Path::new(GIT)
+                program
             };
             if !fs::symlink_metadata(program)?.is_file()
                 || !crate::executor_process_unix::path_access(program, libc::X_OK)
@@ -2371,9 +2453,15 @@ mod account_worktree {
                 return Err(AccountWorktreeFailure::Unsafe(program.to_owned()));
             }
             let limit = if is_add {
-                self.seams.add_timeout.unwrap_or(Duration::from_secs(60))
+                Duration::from_secs(60)
             } else {
                 Duration::from_secs(10)
+            };
+            #[cfg(test)]
+            let limit = if is_add {
+                self.seams.add_timeout.unwrap_or(limit)
+            } else {
+                limit
             };
             let mut command = Command::new(program);
             command.env_clear().envs([
@@ -2428,12 +2516,14 @@ mod account_worktree {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .process_group(0);
+            #[cfg(test)]
             if action == "commit-tree"
                 && let Some(before_commit) = self.seams.before_source_commit
             {
                 before_commit(&command);
             }
             close_descriptors_on_exec()?;
+            #[cfg(test)]
             if action == "status"
                 && let Some(before_status) = self.seams.before_status
             {
@@ -2442,6 +2532,7 @@ mod account_worktree {
             // Synchronous spawn and teardown (including kernel wait) are outside the enforceable polling timeout.
             let mut child = command.spawn()?;
             on_spawn();
+            #[cfg(test)]
             if is_add && let Some(after_spawn) = self.seams.after_add_spawn {
                 after_spawn(child.id());
             }
@@ -2915,11 +3006,12 @@ mod account_worktree {
         mut content: impl Read,
         mode: u32,
         open_error: impl Fn(io::Error) -> AccountWorktreeFailure,
-        seam: impl Fn(SlotPhase),
-    ) -> AccountResult<()> {
+        #[cfg(test)] seam: impl Fn(SlotPhase),
+    ) -> AccountResult<File> {
         let path = dir.path.join(name);
         dir.verify()?;
         let entry = dir.child(name)?;
+        #[cfg(test)]
         seam(SlotPhase::Observed);
         let mut file = if existed {
             open_regular_slot(
@@ -2928,6 +3020,7 @@ mod account_worktree {
                 Some(fence),
                 Parent::open_existing_private,
                 open_error,
+                #[cfg(test)]
                 seam,
             )?
         } else {
@@ -2943,7 +3036,7 @@ mod account_worktree {
         set_mode(&file, mode)?;
         file.set_len(0)?;
         io::copy(&mut content, &mut file)?;
-        Ok(())
+        Ok(file)
     }
 
     fn write_evidence(
@@ -2952,9 +3045,9 @@ mod account_worktree {
         tree: &Directory,
         brief: &str,
         status: &Value,
-        before_evidence: Option<&dyn Fn(&Path)>,
+        #[cfg(test)] before_evidence: Option<&dyn Fn(&Path)>,
         left: &mut Vec<PathBuf>,
-    ) -> AccountResult<()> {
+    ) -> AccountResult<(Directory, AllocationBrief)> {
         let profile_name = "repo-profile.toml";
         let profile = local_mir.child(profile_name)?;
         let profile = match profile.slot_metadata() {
@@ -2965,6 +3058,7 @@ mod account_worktree {
                     Some(fence),
                     Parent::open_file,
                     Into::into,
+                    #[cfg(test)]
                     |_| {},
                 )?;
                 let info = input.metadata()?;
@@ -2992,6 +3086,7 @@ mod account_worktree {
         let dispatch = fence.admit_child(Some(tree), ".mir-dispatch")?;
         let brief_existed = existed(dispatch.as_ref(), "brief.md")?;
         let status_existed = existed(dispatch.as_ref(), "status.json")?;
+        #[cfg(test)]
         if let Some(before_evidence) = before_evidence {
             before_evidence(&tree.path);
         }
@@ -3006,6 +3101,7 @@ mod account_worktree {
                 input,
                 mode,
                 Into::into,
+                #[cfg(test)]
                 |_| {},
             )?;
             dir.verify()?;
@@ -3031,27 +3127,34 @@ mod account_worktree {
                 text.as_bytes(),
                 0o600,
                 Into::into,
+                #[cfg(test)]
                 |_| {},
             )
         };
-        write("brief.md", brief_existed, &brief)?;
+        let file = write("brief.md", brief_existed, &brief)?;
         write("status.json", status_existed, &status)?;
-        dispatch.verify()
+        Ok((dispatch, AllocationBrief { file, text: brief }))
     }
 
-    pub(super) fn create_account_dispatch_worktree(
+    pub fn create_account_dispatch_worktree(
         root: &Path,
         id: &str,
         brief: &str,
     ) -> std::result::Result<CheckedWorktree, AccountWorktreeError> {
-        allocate_account_worktree(root, id, brief, &AccountWorktreeSeams::default())
+        allocate_account_worktree(
+            root,
+            id,
+            brief,
+            #[cfg(test)]
+            &AccountWorktreeSeams::default(),
+        )
     }
 
     pub(super) fn allocate_account_worktree(
         root: &Path,
         id: &str,
         brief: &str,
-        seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> std::result::Result<CheckedWorktree, AccountWorktreeError> {
         let mut left = Vec::new();
         let result = (|| {
@@ -3075,13 +3178,17 @@ mod account_worktree {
             let fence = Fences {
                 device: descriptor.metadata()?.dev(),
                 owner: current_uid(root)?,
+                #[cfg(test)]
                 foreign_device: seams.foreign_device.as_deref(),
+                #[cfg(not(test))]
+                lifetime: std::marker::PhantomData,
             };
             fence.device(root, &descriptor.metadata()?)?;
             let root_dir = Directory {
                 path: root.to_owned(),
                 descriptor,
                 creation: None,
+                #[cfg(test)]
                 observed_owner: None,
             };
             root_dir.verify()?;
@@ -3118,6 +3225,7 @@ mod account_worktree {
                 dir: &git_dir,
                 common: None,
                 home: None,
+                #[cfg(test)]
                 seams,
             };
             check_git_parents(&fence, &common).map_err(|(_, cause)| cause)?;
@@ -3158,6 +3266,7 @@ mod account_worktree {
             {
                 return Err(AccountWorktreeFailure::Unsafe(common.path));
             }
+            #[cfg(test)]
             if let Some(before_write) = seams.before_write {
                 before_write();
             }
@@ -3187,6 +3296,7 @@ mod account_worktree {
                 ],
             )?;
 
+            #[cfg(test)]
             if let Some(after_add) = seams.after_add {
                 after_add(&tree.path);
             }
@@ -3206,19 +3316,23 @@ mod account_worktree {
             };
             check_linked()?;
             linked.run("read-tree", ["read-tree", "-u", "--reset", "HEAD"])?;
+            #[cfg(test)]
             if let Some(after_checkout) = seams.after_checkout {
                 after_checkout(&tree.path);
             }
             check_linked()?;
-            write_evidence(
+            let (dispatch, brief) = write_evidence(
                 &fence,
                 &mir,
                 &tree,
                 brief,
                 &json!({"dispatch_id": id, "state": "created", "base_commit": base}),
+                #[cfg(test)]
                 seams.before_evidence,
                 &mut left,
             )?;
+            let tmp = fence.create(&dispatch, "tmp", &mut left)?;
+            let provider_dirs = (dispatch.identity()?, tmp.identity()?);
             let identities = (tree.identity()?, scratch.identity()?);
             Ok(CheckedWorktree {
                 path: tree.path,
@@ -3226,6 +3340,8 @@ mod account_worktree {
                 branch,
                 base_commit: base.to_owned(),
                 identities,
+                provider_dirs,
+                brief,
                 admin_identity: admin.identity()?,
                 common: (common.path.clone(), common.identity()?),
                 invoking: (git_dir, invoking_identity),
@@ -3234,7 +3350,7 @@ mod account_worktree {
         result.map_err(|cause| AccountWorktreeError { cause, left })
     }
 
-    pub(crate) struct RecheckedWorktree<'a> {
+    pub struct RecheckedWorktree<'a> {
         root: Directory,
         fence: Fences<'static>,
         invoking: (PathBuf, Identity),
@@ -3243,6 +3359,8 @@ mod account_worktree {
         pub(super) scratch: Directory,
         scratch_identity: Identity,
         tree_identity: Identity,
+        provider_dirs: &'a (Identity, Identity),
+        brief: &'a AllocationBrief,
         pub(super) common: Directory,
         pub(super) branch: &'a str,
         base_commit: &'a str,
@@ -3267,6 +3385,221 @@ mod account_worktree {
                 .at(invoking)
                 .map_err(|_| AccountWorktreeFailure::Unsafe(invoking.clone()))?
                 .check_identity(*identity)
+        }
+
+        fn check_review_brief(&self) -> AccountResult<bool> {
+            let path = self.tree.path.join(".mir-dispatch");
+            let dir = self
+                .fence
+                .open(&self.tree.child(".mir-dispatch")?, path, true, None)?;
+            dir.check_identity(self.provider_dirs.0)?;
+            let slot = dir.child("brief.md")?;
+            let file = open_regular_slot(
+                &slot,
+                &dir.path.join("brief.md"),
+                Some(&self.fence),
+                Parent::open_file,
+                Into::into,
+                #[cfg(test)]
+                |_| {},
+            )?;
+            let info = file.metadata()?;
+            let original = self.brief.file.metadata()?;
+            if (info.dev(), info.ino()) != (original.dev(), original.ino()) {
+                return Ok(false);
+            }
+            let expected = self.brief.text.as_bytes();
+            let mut bytes = Vec::new();
+            file.take(expected.len() as u64 + 1)
+                .read_to_end(&mut bytes)?;
+            dir.verify()?;
+            Ok(bytes == expected && owns_file(&slot, &slot.name, &self.brief.file))
+        }
+    }
+
+    pub(crate) struct CheckedProviderSinks<'held, 'job> {
+        held: &'held RecheckedWorktree<'job>,
+        dispatch: Directory,
+        tmp: Directory,
+        events: Parent,
+        output: Option<File>,
+    }
+
+    impl RecheckedWorktree<'_> {
+        pub(crate) fn attempt_worktree(&self, id: &str) -> DispatchWorktree {
+            let path = self.tree.path.clone();
+            let root = self.root.path.clone();
+            DispatchWorktree {
+                dispatch_id: id.into(),
+                main_repo_root: root.clone(),
+                path: path.clone(),
+                branch: self.branch.into(),
+                base_commit: self.base_commit.into(),
+                brief_path: path.join(".mir-dispatch/brief.md"),
+                status_path: path.join(".mir-dispatch/status.json"),
+                result_path: path.join(".mir-dispatch/result.json"),
+                auto_temp_base: None,
+                artifact_selection: None,
+                repo: DispatchPath {
+                    caller: root.clone(),
+                    io: root,
+                },
+                tree: DispatchPath {
+                    caller: path.clone(),
+                    io: path,
+                },
+                tree_identity: self.tree_identity,
+            }
+        }
+
+        pub(crate) fn write_attempt_file<T: AsRef<str>>(
+            &self,
+            name: &str,
+            append: bool,
+            render: impl FnOnce(&mut File) -> AccountResult<T>,
+        ) -> AccountResult<()> {
+            self.tree.verify()?;
+            let dir = self.fence.open(
+                &self.tree.child(".mir-dispatch")?,
+                self.tree.path.join(".mir-dispatch"),
+                true,
+                None,
+            )?;
+            dir.check_identity(self.provider_dirs.0)?;
+            let slot = dir.child(name)?;
+            let path = dir.path.join(name);
+            let mut file = if exists(&slot)? {
+                open_regular_slot(
+                    &slot,
+                    &path,
+                    Some(&self.fence),
+                    Parent::open_existing_read_write,
+                    Into::into,
+                    #[cfg(test)]
+                    |_| {},
+                )?
+            } else {
+                slot.create(&slot.name, 0o600)?
+            };
+            let text = render(&mut file)?;
+            dir.verify()?;
+            if !owns_file(&slot, &slot.name, &file) {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            regular_file(&path, &file.metadata()?, Some(&self.fence))?;
+            set_mode(&file, 0o600)?;
+            if append {
+                file.seek(io::SeekFrom::End(0))?;
+            } else {
+                file.rewind()?;
+                file.set_len(0)?;
+            }
+            file.write_all(text.as_ref().as_bytes())?;
+            Ok(())
+        }
+
+        pub(crate) fn attempt_status(&self, state: &str, fields: &Value) -> AccountResult<()> {
+            self.write_attempt_file("status.json", false, |file| {
+                let text = render_status(&read_bounded_status(file)?, state, fields)?;
+                check_status_size(&text)?;
+                Ok(text)
+            })
+        }
+
+        pub(crate) fn attempt_event(&self, text: &str) -> AccountResult<()> {
+            self.write_attempt_file("dispatch-events.jsonl", true, |_| {
+                Ok(render_evidence(Path::new("dispatch-events.jsonl"), text)?)
+            })
+        }
+
+        pub(crate) fn provider_sinks(
+            &self,
+            root: &Path,
+            cwd: &Path,
+        ) -> AccountResult<CheckedProviderSinks<'_, '_>> {
+            self.verify_root(root)?;
+            if cwd != self.tree.path {
+                return Err(AccountWorktreeFailure::Unsafe(cwd.to_owned()));
+            }
+            let open = |dir: &Directory, name, identity| {
+                let opened = self
+                    .fence
+                    .open(&dir.child(name)?, dir.path.join(name), true, None)?;
+                opened.check_identity(identity)?;
+                Ok::<_, AccountWorktreeFailure>(opened)
+            };
+            let dispatch = open(&self.tree, ".mir-dispatch", self.provider_dirs.0)?;
+            let tmp = open(&dispatch, "tmp", self.provider_dirs.1)?;
+            let events = dispatch.child("events.jsonl")?;
+            let output = if exists(&events)? {
+                Some(open_regular_slot(
+                    &events,
+                    &dispatch.path.join("events.jsonl"),
+                    Some(&self.fence),
+                    |slot| slot.open_append(false),
+                    Into::into,
+                    #[cfg(test)]
+                    |_| {},
+                )?)
+            } else {
+                None
+            };
+            let sinks = CheckedProviderSinks {
+                held: self,
+                dispatch,
+                tmp,
+                events,
+                output,
+            };
+            sinks.verify()?;
+            Ok(sinks)
+        }
+    }
+
+    impl CheckedProviderSinks<'_, '_> {
+        pub(crate) fn tree(&self) -> &Path {
+            &self.held.tree.path
+        }
+        pub(crate) fn tmp(&self) -> &Path {
+            &self.tmp.path
+        }
+        pub(crate) fn events(&self) -> PathBuf {
+            self.dispatch.path.join("events.jsonl")
+        }
+
+        pub(crate) fn verify(&self) -> AccountResult<()> {
+            self.held.tree.check_identity(self.held.tree_identity)?;
+            self.held
+                .scratch
+                .check_identity(self.held.scratch_identity)?;
+            self.dispatch.verify()?;
+            self.tmp.verify()?;
+            let path = self.events();
+            if let Some(file) = &self.output {
+                regular_file(&path, &file.metadata()?, Some(&self.held.fence))?;
+                if !owns_file(&self.events, &self.events.name, file) {
+                    return Err(AccountWorktreeFailure::Unsafe(path));
+                }
+            } else if exists(&self.events)? {
+                return Err(AccountWorktreeFailure::Unsafe(path));
+            }
+            Ok(())
+        }
+
+        pub(crate) fn append(&mut self, text: &str) -> AccountResult<()> {
+            let text = render_evidence(&self.events(), text)?;
+            self.verify()?;
+            if self.output.is_none() {
+                self.output = Some(self.events.open_append(true)?);
+                self.verify()?;
+            }
+            let file = self
+                .output
+                .as_mut()
+                .ok_or_else(|| io::Error::other("missing event descriptor"))?;
+            set_mode(file, 0o600)?;
+            file.write_all(text.as_bytes())?;
+            Ok(())
         }
     }
 
@@ -3344,6 +3677,7 @@ mod account_worktree {
         })
     }
 
+    #[cfg(test)]
     #[derive(Default)]
     struct RemovalSeams<'a> {
         foreign_device: Option<&'a Path>,
@@ -3356,6 +3690,7 @@ mod account_worktree {
         after_branch_read: Option<&'a dyn Fn()>,
     }
 
+    #[cfg(test)]
     impl RemovalSeams<'_> {
         fn observed_owner(&self, path: &Path, owner: u32) -> u32 {
             if self.foreign_owner == Some(path) {
@@ -3371,14 +3706,20 @@ mod account_worktree {
         dir: &Directory,
         limits: RemovalLimits,
     ) -> AccountResult<RemovalScope> {
-        check_account_removal_scope_with(held, dir, limits, &RemovalSeams::default())
+        check_account_removal_scope_with(
+            held,
+            dir,
+            limits,
+            #[cfg(test)]
+            &RemovalSeams::default(),
+        )
     }
 
     fn check_account_removal_scope_with(
         held: &RecheckedWorktree,
         dir: &Directory,
         limits: RemovalLimits,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<RemovalScope> {
         let unsafe_dir = || AccountWorktreeFailure::Unsafe(dir.path.clone());
         let admitted = [&held.scratch, &held.tree]
@@ -3386,7 +3727,14 @@ mod account_worktree {
             .find(|admitted| admitted.path.as_os_str() == dir.path.as_os_str())
             .ok_or_else(unsafe_dir)?;
         dir.check_identity(admitted.identity().map_err(|_| unsafe_dir())?)?;
-        scope_admitted_directory(dir, &held.fence, limits, None, seams)
+        scope_admitted_directory(
+            dir,
+            &held.fence,
+            limits,
+            None,
+            #[cfg(test)]
+            seams,
+        )
     }
 
     fn scope_admitted_directory(
@@ -3394,16 +3742,20 @@ mod account_worktree {
         fence: &Fences<'_>,
         limits: RemovalLimits,
         root_marker: Option<&RemovalIdentity>,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<RemovalScope> {
         let unsafe_dir = || AccountWorktreeFailure::Unsafe(dir.path.clone());
+        #[cfg(test)]
         if let Some(after_scope_identity) = seams.after_scope_identity {
             after_scope_identity();
         }
         let slot = parent(Path::new("/"), &dir.path).map_err(|_| unsafe_dir())?;
         let identity = RemovalIdentity::read(&removal_entry(&dir.descriptor, OsStr::new("."))?)?;
         identity.matches(&slot, &dir.path)?;
-        if seams.observed_owner(&dir.path, identity.owner) != fence.owner {
+        let owner = identity.owner;
+        #[cfg(test)]
+        let owner = seams.observed_owner(&dir.path, owner);
+        if owner != fence.owner {
             return Err(unsafe_dir());
         }
         let mut remaining = limits.entries.min(RemovalLimits::ACCOUNT.entries);
@@ -3417,6 +3769,7 @@ mod account_worktree {
             limits.depth.min(RemovalLimits::ACCOUNT.depth),
             &mut remaining,
             root_marker,
+            #[cfg(test)]
             seams,
         )?;
         if root_marker.is_some() && !children.contains_key(OsStr::new(".git")) {
@@ -3436,7 +3789,7 @@ mod account_worktree {
         depth: usize,
         remaining: &mut usize,
         root_marker: Option<&RemovalIdentity>,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<RemovalEntries> {
         let mut entries = BTreeMap::new();
         visit_directory::<AccountWorktreeFailure>(directory, |name| {
@@ -3452,6 +3805,7 @@ mod account_worktree {
             if marker && (name != OsStr::new(".git") || root_marker.is_none()) {
                 return Err(AccountWorktreeFailure::Unsafe(path));
             }
+            #[cfg(test)]
             if let Some(before_scope_stat) = seams.before_scope_stat {
                 before_scope_stat(&path);
             }
@@ -3460,11 +3814,15 @@ mod account_worktree {
             if marker && root_marker != Some(&identity) {
                 return Err(AccountWorktreeFailure::Unsafe(path));
             }
-            let observed_owner = seams.observed_owner(&path, identity.owner);
+            let observed_owner = identity.owner;
+            let observed_device = identity.device;
+            #[cfg(test)]
+            let observed_owner = seams.observed_owner(&path, observed_owner);
+            #[cfg(test)]
             let observed_device = if seams.foreign_device == Some(&path) {
                 fence.device ^ 1
             } else {
-                identity.device
+                observed_device
             };
             if observed_owner != fence.owner
                 || !matches!(identity.kind, libc::S_IFREG | libc::S_IFDIR | libc::S_IFLNK)
@@ -3481,6 +3839,7 @@ mod account_worktree {
                     depth.saturating_sub(1),
                     remaining,
                     None,
+                    #[cfg(test)]
                     seams,
                 )?
             } else {
@@ -3503,20 +3862,31 @@ mod account_worktree {
         scope: RemovalScope,
         proof: Option<&GroupsConfirmedEmpty>,
     ) -> AccountResult<ScratchRemoval> {
-        remove_account_scratch_with(held, scope, proof, &RemovalSeams::default())
+        remove_account_scratch_with(
+            held,
+            scope,
+            proof,
+            #[cfg(test)]
+            &RemovalSeams::default(),
+        )
     }
 
     fn remove_account_scratch_with(
         held: &RecheckedWorktree,
         scope: RemovalScope,
         proof: Option<&GroupsConfirmedEmpty>,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<ScratchRemoval> {
         let result = (|| {
             if proof.is_none() {
                 return Ok(ScratchRemoval::Retained("group-not-confirmed-empty"));
             }
-            remove_admitted_directory(&held.scratch, scope, seams)?;
+            remove_admitted_directory(
+                &held.scratch,
+                scope,
+                #[cfg(test)]
+                seams,
+            )?;
             Ok(ScratchRemoval::Removed)
         })();
         match result {
@@ -3530,7 +3900,7 @@ mod account_worktree {
     fn remove_admitted_directory(
         dir: &Directory,
         scope: RemovalScope,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<()> {
         if scope.path.as_os_str() != dir.path.as_os_str() {
             return Err(AccountWorktreeFailure::Unsafe(scope.path));
@@ -3541,18 +3911,25 @@ mod account_worktree {
             .verify_parent(Path::new("/"), &scope.path)
             .map_err(|_| AccountWorktreeFailure::Unsafe(scope.path.clone()))?;
         dir.verify()?;
-        remove_scoped_entry(&scope.slot, &scope.path, &scope.root, seams)
+        remove_scoped_entry(
+            &scope.slot,
+            &scope.path,
+            &scope.root,
+            #[cfg(test)]
+            seams,
+        )
     }
 
     fn remove_scoped_entry(
         entry: &Parent,
         path: &Path,
         saved: &RemovalEntry,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<()> {
         let changed = || AccountWorktreeFailure::Unsafe(path.to_owned());
         let directory = saved.identity.is_directory();
         if directory {
+            #[cfg(test)]
             if let Some(before_remove_open) = seams.before_remove_open {
                 before_remove_open(path);
             }
@@ -3569,9 +3946,16 @@ mod account_worktree {
                 return Err(changed());
             }
             for (name, child) in &saved.children {
-                remove_scoped_entry(&removal_entry(&held, name)?, &path.join(name), child, seams)?;
+                remove_scoped_entry(
+                    &removal_entry(&held, name)?,
+                    &path.join(name),
+                    child,
+                    #[cfg(test)]
+                    seams,
+                )?;
             }
         }
+        #[cfg(test)]
         if let Some(before_unlink) = seams.before_unlink {
             before_unlink(path);
         }
@@ -3619,14 +4003,20 @@ mod account_worktree {
         registration: AccountRegistration<'_>,
         proof: Option<&GroupsConfirmedEmpty>,
     ) -> AccountResult<RegistrationRemoval> {
-        remove_account_registration_with(held, registration, proof, &RemovalSeams::default())
+        remove_account_registration_with(
+            held,
+            registration,
+            proof,
+            #[cfg(test)]
+            &RemovalSeams::default(),
+        )
     }
 
     fn remove_account_registration_with(
         held: &RecheckedWorktree,
         registration: AccountRegistration<'_>,
         proof: Option<&GroupsConfirmedEmpty>,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<RegistrationRemoval> {
         use RegistrationRemoval::{Removed, Retained};
         if proof.is_none() {
@@ -3648,7 +4038,14 @@ mod account_worktree {
             return Ok(Retained("locked"));
         }
         let scope = |dir, marker| {
-            scope_admitted_directory(dir, &held.fence, RemovalLimits::ACCOUNT, marker, seams)
+            scope_admitted_directory(
+                dir,
+                &held.fence,
+                RemovalLimits::ACCOUNT,
+                marker,
+                #[cfg(test)]
+                seams,
+            )
         };
         let tree_scope = scope(tree, Some(&marker))?;
         let admin_scope = scope(admin, None)?;
@@ -3659,16 +4056,34 @@ mod account_worktree {
         if exists(&admin.child("locked")?)? {
             return Ok(Retained("locked"));
         }
-        remove_admitted_directory(tree, tree_scope, seams)?;
+        remove_admitted_directory(
+            tree,
+            tree_scope,
+            #[cfg(test)]
+            seams,
+        )?;
         worktrees.verify()?;
-        remove_admitted_directory(admin, admin_scope, seams)?;
+        remove_admitted_directory(
+            admin,
+            admin_scope,
+            #[cfg(test)]
+            seams,
+        )?;
         let Some((branch, expected)) = branch else {
             return Ok(Removed);
         };
+        #[cfg(test)]
         if let Some(before_branch) = seams.before_branch {
             before_branch();
         }
-        remove_account_branch(held, &worktrees, branch, expected, seams)
+        remove_account_branch(
+            held,
+            &worktrees,
+            branch,
+            expected,
+            #[cfg(test)]
+            seams,
+        )
     }
 
     fn remove_account_branch(
@@ -3676,7 +4091,7 @@ mod account_worktree {
         worktrees: &Directory,
         branch: &str,
         expected: &str,
-        seams: &RemovalSeams,
+        #[cfg(test)] seams: &RemovalSeams,
     ) -> AccountResult<RegistrationRemoval> {
         use RegistrationRemoval::{Removed, Retained};
         let common = &held.common;
@@ -3688,6 +4103,7 @@ mod account_worktree {
             dir: &common.path,
             common: Some(&common.path),
             home: None,
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         check_git_inputs(&common.path, &common.path, None, None)?;
@@ -3726,6 +4142,7 @@ mod account_worktree {
                     Some(&held.fence),
                     Parent::open_file,
                     Into::into,
+                    #[cfg(test)]
                     |_| {},
                 )
             };
@@ -3801,6 +4218,7 @@ mod account_worktree {
         if oid.trim_ascii_end() != expected.as_bytes() {
             return Ok(Retained("branch-moved"));
         }
+        #[cfg(test)]
         if let Some(after_branch_read) = seams.after_branch_read {
             after_branch_read();
         }
@@ -3821,7 +4239,7 @@ mod account_worktree {
         entry: &Parent,
         path: &Path,
         fence: &Fences<'_>,
-        seam: impl Fn(SlotPhase),
+        #[cfg(test)] seam: impl Fn(SlotPhase),
     ) -> AccountResult<File> {
         let unsafe_slot = |_| AccountWorktreeFailure::Unsafe(path.to_owned());
         let open_existing = || {
@@ -3831,11 +4249,13 @@ mod account_worktree {
                 Some(fence),
                 Parent::open_existing_read_write,
                 unsafe_slot,
+                #[cfg(test)]
                 &seam,
             )
         };
         match open_existing() {
             Err(AccountWorktreeFailure::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                #[cfg(test)]
                 seam(SlotPhase::Observed);
                 match entry.create(&entry.name, 0o600) {
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => open_existing(),
@@ -3864,7 +4284,13 @@ mod account_worktree {
             .ensure(&held.root, ".mir", admitted, &mut Vec::new())
             .map_err(unsafe_mir)?;
         let name = "dispatch-finalize.lock";
-        let file = open_finalize_lock(&mir.child(name)?, &mir.path.join(name), fence, |_| {})?;
+        let file = open_finalize_lock(
+            &mir.child(name)?,
+            &mir.path.join(name),
+            fence,
+            #[cfg(test)]
+            |_| {},
+        )?;
         let started = Instant::now();
         poll_finalize_lock(file, timeout, || started.elapsed(), std::thread::sleep)
     }
@@ -3907,6 +4333,7 @@ mod account_worktree {
             dir: &held.invoking.0,
             common: Some(&held.common.path),
             home: Some(&home),
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         if git_oid(git.head()?) != base {
@@ -3919,29 +4346,39 @@ mod account_worktree {
         }
         held.tree.verify()?;
         held.admin.verify()?;
-        Ok(dispatch_status_is_dirty(held, git.seams)?.then_some("dispatch-dirty"))
+        Ok(dispatch_status_is_dirty(
+            held,
+            #[cfg(test)]
+            git.seams,
+        )?
+        .then_some("dispatch-dirty"))
     }
 
     fn dispatch_is_dirty(
         held: &RecheckedWorktree,
         source: &str,
-        seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> AccountResult<bool> {
         held.tree.verify()?;
         held.admin.verify()?;
         check_merge_index(&held.admin.path, source, false)?;
-        dispatch_status_is_dirty(held, seams)
+        dispatch_status_is_dirty(
+            held,
+            #[cfg(test)]
+            seams,
+        )
     }
 
     fn dispatch_status_is_dirty(
         held: &RecheckedWorktree,
-        seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> AccountResult<bool> {
         Git {
             tree: &held.tree.path,
             dir: &held.admin.path,
             common: Some(&held.common.path),
             home: Some(&held.scratch.path.join("home")),
+            #[cfg(test)]
             seams,
         }
         .has_output(
@@ -4093,7 +4530,9 @@ mod account_worktree {
         let mut parts = path.iter().filter(|name| *name != ".").peekable();
         while let Some(name) = parts.next() {
             let dir = parent.as_ref().unwrap_or(&held.root);
-            let name = name.to_str().expect("merge path is UTF-8");
+            let name = name
+                .to_str()
+                .ok_or_else(|| AccountWorktreeFailure::Unsafe(path.to_owned()))?;
             let slot = dir.path.join(name);
             let unsafe_slot = || AccountWorktreeFailure::Unsafe(slot.clone());
             let leaf = parts.peek().is_none();
@@ -4111,6 +4550,7 @@ mod account_worktree {
                     Some(&held.fence),
                     Parent::open_file,
                     |_| unsafe_slot(),
+                    #[cfg(test)]
                     |_| {},
                 )?
                 .metadata()?
@@ -4168,6 +4608,7 @@ mod account_worktree {
             dir: invoking,
             common: Some(&held.common.path),
             home: Some(&home),
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         let mut collision = false;
@@ -4187,7 +4628,7 @@ mod account_worktree {
             if !merge_path_within_repo(path) || reserved || noncanonical {
                 return Err(unsafe_path());
             }
-            let first = first.unwrap().to_str().expect("merge path is UTF-8");
+            let first = first.and_then(OsStr::to_str).ok_or_else(unsafe_path)?;
             if aliased_merge_slot(&held.root, first, &[".git", ".mir", ".mir-dispatch"], false)?
                 .is_some()
             {
@@ -4265,12 +4706,14 @@ mod account_worktree {
         pub(super) cause: AccountWorktreeFailure,
     }
 
+    #[cfg(test)]
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(super) enum MergePhase {
         BeforeEntry,
         AfterGit,
     }
 
+    #[cfg(test)]
     type MergeSeam<'a> = &'a mut dyn FnMut(MergePhase, &str) -> AccountResult<()>;
 
     fn matches_merge_index(index: &[u8], path: &str, mode: &str, oid: &str) -> bool {
@@ -4287,7 +4730,15 @@ mod account_worktree {
         source: &str,
         plan: &AccountMergePlan,
     ) -> std::result::Result<Vec<String>, AccountApplyError> {
-        apply_account_merge_with(held, root, base, source, plan, None)
+        apply_account_merge_with(
+            held,
+            root,
+            base,
+            source,
+            plan,
+            #[cfg(test)]
+            None,
+        )
     }
 
     fn apply_account_merge_with(
@@ -4296,7 +4747,7 @@ mod account_worktree {
         base: &str,
         source: &str,
         plan: &AccountMergePlan,
-        mut seam: Option<MergeSeam<'_>>,
+        #[cfg(test)] mut seam: Option<MergeSeam<'_>>,
     ) -> std::result::Result<Vec<String>, AccountApplyError> {
         let mut applied = Vec::new();
         let result = (|| {
@@ -4311,6 +4762,7 @@ mod account_worktree {
                 dir: invoking,
                 common: Some(&held.common.path),
                 home: Some(&home),
+                #[cfg(test)]
                 seams: &AccountWorktreeSeams::default(),
             };
             if git_oid(git.head()?) != base {
@@ -4329,6 +4781,7 @@ mod account_worktree {
                 let path = entry.path.as_str();
                 let target = root.join(path);
                 let unsafe_target = || AccountWorktreeFailure::Unsafe(target.clone());
+                #[cfg(test)]
                 if let Some(seam) = seam.as_mut() {
                     seam(MergePhase::BeforeEntry, path)?;
                 }
@@ -4377,6 +4830,7 @@ mod account_worktree {
                 result?;
                 let mut after = MergeSlots::new();
                 let verify = (|| {
+                    #[cfg(test)]
                     if let Some(seam) = seam.as_mut() {
                         seam(MergePhase::AfterGit, path)?;
                     }
@@ -4428,9 +4882,10 @@ mod account_worktree {
     // Walk from the held root and admit every existing parent using its exact stored name.
     fn rollback_parent(held: &RecheckedWorktree, path: &Path) -> AccountResult<Option<Parent>> {
         let mut directory = None;
-        for name in path.parent().expect("relative merge path").iter() {
+        let unsafe_path = || AccountWorktreeFailure::Unsafe(path.to_owned());
+        for name in path.parent().ok_or_else(unsafe_path)?.iter() {
             let dir = directory.as_ref().unwrap_or(&held.root);
-            let name = name.to_str().expect("merge path is UTF-8");
+            let name = name.to_str().ok_or_else(unsafe_path)?;
             if merge_slot(&dir.child(name)?, &dir.path.join(name))?.is_none() {
                 return Ok(None);
             }
@@ -4442,7 +4897,7 @@ mod account_worktree {
         let name = path
             .file_name()
             .and_then(OsStr::to_str)
-            .expect("merge leaf");
+            .ok_or_else(unsafe_path)?;
         Ok(Some(directory.as_ref().unwrap_or(&held.root).child(name)?))
     }
 
@@ -4464,6 +4919,7 @@ mod account_worktree {
             Some(&held.fence),
             Parent::open_file,
             Into::into,
+            #[cfg(test)]
             |_| {},
         )?;
         let info = file.metadata()?;
@@ -4524,6 +4980,7 @@ mod account_worktree {
             dir: invoking,
             common: Some(&held.common.path),
             home: Some(&home),
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         match git.head().map(git_oid) {
@@ -4680,6 +5137,7 @@ mod account_worktree {
         failures
     }
 
+    #[cfg(test)]
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(super) enum AccountFinalizeStep {
         ReviewerWritten,
@@ -4691,12 +5149,14 @@ mod account_worktree {
         DuringScratchRemoval,
     }
 
+    #[cfg(test)]
     #[derive(Default)]
     pub(super) struct AccountFinalizeSeams<'a> {
         pub(super) observe: Option<&'a dyn Fn(AccountFinalizeStep)>,
         pub(super) merge: Option<MergeSeam<'a>>,
     }
 
+    #[cfg(test)]
     impl AccountFinalizeSeams<'_> {
         fn notify(&self, step: AccountFinalizeStep) {
             if let Some(observe) = self.observe {
@@ -4737,14 +5197,18 @@ mod account_worktree {
         groups: &AttemptGroups,
         merged: Option<Vec<String>>,
         persist: impl FnOnce() -> AccountResult<PathBuf>,
-        seams: &AccountFinalizeSeams<'_>,
+        #[cfg(test)] seams: &AccountFinalizeSeams<'_>,
     ) -> FinalizeResult {
+        #[cfg(test)]
         use AccountFinalizeStep::*;
         let cleanup = (|| {
             let diagnostic = |error: AccountWorktreeFailure| error.to_string();
             persist().map_err(diagnostic)?;
+            #[cfg(test)]
             seams.notify(BeforeDispatchRemoval);
             let proof = groups.proof(held);
+            #[cfg(test)]
+            let proof = proof.filter(|_| !executor_verifier::ACCOUNT_LOSE_REMOVAL_PROOF.take());
             let registration = held.dispatch_registration(source);
             match remove_account_registration(held, registration, proof).map_err(diagnostic)? {
                 RegistrationRemoval::Removed => {}
@@ -4752,9 +5216,11 @@ mod account_worktree {
                     return Err(format!("dispatch-retained:{reason}"));
                 }
             }
+            #[cfg(test)]
             seams.notify(BeforeScratchScope);
             let scope = check_account_removal_scope(held, &held.scratch, RemovalLimits::ACCOUNT)
                 .map_err(diagnostic)?;
+            #[cfg(test)]
             let removal = if seams.observe.is_some() {
                 let before_open = |path: &Path| {
                     if path == held.scratch.path {
@@ -4773,6 +5239,8 @@ mod account_worktree {
             } else {
                 remove_account_scratch(held, scope, proof)
             };
+            #[cfg(not(test))]
+            let removal = remove_account_scratch(held, scope, proof);
             match removal.map_err(diagnostic)? {
                 ScratchRemoval::Removed => Ok(()),
                 ScratchRemoval::Retained(reason) => Err(format!("scratch-retained:{reason}")),
@@ -4793,7 +5261,7 @@ mod account_worktree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finalize_account_dispatch(
+    pub fn finalize_account_dispatch(
         held: &RecheckedWorktree,
         root: &Path,
         id: &str,
@@ -4802,7 +5270,110 @@ mod account_worktree {
         config: &LocalConfig,
         verifier_home: &Path,
         groups: AttemptGroups,
-        reviewer: Option<&mut Reviewer<'_>>,
+        reviewer: Option<&AccountReviewer<'_>>,
+    ) -> AccountResult<(FinalizeResult, Option<RetainedTransport>)> {
+        finalize_account_dispatch_with_supply(
+            held,
+            root,
+            id,
+            outcome,
+            options,
+            config,
+            VerifierSupply::Home(verifier_home),
+            groups,
+            reviewer,
+            None,
+        )
+        .or_else(|error| match error {
+            AccountWorktreeFailure::GroupUnconfirmed => Ok((unconfirmed_finalization(), None)),
+            error => Err(error),
+        })
+    }
+
+    fn unconfirmed_finalization() -> FinalizeResult {
+        FinalizeResult::new("blocked", "group-unconfirmed", vec![])
+    }
+
+    pub(crate) enum VerifierSupply<'a> {
+        Home(&'a Path),
+        Pinned(&'a [VerifiedAccountVerifier]),
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finalize_account_dispatch_with_supply(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        outcome: &DispatchOutcome,
+        options: &FinalizeOptions,
+        config: &LocalConfig,
+        supply: VerifierSupply<'_>,
+        groups: AttemptGroups,
+        reviewer: Option<&AccountReviewer<'_>>,
+        result_payload: Option<&str>,
+    ) -> AccountResult<(FinalizeResult, Option<RetainedTransport>)> {
+        let mut review = reviewer.map(|reviewer| {
+            move |changed: &[String]| {
+                reviewer
+                    .run(root, &held.tree.path, held, config, changed)
+                    .map_err(|error| match error {
+                        AccountWorkerError::GroupUnconfirmed(_, retained) => {
+                            AccountWorktreeFailure::ReviewGroupUnconfirmed(retained)
+                        }
+                        AccountWorkerError::Output(error, _) => AccountWorktreeFailure::Finalize(
+                            executor_finalize::Error::Invalid(error.to_string()),
+                        ),
+                        AccountWorkerError::BeforeSpawn(error) => AccountWorktreeFailure::Finalize(
+                            executor_finalize::Error::Invalid(error.to_string()),
+                        ),
+                        AccountWorkerError::Refused(error) => {
+                            let diagnostic = error.refusal_output().map_or_else(
+                                || match error {
+                                    DispatchGateError::Provider(error) => error.to_string(),
+                                    _ => format!("{error:?}"),
+                                },
+                                |(_, stderr, _)| stderr,
+                            );
+                            AccountWorktreeFailure::Finalize(executor_finalize::Error::Invalid(
+                                diagnostic,
+                            ))
+                        }
+                    })
+            }
+        });
+        finalize_account_dispatch_inner(
+            held,
+            root,
+            id,
+            outcome,
+            options,
+            config,
+            supply,
+            groups,
+            review
+                .as_mut()
+                .map(|review| review as &mut AccountReviewCall<'_>),
+            result_payload,
+            #[cfg(test)]
+            AccountFinalizeSeams::default(),
+        )
+    }
+
+    type AccountReviewCall<'a> =
+        dyn FnMut(&[String]) -> AccountResult<(ReviewEvidence, ProviderGroupConfirmed)> + 'a;
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finalize_account_dispatch_fixture(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        outcome: &DispatchOutcome,
+        options: &FinalizeOptions,
+        config: &LocalConfig,
+        verifier_home: &Path,
+        groups: AttemptGroups,
+        reviewer: Option<&mut executor_finalize::Reviewer<'_>>,
     ) -> AccountResult<FinalizeResult> {
         finalize_account_dispatch_with(
             held,
@@ -4818,6 +5389,7 @@ mod account_worktree {
         )
     }
 
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn finalize_account_dispatch_with(
         held: &RecheckedWorktree,
@@ -4827,18 +5399,98 @@ mod account_worktree {
         options: &FinalizeOptions,
         config: &LocalConfig,
         verifier_home: &Path,
-        mut groups: AttemptGroups,
-        reviewer: Option<&mut Reviewer<'_>>,
-        mut seams: AccountFinalizeSeams<'_>,
+        groups: AttemptGroups,
+        reviewer: Option<&mut executor_finalize::Reviewer<'_>>,
+        seams: AccountFinalizeSeams<'_>,
     ) -> AccountResult<FinalizeResult> {
+        let mut review = reviewer.map(|review| {
+            move |changed: &[String]| {
+                let base = held.base_commit;
+                let tree = &held.tree.path;
+                let evidence_dir = tree.join(".mir-dispatch");
+                let view = DispatchWorktree {
+                    dispatch_id: id.into(),
+                    main_repo_root: root.into(),
+                    path: tree.clone(),
+                    branch: held.branch.into(),
+                    base_commit: base.into(),
+                    brief_path: evidence_dir.join("brief.md"),
+                    status_path: evidence_dir.join("status.json"),
+                    result_path: evidence_dir.join("result.json"),
+                    auto_temp_base: None,
+                    artifact_selection: None,
+                    repo: DispatchPath {
+                        caller: root.into(),
+                        io: root.into(),
+                    },
+                    tree: DispatchPath {
+                        caller: tree.clone(),
+                        io: tree.clone(),
+                    },
+                    tree_identity: held.tree_identity,
+                };
+                let evidence = review(&view, changed).map_err(AccountWorktreeFailure::Finalize)?;
+                Ok((
+                    evidence,
+                    super::account_worktree_tests::fixture_provider_witness(),
+                ))
+            }
+        });
+        finalize_account_dispatch_inner(
+            held,
+            root,
+            id,
+            outcome,
+            options,
+            config,
+            VerifierSupply::Home(verifier_home),
+            groups,
+            review
+                .as_mut()
+                .map(|review| review as &mut AccountReviewCall<'_>),
+            None,
+            seams,
+        )
+        .map(|result| result.0)
+        .or_else(|error| match error {
+            AccountWorktreeFailure::GroupUnconfirmed => Ok(unconfirmed_finalization()),
+            error => Err(error),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finalize_account_dispatch_inner(
+        held: &RecheckedWorktree,
+        root: &Path,
+        id: &str,
+        outcome: &DispatchOutcome,
+        options: &FinalizeOptions,
+        config: &LocalConfig,
+        supply: VerifierSupply<'_>,
+        mut groups: AttemptGroups,
+        reviewer: Option<&mut AccountReviewCall<'_>>,
+        result_payload: Option<&str>,
+        #[cfg(test)] mut seams: AccountFinalizeSeams<'_>,
+    ) -> AccountResult<(FinalizeResult, Option<RetainedTransport>)> {
+        #[cfg(test)]
         use AccountFinalizeStep::*;
-        let unconfirmed = || FinalizeResult::new("blocked", "group-unconfirmed", vec![]);
         if groups.proof(held).is_none() {
-            return Ok(unconfirmed());
+            return Err(AccountWorktreeFailure::GroupUnconfirmed);
         }
         let mut reviewer_bytes = None;
         let persist = |bytes: Option<&[u8]>| {
-            persist_account_evidence(held, root, id, options.artifacts_root.as_deref(), bytes)
+            persist_account_evidence_with_seam(
+                held,
+                root,
+                id,
+                options.artifacts_root.as_deref(),
+                ArchiveInputs::Controller {
+                    result: result_payload,
+                    reviewer: bytes,
+                },
+                #[cfg(test)]
+                |_, _| {},
+            )
         };
         let terminal = |action, reason: String, bytes: Option<&[u8]>| {
             persist(bytes)?;
@@ -4847,11 +5499,10 @@ mod account_worktree {
         let blocked_error =
             |error| FinalizeResult::new("blocked", format!("error:{error}"), vec![]);
         if let Err(error) = check_account_finalize_options(held, root, id, options) {
-            return Ok(blocked_error(error));
+            return Ok((blocked_error(error), None));
         }
         // Keep the guard alive through the error mapping as well as the success tail.
         let mut lock = None;
-        // S5 supplies LocalConfig read through checked inputs after the provider witness.
         let result: AccountResult<FinalizeResult> = (|| {
             let local_error =
                 |error| AccountWorktreeFailure::Finalize(executor_finalize::Error::Local(error));
@@ -4884,26 +5535,26 @@ mod account_worktree {
             if let Some(reason) = account_gate_reason(&inputs, &options.gate, ids.len())? {
                 return terminal("blocked", reason, None);
             }
-            let verifiers = match admit_account_verifiers(verifier_home, config, &ids) {
-                Ok(verifiers) => verifiers,
-                Err(DispatchGateError::VerifierReason(reason)) => {
-                    return terminal("blocked", reason, None);
+            let admitted;
+            let verifiers = match supply {
+                VerifierSupply::Pinned(pins) => pins,
+                VerifierSupply::Home(home) => {
+                    admitted = match admit_account_verifiers(home, config, &ids) {
+                        Ok(verifiers) => verifiers,
+                        Err(DispatchGateError::VerifierReason(reason)) => {
+                            return terminal("blocked", reason, None);
+                        }
+                        Err(error) => return Err(AccountWorktreeFailure::Verifier(error)),
+                    };
+                    &admitted
                 }
-                Err(error) => return Err(AccountWorktreeFailure::Verifier(error)),
             };
             let timeout = executor_verifier::timeout_duration(options.gate.verify_timeout.as_ref())
                 .map_err(AccountWorktreeFailure::Gate)?;
-            let reason = verify_account_attempt(
-                held,
-                root,
-                &source,
-                &ids,
-                &verifiers,
-                timeout,
-                &mut groups,
-            )?;
+            let reason =
+                verify_account_attempt(held, root, &source, &ids, verifiers, timeout, &mut groups)?;
             if reason == "group-unconfirmed" {
-                return Ok(unconfirmed());
+                return Err(AccountWorktreeFailure::GroupUnconfirmed);
             }
             if reason != "approved" {
                 return terminal("blocked", reason, None);
@@ -4916,32 +5567,20 @@ mod account_worktree {
                 return terminal("blocked", "reviewer-missing".into(), None);
             }
             if let Some(review) = reviewer {
-                let tree = &held.tree.path;
-                let evidence_dir = tree.join(".mir-dispatch");
-                let view = DispatchWorktree {
-                    dispatch_id: id.into(),
-                    main_repo_root: root.into(),
-                    path: tree.clone(),
-                    branch: held.branch.into(),
-                    base_commit: base.into(),
-                    brief_path: evidence_dir.join("brief.md"),
-                    status_path: evidence_dir.join("status.json"),
-                    result_path: evidence_dir.join("result.json"),
-                    auto_temp_base: None,
-                    artifact_selection: None,
-                    repo: DispatchPath {
-                        caller: root.into(),
-                        io: root.into(),
-                    },
-                    tree: DispatchPath {
-                        caller: tree.clone(),
-                        io: tree.clone(),
-                    },
-                    tree_identity: held.tree_identity,
-                };
-                let evidence =
-                    review(&view, &inputs.changed).map_err(AccountWorktreeFailure::Finalize)?;
-                reviewer_bytes = Some(write_account_reviewer(held, &evidence)?);
+                if !held.check_review_brief().unwrap_or(false) {
+                    return terminal("blocked", "dispatch-brief-drift".into(), None);
+                }
+                let (evidence, witness) = review(&inputs.changed)?;
+                groups.record_reviewer(witness);
+                let bytes =
+                    reviewer_bytes.insert(render_account_reviewer(render_reviewer(&evidence))?);
+                write_account_reviewer_bytes(
+                    held,
+                    bytes,
+                    #[cfg(test)]
+                    |_| {},
+                )?;
+                #[cfg(test)]
                 seams.notify(ReviewerWritten);
                 if !evidence.passed {
                     return terminal("blocked", evidence.reason, reviewer_bytes.as_deref());
@@ -4955,6 +5594,7 @@ mod account_worktree {
                     reviewer_bytes.as_deref(),
                 );
             }
+            #[cfg(test)]
             seams.notify(BeforeRecheck);
             if let Some(reason) = recheck_account_merge_state(held, root, base, &source)? {
                 return terminal("blocked", reason.into(), reviewer_bytes.as_deref());
@@ -4969,17 +5609,21 @@ mod account_worktree {
                         Ok(plan) => plan,
                         Err(reason) => return terminal("blocked", reason.into(), reviewer),
                     };
+                #[cfg(test)]
                 let merge = match seams.merge.take() {
                     Some(seam) => {
                         apply_account_merge_with(held, root, base, &source, &plan, Some(seam))
                     }
                     None => apply_account_merge(held, root, base, &source, &plan),
                 };
+                #[cfg(not(test))]
+                let merge = apply_account_merge(held, root, base, &source, &plan);
                 match merge {
                     Ok(applied) => Some(applied),
                     Err(AccountApplyError { applied, cause }) => {
                         let failures =
                             rollback_account_merge(held, root, base, &source, &plan, &applied);
+                        #[cfg(test)]
                         seams.notify(AfterRollback);
                         let _ = persist(reviewer);
                         let reason = if failures.is_empty() {
@@ -4999,19 +5643,26 @@ mod account_worktree {
                 &groups,
                 merged,
                 || persist(reviewer),
+                #[cfg(test)]
                 &seams,
             ))
         })();
         match result {
-            Ok(result) => Ok(result),
+            Ok(result) => Ok((result, None)),
+            Err(error @ AccountWorktreeFailure::GroupUnconfirmed) => Err(error),
+            Err(AccountWorktreeFailure::ReviewGroupUnconfirmed(retained)) => {
+                Ok((unconfirmed_finalization(), Some(retained)))
+            }
             Err(error) => {
+                #[cfg(test)]
                 seams.notify(BeforeFallbackPersistence);
                 let _ = persist(reviewer_bytes.as_deref());
-                Ok(blocked_error(error))
+                Ok((blocked_error(error), None))
             }
         }
     }
 
+    #[cfg(test)]
     fn write_account_reviewer(
         held: &RecheckedWorktree,
         evidence: &ReviewEvidence,
@@ -5019,18 +5670,39 @@ mod account_worktree {
         write_account_reviewer_with(held, || render_reviewer(evidence), |_| {})
     }
 
+    #[cfg(test)]
     fn write_account_reviewer_with(
         held: &RecheckedWorktree,
         render: impl FnOnce() -> std::result::Result<String, String>,
         seam: impl Fn(SlotPhase),
     ) -> AccountResult<Vec<u8>> {
+        held.root.verify()?;
+        held.tree.verify()?;
+        let bytes = render_account_reviewer(render())?;
+        write_account_reviewer_bytes(held, &bytes, seam)?;
+        Ok(bytes)
+    }
+
+    fn render_account_reviewer(
+        rendered: std::result::Result<String, String>,
+    ) -> AccountResult<Vec<u8>> {
+        Ok(render_evidence(
+            Path::new("reviewer.json"),
+            &rendered.map_err(Error::Invalid)?,
+        )?
+        .into_bytes())
+    }
+
+    fn write_account_reviewer_bytes(
+        held: &RecheckedWorktree,
+        bytes: &[u8],
+        #[cfg(test)] seam: impl Fn(SlotPhase),
+    ) -> AccountResult<()> {
         use AccountWorktreeFailure::Unsafe;
         held.root.verify()?;
         held.tree.verify()?;
         let fence = &held.fence;
         let name = "reviewer.json";
-        let bytes =
-            render_evidence(Path::new(name), &render().map_err(Error::Invalid)?)?.into_bytes();
         let admitted = fence
             .admit_child(Some(&held.tree), ".mir-dispatch")
             .map_err(|_| Unsafe(held.tree.path.join(".mir-dispatch")))?;
@@ -5041,11 +5713,13 @@ mod account_worktree {
             &dir,
             name,
             existed,
-            bytes.as_slice(),
+            bytes,
             0o600,
             |_| Unsafe(dir.path.join(name)),
+            #[cfg(test)]
             seam,
         )
+        .map(drop)
         .map_err(|error| match error {
             AccountWorktreeFailure::Io(error)
                 if existed && error.kind() == io::ErrorKind::NotFound =>
@@ -5053,8 +5727,7 @@ mod account_worktree {
                 Unsafe(dir.path.join(name))
             }
             error => error,
-        })?;
-        Ok(bytes)
+        })
     }
 
     fn evidence_slot_open_error(path: &Path, error: io::Error) -> AccountWorktreeFailure {
@@ -5069,14 +5742,99 @@ mod account_worktree {
         }
     }
 
+    fn archive_destination_error(path: &Path, error: io::Error) -> AccountWorktreeFailure {
+        match evidence_slot_open_error(path, error) {
+            AccountWorktreeFailure::Io(error) => path_io(error, path).into(),
+            refused => refused,
+        }
+    }
+
+    enum ReviewerArchive<'a> {
+        #[cfg(test)]
+        Source,
+        Held(&'a [u8]),
+        Omit,
+    }
+
+    enum ArchiveInputs<'a> {
+        Controller {
+            result: Option<&'a str>,
+            reviewer: Option<&'a [u8]>,
+        },
+        #[cfg(test)]
+        Fixture(ReviewerArchive<'a>),
+    }
+
+    fn archive_jsonl(
+        input: File,
+        fence: &Fences<'_>,
+        dir: &Directory,
+        name: &str,
+    ) -> AccountResult<()> {
+        dir.verify()?;
+        let path = dir.path.join(name);
+        let stage_path = dir.path.join(format!(
+            ".jsonl-{}.tmp",
+            crate::executor_execute::unique_id()
+        ));
+        let mut stage = StagedFile::create_with_parent_check(&dir.path, &stage_path, true, |_| {
+            dir.verify()
+                .map_err(|error| io::Error::other(error.to_string()))
+        })
+        .map_err(|error| archive_destination_error(&path, error))?;
+        regular_file(&stage_path, &stage.file.metadata()?, Some(fence))?;
+        set_mode(&stage.file, 0o600)?;
+        let mut reader = BufReader::new(input);
+        let mut line = Vec::new();
+        while (&mut reader)
+            .take(ARCHIVE_RECORD_LIMIT + 1)
+            .read_until(b'\n', &mut line)?
+            != 0
+        {
+            if line.len() as u64 > ARCHIVE_RECORD_LIMIT {
+                return Err(crate::account_executor::file_limit(name, ARCHIVE_RECORD_LIMIT).into());
+            }
+            let text = std::str::from_utf8(&line)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            let rendered = render_evidence(Path::new(name), text)?;
+            stage.file.write_all(rendered.as_bytes())?;
+            line.clear();
+        }
+        regular_file(&stage_path, &stage.file.metadata()?, Some(fence))?;
+        stage.file.sync_all()?;
+        dir.verify()?;
+        let entry = dir.child(name)?;
+        if exists(&entry)? {
+            open_regular_slot(
+                &entry,
+                &path,
+                Some(fence),
+                Parent::open_existing_private,
+                |error| archive_destination_error(&path, error),
+                #[cfg(test)]
+                |_| {},
+            )?;
+        }
+        stage.publish(&dir.path, &path)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
     fn persist_account_evidence(
         held: &RecheckedWorktree,
         root: &Path,
         id: &str,
         artifacts_root: Option<&Path>,
-        reviewer: Option<&[u8]>,
+        reviewer: ReviewerArchive<'_>,
     ) -> AccountResult<PathBuf> {
-        persist_account_evidence_with_seam(held, root, id, artifacts_root, reviewer, |_, _| {})
+        persist_account_evidence_with_seam(
+            held,
+            root,
+            id,
+            artifacts_root,
+            ArchiveInputs::Fixture(reviewer),
+            |_, _| {},
+        )
     }
 
     fn persist_account_evidence_with_seam(
@@ -5084,8 +5842,8 @@ mod account_worktree {
         root: &Path,
         id: &str,
         artifacts_root: Option<&Path>,
-        reviewer: Option<&[u8]>,
-        seam: impl Fn(&Path, SlotPhase),
+        inputs: ArchiveInputs<'_>,
+        #[cfg(test)] seam: impl Fn(&Path, SlotPhase),
     ) -> AccountResult<PathBuf> {
         use AccountWorktreeFailure::Unsafe;
         if artifacts_root.is_some() {
@@ -5113,20 +5871,42 @@ mod account_worktree {
                 existed,
                 bytes,
                 0o600,
-                |error| {
-                    // Legacy names the destination slot in ordinary write-open errors.
-                    let path = destination.path.join(name);
-                    match evidence_slot_open_error(&path, error) {
-                        AccountWorktreeFailure::Io(error) => path_io(error, &path).into(),
-                        refused => refused,
-                    }
-                },
+                |error| archive_destination_error(&destination.path.join(name), error),
+                #[cfg(test)]
                 |_| {},
             )
         };
-        if let Some(bytes) = reviewer {
-            write_destination("reviewer.json", bytes)?;
-        }
+        let (controller_owned, reviewer) = match inputs {
+            ArchiveInputs::Controller { result, reviewer } => {
+                // Render the held bytes like the legacy archive renders the tree copy.
+                let brief = render_evidence(Path::new("brief.md"), &held.brief.text)?;
+                write_destination("brief.md", brief.as_bytes())?;
+                if let Some(result) = result {
+                    let name = "result.json";
+                    if result.len() as u64 > ARCHIVE_INPUT_LIMIT {
+                        return Err(
+                            crate::account_executor::file_limit(name, ARCHIVE_INPUT_LIMIT).into(),
+                        );
+                    }
+                    write_destination(name, render_evidence(Path::new(name), result)?.as_bytes())?;
+                }
+                (
+                    true,
+                    reviewer.map_or(ReviewerArchive::Omit, ReviewerArchive::Held),
+                )
+            }
+            #[cfg(test)]
+            ArchiveInputs::Fixture(reviewer) => (false, reviewer),
+        };
+        let read_tree_reviewer = match reviewer {
+            ReviewerArchive::Held(bytes) => {
+                write_destination("reviewer.json", bytes)?;
+                false
+            }
+            ReviewerArchive::Omit => false,
+            #[cfg(test)]
+            ReviewerArchive::Source => true,
+        };
         let Some(source) = fence
             .admit_child(Some(&held.tree), ".mir-dispatch")
             .map_err(|_| Unsafe(held.tree.path.join(".mir-dispatch")))?
@@ -5134,7 +5914,9 @@ mod account_worktree {
             return Ok(destination.path);
         };
         for name in DISPATCH_EVIDENCE {
-            if name == "reviewer.json" && reviewer.is_some() {
+            if (name == "reviewer.json" && !read_tree_reviewer)
+                || (controller_owned && matches!(name, "brief.md" | "result.json"))
+            {
                 continue;
             }
             let path = source.path.join(name);
@@ -5145,6 +5927,7 @@ mod account_worktree {
                 Some(fence),
                 Parent::open_file,
                 |error| evidence_slot_open_error(&path, error),
+                #[cfg(test)]
                 |phase| seam(&path, phase),
             ) {
                 Ok(file) => file,
@@ -5155,18 +5938,183 @@ mod account_worktree {
                 }
                 Err(error) => return Err(error),
             };
-            let mut text = String::new();
-            file.read_to_string(&mut text)?;
+            if matches!(name, "events.jsonl" | "dispatch-events.jsonl") {
+                archive_jsonl(file, fence, &destination, name)?;
+                continue;
+            }
+            let text = if name == "status.json" {
+                read_bounded_status(&mut file)?
+            } else {
+                let bytes = crate::account_executor::read_bounded(file, name, ARCHIVE_INPUT_LIMIT)?;
+                String::from_utf8(bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+            };
             let rendered = render_evidence(Path::new(name), &text)?;
+            if name == "status.json" {
+                check_status_size(&rendered)?;
+            }
             write_destination(name, rendered.as_bytes())?;
         }
         Ok(destination.path)
     }
 
+    #[cfg(test)]
+    #[allow(
+        clippy::items_after_test_module,
+        reason = "keep persistence fixtures beside their implementation"
+    )]
     mod persist_tests {
         use super::{super::account_worktree_fixture::*, *};
         use crate::executor_verifier::account_verifier_tests::Fixture;
         use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt, symlink};
+
+        #[test]
+        fn account_archive_refuses_oversized_inputs() {
+            for name in [
+                "events.jsonl",
+                "dispatch-events.jsonl",
+                "result.json",
+                "brief.md",
+                "reviewer.json",
+            ] {
+                let seed = Seed::new();
+                let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &job).unwrap();
+                let text = format!("{{}}{}", " ".repeat(1_048_576));
+                fs::write(job.path.join(".mir-dispatch").join(name), text).unwrap();
+                let error =
+                    persist_account_evidence(&held, &seed.root, ID, None, ReviewerArchive::Source)
+                        .unwrap_err();
+                assert_eq!(error.to_string(), format!("{name} exceeds 1048576 bytes"));
+                assert!(
+                    !seed
+                        .root
+                        .join("tasks/dispatch")
+                        .join(ID)
+                        .join(name)
+                        .exists()
+                );
+            }
+        }
+
+        #[test]
+        fn account_archive_jsonl_validates_before_publication() {
+            for name in ["events.jsonl", "dispatch-events.jsonl"] {
+                let seed = Seed::new();
+                let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(&seed.root, &job).unwrap();
+                let source = job.path.join(".mir-dispatch").join(name);
+                let record = format!("{{\"data\": \"{}\"}}", "a".repeat(100));
+                let log = format!("{record}\r\n \t\n").repeat(10_000);
+                assert!(log.len() > ARCHIVE_INPUT_LIMIT as usize);
+                fs::write(&source, format!("{log}{{\"last\":true}}")).unwrap();
+                let dir =
+                    persist_account_evidence(&held, &seed.root, ID, None, ReviewerArchive::Omit)
+                        .unwrap();
+                let expected = format!(
+                    "{}{{\"last\": true}}\n",
+                    format!("{record}\n").repeat(10_000)
+                );
+                assert_eq!(fs::read(dir.join(name)).unwrap(), expected.as_bytes());
+                assert_eq!(
+                    fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+                for tail in [
+                    "invalid json".to_owned(),
+                    format!("{{}}{}", " ".repeat(1_048_576)),
+                ] {
+                    fs::write(&source, format!("{{\"other\":0}}\n{tail}")).unwrap();
+                    let before = snapshot(&dir);
+                    let error = persist_account_evidence(
+                        &held,
+                        &seed.root,
+                        ID,
+                        None,
+                        ReviewerArchive::Omit,
+                    )
+                    .unwrap_err();
+                    if tail.len() > 1_048_576 {
+                        assert_eq!(error.to_string(), format!("{name} exceeds 1048576 bytes"));
+                    }
+                    assert_eq!(snapshot(&dir), before);
+                }
+            }
+        }
+
+        #[test]
+        fn account_archive_brief_matches_legacy_rendering() {
+            let seed = Seed::new();
+            let brief = "AKIA0123456789ABCDEFpassword=fixture-value\n";
+            let job = create_account_dispatch_worktree(&seed.root, ID, brief).unwrap();
+            let held = recheck_account_worktree(&seed.root, &job).unwrap();
+            let tree = fs::read_to_string(job.path.join(".mir-dispatch/brief.md")).unwrap();
+            let legacy = render_evidence(Path::new("brief.md"), &tree).unwrap();
+            assert_ne!(legacy, tree, "the input must need a second redaction pass");
+            let dir = persist_account_evidence_with_seam(
+                &held,
+                &seed.root,
+                ID,
+                None,
+                ArchiveInputs::Controller {
+                    result: None,
+                    reviewer: None,
+                },
+                |_, _| {},
+            )
+            .unwrap();
+            assert_eq!(fs::read_to_string(dir.join("brief.md")).unwrap(), legacy);
+        }
+
+        #[test]
+        fn account_archive_refuses_oversized_rendered_status() {
+            let seed = Seed::new();
+            let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &job).unwrap();
+            let text = format!("{{\"values\":[{}0]}}", "0,".repeat(23_000));
+            assert!(text.len() < STATUS_LIMIT);
+            assert!(
+                render_evidence(Path::new("status.json"), &text)
+                    .unwrap()
+                    .len()
+                    > STATUS_LIMIT
+            );
+            fs::write(job.path.join(".mir-dispatch/status.json"), text).unwrap();
+            let error =
+                persist_account_evidence(&held, &seed.root, ID, None, ReviewerArchive::Omit)
+                    .unwrap_err();
+            assert_eq!(error.to_string(), "dispatch status exceeds 65536 bytes");
+            assert!(
+                !seed
+                    .root
+                    .join("tasks/dispatch")
+                    .join(ID)
+                    .join("status.json")
+                    .exists()
+            );
+        }
+
+        #[test]
+        fn account_archive_refuses_oversized_status() {
+            let seed = Seed::new();
+            let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &job).unwrap();
+            // The archive rendering would fit if the reader accepted this input.
+            let text = format!(r#"{{"state":"created"{}}}"#, " ".repeat(65_536));
+            fs::write(job.path.join(".mir-dispatch/status.json"), text).unwrap();
+            assert!(matches!(
+                persist_account_evidence(&held, &seed.root, ID, None, ReviewerArchive::Omit),
+                Err(AccountWorktreeFailure::Io(error)) if error.kind() == io::ErrorKind::FileTooLarge
+            ));
+            assert!(
+                !seed
+                    .root
+                    .join("tasks/dispatch")
+                    .join(ID)
+                    .join("status.json")
+                    .exists()
+            );
+        }
 
         fn merge_metadata(held: &RecheckedWorktree) -> Vec<(PathBuf, Vec<u8>)> {
             let common = &held.common.path;
@@ -7464,6 +8412,7 @@ mod account_worktree {
                     dir: admin,
                     common: Some(&held.common.path),
                     home: Some(&held.scratch.path.join("home")),
+                    #[cfg(test)]
                     seams: &AccountWorktreeSeams::default(),
                 };
                 let check_head = || {
@@ -7926,6 +8875,8 @@ mod account_worktree {
             let held = recheck_account_worktree(root, &handle).unwrap();
             let account = |timeout| lock_account_finalize(&held, timeout);
             let legacy = || FinalizeLock::acquire(root, Duration::ZERO).unwrap();
+            // A concurrent test's fork can share the lock until its exec (item 21).
+            let settled = || FinalizeLock::acquire(root, Duration::from_secs(5)).unwrap();
             let zero = Duration::ZERO;
             let mir = root.join(".mir");
             let name = "dispatch-finalize.lock";
@@ -7934,10 +8885,10 @@ mod account_worktree {
             assert_eq!(fs::metadata(&lock).unwrap().mode() & 0o7777, 0o600);
             assert!(legacy().is_none());
             drop(first);
-            drop(legacy().unwrap());
+            drop(settled().unwrap());
             fs::remove_file(&lock).unwrap();
 
-            let old = legacy().unwrap();
+            let old = settled().unwrap();
             fs::write(&lock, b"existing bytes").unwrap();
             assert!(account(zero).unwrap().is_none());
             for (budget, expected) in [(75, &[50, 25][..]), (8, &[8][..])] {
@@ -8780,6 +9731,7 @@ mod account_worktree {
                         dir: &held.admin.path,
                         home: None,
                         common: Some(&held.common.path),
+                        #[cfg(test)]
                         seams: &AccountWorktreeSeams::default(),
                     }
                     .has_output("status", ["status", "--porcelain=v2", "-z"]);
@@ -8865,7 +9817,8 @@ mod account_worktree {
             );
             let reviewer = write_account_reviewer_with(&held, || Ok("{}".into()), |_| {}).unwrap();
             let persisted =
-                persist_account_evidence(&held, root, ID, None, Some(&reviewer)).unwrap();
+                persist_account_evidence(&held, root, ID, None, ReviewerArchive::Held(&reviewer))
+                    .unwrap();
             assert_eq!(fs::read(persisted.join("reviewer.json")).unwrap(), reviewer);
         }
 
@@ -8949,7 +9902,9 @@ mod account_worktree {
                     assert_eq!(meta.ino(), inode);
                 }
                 assert_eq!(fs::metadata(&dispatch).unwrap().mode() & 0o7777, 0o700);
-                let actual = persist_account_evidence(&held, root, ID, None, None).unwrap();
+                let actual =
+                    persist_account_evidence(&held, root, ID, None, ReviewerArchive::Source)
+                        .unwrap();
                 let persisted = persist_dispatch_artifacts(&legacy, root, None).unwrap();
                 assert_eq!(
                     fs::read(actual.join("reviewer.json")).unwrap(),
@@ -9004,7 +9959,7 @@ mod account_worktree {
                     root,
                     change,
                     None,
-                    Some(&written),
+                    ArchiveInputs::Fixture(ReviewerArchive::Held(&written)),
                     |path, _| {
                         assert_ne!(path, input, "{change}: reviewer source was opened");
                         assert_eq!(fs::read(&output).unwrap(), written, "{change}: write order");
@@ -9014,8 +9969,14 @@ mod account_worktree {
                 assert_eq!(actual, destination);
                 assert_eq!(fs::read(&output).unwrap(), written, "{change}");
 
-                let baseline =
-                    persist_account_evidence(&held, root, "baseline", None, None).unwrap();
+                let baseline = persist_account_evidence(
+                    &held,
+                    root,
+                    "baseline",
+                    None,
+                    ReviewerArchive::Source,
+                )
+                .unwrap();
                 let siblings = |dir: &Path| {
                     let mut files = snapshot(dir);
                     files.retain(|(path, _)| path != Path::new(name));
@@ -9030,7 +9991,9 @@ mod account_worktree {
             fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
             fs::create_dir(&input).unwrap();
             let bytes = b"{\n  \"passed\": true\n}\n";
-            let destination = persist_account_evidence(&held, root, ID, None, Some(bytes)).unwrap();
+            let destination =
+                persist_account_evidence(&held, root, ID, None, ReviewerArchive::Held(bytes))
+                    .unwrap();
             assert_eq!(fs::read(destination.join(name)).unwrap(), bytes);
         }
 
@@ -9222,7 +10185,14 @@ mod account_worktree {
                 for (caller, error) in [
                     (
                         "persist",
-                        persist_account_evidence(&held, supplied, ID, None, None).err(),
+                        persist_account_evidence(
+                            &held,
+                            supplied,
+                            ID,
+                            None,
+                            ReviewerArchive::Source,
+                        )
+                        .err(),
                     ),
                     (
                         "prepare",
@@ -9272,7 +10242,7 @@ mod account_worktree {
                     root,
                     ID,
                     None,
-                    None,
+                    ArchiveInputs::Fixture(ReviewerArchive::Source),
                     |path, phase| {
                         if path == input {
                             seam(phase);
@@ -9365,6 +10335,7 @@ mod account_worktree {
                 path: dir.clone(),
                 descriptor: File::open(&dir).unwrap(),
                 creation: None,
+                #[cfg(test)]
                 observed_owner: None,
             };
             for (owner, device) in [(info.uid() ^ 1, info.dev()), (info.uid(), info.dev() ^ 1)] {
@@ -9444,7 +10415,8 @@ mod account_worktree {
                 fs::write(source.join(name), text).unwrap();
                 fs::write(legacy.path.join(".mir-dispatch").join(name), text).unwrap();
             }
-            let actual = persist_account_evidence(&held, root, ID, None, None).unwrap();
+            let actual =
+                persist_account_evidence(&held, root, ID, None, ReviewerArchive::Source).unwrap();
             assert_eq!(actual, root.join("tasks/dispatch").join(ID));
             for dir in actual.ancestors().take(3) {
                 assert_eq!(fs::metadata(dir).unwrap().mode() & 0o7777, 0o700);
@@ -9452,7 +10424,7 @@ mod account_worktree {
             let old_brief = actual.join("brief.md");
             fs::write(&old_brief, "stale".repeat(100)).unwrap();
             fs::set_permissions(&old_brief, fs::Permissions::from_mode(0o644)).unwrap();
-            persist_account_evidence(&held, root, ID, None, None).unwrap();
+            persist_account_evidence(&held, root, ID, None, ReviewerArchive::Source).unwrap();
             let expected = persist_dispatch_artifacts(&legacy, root, None).unwrap();
             let names = |dir| {
                 fs::read_dir(dir)
@@ -9472,7 +10444,9 @@ mod account_worktree {
                 assert_eq!(fs::metadata(file).unwrap().mode() & 0o7777, 0o600, "{name}");
             }
             fs::rename(&source, source.with_extension("saved")).unwrap();
-            let empty = persist_account_evidence(&held, root, "empty", None, None).unwrap();
+            let empty =
+                persist_account_evidence(&held, root, "empty", None, ReviewerArchive::Source)
+                    .unwrap();
             assert_eq!(empty, root.join("tasks/dispatch/empty"));
             assert!(names(&empty).is_empty());
         }
@@ -9483,18 +10457,19 @@ mod account_worktree {
             let root = &seed.root;
             let handle = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
             let held = recheck_account_worktree(root, &handle).unwrap();
-            let persist = || persist_account_evidence(&held, root, ID, None, None);
+            let persist =
+                || persist_account_evidence(&held, root, ID, None, ReviewerArchive::Source);
             let source = held.tree.path.join(".mir-dispatch");
             let outside = seed.temp.path().join("outside");
             fs::create_dir(&outside).unwrap();
             let canary = outside.join("result.json");
             write_new(&canary, b"{\"outside\":true}");
             assert!(matches!(
-                persist_account_evidence(&held, root, ID, Some(&outside), None),
+                persist_account_evidence(&held, root, ID, Some(&outside), ReviewerArchive::Source),
                 Err(AccountWorktreeFailure::Compatibility(_))
             ));
             assert!(matches!(
-                persist_account_evidence(&held, root, "../escape", None, None),
+                persist_account_evidence(&held, root, "../escape", None, ReviewerArchive::Source),
                 Err(AccountWorktreeFailure::Evidence(Error::Invalid(_)))
             ));
             assert!(!root.join("tasks").exists());
@@ -9650,6 +10625,7 @@ mod account_worktree {
             Some(fence),
             Parent::open_file,
             |_| Unsafe(path.clone()),
+            #[cfg(test)]
             |_| {},
         ) {
             Ok(file) => file,
@@ -9693,7 +10669,9 @@ mod account_worktree {
             verifiers,
             timeout,
             groups,
+            #[cfg(test)]
             &AccountWorktreeSeams::default(),
+            #[cfg(test)]
             |_| {},
         )
     }
@@ -9707,10 +10685,15 @@ mod account_worktree {
         verifiers: &[VerifiedAccountVerifier],
         timeout: Option<Duration>,
         groups: &mut AttemptGroups,
-        seams: &AccountWorktreeSeams<'_>,
-        before_create: impl FnMut(&str),
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] before_create: impl FnMut(&str),
     ) -> AccountResult<String> {
-        if dispatch_is_dirty(held, source, seams)? {
+        if dispatch_is_dirty(
+            held,
+            source,
+            #[cfg(test)]
+            seams,
+        )? {
             return Ok("dispatch-dirty".into());
         }
         let tree = prepare_account_verification_tree(held, root, source)?;
@@ -9721,6 +10704,7 @@ mod account_worktree {
             &held.scratch.path,
             timeout,
             groups,
+            #[cfg(test)]
             before_create,
         );
         let Some(proof) = groups.proof(held) else {
@@ -9735,7 +10719,15 @@ mod account_worktree {
         match outcome.map_err(AccountWorktreeFailure::Verifier)? {
             Some((Verification::Timeout, _)) => Ok("verification-timeout".into()),
             Some((Verification::Failed, id)) => Ok(format!("verification-failed:{id}")),
-            _ if dispatch_is_dirty(held, source, seams)? => Ok("dispatch-dirty".into()),
+            _ if dispatch_is_dirty(
+                held,
+                source,
+                #[cfg(test)]
+                seams,
+            )? =>
+            {
+                Ok("dispatch-dirty".into())
+            }
             _ => Ok("approved".into()),
         }
     }
@@ -9747,7 +10739,7 @@ mod account_worktree {
         scratch: &Path,
         timeout: Option<Duration>,
         groups: &mut AttemptGroups,
-        mut before_create: impl FnMut(&str),
+        #[cfg(test)] mut before_create: impl FnMut(&str),
     ) -> std::result::Result<Option<(Verification, &'a str)>, DispatchGateError> {
         if ids.is_empty() || ids.len() != verifiers.len() {
             return Err(DispatchGateError::Compatibility);
@@ -9760,6 +10752,7 @@ mod account_worktree {
                 &tree.tree.path,
                 scratch,
                 timeout,
+                #[cfg(test)]
                 &mut before_create,
             );
             groups.record_verifier(&run);
@@ -9784,6 +10777,7 @@ mod account_worktree {
             held,
             root,
             source,
+            #[cfg(test)]
             &AccountWorktreeSeams::default(),
         )
     }
@@ -9792,7 +10786,7 @@ mod account_worktree {
         held: &RecheckedWorktree,
         root: &Path,
         source: &str,
-        seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> AccountResult<VerificationTree> {
         held.verify_root(root)?;
         let path = held.scratch.path.join("verify");
@@ -9804,7 +10798,10 @@ mod account_worktree {
         let fence = Fences {
             device: scratch.dev(),
             owner: scratch.uid(),
+            #[cfg(test)]
             foreign_device: None,
+            #[cfg(not(test))]
+            lifetime: std::marker::PhantomData,
         };
         let home = fence.at(&held.scratch.path.join("home"))?;
         held.common.verify()?;
@@ -9820,6 +10817,7 @@ mod account_worktree {
             dir: &held.common.path,
             common: None,
             home: Some(&home.path),
+            #[cfg(test)]
             seams,
         }
         .run(
@@ -9829,6 +10827,7 @@ mod account_worktree {
                 .map(OsStr::new)
                 .chain([path.as_os_str(), OsStr::new(source)]),
         )?;
+        #[cfg(test)]
         if let Some(after_add) = seams.after_add {
             after_add(&path);
         }
@@ -9867,6 +10866,7 @@ mod account_worktree {
                     &bytes[..],
                     0o600,
                     Into::into,
+                    #[cfg(test)]
                     |_| {},
                 )
             };
@@ -9891,6 +10891,7 @@ mod account_worktree {
             dir: &held.admin.path,
             common: Some(&held.common.path),
             home: Some(&held.scratch.path.join("home")),
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         let bytes = git.run(
@@ -9938,17 +10939,22 @@ mod account_worktree {
         .map_err(AccountWorktreeFailure::Gate)
     }
 
-    pub(super) fn recheck_account_worktree<'a>(
+    pub fn recheck_account_worktree<'a>(
         root: &Path,
         handle: &'a CheckedWorktree,
     ) -> AccountResult<RecheckedWorktree<'a>> {
-        recheck_account_worktree_with_root_owner(root, handle, None)
+        recheck_account_worktree_with_root_owner(
+            root,
+            handle,
+            #[cfg(test)]
+            None,
+        )
     }
 
     fn recheck_account_worktree_with_root_owner<'a>(
         root: &Path,
         handle: &'a CheckedWorktree,
-        observed_owner: Option<u32>,
+        #[cfg(test)] observed_owner: Option<u32>,
     ) -> AccountResult<RecheckedWorktree<'a>> {
         let unsafe_path = |path: &Path| AccountWorktreeFailure::Unsafe(path.to_owned());
         let root_dir = Directory {
@@ -9957,6 +10963,7 @@ mod account_worktree {
                 .and_then(|entry| entry.open_file())
                 .map_err(|_| unsafe_path(root))?,
             creation: None,
+            #[cfg(test)]
             observed_owner,
         };
         root_dir.verify().map_err(|_| unsafe_path(root))?;
@@ -9970,7 +10977,7 @@ mod account_worktree {
         tree.check_identity(handle.identities.0)?;
         let scratch = open(&root.join(".mir/dispatch-verify").join(id))?;
         scratch.check_identity(handle.identities.1)?;
-        let (common, invoking, invoking_identity) =
+        let (common, invoking, _invoking_identity) =
             checkout_metadata(&fence, &root_dir, Some(handle))?;
         common.check_identity(handle.common.1)?;
         let admin = open(&common.path.join("worktrees").join(id))?;
@@ -9988,6 +10995,7 @@ mod account_worktree {
             dir: &invoking,
             common: None,
             home: None,
+            #[cfg(test)]
             seams: &AccountWorktreeSeams::default(),
         };
         let config = common.path.join("config");
@@ -10021,12 +11029,14 @@ mod account_worktree {
         Ok(RecheckedWorktree {
             root: root_dir,
             fence,
-            invoking: (invoking, invoking_identity),
+            invoking: (invoking, _invoking_identity),
             tree,
             admin,
             scratch,
             scratch_identity: handle.identities.1,
             tree_identity: handle.identities.0,
+            provider_dirs: &handle.provider_dirs,
+            brief: &handle.brief,
             common,
             branch: &handle.branch,
             base_commit: &handle.base_commit,
@@ -10131,13 +11141,18 @@ mod account_worktree {
         held: &RecheckedWorktree,
         id: &str,
     ) -> AccountResult<String> {
-        commit_account_source_with_seams(held, id, &AccountWorktreeSeams::default())
+        commit_account_source_with_seams(
+            held,
+            id,
+            #[cfg(test)]
+            &AccountWorktreeSeams::default(),
+        )
     }
 
     pub(super) fn commit_account_source_with_seams(
         held: &RecheckedWorktree,
         id: &str,
-        seams: &AccountWorktreeSeams<'_>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> AccountResult<String> {
         let home = held.scratch.path.join("home");
         let git = Git {
@@ -10145,6 +11160,7 @@ mod account_worktree {
             dir: &held.admin.path,
             common: Some(&held.common.path),
             home: Some(&home),
+            #[cfg(test)]
             seams,
         };
         let refname = format!("refs/heads/{}", held.branch);
@@ -10162,6 +11178,7 @@ mod account_worktree {
             "rev-parse tree",
             ["rev-parse", "--verify", &format!("{before}^{{tree}}")],
         )?);
+        #[cfg(test)]
         if let Some(after_stage) = seams.after_source_stage {
             after_stage();
         }
@@ -10237,7 +11254,7 @@ mod account_worktree {
 
 #[cfg(all(test, unix))]
 #[allow(dead_code)]
-mod account_worktree_fixture {
+pub(crate) mod account_worktree_fixture {
     include!("../tests/account_worktree.rs");
 }
 
@@ -10254,6 +11271,10 @@ mod account_worktree_tests {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
     pub(super) fn attempt_groups(held: &RecheckedWorktree) -> AttemptGroups {
+        AttemptGroups::new(fixture_provider_witness(), held)
+    }
+
+    pub(super) fn fixture_provider_witness() -> crate::executor_verifier::ProviderGroupConfirmed {
         use crate::executor_verifier::confirm_account_provider_group;
         use std::{os::unix::process::CommandExt, process::Stdio};
 
@@ -10263,7 +11284,7 @@ mod account_worktree_tests {
             .process_group(0)
             .spawn()
             .unwrap();
-        AttemptGroups::new(confirm_account_provider_group(&mut child).unwrap(), held)
+        confirm_account_provider_group(&mut child).unwrap()
     }
 
     #[test]
@@ -12682,7 +13703,13 @@ case "$(cat mode)" in fail-"$id") exit 1;; sleep-"$id") exec sleep 5;; esac
         .unwrap();
         let handle = create_account_dispatch_worktree(&account.root, ID, BRIEF).unwrap();
         assert_eq!(handle.path, account.tree());
-        assert_eq!(snapshot(&handle.path), snapshot(&legacy_handle.path));
+        let tmp = handle.path.join(".mir-dispatch/tmp");
+        assert!(tmp.is_dir());
+        assert_eq!(fs::metadata(&tmp).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(fs::read_dir(tmp).unwrap().count(), 0);
+        let mut evidence = snapshot(&handle.path);
+        evidence.retain(|(path, _)| path != Path::new(".mir-dispatch/tmp"));
+        assert_eq!(evidence, snapshot(&legacy_handle.path));
         for (seed, tree) in [(&account, &handle.path), (&legacy, &legacy_handle.path)] {
             assert!(seed.admin().join("index").is_file());
             assert_eq!(
@@ -12842,7 +13869,125 @@ case "$(cat mode)" in fail-"$id") exit 1;; sleep-"$id") exec sleep 5;; esac
     }
 
     #[test]
-    fn account_dispatch_evidence_refuses_late_leaf() {
+    fn account_dispatch_sinks_stop_on_changed_tree() {
+        for slot in ["tree", "scratch", "tmp", "events.jsonl"] {
+            let seed = Seed::new();
+            let handle = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+            let held = recheck_account_worktree(&seed.root, &handle).unwrap();
+            let mut sink = held.provider_sinks(&seed.root, &handle.path).unwrap();
+            sink.append(r#"{"first": true}"#).unwrap();
+            let events = handle.path.join(".mir-dispatch/events.jsonl");
+            let path = match slot {
+                "tree" => handle.path.clone(),
+                "scratch" => handle.scratch.clone(),
+                "tmp" => handle.path.join(".mir-dispatch/tmp"),
+                _ => events.clone(),
+            };
+            let retained = path.with_extension("retained");
+            fs::rename(&path, &retained).unwrap();
+            if slot == "events.jsonl" {
+                write_new(&path, b"canary");
+            } else {
+                fs::create_dir(&path).unwrap();
+            }
+            assert!(sink.append(r#"{"second": true}"#).is_err(), "{slot}");
+            let original_events = if slot == "tree" {
+                retained.join(".mir-dispatch/events.jsonl")
+            } else if slot == "events.jsonl" {
+                retained.clone()
+            } else {
+                events.clone()
+            };
+            assert_eq!(
+                fs::read(original_events).unwrap(),
+                b"{\"first\": true}\n",
+                "{slot}"
+            );
+            assert!(retained.exists() && path.exists(), "{slot}");
+        }
+    }
+
+    #[test]
+    fn account_dispatch_sinks_stop_on_replaced_tree_with_original_dispatch() {
+        let seed = Seed::new();
+        let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &job).unwrap();
+        let mut sink = held.provider_sinks(&seed.root, &job.path).unwrap();
+        sink.append(r#"{"first": true}"#).unwrap();
+
+        let retained = job.path.with_extension("retained");
+        fs::rename(&job.path, &retained).unwrap();
+        fs::create_dir(&job.path).unwrap();
+        let dispatch = job.path.join(".mir-dispatch");
+        fs::rename(retained.join(".mir-dispatch"), &dispatch).unwrap();
+
+        assert!(sink.append(r#"{"second": true}"#).is_err());
+        assert_eq!(
+            fs::read(dispatch.join("events.jsonl")).unwrap(),
+            b"{\"first\": true}\n"
+        );
+        assert!(retained.is_dir() && job.scratch.is_dir());
+    }
+
+    #[test]
+    fn account_dispatch_sinks_stop_on_replaced_dispatch_with_original_tmp() {
+        let seed = Seed::new();
+        let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &job).unwrap();
+        let mut sink = held.provider_sinks(&seed.root, &job.path).unwrap();
+        sink.append(r#"{"first": true}"#).unwrap();
+
+        let dispatch = job.path.join(".mir-dispatch");
+        let retained = job.path.join(".mir-dispatch-retained");
+        fs::rename(&dispatch, &retained).unwrap();
+        fs::create_dir(&dispatch).unwrap();
+        fs::rename(retained.join("tmp"), dispatch.join("tmp")).unwrap();
+
+        assert!(sink.append(r#"{"second": true}"#).is_err());
+        assert_eq!(
+            fs::read(retained.join("events.jsonl")).unwrap(),
+            b"{\"first\": true}\n"
+        );
+        assert!(!dispatch.join("events.jsonl").exists());
+    }
+
+    #[test]
+    fn account_dispatch_sinks_stop_on_late_event_hard_link() {
+        let seed = Seed::new();
+        let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &job).unwrap();
+        let mut sink = held.provider_sinks(&seed.root, &job.path).unwrap();
+        sink.append(r#"{"first": true}"#).unwrap();
+
+        let events = sink.events();
+        let alias = events.with_extension("alias");
+        fs::hard_link(&events, &alias).unwrap();
+
+        assert!(sink.append(r#"{"second": true}"#).is_err());
+        for path in [events, alias] {
+            assert_eq!(fs::read(path).unwrap(), b"{\"first\": true}\n");
+        }
+    }
+
+    #[test]
+    fn account_dispatch_sinks_refuse_late_occupied_event_slot() {
+        let seed = Seed::new();
+        let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+        let held = recheck_account_worktree(&seed.root, &job).unwrap();
+        let mut sink = held.provider_sinks(&seed.root, &job.path).unwrap();
+        let events = sink.events();
+        write_new(&events, b"canary\n");
+
+        assert!(matches!(
+            sink.verify(),
+            Err(AccountWorktreeFailure::Unsafe(path)) if path == events
+        ));
+        assert!(sink.append(r#"{"first": true}"#).is_err());
+        assert_eq!(fs::read(events).unwrap(), b"canary\n");
+    }
+
+    #[test]
+    fn account_allocation_retains_partial_tree() {
         let seed = Seed::new();
         let occupy = |tree: &Path| {
             let dir = tree.join(".mir-dispatch");

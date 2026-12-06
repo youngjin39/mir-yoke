@@ -67,8 +67,15 @@ impl ResultPolicy {
     }
 
     pub fn after_run(&self, path: &Path, result: &CodexAttempt) -> Result<()> {
+        if let Some(text) = self.render_attempt(result)? {
+            executor_worktree::write_private_text(path, &text, false).map_err(Error::Worktree)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn render_attempt(&self, result: &CodexAttempt) -> Result<Option<String>> {
         if !self.attempt_artifact {
-            return Ok(());
+            return Ok(None);
         }
         // Explicit field serialization retains the Python insertion order even
         // though serde_json's default object representation sorts keys.
@@ -111,6 +118,6 @@ impl ResultPolicy {
             text.push('\n');
         }
         text.push_str("}\n");
-        executor_worktree::write_private_text(path, &text, false).map_err(Error::Worktree)
+        Ok(Some(text))
     }
 }

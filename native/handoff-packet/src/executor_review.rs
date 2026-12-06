@@ -145,6 +145,37 @@ pub fn review_with_teardown(
         .map_err(Error::Local)?
         .validate_timeout(timeout.map(|value| json!(value.as_secs_f64())).as_ref())
         .map_err(Error::Local)?;
+    let options = review_options(cwd, changed_files, timeout)?;
+    let prompt_hash = crate::digest::sha256(options.prompt.as_bytes());
+    let started = Instant::now();
+    let mut attempt = codex_attempt_with_teardown(
+        command,
+        options,
+        Duration::from_secs(15),
+        Duration::from_secs(1),
+        None,
+        teardown,
+    )?;
+    label_provider_failure(&mut attempt);
+    let tokens = attempt
+        .tokens_used
+        .iter()
+        .cloned()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let metadata = json!({"prompt_sha256":prompt_hash,"model":attempt.model_id,"reasoning_effort":null,"tool_version":attempt.tool_version,"attempt":1,"elapsed_seconds":started.elapsed().as_secs_f64(),"token_usage":if tokens.is_empty(){Value::Null}else{json!(tokens)}});
+    let attempt = after_provider_call(attempt, &metadata)?;
+    Ok(ReviewOutput {
+        evidence: evidence(Some(&attempt)),
+        attempt,
+        metadata,
+    })
+}
+
+fn review_options(
+    cwd: &Path,
+    changed_files: &[String],
+    timeout: Option<Duration>,
+) -> Result<CallOptions> {
     let files = changed_files
         .iter()
         .map(|s| json_string(s))
@@ -161,15 +192,10 @@ pub fn review_with_teardown(
     options.sandbox = "read-only".into();
     options.base_instructions = Some(BASE_INSTRUCTIONS.into());
     options.timeout = timeout;
-    let started = Instant::now();
-    let mut attempt = codex_attempt_with_teardown(
-        command,
-        options,
-        Duration::from_secs(15),
-        Duration::from_secs(1),
-        None,
-        teardown,
-    )?;
+    Ok(options)
+}
+
+fn label_provider_failure(attempt: &mut CodexAttempt) {
     if attempt.exit_code != 0 {
         attempt.blocked_reason = Some(
             if attempt.exit_code == 124 {
@@ -180,16 +206,85 @@ pub fn review_with_teardown(
             .into(),
         );
     }
-    let tokens = attempt
-        .tokens_used
-        .iter()
-        .cloned()
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let metadata = json!({"prompt_sha256":crate::digest::sha256(prompt.as_bytes()),"model":attempt.model_id,"reasoning_effort":null,"tool_version":attempt.tool_version,"attempt":1,"elapsed_seconds":started.elapsed().as_secs_f64(),"token_usage":if tokens.is_empty(){Value::Null}else{json!(tokens)}});
-    let attempt = after_provider_call(attempt, &metadata)?;
-    Ok(ReviewOutput {
-        evidence: evidence(Some(&attempt)),
-        attempt,
-        metadata,
-    })
+}
+
+#[cfg(unix)]
+pub struct AccountReviewer<'a> {
+    pub provider: &'a crate::account_executor::VerifiedCodex,
+    pub session: &'a str,
+    pub timeout: Option<Duration>,
+}
+
+#[cfg(unix)]
+impl AccountReviewer<'_> {
+    pub fn run(
+        &self,
+        root: &Path,
+        cwd: &Path,
+        held: &crate::executor_worktree::RecheckedWorktree,
+        config: &crate::executor_local::LocalConfig,
+        changed: &[String],
+    ) -> std::result::Result<
+        (
+            ReviewEvidence,
+            crate::executor_verifier::ProviderGroupConfirmed,
+        ),
+        crate::executor_dispatch_provider::AccountWorkerError,
+    > {
+        use crate::{
+            account_executor::DispatchGateError,
+            executor_dispatch_provider::{
+                AccountWorkerError, account_codex_command, finish_codex_attempt,
+            },
+            executor_transport::account,
+        };
+
+        let local_refusal =
+            |error| AccountWorkerError::Refused(DispatchGateError::Provider(Error::Local(error)));
+        if config
+            .native_policy()
+            .map_err(local_refusal)?
+            .and_then(|policy| policy.result_policy)
+            .is_some_and(|policy| policy.covered_hooks().contains(&"after_provider_call"))
+        {
+            return Err(local_refusal(crate::executor_local::Error::Invalid(
+                "account reviewer does not support the after_provider_call result policy".into(),
+            )));
+        }
+        config
+            .validate_timeout(
+                self.timeout
+                    .map(|value| json!(value.as_secs_f64()))
+                    .as_ref(),
+            )
+            .map_err(local_refusal)?;
+        let options = review_options(cwd, changed, self.timeout)
+            .map_err(|error| AccountWorkerError::Refused(DispatchGateError::Provider(error)))?;
+        let sinks = held
+            .provider_sinks(root, cwd)
+            .map_err(|_| AccountWorkerError::Refused(DispatchGateError::Scope))?;
+        let command = account_codex_command(self.provider, &sinks, self.session)?;
+        let started = Instant::now();
+        let turn = account::run(
+            command,
+            options,
+            Duration::from_secs(15),
+            Duration::from_secs(1),
+            &mut |_, _| Ok(()),
+        )
+        .map_err(AccountWorkerError::from)?;
+        let mut attempt = match finish_codex_attempt(
+            turn.result,
+            turn.initialized,
+            None,
+            None,
+            started,
+            &mut None,
+        ) {
+            Ok(attempt) => attempt,
+            Err(error) => return Err(AccountWorkerError::Output(error, turn.group)),
+        };
+        label_provider_failure(&mut attempt);
+        Ok((evidence(Some(&attempt)), turn.group))
+    }
 }

@@ -80,6 +80,7 @@ impl Cancellation {
         self.0.store(true, Ordering::SeqCst);
     }
 }
+#[derive(Clone)]
 pub struct CallOptions {
     pub prompt: String,
     pub cwd: String,
@@ -177,6 +178,8 @@ pub struct Client {
     next_wait_error: Option<&'static str>,
     closed: bool,
     teardown_uncertain: bool,
+    #[cfg(unix)]
+    account: bool,
     #[cfg(all(test, unix))]
     frame_delay: Duration,
 }
@@ -306,6 +309,8 @@ impl Client {
             next_wait_error: None,
             closed: false,
             teardown_uncertain: false,
+            #[cfg(unix)]
+            account: false,
             #[cfg(all(test, unix))]
             frame_delay: Duration::ZERO,
         };
@@ -347,10 +352,17 @@ impl Client {
         self.teardown_uncertain
     }
     fn check_interruption(&mut self) -> Result<()> {
+        #[cfg(all(test, unix))]
+        if self.closed && !self.account {
+            account::LEGACY_CLOSES.set(account::LEGACY_CLOSES.get() + 1);
+        }
         #[cfg(unix)]
         {
             let number = crate::executor_process_unix::interruption();
             if number != 0 {
+                if self.account {
+                    return Err(process("Codex app-server client closed"));
+                }
                 crate::executor_process_unix::signal_group(&self.child, number);
                 thread::sleep(Duration::from_millis(5));
                 crate::executor_process_unix::signal_group(&self.child, libc::SIGKILL);
@@ -982,12 +994,15 @@ impl<R: std::io::Read + std::os::fd::AsRawFd> Pipe<R> {
     fn new(inner: R) -> std::io::Result<Self> {
         let fd = inner.as_raw_fd();
         crate::executor_process_unix::nonblocking(fd)?;
-        Ok(Self {
+        Ok(Self::from_nonblocking(inner))
+    }
+    fn from_nonblocking(inner: R) -> Self {
+        Self {
             inner,
             bytes: vec![],
             eof: false,
             read: 0,
-        })
+        }
     }
     fn read_once(&mut self) -> std::io::Result<bool> {
         if self.eof {
@@ -1053,11 +1068,26 @@ impl<R: std::io::Read + std::os::fd::AsRawFd> Pipe<R> {
 }
 #[cfg(unix)]
 impl Client {
+    #[cfg(unix)]
+    fn exit_code_if_exited(&mut self) -> std::io::Result<Option<i32>> {
+        if self.account {
+            crate::executor_process_unix::observed_exit_code(&self.child)
+        } else {
+            self.child.try_wait().map(|status| status.map(exit_code))
+        }
+    }
+
     fn read_stderr(&mut self) -> std::io::Result<bool> {
         let Some(pipe) = &mut self.stderr_pipe else {
             return Ok(false);
         };
+        #[cfg(test)]
+        let held_open = !pipe.eof && account::STDERR_HELD_OPEN.get();
         let read = pipe.read_once()?;
+        #[cfg(test)]
+        if held_open {
+            pipe.eof = false;
+        }
         loop {
             match pipe.line() {
                 Ok(Some(line)) => {
@@ -1118,7 +1148,9 @@ impl Client {
                 return Ok(result);
             }
             if exited.is_none()
-                && let Some(status) = self.child.try_wait().map_err(|e| process(e.to_string()))?
+                && let Some(code) = self
+                    .exit_code_if_exited()
+                    .map_err(|e| process(e.to_string()))?
             {
                 let out = self
                     .stdout
@@ -1131,10 +1163,13 @@ impl Client {
                 // Snapshot only the bytes already available. Descendant writes
                 // cannot extend this floor, and scheduling cannot discard it.
                 exit_bytes = [out.written_bound()?, err.written_bound()?];
-                exited = Some((
-                    Instant::now() + Duration::from_millis(25),
-                    exit_code(status),
-                ));
+                let observed_at = Instant::now();
+                let drain_until = observed_at + Duration::from_millis(25);
+                exited = Some((drain_until, code));
+                #[cfg(test)]
+                if self.account {
+                    account::EXIT_DRAIN_FLOOR.set(Some(drain_until.duration_since(observed_at)));
+                }
                 #[cfg(test)]
                 thread::sleep(self.frame_delay);
             }
@@ -1247,6 +1282,260 @@ impl Client {
     }
 }
 
+#[cfg(unix)]
+#[cfg_attr(not(test), allow(dead_code))] // Account dispatch is staged behind admission.
+pub(crate) mod account {
+    use super::*;
+    use crate::executor_verifier::{self, ProviderGroupConfirmed};
+    use std::os::{fd::AsRawFd, unix::process::CommandExt};
+
+    #[derive(Debug)]
+    pub(crate) enum AccountTransportError {
+        BeforeSpawn(Error),
+        GroupUnconfirmed(executor_verifier::Error, RetainedTransport),
+    }
+
+    /// Terminal ownership of an account connection whose group could not be confirmed.
+    pub struct RetainedTransport(Box<AccountTransport>);
+
+    impl std::fmt::Debug for RetainedTransport {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("RetainedTransport")
+                .field("pid", &self.0.client.child.id())
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub(crate) struct AccountTurn {
+        pub(crate) result: Result<TurnResult>,
+        pub(crate) group: ProviderGroupConfirmed,
+        pub(crate) initialized: bool,
+        pub(crate) stderr: Vec<String>,
+    }
+
+    pub(crate) fn run(
+        command: Command,
+        options: CallOptions,
+        initialize_timeout: Duration,
+        kill_timeout: Duration,
+        progress: &mut Progress<'_>,
+    ) -> std::result::Result<AccountTurn, AccountTransportError> {
+        AccountClient::spawn(command, kill_timeout)?.run(options, initialize_timeout, progress)
+    }
+
+    // Only the active owner confirms on drop. The detached connection retains
+    // the child, pipes and writer with legacy teardown disabled.
+    struct AccountClient(Option<Box<AccountTransport>>);
+    struct AccountTransport {
+        client: Client,
+        writer_events: Option<Sender<Event>>,
+    }
+
+    impl AccountClient {
+        fn spawn(
+            mut command: Command,
+            kill_timeout: Duration,
+        ) -> std::result::Result<Self, AccountTransportError> {
+            if crate::executor_process_unix::interruption() != 0 {
+                return Err(AccountTransportError::BeforeSpawn(process(
+                    "Codex app-server client closed",
+                )));
+            }
+            let (tx, events) = mpsc::channel();
+            let child = command
+                .process_group(0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|error| AccountTransportError::BeforeSpawn(error.into()))?;
+            Ok(Self(Some(Box::new(AccountTransport {
+                client: Client {
+                    child,
+                    stdout: None,
+                    stderr_pipe: None,
+                    send: None,
+                    events,
+                    workers: vec![],
+                    stderr: Arc::new(Mutex::new(Vec::new())),
+                    malformed: Vec::new(),
+                    cancel: Cancellation(Arc::new(AtomicBool::new(false))),
+                    next_id: 1,
+                    pending: 0,
+                    activity: Arc::new(Mutex::new(Instant::now())),
+                    kill_timeout,
+                    tool_version: None,
+                    turn: None,
+                    next_wait_error: None,
+                    closed: true, // Only this owner may terminate the child.
+                    teardown_uncertain: false,
+                    account: true,
+                    #[cfg(test)]
+                    frame_delay: Duration::ZERO,
+                },
+                writer_events: Some(tx),
+            }))))
+        }
+
+        fn transport(&mut self) -> &mut AccountTransport {
+            let Some(transport) = self.0.as_deref_mut() else {
+                unreachable!("active owner already detached its transport");
+            };
+            transport
+        }
+
+        fn retain(&mut self) -> RetainedTransport {
+            let Some(transport) = self.0.take() else {
+                unreachable!("active owner already detached its transport");
+            };
+            RetainedTransport(transport)
+        }
+
+        fn run(
+            mut self,
+            options: CallOptions,
+            timeout: Duration,
+            progress: &mut Progress<'_>,
+        ) -> std::result::Result<AccountTurn, AccountTransportError> {
+            let mut initialized = false;
+            let transport = self.transport();
+            let result = transport
+                .setup()
+                .and_then(|()| transport.client.initialize(timeout))
+                .and_then(|()| {
+                    initialized = true;
+                    transport.client.call_inner(options, progress)
+                });
+            let group = transport.confirm().map_err(|diagnostic| {
+                AccountTransportError::GroupUnconfirmed(diagnostic, self.retain())
+            })?;
+            Ok(AccountTurn {
+                result,
+                group,
+                initialized,
+                stderr: self.transport().client.stderr_lines(),
+            })
+        }
+    }
+
+    impl AccountTransport {
+        fn setup(&mut self) -> Result<()> {
+            fn take_pipe<R: std::io::Read + AsRawFd>(
+                slot: &mut Option<R>,
+                name: &str,
+            ) -> Result<Pipe<R>> {
+                let pipe = slot
+                    .take()
+                    .ok_or_else(|| process(format!("Codex app-server {name} is unavailable")))?;
+                if let Err(error) = crate::executor_process_unix::nonblocking(pipe.as_raw_fd()) {
+                    *slot = Some(pipe);
+                    return Err(error.into());
+                }
+                Ok(Pipe::from_nonblocking(pipe))
+            }
+
+            let client = &mut self.client;
+            client.stdout = Some(take_pipe(&mut client.child.stdout, "stdout")?);
+            client.stderr_pipe = Some(take_pipe(&mut client.child.stderr, "stderr")?);
+            let (send, writes) = mpsc::channel::<(Value, Option<Sender<()>>)>();
+            // Keep the child pipe in the owner if starting the writer fails.
+            let (start_writer, start) =
+                mpsc::channel::<(std::process::ChildStdin, Sender<Event>)>();
+            client.workers.push(thread::Builder::new().spawn(move || {
+                let Ok((mut stdin, tx)) = start.recv() else {
+                    return;
+                };
+                for (value, written) in writes {
+                    if writeln!(stdin, "{value}")
+                        .and_then(|()| stdin.flush())
+                        .is_err()
+                    {
+                        let _ = tx.send(Event::WriteError);
+                        return;
+                    }
+                    if let Some(written) = written {
+                        let _ = written.send(());
+                    }
+                }
+            })?);
+            let stdin = client
+                .child
+                .stdin
+                .take()
+                .ok_or_else(|| process("Codex app-server stdin is unavailable"))?;
+            let Some(tx) = self.writer_events.take() else {
+                client.child.stdin = Some(stdin);
+                return Err(process("Codex app-server writer is unavailable"));
+            };
+            start_writer
+                .send((stdin, tx))
+                .map_err(|mpsc::SendError((stdin, tx))| {
+                    client.child.stdin = Some(stdin);
+                    self.writer_events = Some(tx);
+                    process("Codex app-server writer did not start")
+                })?;
+            client.send = Some(send);
+            Ok(())
+        }
+
+        fn confirm(
+            &mut self,
+        ) -> std::result::Result<ProviderGroupConfirmed, executor_verifier::Error> {
+            let client = &mut self.client;
+            client.account = false; // A failed confirmation must never be retried by Drop.
+            let group = executor_verifier::confirm_account_provider_group(&mut client.child)?;
+            client.send.take();
+            let until = Instant::now() + Duration::from_millis(25);
+            while Instant::now() < until && client.read_stderr().unwrap_or(false) {}
+            if let Some(pipe) = &mut client.stderr_pipe {
+                pipe.eof = true;
+            }
+            let _ = client.read_stderr();
+            for worker in client.workers.drain(..) {
+                if worker.is_finished() {
+                    let _ = worker.join();
+                }
+            }
+            Ok(group)
+        }
+    }
+
+    impl Drop for AccountClient {
+        fn drop(&mut self) {
+            if let Some(transport) = self.0.as_mut()
+                && transport.client.account
+                && transport.confirm().is_err()
+            {
+                let retained = self.retain();
+                // Unwinding has no caller to receive terminal ownership.
+                #[cfg(not(test))]
+                std::mem::forget(retained);
+                #[cfg(test)]
+                if let Some(previous) = PARKED_TRANSPORT.replace(Some(retained)) {
+                    std::mem::forget(previous); // Never release an earlier retained owner.
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        pub(super) static LEGACY_CLOSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static EXIT_DRAIN_FLOOR: std::cell::Cell<Option<Duration>> = const {
+            std::cell::Cell::new(None)
+        };
+        pub(super) static STDERR_HELD_OPEN: std::cell::Cell<bool> = const {
+            std::cell::Cell::new(false)
+        };
+        static PARKED_TRANSPORT: std::cell::Cell<Option<RetainedTransport>> = const {
+            std::cell::Cell::new(None)
+        };
+    }
+
+    #[cfg(test)]
+    mod account_transport_tests;
+}
+
 #[cfg(all(test, unix))]
 mod poll_regression_tests {
     use super::*;
@@ -1280,6 +1569,7 @@ mod poll_regression_tests {
             next_wait_error: None,
             closed: false,
             teardown_uncertain: false,
+            account: false,
             frame_delay: Duration::ZERO,
         }
     }

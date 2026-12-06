@@ -1,9 +1,12 @@
+use super::account_worktree::finalize_account_dispatch_fixture as finalize_account_dispatch;
 use super::{account_worktree::*, account_worktree_fixture::*, *};
 use crate::{
     executor_dispatch::DispatchOutcome,
     executor_finalize::{self, FinalizeLock, FinalizeOptions, FinalizeStep, Reviewer},
-    executor_review::{ReviewEvidence, render_reviewer},
-    executor_verifier::{ACCOUNT_VERIFIER_GROUP_STILL_PRESENT, account_verifier_tests::Fixture},
+    executor_review::{AccountReviewer, ReviewEvidence, render_reviewer},
+    executor_verifier::{
+        ACCOUNT_VERIFIER_GROUP_STILL_PRESENT, AttemptGroups, account_verifier_tests::Fixture,
+    },
 };
 use std::{
     cell::Cell,
@@ -58,6 +61,28 @@ fn seed_evidence(tree: &Path) {
         fs::write(tree.join(".mir-dispatch").join(name), data).unwrap();
     }
 }
+
+fn comparable_evidence(destination: &Path, legacy_result: bool) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut evidence = snapshot(destination);
+    let result = evidence
+        .iter()
+        .position(|(path, _)| path == Path::new("result.json"));
+    if legacy_result {
+        assert_eq!(
+            evidence
+                .remove(result.expect("legacy archives the fixture result"))
+                .1,
+            b"f{\"reason\": \"provider result\"}\n"
+        );
+    } else {
+        assert!(result.is_none(), "archive included an unmanaged result");
+    }
+    evidence
+}
+
+/// Lock acquisitions that must succeed wait this long: a concurrent test's fork shares the
+/// descriptor until its exec (item 21, measured transient holds up to 172 ms under load).
+const SETTLED: Duration = Duration::from_secs(5);
 
 #[test]
 fn account_finalize_matches_legacy_terminal_results() {
@@ -223,9 +248,8 @@ fn account_finalize_matches_legacy_terminal_results() {
             let _lock = (case["lock"] == true
                 || matches!(name, "review-missing" | "review-rejected"))
             .then(|| {
-                FinalizeLock::acquire(root, Duration::ZERO)
-                    .unwrap()
-                    .unwrap()
+                // A concurrent test's fork can share the lock until its exec (item 21).
+                FinalizeLock::acquire(root, SETTLED).unwrap().unwrap()
             });
             let result = if let Some(checked) = &checked {
                 let held = recheck_account_worktree(root, checked).unwrap();
@@ -270,10 +294,10 @@ fn account_finalize_matches_legacy_terminal_results() {
                 "{name}"
             );
             let destination = root.join("tasks/dispatch").join(ID);
-            let evidence = snapshot(&destination);
+            let evidence = comparable_evidence(&destination, !account);
             assert_eq!(
                 evidence.len(),
-                5 + usize::from(reviewer_ran.get()),
+                4 + usize::from(reviewer_ran.get()),
                 "{name}"
             );
             results.push((result, evidence));
@@ -410,11 +434,8 @@ fn account_finalize_persists_before_cleanup() {
             Ok(verdict(name != "negative"))
         };
         let callback = callback_was_expected(name).then_some(&mut review as &mut Reviewer<'_>);
-        let _holder = (name == "late-lock-timeout").then(|| {
-            FinalizeLock::acquire(root, Duration::ZERO)
-                .unwrap()
-                .unwrap()
-        });
+        let _holder = (name == "late-lock-timeout")
+            .then(|| FinalizeLock::acquire(root, SETTLED).unwrap().unwrap());
         ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.set(name == "uncertain-verifier");
         let observe = |step| {
             if step == AccountFinalizeStep::ReviewerWritten {
@@ -504,11 +525,10 @@ fn account_finalize_persists_before_cleanup() {
             | "unsafe-lock"
             | "persist-error"
             | "verify-timeout-policy"
-            | "lock-timeout-policy" => assert_eq!(
-                evidence_bytes(&destination, "reviewer.json"),
-                provider_bytes,
-                "{name}"
-            ),
+            | "lock-timeout-policy" => {
+                assert!(destination.join("brief.md").is_file(), "{name}");
+                assert!(!destination.join("reviewer.json").exists(), "{name}");
+            }
             "unsafe-destination" | "artifact-relocation" => {
                 assert_eq!(
                     snapshot(&external),
@@ -899,7 +919,10 @@ fn compare_legacy_merge_tails(oracle: &Value, verifier: &Fixture) {
             }
             results.push((
                 comparable,
-                snapshot(&root.join("tasks/dispatch").join(ID)),
+                comparable_evidence(
+                    &root.join("tasks/dispatch").join(ID),
+                    !account && !matches!(name, "persist-failed" | "reviewed-persist-failed"),
+                ),
                 seed.git(&["ls-files", "--stage"]),
                 working_snapshot(&root.join("pkg")),
                 working_snapshot(&root.join("wip")),
@@ -1033,6 +1056,7 @@ fn check_success_cleanup(verifier: &Fixture) {
         let expected_evidence = || {
             snapshot(&tree.join(".mir-dispatch"))
                 .into_iter()
+                .filter(|(path, _)| !matches!(path.to_str(), Some("tmp" | "result.json")))
                 .map(|(path, entry)| {
                     let content = if path == Path::new("reviewer.json") {
                         &expected_review
@@ -1060,7 +1084,7 @@ fn check_success_cleanup(verifier: &Fixture) {
                 }
                 BeforeDispatchRemoval => {
                     let expected = expected_evidence();
-                    assert_eq!(expected.len(), 6);
+                    assert_eq!(expected.len(), 5);
                     assert_eq!(snapshot(&destination), expected);
                     assert!(tree.join(".git").is_file() && admin.is_dir());
                     assert!(!seed.git(&["branch", "--list", BRANCH]).is_empty());
@@ -1115,11 +1139,7 @@ fn check_success_cleanup(verifier: &Fixture) {
         if name == "scratch-remove-error" {
             fs::set_permissions(&handle.scratch, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        assert!(
-            FinalizeLock::acquire(root, Duration::ZERO)
-                .unwrap()
-                .is_some()
-        );
+        assert!(FinalizeLock::acquire(root, SETTLED).unwrap().is_some());
         let retained = matches!(name, "dispatch-locked" | "dispatch-error");
         let branch_retained = retained || name == "dispatch-moved";
         let mut expected_stages = vec![ReviewerWritten, BeforeRecheck, BeforeDispatchRemoval];
@@ -1706,4 +1726,431 @@ fn account_finalize_preserves_evidence_slot_write_denial() {
         results.push((result.action, result.merged_files, snapshot(&destination)));
     }
     assert_eq!(results[1], results[0]);
+}
+
+fn reviewer_fixture() -> (Fixture, crate::account_executor::VerifiedCodex) {
+    let fixture = Fixture::new();
+    fixture.compile("ok", "int main(void) { return 0; }");
+    let provider = fixture.codex();
+    (fixture, provider)
+}
+
+fn reviewer_worker(
+    seed: &Seed,
+    job: &CheckedWorktree,
+    held: &RecheckedWorktree,
+    provider: &crate::account_executor::VerifiedCodex,
+) -> crate::executor_verifier::ProviderGroupConfirmed {
+    use crate::executor_dispatch_provider::{AccountCodexRun, CodexRequest, account_codex_attempt};
+    account_codex_attempt(
+        provider,
+        &seed.root,
+        &CodexRequest::new(BRIEF, &job.path),
+        &AccountCodexRun {
+            backend: "codex",
+            approvals: None,
+            session: "worker",
+            worktree: held,
+            initialize_timeout: Duration::from_secs(5),
+            kill_timeout: Duration::from_secs(1),
+        },
+    )
+    .unwrap()
+    .1
+}
+
+fn reviewer_seed(tree: &Path, negative: bool) -> PathBuf {
+    fs::write(tree.join("tracked"), b"changed\n").unwrap();
+    let tmp = tree.join(".mir-dispatch/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    if negative {
+        fs::write(tmp.join("review-negative"), b"").unwrap();
+    }
+    tmp
+}
+
+#[test]
+fn account_reviewer_confirmed_verdict_matches_legacy() {
+    let (fixture, provider) = reviewer_fixture();
+    for negative in [false, true] {
+        let mut projections = Vec::new();
+        for account in [false, true] {
+            let seed = Seed::new();
+            let root = &seed.root;
+            let config = ok_config(&fixture);
+            write_fixture(
+                root,
+                "config/mir-executor.local.json",
+                json!(config.raw()).to_string(),
+            );
+            let options = tracked_finalize_options();
+            let attempt = outcome("completed", None);
+            let result = if account {
+                let job = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+                let held = recheck_account_worktree(root, &job).unwrap();
+                let witness = reviewer_worker(&seed, &job, &held, &provider);
+                reviewer_seed(&job.path, negative);
+                super::finalize_account_dispatch(
+                    &held,
+                    root,
+                    ID,
+                    &attempt,
+                    &options,
+                    &config,
+                    &fixture.home,
+                    AttemptGroups::new(witness, &held),
+                    Some(&AccountReviewer {
+                        provider: &provider,
+                        session: "review",
+                        timeout: None,
+                    }),
+                )
+                .unwrap()
+                .0
+            } else {
+                let view = create_dispatch_worktree(
+                    root,
+                    ID,
+                    &seed.git(&["rev-parse", "HEAD"]),
+                    BRIEF,
+                    Some(seed.temp.path()),
+                )
+                .unwrap();
+                let tmp = reviewer_seed(&view.path, negative);
+                let mut review = |wt: &DispatchWorktree, changed: &[String]| {
+                    let mut command = Command::new(fixture.path("worker").with_file_name("codex"));
+                    command
+                        .arg("app-server")
+                        .current_dir(&wt.path)
+                        .env_clear()
+                        .env("TMPDIR", &tmp);
+                    Ok(crate::executor_review::review(
+                        command,
+                        root,
+                        &wt.path,
+                        changed,
+                        None,
+                        &mut |attempt, _| Ok(attempt),
+                    )
+                    .unwrap()
+                    .evidence)
+                };
+                executor_finalize::finalize_dispatch(
+                    &view,
+                    &attempt,
+                    &options,
+                    Some(&mut review),
+                    None,
+                )
+                .unwrap()
+            };
+            let bytes = evidence_bytes(&root.join("tasks/dispatch").join(ID), "reviewer.json");
+            assert_eq!(result.action, if negative { "blocked" } else { "merged" });
+            projections.push((result, bytes));
+        }
+        assert_eq!(projections[0], projections[1]);
+    }
+}
+
+#[test]
+fn account_reviewer_refuses_provider_output_policy_before_spawn() {
+    use crate::account_executor::DispatchGateError;
+    use crate::executor_dispatch_provider::{AccountWorkerError, Error};
+
+    let (fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let root = &seed.root;
+    let job = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(root, &job).unwrap();
+    let witness = reviewer_worker(&seed, &job, &held, &provider);
+    let wire = reviewer_seed(&job.path, false).join("provider-wire");
+    fs::remove_file(&wire).unwrap();
+    seed_evidence(&job.path);
+    let mut policy = json!(ok_config(&fixture).raw());
+    policy["native_policy"] = json!({
+        "version": 1, "result_policy": {"provider_output": "sanitize_persisted_text"}
+    });
+    write_fixture(root, "config/mir-executor.local.json", policy.to_string());
+    let config = LocalConfig::load_account_snapshot(root, &witness).unwrap();
+    fs::remove_file(root.join("config/mir-executor.local.json")).unwrap();
+    let reviewer = AccountReviewer {
+        provider: &provider,
+        session: "review",
+        timeout: None,
+    };
+    let Err(AccountWorkerError::Refused(DispatchGateError::Provider(Error::Local(error)))) =
+        reviewer.run(root, &job.path, &held, &config, &["tracked".into()])
+    else {
+        panic!("expected a local result-policy refusal");
+    };
+    assert!(error.to_string().contains("after_provider_call"));
+    assert!(!wire.exists());
+
+    let (result, retained) = super::finalize_account_dispatch(
+        &held,
+        root,
+        ID,
+        &outcome("completed", None),
+        &tracked_finalize_options(),
+        &config,
+        &fixture.home,
+        AttemptGroups::new(witness, &held),
+        Some(&reviewer),
+    )
+    .unwrap();
+    assert_eq!(result.action, "blocked");
+    assert_eq!(result.reason, format!("error:{error}"));
+    assert!(result.merged_files.is_empty() && retained.is_none());
+    assert!(!wire.exists());
+    let archive = root.join("tasks/dispatch").join(ID);
+    assert!(archive.join("status.json").is_file());
+    assert!(!archive.join("reviewer.json").exists());
+}
+
+#[test]
+fn account_finalize_archives_confirmed_reviewer_after_tree_write_denied() {
+    let (fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let root = &seed.root;
+    if fs::metadata(root).unwrap().uid() == 0 {
+        return;
+    }
+    let job = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(root, &job).unwrap();
+    let tmp = reviewer_seed(&job.path, true);
+    fs::write(tmp.join("worker-positive-review"), b"").unwrap();
+    let witness = reviewer_worker(&seed, &job, &held, &provider);
+    let source = job.path.join(".mir-dispatch/reviewer.json");
+    let original = fs::read(&source).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&original).unwrap()["passed"],
+        true
+    );
+    assert_eq!(fs::metadata(&source).unwrap().mode() & 0o777, 0o400);
+    let (result, retained) = super::finalize_account_dispatch(
+        &held,
+        root,
+        ID,
+        &outcome("completed", None),
+        &tracked_finalize_options(),
+        &ok_config(&fixture),
+        &fixture.home,
+        AttemptGroups::new(witness, &held),
+        Some(&AccountReviewer {
+            provider: &provider,
+            session: "review",
+            timeout: None,
+        }),
+    )
+    .unwrap();
+    assert_eq!(result.action, "blocked");
+    assert!(result.reason.starts_with("error:"), "{result:?}");
+    assert!(result.merged_files.is_empty() && retained.is_none());
+    assert_eq!(fs::read(source).unwrap(), original);
+    let archived = evidence_bytes(&root.join("tasks/dispatch").join(ID), "reviewer.json");
+    let archived: Value = serde_json::from_slice(&archived).unwrap();
+    assert_eq!(archived["passed"], false);
+    assert_eq!(archived["reason"], "fixture-rejected");
+    assert_eq!(archived["provider"], "codex-final-reviewer");
+}
+
+#[test]
+fn account_reviewer_refuses_timeout_outside_snapshot_range_before_spawn() {
+    use crate::account_executor::DispatchGateError;
+    use crate::executor_dispatch_provider::{AccountWorkerError, Error};
+
+    let (_fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(&seed.root, &job).unwrap();
+    let config = LocalConfig::parse(r#"{"timeout_seconds_range":[2,3]}"#).unwrap();
+    let reviewer = AccountReviewer {
+        provider: &provider,
+        session: "review",
+        timeout: Some(Duration::from_secs(1)),
+    };
+    let Err(AccountWorkerError::Refused(DispatchGateError::Provider(Error::Local(error)))) =
+        reviewer.run(&seed.root, &job.path, &held, &config, &[])
+    else {
+        panic!("expected a local reviewer-timeout range refusal");
+    };
+    assert!(error.to_string().contains("timeout_seconds_range"));
+    assert!(!job.path.join(".mir-dispatch/tmp/provider-wire").exists());
+}
+
+#[test]
+fn account_reviewer_labels_confirmed_provider_failures() {
+    let (_fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(&seed.root, &job).unwrap();
+    let tmp = job.path.join(".mir-dispatch/tmp");
+    let reviewer = AccountReviewer {
+        provider: &provider,
+        session: "review",
+        timeout: Some(Duration::from_secs(1)),
+    };
+    let reasons = ["rpc-fail", "review-timeout"].map(|mode| {
+        fs::write(tmp.join(mode), b"").unwrap();
+        let (evidence, _confirmed) = reviewer
+            .run(&seed.root, &job.path, &held, &LocalConfig::default(), &[])
+            .unwrap();
+        fs::remove_file(tmp.join(mode)).unwrap();
+        assert!(!evidence.passed, "{mode}");
+        evidence.reason
+    });
+    assert_eq!(reasons, ["reviewer-unavailable", "reviewer-timeout"]);
+}
+
+#[test]
+fn account_reviewer_uncertain_group_blocks_before_effects() {
+    use crate::executor_verifier::ACCOUNT_PROVIDER_PROBE_FAILS;
+    let (fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let root = &seed.root;
+    let job = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(root, &job).unwrap();
+    let witness = reviewer_worker(&seed, &job, &held, &provider);
+    let root_head = seed.git(&["rev-parse", "HEAD"]);
+    let root_file = fs::read(root.join("tracked")).unwrap();
+    let index_path = root.join(".git/index");
+    let root_index = fs::read(&index_path).unwrap();
+    reviewer_seed(&job.path, false);
+    let reviewer_path = job.path.join(".mir-dispatch/reviewer.json");
+    let canary = render_reviewer(&verdict(true)).unwrap();
+    fs::write(&reviewer_path, &canary).unwrap();
+    // Finalization may stage the source before review. Pin that source ref
+    // separately so the assertion detects any change after staging.
+    let source = commit_account_source(&held, ID).unwrap();
+    assert_ne!(source, root_head);
+    let scratch = working_snapshot(&job.scratch);
+    ACCOUNT_PROVIDER_PROBE_FAILS.set(true);
+    let result = super::finalize_account_dispatch(
+        &held,
+        root,
+        ID,
+        &outcome("completed", None),
+        &tracked_finalize_options(),
+        &ok_config(&fixture),
+        &fixture.home,
+        AttemptGroups::new(witness, &held),
+        Some(&AccountReviewer {
+            provider: &provider,
+            session: "review",
+            timeout: None,
+        }),
+    );
+    ACCOUNT_PROVIDER_PROBE_FAILS.set(false);
+    let (result, retained) = result.unwrap();
+    assert_eq!(
+        (
+            result.action.as_str(),
+            result.reason.as_str(),
+            result.merged_files.len()
+        ),
+        ("blocked", "group-unconfirmed", 0)
+    );
+    assert!(retained.is_some());
+    assert_eq!(fs::read(reviewer_path).unwrap(), canary.as_bytes());
+    assert!(!root.join("tasks/dispatch").exists());
+    assert!(!root.join(".mir/dispatch-finalize.lock").exists());
+    assert_eq!(seed.git(&["rev-parse", BRANCH]), source);
+    assert_eq!(seed.git(&["rev-parse", "HEAD"]), root_head);
+    assert_eq!(fs::read(root.join("tracked")).unwrap(), root_file);
+    assert_eq!(fs::read(index_path).unwrap(), root_index);
+    let after = working_snapshot(&job.scratch);
+    assert_eq!(after.len(), scratch.len() + 2);
+    for entry in scratch {
+        assert!(after.contains(&entry));
+    }
+    for prefix in ["mir-account-home-", "mir-account-tmp-"] {
+        assert!(
+            after
+                .iter()
+                .any(|(path, _, _)| path.to_string_lossy().starts_with(prefix))
+        );
+    }
+    assert!(job.path.is_dir() && seed.admin().is_dir());
+}
+
+#[test]
+fn account_finalize_uses_post_witness_config_snapshot() {
+    let (fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let root = &seed.root;
+    let config_path = root.join("config/mir-executor.local.json");
+    let job = create_account_dispatch_worktree(root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(root, &job).unwrap();
+    let witness = reviewer_worker(&seed, &job, &held, &provider);
+    let mut policy = json!(ok_config(&fixture).raw());
+    policy["require_review"] = json!(true);
+    write_fixture(root, "config/mir-executor.local.json", policy.to_string());
+    let config = LocalConfig::load_account_snapshot(root, &witness).unwrap();
+    let replacement = config_path.with_extension("replacement");
+    fs::write(&replacement, b"{}").unwrap();
+    fs::remove_file(&config_path).unwrap();
+    symlink(&replacement, &config_path).unwrap();
+    assert!(LocalConfig::load_account_snapshot(root, &witness).is_err());
+    fs::remove_file(&config_path).unwrap();
+    fs::hard_link(&replacement, &config_path).unwrap();
+    assert!(LocalConfig::load_account_snapshot(root, &witness).is_err());
+    fs::remove_file(&config_path).unwrap();
+    fs::rename(replacement, &config_path).unwrap();
+    fs::write(job.path.join("tracked"), b"changed\n").unwrap();
+    let (result, _) = super::finalize_account_dispatch(
+        &held,
+        root,
+        ID,
+        &outcome("completed", None),
+        &tracked_finalize_options(),
+        &config,
+        &fixture.home,
+        AttemptGroups::new(witness, &held),
+        None,
+    )
+    .unwrap();
+    assert_eq!(result.reason, "reviewer-missing");
+}
+
+#[test]
+fn account_reviewer_never_reopens_config() {
+    let (fixture, provider) = reviewer_fixture();
+    let seed = Seed::new();
+    let job = create_account_dispatch_worktree(&seed.root, ID, BRIEF).unwrap();
+    let held = recheck_account_worktree(&seed.root, &job).unwrap();
+    let witness = reviewer_worker(&seed, &job, &held, &provider);
+    let config = LocalConfig::load_account_snapshot(&seed.root, &witness).unwrap();
+    write_fixture(
+        &seed.root,
+        "config/mir-executor.local.json",
+        b"{invalid json",
+    );
+    assert!(LocalConfig::load_account_snapshot(&seed.root, &witness).is_err());
+    let reviewer = AccountReviewer {
+        provider: &provider,
+        session: "review",
+        timeout: None,
+    };
+    assert!(
+        reviewer
+            .run(&seed.root, &job.path, &held, &config, &[])
+            .unwrap()
+            .0
+            .passed
+    );
+    let wire = fs::read_to_string(job.path.join(".mir-dispatch/tmp/provider-wire")).unwrap();
+    assert!(wire.contains(r#""sandbox":"read-only""#));
+    assert!(wire.contains(r#""approvalPolicy":"never""#));
+    assert!(wire.contains(crate::executor_review::BASE_INSTRUCTIONS));
+    assert!(wire.contains("Changed files: []"));
+    let executable = fixture.path("worker").with_file_name("codex");
+    fs::write(executable, b"unpinned").unwrap();
+    assert!(matches!(
+        reviewer.run(&seed.root, &job.path, &held, &config, &[]),
+        Err(
+            crate::executor_dispatch_provider::AccountWorkerError::Refused(
+                crate::account_executor::DispatchGateError::Supply
+            )
+        )
+    ));
 }

@@ -30,7 +30,27 @@ static OUTPUT_FAILED: AtomicBool = AtomicBool::new(false);
 static STDOUT_STARTED: AtomicBool = AtomicBool::new(false);
 static STDERR_STARTED: AtomicBool = AtomicBool::new(false);
 static NONPRINTABLE: OnceLock<std::result::Result<regex::Regex, regex::Error>> = OnceLock::new();
+#[cfg(all(test, unix))]
+type DispatchFrames = Vec<(bool, Vec<u8>)>;
+#[cfg(all(test, unix))]
+thread_local! {
+    pub(crate) static DISPATCH_FRAMES: std::cell::RefCell<Option<DispatchFrames>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 pub(crate) fn emit(text: &str, error: bool) -> io::Result<()> {
+    #[cfg(all(test, unix))]
+    if let Some(result) = DISPATCH_FRAMES.with_borrow_mut(|capture| {
+        capture.as_mut().map(|frames| {
+            let first = !frames.iter().any(|(stream, _)| *stream == error);
+            let bytes =
+                crate::executor_text::encode(text, error, first).map_err(io::Error::other)?;
+            frames.push((error, bytes));
+            Ok(())
+        })
+    }) {
+        return result;
+    }
     if OUTPUT_FAILED.load(Ordering::Relaxed) {
         return Err(io::Error::other("output failed"));
     }
@@ -229,10 +249,15 @@ pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, chi
     // This parser's cwd parameter provides defaults only. Resolve relative
     // arguments against the real cwd below and in the shared executor.
     let preliminary = parse_known(raw, invoking);
+    let parsed = parse(raw, invoking);
     if matches!(&preliminary, Parsed::Args(args) if args["dispatch"] == true) {
+        if let Parsed::Args(args) = parsed
+            && crate::executor_execute_parser::dispatch(raw)
+        {
+            return run_account_dispatch(raw, args, scope, child);
+        }
         return compatibility("execute --dispatch");
     }
-    let parsed = parse(raw, invoking);
     if let Parsed::Output {
         text, code, error, ..
     } = &parsed
@@ -291,6 +316,59 @@ pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, chi
     let mut paths = None;
     let admission = executor_admission::admit_account_execute(request, args, target, &mut paths);
     finish(admission, true, true, cwd, &environment, paths.as_ref())
+}
+
+#[cfg(unix)]
+fn run_account_dispatch(
+    raw: &[OsString],
+    args: Value,
+    scope: &crate::account_executor::Scope,
+    child: bool,
+) -> i32 {
+    use crate::{
+        account_executor::{compatibility, facade_streams_supported},
+        executor_dispatch_cli::account_dispatch::execute_account_dispatch,
+    };
+    let root = scope.invoking();
+    if !facade_streams_supported() {
+        return compatibility("execute --dispatch");
+    }
+    let environment = std::env::vars_os().collect();
+    let request = executor_admission::Request {
+        argv: &["execute".into(), "--dispatch".into()],
+        cwd: scope.cwd(),
+        invoking_home: root,
+        environment: &environment,
+        interpreter: Path::new(""),
+        bridge_script: Path::new(""),
+    };
+    let background = args["background"] == true;
+    match executor_admission::admit_account_dispatch(
+        &request,
+        args,
+        root,
+        scope.home(),
+        #[cfg(test)]
+        || {},
+    ) {
+        Ok(target) => execute_account_dispatch(scope, target, || {
+            if background && !child {
+                scope.reexec_background(raw);
+            }
+        }),
+        Err(Admission::Refused { code, stderr }) => account_dispatch_refusal(code, &stderr),
+        Err(_) => compatibility("execute --dispatch"),
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn account_dispatch_refusal(code: i32, stderr: &[u8]) -> i32 {
+    if matches!(code, 2 | 127) {
+        let _ = io::stderr().write_all(stderr);
+    } else {
+        let _ = emit(&String::from_utf8_lossy(stderr), true);
+    }
+    code
 }
 
 /// Raw argv includes execute; global --jobs-db may precede it. 64 declines silently.
@@ -1343,15 +1421,24 @@ pub(crate) fn validate_ledger(
     change: &str,
     category: &str,
 ) -> Result<crate::python_json::Value> {
-    use crate::python_json::Value as Python;
-    if !file.exists() {
-        return Err(format!(
-            "FileNotFoundError: Ledger not found: {}. Create tasks/tdd.json with a planned entry before calling execute.",
-            file.display()
-        ));
-    }
-    let bytes = fs::read(file)
+    let bytes = file
+        .exists()
+        .then(|| fs::read(file))
+        .transpose()
         .map_err(|error| crate::executor_text::io_error(error, file, IoOperation::Read))?;
+    validate_ledger_bytes(file, bytes, change, category)
+}
+pub(crate) fn validate_ledger_bytes(
+    file: &Path,
+    bytes: Option<Vec<u8>>,
+    change: &str,
+    category: &str,
+) -> Result<crate::python_json::Value> {
+    use crate::python_json::Value as Python;
+    let bytes = bytes.ok_or_else(|| format!(
+        "FileNotFoundError: Ledger not found: {}. Create tasks/tdd.json with a planned entry before calling execute.",
+        file.display()
+    ))?;
     let text = String::from_utf8(bytes).map_err(|error| {
         format!(
             "UnicodeDecodeError: {}",

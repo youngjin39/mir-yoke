@@ -16,7 +16,7 @@ use std::{
 pub(crate) const ACCOUNT_BRIEF_LIMIT: u64 = 1_048_576;
 
 #[cfg(unix)]
-use crate::account_executor::{DispatchGateError, read_dispatch_input};
+use crate::account_executor::{DispatchGateError, read_dispatch_brief_input};
 
 #[cfg(unix)]
 #[derive(Debug)]
@@ -25,6 +25,7 @@ pub struct AccountBrief {
     prompt: String,
     sha256: String,
     target_agent: String,
+    pub(crate) controls: Value,
 }
 
 #[cfg(unix)]
@@ -58,13 +59,7 @@ pub fn prepare_account_brief(
 }
 
 #[cfg(unix)]
-fn prepare_account_brief_with_reader(
-    root: &Path,
-    cwd: &Path,
-    args: &Value,
-    local: &LocalConfig,
-    read: impl FnOnce(&Path, &Path, u64) -> Result<CheckedAccountBrief, DispatchGateError>,
-) -> Result<AccountBrief, DispatchGateError> {
+pub(crate) fn account_brief_path(args: &Value) -> Result<std::path::PathBuf, DispatchGateError> {
     if [
         "codex_args",
         "codex_args_file",
@@ -81,9 +76,20 @@ fn prepare_account_brief_with_reader(
     {
         return Err(DispatchGateError::Compatibility);
     }
-    let path = crate::executor_admission::from_path_value(&args["dispatch_brief"])
-        .filter(|path| !path.as_os_str().is_empty())
-        .ok_or(DispatchGateError::Compatibility)?;
+    crate::executor_admission::from_path_value(&args["dispatch_brief"])
+        .filter(|path| !path.as_os_str().is_empty() && path != Path::new("."))
+        .ok_or(DispatchGateError::Compatibility)
+}
+
+#[cfg(unix)]
+fn prepare_account_brief_with_reader(
+    root: &Path,
+    cwd: &Path,
+    args: &Value,
+    local: &LocalConfig,
+    read: impl FnOnce(&Path, &Path, u64) -> Result<CheckedAccountBrief, DispatchGateError>,
+) -> Result<AccountBrief, DispatchGateError> {
+    let path = account_brief_path(args)?;
     let policy = local
         .native_policy()
         .map_err(local_failure)
@@ -121,13 +127,7 @@ fn read_account_brief(
     path: &Path,
     limit: u64,
 ) -> Result<CheckedAccountBrief, DispatchGateError> {
-    let (path, bytes) = read_dispatch_input(
-        root,
-        path,
-        limit,
-        "DispatchBrief input exceeds configured input_limit_bytes",
-    )?
-    .ok_or_else(|| {
+    let (path, bytes) = read_dispatch_brief_input(root, path, limit)?.ok_or_else(|| {
         DispatchGateError::Brief(read_failure(
             std::io::Error::from_raw_os_error(libc::ENOENT),
             path,
@@ -136,14 +136,27 @@ fn read_account_brief(
     Ok(CheckedAccountBrief { path, bytes })
 }
 
+/// Check bounds and version that do not depend on a readable local policy.
+#[cfg(unix)]
+pub(crate) fn check_account_brief_header(
+    root: &Path,
+    cwd: &Path,
+    args: &Value,
+) -> Result<(), DispatchGateError> {
+    let path = account_brief_path(args)?;
+    let brief = read_account_brief(root, &cwd.join(path), ACCOUNT_BRIEF_LIMIT)?;
+    let profile = BriefProfile {
+        contract: Contract::BaseV1,
+        input_limit_bytes: None,
+        goal_bound: false,
+        python_file_input: false,
+    };
+    brief.decode_v2(&profile).map(|_| ())
+}
+
 #[cfg(unix)]
 impl CheckedAccountBrief {
-    fn prepare(
-        self,
-        profile: &BriefProfile,
-        local: &LocalConfig,
-        limit: u64,
-    ) -> Result<AccountBrief, DispatchGateError> {
+    fn decode_v2(&self, profile: &BriefProfile) -> Result<(Value, InputReprs), DispatchGateError> {
         let (payload, reprs) = profile
             .decode_bytes(&self.bytes)
             .map_err(DispatchGateError::Brief)?;
@@ -162,16 +175,31 @@ impl CheckedAccountBrief {
             && issue(Vec::new(), "", "", &payload, &reprs)
                 .input_type
                 .is_none();
-        if version == Some(json!(1)) || (mapping && payload.get("version").is_none()) {
+        if version.as_ref().is_some_and(|version| *version != 2)
+            || (mapping && payload.get("version").is_none())
+        {
             return Err(DispatchGateError::Compatibility);
         }
+        Ok((payload, reprs))
+    }
+
+    fn prepare(
+        self,
+        profile: &BriefProfile,
+        local: &LocalConfig,
+        limit: u64,
+    ) -> Result<AccountBrief, DispatchGateError> {
+        let (payload, reprs) = self.decode_v2(profile)?;
         let validated = profile
             .validate(&payload, &reprs, true)
             .map_err(DispatchGateError::Brief)?;
         let goal = validated["expanded_goal"].as_str().unwrap_or_default();
-        profile
-            .bound_text_with(goal, local)
-            .map_err(DispatchGateError::Brief)?;
+        if let Some(limit_error) = profile
+            .text_limit_error(goal, local)
+            .map_err(DispatchGateError::Brief)?
+        {
+            return Err(DispatchGateError::BriefLimit(limit_error));
+        }
         let prompt = account_prompt(goal, limit)?;
         let target_agent = validated["target_agent"].as_str().unwrap_or_default();
         if target_agent.trim().is_empty() {
@@ -185,6 +213,7 @@ impl CheckedAccountBrief {
             prompt: prompt.to_owned(),
             sha256: crate::digest::sha256(&self.bytes),
             target_agent: target_agent.into(),
+            controls: json!({"allow_paths":validated["owned_scope"],"verify_cmds":validated["verification_ids"]}),
         })
     }
 }
@@ -200,7 +229,7 @@ fn account_prompt(goal: &str, limit: u64) -> Result<&str, DispatchGateError> {
         )));
     }
     if prompt.len() as u64 > limit {
-        return Err(DispatchGateError::Brief(failure(
+        return Err(DispatchGateError::BriefLimit(failure(
             "ValueError",
             "DispatchBrief rendered prompt exceeds configured input_limit_bytes",
         )));
@@ -279,11 +308,15 @@ impl BriefProfile {
             return Ok(());
         }
         let config = LocalConfig::load(root).map_err(local_failure)?;
-        self.bound_text_with(text, &config)
+        self.text_limit_error(text, &config)?.map_or(Ok(()), Err)
     }
-    fn bound_text_with(&self, text: &str, config: &LocalConfig) -> Result<(), PolicyFailure> {
+    fn text_limit_error(
+        &self,
+        text: &str,
+        config: &LocalConfig,
+    ) -> Result<Option<PolicyFailure>, PolicyFailure> {
         if !self.goal_bound {
-            return Ok(());
+            return Ok(None);
         }
         let limit = config
             .raw()
@@ -320,14 +353,14 @@ impl BriefProfile {
                     value => value.to_owned(),
                 },
             };
-            return Err(failure(
+            return Ok(Some(failure(
                 "ValueError",
                 format!(
                     "delegated input exceeds {limit} bytes ({size}); refusing rather than truncating"
                 ),
-            ));
+            )));
         }
-        Ok(())
+        Ok(None)
     }
     pub fn packet(&self) -> bool {
         self.contract == Contract::DevelopmentPacketV1
@@ -708,7 +741,7 @@ mod account_tests {
             assert_eq!(account_prompt(&goal, limit as u64).unwrap(), goal);
             let over = format!("{goal}x");
             assert!(
-                matches!(account_prompt(&over, limit as u64), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+                matches!(account_prompt(&over, limit as u64), Err(DispatchGateError::BriefLimit(error)) if error.kind == "ValueError")
             );
         }
     }
@@ -746,7 +779,7 @@ mod account_tests {
             if length == 512 {
                 assert_eq!(prepared.unwrap().prompt().len(), length);
             } else {
-                assert!(matches!(prepared, Err(DispatchGateError::Brief(error))
+                assert!(matches!(prepared, Err(DispatchGateError::BriefLimit(error))
                     if error.message == "DispatchBrief rendered prompt exceeds configured input_limit_bytes"));
             }
         }

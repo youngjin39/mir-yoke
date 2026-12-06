@@ -192,18 +192,22 @@ fn project(root: &Path, policy: &executor_policy::Policy) -> (Option<String>, Op
     let profile = fs::read_to_string(root.join(".mir").join("repo-profile.toml"))
         .ok()
         .and_then(|s| s.parse::<toml::Value>().ok());
-    let slug = profile
-        .as_ref()
-        .and_then(|p| p.get("repo")?.get("slug")?.as_str())
-        .map(|s| s.trim().to_owned());
     let spec = &policy.snapshot()["delegation"]["project_declaration"];
     let declaration =
         fs::read_to_string(root.join(spec["path"].as_str().unwrap_or(".mir/repo-profile.toml")))
             .ok()
             .and_then(|s| s.parse::<toml::Value>().ok());
-    let section = declaration
-        .as_ref()
-        .and_then(|d| d.get(spec["section"].as_str().unwrap_or("execution")));
+    project_from_profile(profile.as_ref(), declaration.as_ref(), spec)
+}
+pub(crate) fn project_from_profile(
+    profile: Option<&toml::Value>,
+    declaration: Option<&toml::Value>,
+    spec: &Value,
+) -> (Option<String>, Option<String>) {
+    let slug = profile
+        .and_then(|p| p.get("repo")?.get("slug")?.as_str())
+        .map(|s| s.trim().to_owned());
+    let section = declaration.and_then(|d| d.get(spec["section"].as_str().unwrap_or("execution")));
     let fields = spec["fields"]
         .as_array()
         .cloned()
@@ -248,6 +252,20 @@ pub fn dispatch(
     cwd: &Path,
     environment: &BTreeMap<OsString, OsString>,
     bridge: &mut Option<Box<CommandHooks>>,
+) -> Result<i32> {
+    dispatch_with_policy(root, args, codex_args, cwd, environment, bridge, || {
+        load_policy(root, environment)
+    })
+}
+
+fn dispatch_with_policy(
+    root: &Path,
+    args: &Value,
+    codex_args: Option<Vec<String>>,
+    cwd: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+    bridge: &mut Option<Box<CommandHooks>>,
+    policy: impl Fn() -> Result<executor_policy::Policy>,
 ) -> Result<i32> {
     let local = LocalConfig::load(root).map_err(|e| format!("{}: {e}", e.kind()))?;
     if local.raw().contains_key("timeout_seconds_range") {
@@ -374,7 +392,7 @@ pub fn dispatch(
             let native = local.native_policy().map_err(|e| e.to_string())?;
             let route =
                 if let Some(selection) = native.as_ref().and_then(|p| p.agent_route.as_ref()) {
-                    let policy = load_policy(root, environment)?;
+                    let policy = policy()?;
                     let (slug, declared) = project(root, &policy);
                     selection
                         .resolve(
@@ -392,7 +410,7 @@ pub fn dispatch(
                 };
             if route.is_null() {
                 // Local hooks may change policy; the reference reads it here.
-                let policy = load_policy(root, environment)?;
+                let policy = policy()?;
                 let (agent, warning) = executor_policy::agent_route(root, name, &policy)?;
                 if agent
                     .as_ref()
@@ -516,7 +534,7 @@ pub fn dispatch(
     let mut pending = json!({"job_id":id,"change_id":change,"category":args["category"].as_str().unwrap_or("unclassified"),"family":args["family"],"repo_root":root,"codex_args":codex_args,"dispatch_brief_path":brief,"allow_harness_self_modify":args["allow_harness_self_modify"]==true,"timeout_seconds":args["timeout"].as_i64().unwrap_or(600),"status":"running","started_at":utc_now(),"cancel_requested":false,"resume_count":0});
     let mut errors = Vec::new();
     let work = (|| -> Result<_> {
-        let policy = load_policy(root, environment)?;
+        let policy = policy()?;
         if !policy.warning.is_empty() {
             emit(&policy.warning, true).map_err(|e| e.to_string())?;
         }
@@ -575,19 +593,7 @@ pub fn dispatch(
                     executor_registry::unsupported_binding("identity_json", "object")
                 ));
             }
-            let mut options = json!({});
-            for key in [
-                "allow_paths",
-                "verify_cmds",
-                "expect_changes",
-                "change_id",
-                "category",
-                "max_codex_attempts",
-                "finalize_lock_timeout",
-                "timeout",
-            ] {
-                options[key] = args[key].clone();
-            }
+            let mut options = dispatch_option_fields(args);
             options["dispatch_brief"] = json!(brief);
             options["brief_sha256"] = brief
                 .as_ref()
@@ -882,17 +888,6 @@ pub fn dispatch(
         } else {
             None
         };
-        let merged = final_result.as_ref().is_some_and(|f| {
-            matches!(
-                f.action.as_str(),
-                "merged" | "merged-but-cleanup-failed" | "reviewed" | "reviewed-but-cleanup-failed"
-            )
-        });
-        let code = if merged {
-            0
-        } else {
-            outcome.exit_code.filter(|c| *c != 0).unwrap_or(1)
-        };
         // The initial write preserves the previous attempt's context; the
         // completed attempt replaces it with only its result and dispatch IDs.
         let metadata = json!({
@@ -914,58 +909,20 @@ pub fn dispatch(
         if outcome.status == "blocked" {
             diagnostic_dispatch(&artifact);
         }
-        let reason = if let Some(f) = &final_result
-            && f.action == "merged-but-cleanup-failed"
-        {
-            Some(format!(
-                "dispatch_status={} finalize_action={} finalize_reason={}",
-                outcome.status, f.action, f.reason
-            ))
-        } else if !merged {
-            Some(format!(
-                "dispatch_status={} dispatch_reason={} finalize_action={} finalize_reason={} blocked_reason={}",
-                outcome.status,
-                outcome.blocked_reason.as_deref().unwrap_or("None"),
-                final_result.as_ref().map_or("None", |f| &f.action),
-                final_result.as_ref().map_or("None", |f| &f.reason),
-                final_result.as_ref().map_or_else(
-                    || outcome
-                        .blocked_reason
-                        .as_deref()
-                        .unwrap_or("no-finalize-result"),
-                    |f| &f.reason
-                )
-            ))
-        } else {
-            None
-        };
+        let (status, code, reason) = dispatch_terminal(&outcome, final_result.as_ref());
         let stderr = reason
             .into_iter()
             .chain(errors.iter().cloned())
             .collect::<Vec<_>>()
             .join("; ");
-        registry.update_status(&id,if merged{"completed"}else{"failed"},&json!({"exit_code":code,"stdout":format!("artifacts={}",artifact.display()),"stderr":if stderr.is_empty(){None}else{Some(stderr)},"completed_at":utc_now()})).map_err(|e|crate::executor_text::registry_error(e, &db))?;
+        registry.update_status(&id,status,&json!({"exit_code":code,"stdout":format!("artifacts={}",artifact.display()),"stderr":if stderr.is_empty(){None}else{Some(stderr)},"completed_at":utc_now()})).map_err(|e|crate::executor_text::registry_error(e, &db))?;
         Ok((outcome, final_result, code))
     })();
     match work {
         Ok((outcome, final_result, code)) => {
-            line(&format!(
-                "[DISPATCH] status={} attempts={} fell_back={} reason={}",
-                outcome.status,
-                outcome.attempts,
-                if outcome.fell_back { "True" } else { "False" },
-                outcome
-                    .blocked_reason
-                    .as_ref()
-                    .map_or("None".into(), |r| repr(r))
-            ));
+            line(&dispatch_summary(&outcome));
             if let Some(f) = final_result {
-                line(&format!(
-                    "[FINALIZE] action={} reason={} merged={}",
-                    f.action,
-                    repr(&f.reason),
-                    list_repr(&f.merged_files)
-                ));
+                line(&finalize_summary(&f));
             }
             Ok(code)
         }
@@ -1014,17 +971,103 @@ pub fn dispatch(
         }
     }
 }
+fn dispatch_option_fields(args: &Value) -> Value {
+    let mut options = json!({});
+    for key in [
+        "allow_paths",
+        "verify_cmds",
+        "expect_changes",
+        "change_id",
+        "category",
+        "max_codex_attempts",
+        "finalize_lock_timeout",
+        "timeout",
+        "stall_timeout",
+    ] {
+        options[key] = args[key].clone();
+    }
+    options
+}
+
+fn dispatch_terminal(
+    outcome: &executor_dispatch::DispatchOutcome,
+    final_result: Option<&executor_finalize::FinalizeResult>,
+) -> (&'static str, i32, Option<String>) {
+    let merged = final_result.is_some_and(|f| {
+        matches!(
+            f.action.as_str(),
+            "merged" | "merged-but-cleanup-failed" | "reviewed" | "reviewed-but-cleanup-failed"
+        )
+    });
+    let code = if merged {
+        0
+    } else {
+        outcome.exit_code.filter(|c| *c != 0).unwrap_or(1)
+    };
+    let reason = if let Some(f) = final_result
+        && f.action == "merged-but-cleanup-failed"
+    {
+        Some(format!(
+            "dispatch_status={} finalize_action={} finalize_reason={}",
+            outcome.status, f.action, f.reason
+        ))
+    } else if !merged {
+        Some(format!(
+            "dispatch_status={} dispatch_reason={} finalize_action={} finalize_reason={} blocked_reason={}",
+            outcome.status,
+            outcome.blocked_reason.as_deref().unwrap_or("None"),
+            final_result.map_or("None", |f| &f.action),
+            final_result.map_or("None", |f| &f.reason),
+            final_result.map_or_else(
+                || outcome
+                    .blocked_reason
+                    .as_deref()
+                    .unwrap_or("no-finalize-result"),
+                |f| &f.reason
+            )
+        ))
+    } else {
+        None
+    };
+    (if merged { "completed" } else { "failed" }, code, reason)
+}
+
+fn dispatch_summary(outcome: &executor_dispatch::DispatchOutcome) -> String {
+    format!(
+        "[DISPATCH] status={} attempts={} fell_back={} reason={}",
+        outcome.status,
+        outcome.attempts,
+        if outcome.fell_back { "True" } else { "False" },
+        outcome
+            .blocked_reason
+            .as_ref()
+            .map_or("None".into(), |r| repr(r))
+    )
+}
+
+fn finalize_summary(result: &executor_finalize::FinalizeResult) -> String {
+    format!(
+        "[FINALIZE] action={} reason={} merged={}",
+        result.action,
+        repr(&result.reason),
+        list_repr(&result.merged_files)
+    )
+}
+
 fn strip_class(s: &str) -> &str {
     s.split_once(": ")
         .filter(|(k, _)| k.ends_with("Error"))
         .map_or(s, |(_, v)| v)
 }
-fn diagnostic_dispatch(path: &Path) {
-    let _ = emit(
-        &format!(
-            "[DISPATCH] blocked; inspect the job artifacts under {} for the failing step\n",
-            path.display()
-        ),
-        true,
-    );
+fn blocked_artifact_hint(path: &Path) -> String {
+    format!(
+        "[DISPATCH] blocked; inspect the job artifacts under {} for the failing step\n",
+        path.display()
+    )
 }
+fn diagnostic_dispatch(path: &Path) {
+    let _ = emit(&blocked_artifact_hint(path), true);
+}
+
+#[cfg(unix)]
+pub(crate) mod account_dispatch;

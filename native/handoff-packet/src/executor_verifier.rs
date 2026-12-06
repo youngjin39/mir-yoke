@@ -501,10 +501,7 @@ mod outcome {
         Timeout,
     }
 }
-#[cfg(all(test, unix))]
 pub(crate) use outcome::Verification;
-#[cfg(not(all(test, unix)))]
-use outcome::Verification;
 
 fn run_verifier(
     argv: &[String],
@@ -626,32 +623,52 @@ thread_local! {
     pub(crate) static ACCOUNT_VERIFIER_GROUP_STILL_PRESENT: std::cell::Cell<bool> = const {
         std::cell::Cell::new(false)
     };
+    pub(crate) static ACCOUNT_PROVIDER_PROBE_FAILS: std::cell::Cell<bool> = const {
+        std::cell::Cell::new(false)
+    };
+    pub(crate) static BEFORE_ACCOUNT_GROUP_PROBE: std::cell::Cell<Option<fn(&str)>> =
+        const { std::cell::Cell::new(None) };
+    pub(crate) static ACCOUNT_PROVIDER_CONFIRMATIONS: std::cell::Cell<usize> = const {
+        std::cell::Cell::new(0)
+    };
+    pub(crate) static ACCOUNT_PROVIDER_PROBE_FAIL_ON: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+    pub(crate) static ACCOUNT_LOSE_REMOVAL_PROOF: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) struct GroupsConfirmedEmpty(());
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 #[derive(Debug)]
-pub(crate) struct ProviderGroupConfirmed(());
+pub struct ProviderGroupConfirmed(());
 
 /// The provider must have been started as the leader of its own process group.
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn confirm_account_provider_group(child: &mut Child) -> Result<ProviderGroupConfirmed> {
-    confirm_account_group_empty(child, "provider", false)?;
+    #[cfg(test)]
+    ACCOUNT_PROVIDER_CONFIRMATIONS.set(ACCOUNT_PROVIDER_CONFIRMATIONS.get() + 1);
+    crate::executor_process_unix::signal_owned_group(child, libc::SIGKILL).map_err(|error| {
+        Error::Invalid(format!(
+            "provider process group {} not confirmed empty: {error}",
+            child.id()
+        ))
+    })?;
+    poll_account_group_empty(child, "provider")?;
     Ok(ProviderGroupConfirmed(()))
 }
 
-#[cfg(all(test, unix))]
-pub(crate) struct AttemptGroups {
+#[cfg(unix)]
+pub struct AttemptGroups {
     scratch: crate::adoption_fs::Identity,
     proof: Option<GroupsConfirmedEmpty>,
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 impl AttemptGroups {
-    pub(crate) fn new(
+    pub fn new(
         ProviderGroupConfirmed(()): ProviderGroupConfirmed,
         held: &crate::executor_worktree::RecheckedWorktree,
     ) -> Self {
@@ -659,6 +676,10 @@ impl AttemptGroups {
             scratch: held.scratch_identity(),
             proof: Some(GroupsConfirmedEmpty(())),
         }
+    }
+
+    pub(crate) fn record_reviewer(&mut self, _: ProviderGroupConfirmed) {
+        // A confirmed reviewer preserves the current proof; it cannot restore a poisoned one.
     }
 
     pub(crate) fn record_verifier(&mut self, result: &AccountVerifierRun) {
@@ -681,7 +702,7 @@ impl AttemptGroups {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn wait_for_account_verifier(
     mut child: Child,
     timeout: Option<Duration>,
@@ -744,13 +765,14 @@ fn wait_for_account_verifier(
     Ok((verification, proof))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn confirm_account_group_empty(
     child: &mut Child,
     owner: &str,
     kill_leader: bool,
 ) -> Result<std::process::ExitStatus> {
-    let signaled = crate::executor_process_unix::signal_owned_group(child, libc::SIGKILL);
+    // Preserve the test-only verifier's existing delivery and polling policy.
+    let signaled = crate::executor_process_unix::signal_owned_verifier_group(child, libc::SIGKILL);
     if kill_leader {
         let _ = child.kill();
     }
@@ -758,18 +780,22 @@ fn confirm_account_group_empty(
     poll_account_group_empty(child, owner)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn group_confirmation_error(owner: &str, pgid: u32) -> Error {
     Error::Invalid(format!("{owner} process group {pgid} not confirmed empty"))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn poll_account_group_empty(
     child: &mut Child,
     owner: &str,
 ) -> Result<std::process::ExitStatus> {
     use crate::executor_process_unix::process_alive;
 
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_ACCOUNT_GROUP_PROBE.get() {
+        hook(owner);
+    }
     let pgid = child.id();
     let started = Instant::now();
     let group_error = || group_confirmation_error(owner, pgid);
@@ -778,13 +804,28 @@ pub(crate) fn poll_account_group_empty(
         || started.elapsed(),
         thread::sleep,
         || child.try_wait(),
-        || Ok(ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.get() || process_alive(-(pgid as libc::pid_t))?),
+        || {
+            #[cfg(test)]
+            {
+                if owner == "provider"
+                    && (ACCOUNT_PROVIDER_PROBE_FAILS.get()
+                        || ACCOUNT_PROVIDER_PROBE_FAIL_ON.get()
+                            == Some(ACCOUNT_PROVIDER_CONFIRMATIONS.get()))
+                {
+                    return Err(io::Error::other("injected provider group probe failure"));
+                }
+                if ACCOUNT_VERIFIER_GROUP_STILL_PRESENT.get() {
+                    return Ok(true);
+                }
+            }
+            process_alive(-(pgid as libc::pid_t))
+        },
     )
     .map_err(|_| group_error())?
     .ok_or_else(group_error)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn poll_account_group<T>(
     timeout: Duration,
     mut elapsed: impl FnMut() -> Duration,
@@ -866,14 +907,14 @@ fn account_group_confirmation_respects_deadline() {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 #[derive(Debug)]
 pub(crate) enum AccountVerifierError {
     BeforeSpawn(crate::account_executor::DispatchGateError),
     AfterSpawn(crate::account_executor::DispatchGateError),
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) type AccountVerifierRun =
     std::result::Result<(Verification, GroupsConfirmedEmpty), AccountVerifierError>;
 
@@ -892,18 +933,24 @@ pub(crate) fn run_account_verifier(
         })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn run_account_verifier_with(
     verifier: &crate::account_executor::VerifiedAccountVerifier,
     root: &Path,
     scratch: &Path,
     timeout: Option<Duration>,
-    before_create: impl FnMut(&str),
+    #[cfg(test)] before_create: impl FnMut(&str),
 ) -> AccountVerifierRun {
     use crate::account_executor::DispatchGateError;
 
-    let (child, paths) = spawn_account_verifier(verifier, root, scratch, before_create)
-        .map_err(AccountVerifierError::BeforeSpawn)?;
+    let (child, paths) = spawn_account_verifier(
+        verifier,
+        root,
+        scratch,
+        #[cfg(test)]
+        before_create,
+    )
+    .map_err(AccountVerifierError::BeforeSpawn)?;
     wait_for_account_verifier(child, timeout).map_err(|error| {
         AccountVerifierError::AfterSpawn(DispatchGateError::VerifierScratch {
             source: Box::new(DispatchGateError::Verifier(error)),
@@ -912,12 +959,12 @@ pub(crate) fn run_account_verifier_with(
     })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 fn spawn_account_verifier(
     verifier: &crate::account_executor::VerifiedAccountVerifier,
     root: &Path,
     scratch: &Path,
-    mut before_create: impl FnMut(&str),
+    #[cfg(test)] mut before_create: impl FnMut(&str),
 ) -> std::result::Result<(Child, [PathBuf; 2]), crate::account_executor::DispatchGateError> {
     use crate::{
         account_executor::{DispatchGateError, SYSTEM_PATH},
@@ -940,14 +987,18 @@ fn spawn_account_verifier(
     };
     held.verify_parent(scratch, &anchor)
         .map_err(scratch_error)?;
+    #[cfg_attr(not(test), allow(unused_mut))]
     let mut allocate = |prefix| {
+        #[cfg(test)]
         before_create(prefix);
         // The builder chooses a basename; the checked descriptor owns creation.
         tempfile::Builder::new()
             .prefix(prefix)
             .disable_cleanup(true)
             .make_in(scratch, |path| {
-                let name = path.file_name().expect("temp builder supplies a basename");
+                let name = path
+                    .file_name()
+                    .ok_or_else(|| io::Error::other("missing verifier scratch basename"))?;
                 let directory = held
                     .create_verifier_directory(name)
                     .map_err(|error| adoption_fs::verifier_path_error(path, error))?;
@@ -1425,11 +1476,7 @@ pub(crate) mod account_verifier_tests {
         }
 
         fn compile_stand_in(&self) {
-            // Use the existing account provider fixture with no new binary target.
-            let fixture = include_str!("../tests/account_executor.rs");
-            let (_, source) = fixture.split_once("const PROVIDER: &str = r#\"").unwrap();
-            let (source, _) = source.split_once("\"#;").unwrap();
-            self.compile(ID, source);
+            self.compile(ID, include_str!("../tests/fixtures/account_provider.c"));
         }
 
         pub(crate) fn confirmed_empty_proof(&self) -> GroupsConfirmedEmpty {
@@ -1443,6 +1490,24 @@ pub(crate) mod account_verifier_tests {
                     .unwrap();
             assert!(matches!(result, Verification::Success));
             proof
+        }
+
+        pub(crate) fn codex(&self) -> crate::account_executor::VerifiedCodex {
+            self.compile(
+                "worker",
+                include_str!("../tests/fixtures/account_provider.c"),
+            );
+            let executable = self.path("worker");
+            fs::rename(&executable, executable.with_file_name("codex")).unwrap();
+            fs::create_dir(self.home.join("provider-home/.codex")).unwrap();
+            let receipt = self.home.join("active.json");
+            let mut pin: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+            let artifacts = pin["native_artifacts"].as_object_mut().unwrap();
+            let mut worker = artifacts.remove("executor-verifier-worker").unwrap();
+            worker["install_path"] = json!("bin/codex");
+            artifacts.insert("codex".into(), worker);
+            fs::write(receipt, pin.to_string()).unwrap();
+            crate::account_executor::VerifiedCodex::verify(&self.home).unwrap()
         }
 
         pub(crate) fn compile(&self, id: &str, source: &str) {

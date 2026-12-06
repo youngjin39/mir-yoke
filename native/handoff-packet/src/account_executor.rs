@@ -27,20 +27,18 @@ const SCOPE_REFUSAL: &str = "mir executor: account project scope refused\n";
 const SUPPLY_REFUSAL: &str =
     "mir: account executor unavailable; sync Mir capabilities for this account\n";
 
-/// Staged account dispatch failures. The account entry does not call these gates yet.
+/// Staged account dispatch failures.
 #[derive(Debug)]
 pub enum DispatchGateError {
     Supply,
     Scope,
     Compatibility,
+    BriefLimit(crate::executor_target_policy::PolicyFailure),
     Brief(crate::executor_target_policy::PolicyFailure),
     Policy(String),
     Provider(crate::executor_dispatch_provider::Error),
-    #[cfg(test)]
     VerifierReason(String),
-    #[cfg(test)]
     Verifier(crate::executor_verifier::Error),
-    #[cfg(test)]
     VerifierScratch {
         source: Box<Self>,
         paths: [PathBuf; 2],
@@ -48,6 +46,10 @@ pub enum DispatchGateError {
 }
 
 impl DispatchGateError {
+    pub(crate) fn unsupported_form(&self) -> bool {
+        matches!(self, Self::Compatibility | Self::BriefLimit(_))
+    }
+
     /// Fixed account entry output for refusals. Native diagnostics retain their payload.
     pub fn refusal_output(&self) -> Option<(String, String, i32)> {
         match self {
@@ -56,10 +58,8 @@ impl DispatchGateError {
             Self::Compatibility => {
                 Some((String::new(), compatibility_text("execute --dispatch"), 2))
             }
-            Self::Brief(_) | Self::Policy(_) | Self::Provider(_) => None,
-            #[cfg(test)]
+            Self::Brief(_) | Self::BriefLimit(_) | Self::Policy(_) | Self::Provider(_) => None,
             Self::VerifierReason(_) | Self::Verifier(_) => None,
-            #[cfg(test)]
             Self::VerifierScratch { source, .. } => source.refusal_output(),
         }
     }
@@ -68,6 +68,13 @@ impl DispatchGateError {
 /// Verified Codex provider and its account state.
 #[derive(Debug)]
 pub struct VerifiedCodex {
+    artifact: VerifiedAccountArtifact,
+    receipt: ReceiptStamp,
+    image: (u64, u64),
+}
+
+#[derive(Debug)]
+struct VerifiedAccountArtifact {
     home: PathBuf,
     path: PathBuf,
     size: u64,
@@ -75,8 +82,22 @@ pub struct VerifiedCodex {
     uid: u32,
 }
 
-/// Receipt pin retained between preflight and each account artifact spawn.
-pub type VerifiedAccountArtifact = VerifiedCodex;
+#[derive(Debug, PartialEq, Eq)]
+struct ReceiptStamp(u64, u64, String);
+
+fn provider_receipt(home: &Path) -> Option<(Vec<u8>, ReceiptStamp)> {
+    let path = home.join("active.json");
+    let file = open_regular(&path)?;
+    let metadata = file.metadata().ok()?;
+    let bytes = read_bounded(file, "active.json", SUPPLY_RECEIPT_BYTES).ok()?;
+    let current = fs::symlink_metadata(path).ok()?;
+    let (dev, ino) = (metadata.dev(), metadata.ino());
+    if !current.is_file() || (current.dev(), current.ino()) != (dev, ino) {
+        return None;
+    }
+    let stamp = ReceiptStamp(dev, ino, crate::digest::sha256(&bytes));
+    Some((bytes, stamp))
+}
 
 #[cfg(test)]
 type ProviderHook = fn(&Path, &str);
@@ -93,44 +114,54 @@ fn account_bin(home: &Path) -> Result<PathBuf, DispatchGateError> {
         .ok_or(DispatchGateError::Supply)
 }
 
-impl VerifiedAccountArtifact {
+impl VerifiedCodex {
     /// Verify supply and provisioned provider state before any job effect.
     pub fn verify(home: &Path) -> Result<Self, DispatchGateError> {
-        let provider = Self::pinned(home, "codex")?;
-        provider.check_home()?;
-        provider.recheck()?;
-        Ok(provider)
-    }
-
-    fn pinned(home: &Path, name: &str) -> Result<Self, DispatchGateError> {
-        let bin = account_bin(home)?;
-        if !home.is_absolute() || !account_console::real_directory(&bin) || !unlocked(home) {
-            return Err(DispatchGateError::Supply);
-        }
-        let receipt = (|| {
-            let bytes = read_bounded(
-                open_regular(&home.join("active.json"))?,
-                "active.json",
-                SUPPLY_RECEIPT_BYTES,
-            )
-            .ok()?;
-            account_receipt(home, &bytes)
-        })()
-        .ok_or(DispatchGateError::Supply)?;
-        let target = target_triple().ok_or(DispatchGateError::Supply)?;
-        let (size, digest) =
-            artifact_pin(&receipt, name, &target).ok_or(DispatchGateError::Supply)?;
-        let uid = account_uid(home).ok_or(DispatchGateError::Supply)?;
+        let (artifact, receipt) = VerifiedAccountArtifact::pinned(home, "codex")?;
+        artifact.check_home()?;
+        let image = artifact.recheck()?;
         Ok(Self {
-            home: home.to_owned(),
-            path: bin.join(name),
-            size,
-            digest: digest.into(),
-            uid,
+            artifact,
+            receipt,
+            image,
         })
     }
 
     pub(crate) fn recheck(&self) -> Result<(), DispatchGateError> {
+        if !provider_receipt(&self.artifact.home).is_some_and(|(_, stamp)| stamp == self.receipt)
+            || self.artifact.recheck()? != self.image
+        {
+            return Err(DispatchGateError::Supply);
+        }
+        Ok(())
+    }
+}
+
+impl VerifiedAccountArtifact {
+    fn pinned(home: &Path, name: &str) -> Result<(Self, ReceiptStamp), DispatchGateError> {
+        let bin = account_bin(home)?;
+        if !home.is_absolute() || !account_console::real_directory(&bin) || !unlocked(home) {
+            return Err(DispatchGateError::Supply);
+        }
+        let (bytes, stamp) = provider_receipt(home).ok_or(DispatchGateError::Supply)?;
+        let receipt = account_receipt(home, &bytes).ok_or(DispatchGateError::Supply)?;
+        let target = target_triple().ok_or(DispatchGateError::Supply)?;
+        let (size, digest) =
+            artifact_pin(&receipt, name, &target).ok_or(DispatchGateError::Supply)?;
+        let uid = account_uid();
+        Ok((
+            Self {
+                home: home.to_owned(),
+                path: bin.join(name),
+                size,
+                digest: digest.into(),
+                uid,
+            },
+            stamp,
+        ))
+    }
+
+    fn recheck(&self) -> Result<(u64, u64), DispatchGateError> {
         if !unlocked(&self.home)
             || !self
                 .path
@@ -186,7 +217,7 @@ impl VerifiedAccountArtifact {
         {
             return Err(DispatchGateError::Supply);
         }
-        Ok(())
+        Ok((metadata.dev(), metadata.ino()))
     }
 
     fn check_home(&self) -> Result<PathBuf, DispatchGateError> {
@@ -204,50 +235,41 @@ impl VerifiedAccountArtifact {
         }
         Ok(home)
     }
+}
 
+impl VerifiedCodex {
     pub(crate) fn command(
         &self,
-        job_tree: &Path,
-        events: &Path,
+        sinks: &crate::executor_worktree::CheckedProviderSinks<'_, '_>,
         session: &str,
     ) -> Result<Command, DispatchGateError> {
-        let home = self.check_home()?;
-        let tmp = job_tree.join(".mir-dispatch/tmp");
-        if dispatch_file(job_tree, events)? != events
-            || fs::symlink_metadata(events).is_ok_and(|entry| entry.nlink() != 1)
-            || !account_console::real_directory(&tmp)
-            || !mutation_parent_allowed(&tmp, job_tree)
-        {
-            return Err(DispatchGateError::Scope);
-        }
-        let mut command = Command::new(&self.path);
+        let home = self.artifact.check_home()?;
+        let mut command = account_command(&self.artifact.path);
         command
             .arg("app-server")
-            .current_dir(job_tree)
+            .current_dir(sinks.tree())
             .env_clear()
             .env("PATH", SYSTEM_PATH)
             .env("LC_ALL", "C")
             .env("CODEX_HOME", home.join(".codex"))
             .env("HOME", home)
-            .env("TMPDIR", tmp)
+            .env("TMPDIR", sinks.tmp())
             .env("MIR_CODEX_SESSION_ID", session)
-            .env("CODEX_EVENTS_FILE", events);
+            .env("CODEX_EVENTS_FILE", sinks.events());
         Ok(command)
     }
 }
 
-#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct VerifiedAccountVerifier(VerifiedAccountArtifact);
 
-#[cfg(test)]
 impl VerifiedAccountVerifier {
     pub(crate) fn path(&self) -> &Path {
         &self.0.path
     }
 
     pub(crate) fn recheck(&self) -> Result<(), DispatchGateError> {
-        self.0.recheck()
+        self.0.recheck().map(|_| ())
     }
 
     pub(crate) fn uid(&self) -> u32 {
@@ -255,7 +277,6 @@ impl VerifiedAccountVerifier {
     }
 }
 
-#[cfg(test)]
 fn valid_verifier_id(id: &str) -> bool {
     let mut bytes = id.bytes();
     id.len() <= 64
@@ -263,12 +284,19 @@ fn valid_verifier_id(id: &str) -> bool {
         && bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
 }
 
-#[cfg(test)]
 pub(crate) fn admit_account_verifiers(
     home: &Path,
     config: &crate::executor_local::LocalConfig,
     ids: &[&str],
 ) -> Result<Vec<VerifiedAccountVerifier>, DispatchGateError> {
+    verify_account_verifiers(home, account_verifier_form(home, config, ids)?)
+}
+
+pub(crate) fn account_verifier_form(
+    home: &Path,
+    config: &crate::executor_local::LocalConfig,
+    ids: &[&str],
+) -> Result<Vec<String>, DispatchGateError> {
     use crate::executor_local::Error;
 
     if ids.is_empty() {
@@ -312,10 +340,17 @@ pub(crate) fn admit_account_verifiers(
             return Err(DispatchGateError::Compatibility);
         }
     }
+    Ok(names)
+}
+
+pub(crate) fn verify_account_verifiers(
+    home: &Path,
+    names: Vec<String>,
+) -> Result<Vec<VerifiedAccountVerifier>, DispatchGateError> {
     names
         .into_iter()
         .map(|name| {
-            let artifact = VerifiedAccountArtifact::pinned(home, &name)?;
+            let (artifact, _) = VerifiedAccountArtifact::pinned(home, &name)?;
             artifact.recheck()?;
             Ok(VerifiedAccountVerifier(artifact))
         })
@@ -440,7 +475,62 @@ pub(crate) fn read_dispatch_input(
     limit: u64,
     limit_message: &str,
 ) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
-    bounded_dispatch_input(root, path, limit, limit_message, || {})
+    bounded_dispatch_input(
+        root,
+        path,
+        limit,
+        limit_message,
+        false,
+        DispatchGateError::Brief,
+        || {},
+    )
+    .map(|entry| entry.map(|(path, bytes, _)| (path, bytes)))
+}
+
+pub(crate) fn read_staged_dispatch_input(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+    limit_message: &str,
+) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
+    read_stamped_dispatch_input(root, path, limit, limit_message)
+        .map(|entry| entry.map(|(path, bytes, _)| (path, bytes)))
+}
+
+pub(crate) type StampedInput = (PathBuf, Vec<u8>, (u64, u64));
+
+pub(crate) fn read_stamped_dispatch_input(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+    limit_message: &str,
+) -> Result<Option<StampedInput>, DispatchGateError> {
+    bounded_dispatch_input(
+        root,
+        path,
+        limit,
+        limit_message,
+        true,
+        DispatchGateError::Brief,
+        || {},
+    )
+}
+
+pub(crate) fn read_dispatch_brief_input(
+    root: &Path,
+    path: &Path,
+    limit: u64,
+) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
+    bounded_dispatch_input(
+        root,
+        path,
+        limit,
+        "DispatchBrief input exceeds configured input_limit_bytes",
+        true,
+        DispatchGateError::BriefLimit,
+        || {},
+    )
+    .map(|entry| entry.map(|(path, bytes, _)| (path, bytes)))
 }
 
 fn bounded_dispatch_input(
@@ -448,8 +538,10 @@ fn bounded_dispatch_input(
     path: &Path,
     limit: u64,
     limit_message: &str,
+    single_link: bool,
+    limit_error: impl FnOnce(crate::executor_target_policy::PolicyFailure) -> DispatchGateError,
     before_open: impl FnOnce(),
-) -> Result<Option<(PathBuf, Vec<u8>)>, DispatchGateError> {
+) -> Result<Option<StampedInput>, DispatchGateError> {
     use crate::{adoption_fs::parent, executor_brief_profile::io_failure};
     let relative = path
         .strip_prefix(root)
@@ -488,6 +580,8 @@ fn bounded_dispatch_input(
     let held = parent(root, &checked).map_err(|_| DispatchGateError::Scope)?;
     before_open();
     let io_error = |error| DispatchGateError::Brief(io_failure(error, &checked));
+    #[cfg(test)]
+    admission_checks::record(admission_checks::Check::Read(checked.clone()));
     let opened = held.open_file();
     anchor
         .verify_parent(root, &root_marker)
@@ -513,7 +607,8 @@ fn bounded_dispatch_input(
         }
         Err(error) => return Err(io_error(error)),
     };
-    if !file.metadata().map_err(io_error)?.is_file() {
+    let metadata = file.metadata().map_err(io_error)?;
+    if !metadata.is_file() || (single_link && metadata.nlink() != 1) {
         return Err(DispatchGateError::Scope);
     }
     let mut bytes = Vec::new();
@@ -521,35 +616,56 @@ fn bounded_dispatch_input(
         .read_to_end(&mut bytes)
         .map_err(io_error)?;
     if bytes.len() as u64 > limit {
-        return Err(DispatchGateError::Brief(
-            crate::executor_target_policy::PolicyFailure {
-                kind: "ValueError".into(),
-                message: limit_message.into(),
-                stderr: None,
-            },
-        ));
+        return Err(limit_error(crate::executor_target_policy::PolicyFailure {
+            kind: "ValueError".into(),
+            message: limit_message.into(),
+            stderr: None,
+        }));
     }
-    Ok(Some((checked, bytes)))
+    Ok(Some((checked, bytes, (metadata.dev(), metadata.ino()))))
 }
 
-fn account_uid(home: &Path) -> Option<u32> {
-    // The fixed system command reports the real UID independently of caller variables.
-    let output = Command::new("/usr/bin/id")
-        .arg("-ru")
-        .env_clear()
-        .env("PATH", SYSTEM_PATH)
-        .env("LC_ALL", "C")
-        .env("MIR_CAPABILITY_HOME", home)
-        .env("HOME", home.join("provider-home"))
-        .env("TMPDIR", home)
-        .output()
-        .ok()?;
-    output.status.success().then_some(())?;
-    std::str::from_utf8(&output.stdout)
-        .ok()?
-        .trim_end()
-        .parse()
-        .ok()
+#[allow(unsafe_code)]
+fn account_uid() -> u32 {
+    // SAFETY: getuid takes no arguments and returns the real UID.
+    unsafe { libc::getuid() }
+}
+
+fn account_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    #[cfg(test)]
+    admission_checks::record(admission_checks::Check::Command);
+    Command::new(program)
+}
+
+#[cfg(test)]
+pub(crate) mod admission_checks {
+    use super::PathBuf;
+    use std::cell::RefCell;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum Check {
+        Command,
+        Read(PathBuf),
+        Leaf(PathBuf),
+    }
+
+    thread_local! {
+        static CHECKS: RefCell<Option<Vec<Check>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn record(check: Check) {
+        CHECKS.with_borrow_mut(|checks| {
+            if let Some(checks) = checks {
+                checks.push(check);
+            }
+        });
+    }
+
+    pub(crate) fn capture<T>(run: impl FnOnce() -> T) -> (T, Vec<Check>) {
+        CHECKS.set(Some(Vec::new()));
+        let result = run();
+        (result, CHECKS.take().unwrap())
+    }
 }
 
 /// Check every traversed directory below the root, including before any '..'.
@@ -574,6 +690,8 @@ pub(crate) fn dispatch_file(root: &Path, path: &Path) -> Result<PathBuf, Dispatc
                         _ => return Err(DispatchGateError::Scope),
                     }
                 } else {
+                    #[cfg(test)]
+                    admission_checks::record(admission_checks::Check::Leaf(checked.clone()));
                     match fs::symlink_metadata(&checked) {
                         Ok(metadata) if metadata.is_file() => return Ok(checked),
                         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -646,7 +764,7 @@ pub(crate) fn file_limit(member: &str, bound: u64) -> io::Error {
     )
 }
 
-fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<Vec<u8>> {
     if file.metadata()?.len() > bound {
         return Err(file_limit(member, bound));
     }
@@ -802,7 +920,7 @@ pub fn launch(args: &[OsString]) {
     // The account user can replace files after verification and before exec.
     // The supply directory is trusted to that user.
     if unlocked(home) {
-        let _ = Command::new(query)
+        let _ = account_command(query)
             .arg("--account-executor")
             .arg(home)
             .arg("--home-root")
@@ -858,6 +976,12 @@ pub struct Scope {
     invoking: PathBuf,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DispatchCheckoutStamp {
+    identities: [(u64, u64); 3],
+    git_pointer_digest: Option<String>,
+}
+
 impl Scope {
     fn discover(home: &Path) -> Option<Self> {
         if !home.is_absolute() || !account_console::real_directory(home) {
@@ -879,6 +1003,58 @@ impl Scope {
     /// Validate the internal root against the invoking checkout.
     pub fn from_prefix(home: &Path, invoking: &Path) -> Option<Self> {
         Self::discover(home).filter(|scope| scope.invoking == invoking)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_test_checkout(home: &Path, root: &Path) -> Self {
+        assert!(has_git_marker(root) && outside_home(home, root));
+        Self {
+            home: home.into(),
+            cwd: root.into(),
+            invoking: root.into(),
+        }
+    }
+
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub(crate) fn dispatch_checkout_stamp(
+        root: &Path,
+        cwd: &Path,
+    ) -> Result<DispatchCheckoutStamp, DispatchGateError> {
+        let scope = DispatchGateError::Scope;
+        if !mutation_parent_allowed(cwd, root) || !has_git_marker(root) {
+            return Err(scope);
+        }
+        let marker = root.join(".git");
+        let mut identities = [(0, 0); 3];
+        let mut git_pointer_digest = None;
+        for (entry, path) in identities.iter_mut().zip([root, cwd, &marker]) {
+            if path.canonicalize().as_deref().ok() != Some(path) {
+                return Err(scope);
+            }
+            let info = fs::symlink_metadata(path).map_err(|_| DispatchGateError::Scope)?;
+            *entry = (info.dev(), info.ino());
+            if path == marker && info.is_file() {
+                let (_, bytes, identity) = read_stamped_dispatch_input(
+                    root,
+                    &marker,
+                    crate::executor_worktree::ACCOUNT_GIT_METADATA_LIMIT as u64,
+                    ".git pointer exceeds its size limit",
+                )
+                .map_err(|_| DispatchGateError::Scope)?
+                .ok_or(DispatchGateError::Scope)?;
+                if identity != *entry {
+                    return Err(scope);
+                }
+                git_pointer_digest = Some(crate::digest::sha256(&bytes));
+            }
+        }
+        Ok(DispatchCheckoutStamp {
+            identities,
+            git_pointer_digest,
+        })
     }
 
     /// Real working directory for relative arguments.
@@ -967,7 +1143,7 @@ impl Scope {
             supply_refused();
         };
         if unlocked(&self.home) {
-            let _ = Command::new(query)
+            let _ = account_command(query)
                 .arg("--account-executor")
                 .arg(&self.home)
                 .arg("--home-root")
@@ -989,7 +1165,7 @@ impl Scope {
             return Ok(false);
         };
         let environment = git_probe_environment();
-        let probe = Command::new("git")
+        let probe = account_command("git")
             .arg("-C")
             .arg(&self.invoking)
             .args(["rev-parse", "--show-toplevel"])
@@ -1017,7 +1193,7 @@ fn git_probe_environment() -> BTreeMap<OsString, OsString> {
 }
 
 pub(crate) fn sweep_git() -> Command {
-    let mut command = Command::new("/usr/bin/git");
+    let mut command = account_command("/usr/bin/git");
     command
         .env_clear()
         .envs(git_probe_environment())
@@ -1270,8 +1446,14 @@ mod dispatch_tests {
             fs::write(&other, definition).unwrap();
             let reader = |path: &Path| {
                 assert_eq!(path, agent);
-                bounded_dispatch_input(&root, path, ACCOUNT_BRIEF_LIMIT, "agent too large", || {
-                    match change {
+                bounded_dispatch_input(
+                    &root,
+                    path,
+                    ACCOUNT_BRIEF_LIMIT,
+                    "agent too large",
+                    false,
+                    DispatchGateError::Brief,
+                    || match change {
                         "growth" => fs::OpenOptions::new()
                             .write(true)
                             .open(&agent)
@@ -1287,8 +1469,9 @@ mod dispatch_tests {
                             fs::create_dir(&agents).unwrap();
                             fs::write(&agent, definition).unwrap();
                         }
-                    }
-                })
+                    },
+                )
+                .map(|entry| entry.map(|(path, bytes, _)| (path, bytes)))
                 .map(|input| input.map(|(_, bytes)| bytes))
                 .map_err(AgentReadError::Account)
             };
@@ -1322,7 +1505,7 @@ mod dispatch_tests {
         let path = bin.join("codex");
         fs::copy("/usr/bin/true", &path).unwrap();
         let bytes = fs::read(&path).unwrap();
-        let provider = VerifiedCodex {
+        let provider = VerifiedAccountArtifact {
             uid: 0,
             home,
             path,
@@ -1368,7 +1551,7 @@ mod dispatch_tests {
         let path = home.join("codex");
         fs::copy("/usr/bin/true", &path).unwrap();
         let bytes = fs::read(&path).unwrap();
-        let provider = VerifiedCodex {
+        let provider = VerifiedAccountArtifact {
             uid: 0,
             home,
             path,
@@ -1395,7 +1578,7 @@ mod dispatch_tests {
         let home = scratch.path().canonicalize().unwrap();
         let provider_home = home.join("provider-home");
         fs::create_dir_all(provider_home.join(".codex")).unwrap();
-        let provider = VerifiedCodex {
+        let provider = VerifiedAccountArtifact {
             uid: fs::metadata(&provider_home).unwrap().uid(),
             home,
             path: PathBuf::new(),
@@ -1437,7 +1620,7 @@ mod dispatch_tests {
         let home = scratch.path().canonicalize().unwrap();
         let provider_home = home.join("provider-home");
         fs::create_dir_all(provider_home.join(".codex")).unwrap();
-        let mut provider = VerifiedCodex {
+        let mut provider = VerifiedAccountArtifact {
             uid: fs::metadata(&provider_home).unwrap().uid(),
             home,
             path: PathBuf::new(),

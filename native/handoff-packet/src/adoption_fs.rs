@@ -572,12 +572,22 @@ impl Parent {
         self.open(true, append)
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(unix)]
+    pub(crate) fn open_append(&self, create: bool) -> io::Result<File> {
+        let flags = if create {
+            libc::O_CREAT | libc::O_EXCL
+        } else {
+            0
+        };
+        self.open_unix(libc::O_WRONLY | libc::O_APPEND | flags)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn open_existing_private(&self) -> io::Result<File> {
         self.open_unix(libc::O_WRONLY)
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(unix)]
     pub(crate) fn open_existing_read_write(&self) -> io::Result<File> {
         self.open_unix(libc::O_RDWR)
     }
@@ -805,14 +815,14 @@ impl Parent {
         windows::unlink(self, name, directory)
     }
 }
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) struct VerifierDirectory {
     entry: Parent,
     directory: File,
     identity: Identity,
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 impl Parent {
     pub(crate) fn has_exact_name(&self) -> io::Result<bool> {
         visit_directory(&self.directory, |name| Ok(name != self.name)).map(|completed| !completed)
@@ -839,7 +849,7 @@ impl Parent {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 impl VerifierDirectory {
     fn open(entry: Parent, expected: Option<Identity>) -> io::Result<Self> {
         let directory = open_verifier_directory(&entry.directory, &entry.name)?;
@@ -876,12 +886,12 @@ impl VerifierDirectory {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn verifier_path_error(path: &Path, error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn visit_directory<E: From<io::Error>>(
     directory: &File,
     mut visit: impl FnMut(&OsStr) -> Result<bool, E>,
@@ -933,7 +943,7 @@ pub(crate) fn visit_directory<E: From<io::Error>>(
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn open_verifier_directory(parent: &File, name: &OsStr) -> io::Result<File> {
     let name = c_name(name)?;
     // SAFETY: parent and name remain live, no-follow rejects symlinks, and
@@ -952,7 +962,7 @@ thread_local! {
     pub(crate) static FAIL_DESCRIPTOR_LISTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
 pub(crate) fn close_descriptors_on_exec() -> io::Result<()> {
     let mark = |fd| {
         // SAFETY: fcntl reads descriptor flags without taking ownership.
@@ -980,6 +990,7 @@ pub(crate) fn close_descriptors_on_exec() -> io::Result<()> {
     let listing = std::fs::read_dir("/proc/self/fd");
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let listing: io::Result<std::fs::ReadDir> = Err(io::ErrorKind::Unsupported.into());
+    #[cfg(test)]
     let listing = if FAIL_DESCRIPTOR_LISTING.with(std::cell::Cell::get) {
         Err(io::Error::other("descriptor enumeration unavailable"))
     } else {

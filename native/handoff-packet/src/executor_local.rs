@@ -93,10 +93,53 @@ pub struct LocalConfig {
     data: Map<String, Value>,
     numeric_tag: String,
     verifier_order: Vec<String>,
+    #[cfg(unix)]
+    dispatch_stamp: Option<((u64, u64), String)>,
 }
 impl LocalConfig {
     pub fn load(repo_root: &Path) -> Result<Self, Error> {
         Self::read_path(&repo_root.join("config/mir-executor.local.json"))
+    }
+
+    /// Capture finalization and reviewer settings after the worker is confirmed.
+    #[cfg(unix)]
+    pub fn load_account_snapshot(
+        root: &Path,
+        _witness: &crate::executor_verifier::ProviderGroupConfirmed,
+    ) -> Result<Self, crate::account_executor::DispatchGateError> {
+        Self::read_dispatch_config(root)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn same_dispatch_config(&self, other: &Self) -> bool {
+        self.dispatch_stamp == other.dispatch_stamp
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn read_dispatch_config(
+        root: &Path,
+    ) -> Result<Self, crate::account_executor::DispatchGateError> {
+        use crate::{
+            account_executor::{DispatchGateError, read_stamped_dispatch_input},
+            executor_brief_profile::ACCOUNT_BRIEF_LIMIT,
+            executor_dispatch_provider,
+        };
+        let path = root.join("config/mir-executor.local.json");
+        let Some((_, bytes, identity)) = read_stamped_dispatch_input(
+            root,
+            &path,
+            ACCOUNT_BRIEF_LIMIT,
+            &format!("executor config exceeds {ACCOUNT_BRIEF_LIMIT} bytes"),
+        )?
+        else {
+            return Ok(Self::default());
+        };
+        let digest = crate::digest::sha256(&bytes);
+        let mut config = Self::parse_bytes(bytes).map_err(|error| {
+            DispatchGateError::Provider(executor_dispatch_provider::Error::Local(error))
+        })?;
+        config.dispatch_stamp = Some((identity, digest));
+        Ok(config)
     }
 
     pub fn read_path(path: &Path) -> Result<Self, Error> {
@@ -130,6 +173,8 @@ impl LocalConfig {
                     data,
                     numeric_tag,
                     verifier_order,
+                    #[cfg(unix)]
+                    dispatch_stamp: None,
                 };
                 config.native_policy()?;
                 Ok(config)

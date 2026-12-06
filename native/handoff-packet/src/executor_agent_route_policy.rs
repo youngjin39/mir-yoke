@@ -143,51 +143,71 @@ impl AgentRoutePolicy {
         if matches!(reader, AgentReader::Legacy) && !path.is_file() {
             return Ok(None);
         }
-        let lock_path = root.join("config/model-routing.lock.json");
-        // Lock and criteria errors wait until the account reader has found the definition.
-        let criteria = (|| -> Result<serde_json::Map<String, Value>, AgentReadError> {
-            let lock = if lock_path.is_file() {
-                let read = fs::read(&lock_path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| {
-                        LocalConfig::parse_bytes(b)
-                            .map(|c| Value::Object(c.raw().clone()))
-                            .map_err(|e| match e {
-                                Error::Object => "sub-agent policy must be a JSON object".into(),
-                                other => other.to_string(),
-                            })
-                    });
-                match read {
-                    Ok(v) => v,
-                    Err(_) if self.invalid_lock == "empty" => json!({}),
-                    Err(e) => return Err(e.into()),
-                }
-            } else {
-                json!({})
-            };
-            let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
-            Ok(criteria
-                .as_object()
-                .ok_or("model-routing lock `agent_criteria` must be a JSON object")?
-                .clone())
-        })();
-        if self.criteria == "defer" && criteria.as_ref().is_ok_and(|c| c.contains_key(name)) {
+        // Legacy criteria errors wait until the account reader has found the definition.
+        #[cfg(unix)]
+        let snapshot = match reader {
+            AgentReader::AccountSnapshot(_, criteria) => Some(criteria.0),
+            _ => None,
+        };
+        #[cfg(not(unix))]
+        let snapshot: Option<Option<&serde_json::Map<String, Value>>> = None;
+        let criteria = if snapshot.is_some() {
+            Ok(None)
+        } else {
+            (|| -> Result<_, AgentReadError> {
+                let lock_path = root.join("config/model-routing.lock.json");
+                let lock = if lock_path.is_file() {
+                    let read = fs::read(&lock_path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| {
+                            LocalConfig::parse_bytes(b)
+                                .map(|c| Value::Object(c.raw().clone()))
+                                .map_err(|e| match e {
+                                    Error::Object => {
+                                        "sub-agent policy must be a JSON object".into()
+                                    }
+                                    other => other.to_string(),
+                                })
+                        });
+                    match read {
+                        Ok(v) => v,
+                        Err(_) if self.invalid_lock == "empty" => json!({}),
+                        Err(e) => return Err(e.into()),
+                    }
+                } else {
+                    json!({})
+                };
+                let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
+                let criteria = criteria
+                    .as_object()
+                    .ok_or("model-routing lock `agent_criteria` must be a JSON object")?;
+                Ok(criteria.get(name).cloned())
+            })()
+        };
+        if self.criteria == "defer"
+            && (snapshot.flatten().is_some() || criteria.as_ref().is_ok_and(Option::is_some))
+        {
             return Ok(None);
         }
-        let account_raw = match reader {
-            AgentReader::Legacy => None,
-            AgentReader::Account(read) => match read(&path)? {
-                Some(raw) => Some(raw),
-                None => return Ok(None),
-            },
+        let account_raw = if let Some(read) = reader.checked_reader() {
+            let Some(raw) = read(&path)? else {
+                return Ok(None);
+            };
+            Some(raw)
+        } else {
+            None
         };
         let criteria = criteria?;
-        let entry = criteria.get(name).cloned().unwrap_or(json!({}));
-        let entry = entry
-            .as_object()
-            .ok_or("agent criteria must be a JSON object")?;
+        let entry = match criteria.as_ref() {
+            Some(entry) => Some(
+                entry
+                    .as_object()
+                    .ok_or("agent criteria must be a JSON object")?,
+            ),
+            None => snapshot.flatten(),
+        };
         let category = entry
-            .get("category")
+            .and_then(|entry| entry.get("category"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .or(if self.criteria == "default" {
@@ -197,7 +217,8 @@ impl AgentRoutePolicy {
             });
         // Python policy loading emits diagnostics at each hook-owned load.
         // The declared Markdown route loads again when selecting a category.
-        if !policy.warning.is_empty() {
+        let staged = snapshot.is_some();
+        if !staged && !policy.warning.is_empty() {
             crate::executor_execute::emit(&policy.warning, true).map_err(|e| e.to_string())?;
             if self.source == "claude" && self.criteria == "declared" && category.is_some() {
                 crate::executor_execute::emit(&policy.warning, true).map_err(|e| e.to_string())?;
@@ -233,6 +254,12 @@ impl AgentRoutePolicy {
                 .unwrap_or("")
                 .into();
             let mode = definition.get("sandbox_mode").and_then(toml::Value::as_str);
+            #[cfg(unix)]
+            if staged && mode == Some("danger-full-access") {
+                return Err(AgentReadError::Account(
+                    crate::account_executor::DispatchGateError::Compatibility,
+                ));
+            }
             if self.sandbox == "double_opt_in" {
                 instructions = definition
                     .get("developer_instructions")

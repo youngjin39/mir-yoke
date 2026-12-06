@@ -14,6 +14,9 @@ use std::{
 };
 
 const BIN: &str = "active/plugins/mir-lifecycle-hooks/bin";
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+#[path = "account_executor/dispatch_activation.rs"]
+mod dispatch_activation;
 const SUPPLY: &str = "mir: account executor unavailable; sync Mir capabilities for this account\n";
 const SCOPE: &str = "mir executor: account project scope refused\n";
 const STATUS: &[&str] = &["status", "--job-id=sample-job"];
@@ -79,6 +82,9 @@ impl Fixture {
         cmd.env_clear()
             .env("MIR_CAPABILITY_HOME", &self.home)
             .env("HOME", self.root.join("session"))
+            .env("XDG_CONFIG_HOME", self.root.join("session"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("TMPDIR", self.root.join("tmp"))
             .env(
                 "PATH",
@@ -1620,6 +1626,8 @@ int stat64(const char *path, struct stat64 *buf) {
 
 #[test]
 fn account_executor_refuses_facade_only_requests() {
+    // Resolve the staged finalizer from the normal library build while exercising the public refusals.
+    let _finalizer = handoff_packet::executor_worktree::finalize_account_dispatch;
     let fixture = Fixture::new();
     fixture.decoys();
     for (args, action) in [
@@ -2830,111 +2838,25 @@ mod dispatch_gate {
     use handoff_packet::{
         account_executor::{DispatchGateError, VerifiedCodex},
         executor_brief_profile::prepare_account_brief,
+        executor_dispatch::CodexAttempt,
         executor_dispatch_provider::{
-            AccountCodexRun, CodexRequest, account_agent_route, account_codex_attempt,
+            AccountCodexRun, AccountWorkerError, CodexRequest, account_agent_route,
+            account_codex_attempt,
         },
         executor_local::LocalConfig,
         executor_policy::Policy,
+        executor_verifier::ProviderGroupConfirmed,
+        executor_worktree::{
+            CheckedWorktree, RecheckedWorktree, create_account_dispatch_worktree,
+            recheck_account_worktree,
+        },
     };
     use std::{collections::BTreeMap, time::Duration};
 
     const COMPATIBILITY: &str = "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n";
     const LIMIT: usize = 1_048_576;
     const SAMPLE: &str = r#"{"version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent","user_intent":"Sample request","expanded_goal":"  Sample goal.  ","owned_scope":["src"],"verification_ids":["git-diff-check"],"stop_conditions":["done"],"resume_state_ref":"tasks/dispatch/sample/first.json","source_refs":{"task_spec":"spec.md","phase":"phase.md"}}"#;
-    const PROVIDER: &str = r#"
-#include <dirent.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-extern char **environ;
-
-static int run_verifier(const char *program) {
-    char *cwd = getcwd(NULL, 0);
-    struct stat home, tmp;
-    int descriptors[3], count = 0;
-    if (access("verifier-descriptor", F_OK) == 0) {
-#ifdef __APPLE__
-        DIR *dir = opendir("/dev/fd");
-#else
-        DIR *dir = opendir("/proc/self/fd");
-#endif
-        if (!dir) return 96;
-        for (struct dirent *entry; (entry = readdir(dir)); ) {
-            char *end;
-            long fd = strtol(entry->d_name, &end, 10);
-            if (*end || fd == dirfd(dir)) continue;
-            if (count < 3) descriptors[count] = (int)fd;
-            count++;
-        }
-        closedir(dir);
-    }
-    FILE *env = fopen("verifier-env", "w");
-    if (!env || !cwd || !getenv("HOME") || !getenv("TMPDIR") ||
-        stat(getenv("HOME"), &home) || stat(getenv("TMPDIR"), &tmp)) return 97;
-    fprintf(env, "%s\n%s\n%o\n%o\n", cwd, program,
-            (unsigned)(home.st_mode & 0777), (unsigned)(tmp.st_mode & 0777));
-    free(cwd);
-    if (count) {
-        fputs("fds=", env);
-        if (count > 3) fprintf(env, "count=%d", count);
-        else for (int fd = 0; fd < 3; fd++)
-            for (int i = 0; i < count; i++) if (descriptors[i] == fd) fprintf(env, "%d,", fd);
-        fputc('\n', env);
-    }
-    for (char **entry = environ; *entry; ++entry) fprintf(env, "%s\n", *entry);
-    fclose(env);
-    if (access("verifier-delay", F_OK) == 0) sleep(5);
-    return access("verifier-fail", F_OK) == 0 ? 42 : 0;
-}
-
-int main(int argc, char **argv) {
-    if (argc == 1) return run_verifier(argv[0]);
-    if (argc == 3 && (!strcmp(argv[1], "verifier-umask") ||
-                      !strcmp(argv[1], "verifier-unreadable") ||
-                      !strcmp(argv[1], "verifier-descriptor"))) {
-        if (!strcmp(argv[1], "verifier-umask")) umask(0200);
-        else if (!strcmp(argv[1], "verifier-unreadable")) umask(0400);
-        else if (open("/dev/null", O_RDONLY) < 3) return 93;
-        if (setenv("VERIFIER_TEST_MODE", argv[1], 1)) return 93;
-        execl(argv[2], argv[2], "--ignored", "--exact",
-              "executor_verifier::account_verifier_tests::account_verifier_scratch_child",
-              (char *)NULL);
-        return 93;
-    }
-    if (argc != 2 || strcmp(argv[1], "app-server")) return 99;
-    const char *tmp = getenv("TMPDIR");
-    char *cwd = getcwd(NULL, 0);
-    if (!tmp || !cwd || chdir(tmp)) return 98;
-    FILE *env = fopen("provider-env", "w"), *wire = fopen("provider-wire", "w");
-    if (!env || !wire) return 97;
-    fprintf(env, "%s\n", cwd);
-    free(cwd);
-    for (char **entry = environ; *entry; ++entry) fprintf(env, "%s\n", *entry);
-    fclose(env);
-    char *line = NULL;
-    size_t capacity = 0;
-    while (getline(&line, &capacity, stdin) != -1) {
-        fputs(line, wire);
-        fflush(wire);
-        if (strstr(line, "\"method\":\"initialize\""))
-            puts("{\"id\":1,\"result\":{\"userAgent\":\"sample-provider/1\"}}");
-        if (strstr(line, "\"method\":\"thread/start\""))
-            puts("{\"id\":2,\"result\":{\"thread\":{\"id\":\"sample-thread\"}}}");
-        if (strstr(line, "\"method\":\"turn/start\"")) {
-            puts("{\"id\":3,\"result\":{\"turn\":{\"id\":\"sample-turn\"}}}");
-            puts("{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"sample-thread\",\"turn\":{\"id\":\"sample-turn\",\"status\":\"completed\",\"items\":[{\"id\":\"sample-item\",\"type\":\"agentMessage\",\"text\":\"sample output\"}]}}}");
-        }
-        fflush(stdout);
-    }
-    free(line);
-    fclose(wire);
-    return 0;
-}
-"#;
+    const PROVIDER: &str = include_str!("fixtures/account_provider.c");
 
     #[test]
     fn synthetic_project_pin_is_restored_on_each_call() {
@@ -2961,7 +2883,6 @@ int main(int argc, char **argv) {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
         fs::create_dir_all(fixture.home.join("provider-home/.codex")).unwrap();
-        fs::create_dir_all(fixture.project.join(".mir-dispatch/tmp")).unwrap();
         let mut receipt = fixture.receipt();
         let bytes = fs::read(&codex).unwrap();
         receipt["native_artifacts"]["codex"] = json!({
@@ -2979,14 +2900,20 @@ int main(int argc, char **argv) {
         );
     }
 
+    fn allocate(fixture: &Fixture) -> CheckedWorktree {
+        fixture.sweep_commit();
+        create_account_dispatch_worktree(&fixture.project, SWEEP_TREE, "Sample goal.").unwrap()
+    }
+
     fn run(
         root: &Path,
         provider: &VerifiedCodex,
         request: &CodexRequest<'_>,
+        held: &RecheckedWorktree<'_>,
         backend: &str,
         approvals: Option<&str>,
         session: &str,
-    ) -> Result<handoff_packet::executor_dispatch::CodexAttempt, DispatchGateError> {
+    ) -> Result<(CodexAttempt, ProviderGroupConfirmed), DispatchGateError> {
         account_codex_attempt(
             provider,
             root,
@@ -2995,12 +2922,15 @@ int main(int argc, char **argv) {
                 backend,
                 approvals,
                 session,
-                events: &request.cwd.join(".mir-dispatch/events.jsonl"),
+                worktree: held,
                 initialize_timeout: Duration::from_secs(5),
                 kill_timeout: Duration::from_secs(1),
             },
-            &mut |_| {},
         )
+        .map_err(|error| match error {
+            AccountWorkerError::Refused(gate) => gate,
+            other => panic!("unexpected worker error: {other:?}"),
+        })
     }
 
     #[test]
@@ -3045,23 +2975,132 @@ int main(int argc, char **argv) {
         fs::set_permissions(&codex, fs::Permissions::from_mode(0o644)).unwrap();
         refused(verify(), 127, SUPPLY);
         fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
-        let provider = verify().unwrap();
-        assert!(format!("{provider:?}").starts_with("VerifiedCodex {"));
-        let request = CodexRequest::new("Sample goal.", &fixture.project);
-        for name in ["sample-attempt", "sample-review"] {
-            let original = fs::read(&codex).unwrap();
-            let mut changed = original.clone();
-            *changed.last_mut().unwrap() ^= 1;
-            fs::write(&codex, changed).unwrap();
+    #[test]
+    fn account_dispatch_sinks_refuse_unsafe_slots() {
+        let fixture = Fixture::new();
+        provision(&fixture);
+        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        let request = CodexRequest::new("Sample goal.", &job.path);
+        let dispatch = job.path.join(".mir-dispatch");
+        let events = dispatch.join("events.jsonl");
+        let tmp = dispatch.join("tmp");
+        let parked = dispatch.join("parked");
+        let outside = fixture.root.join("canary");
+        fs::write(&outside, b"canary").unwrap();
+        fs::write(tmp.join("count-spawns"), "").unwrap();
+
+        for kind in ["symlink", "directory", "hardlink", "tmp", "replaced-tmp"] {
+            match kind {
+                "symlink" => symlink(&outside, &events).unwrap(),
+                "directory" => fs::create_dir(&events).unwrap(),
+                "hardlink" => fs::hard_link(&outside, &events).unwrap(),
+                "tmp" => {
+                    fs::rename(&tmp, &parked).unwrap();
+                    symlink(&parked, &tmp).unwrap();
+                }
+                "replaced-tmp" => {
+                    fs::rename(&tmp, &parked).unwrap();
+                    fs::create_dir(&tmp).unwrap();
+                    fs::write(tmp.join("count-spawns"), "").unwrap();
+                }
+                _ => unreachable!(),
+            }
+            let result = account_codex_attempt(
+                &provider,
+                &fixture.project,
+                &request,
+                &AccountCodexRun {
+                    backend: "codex",
+                    approvals: None,
+                    session: "sample",
+                    worktree: &held,
+                    initialize_timeout: Duration::from_secs(5),
+                    kill_timeout: Duration::from_secs(1),
+                },
+            );
+            assert!(!tmp.join("transport-spawns").exists(), "{kind}");
+            assert!(
+                matches!(
+                    result,
+                    Err(AccountWorkerError::Refused(DispatchGateError::Scope))
+                ),
+                "{kind}"
+            );
+            assert_eq!(fs::read(&outside).unwrap(), b"canary");
+            match kind {
+                "directory" => fs::remove_dir(&events).unwrap(),
+                "tmp" => {
+                    fs::remove_file(&tmp).unwrap();
+                    fs::rename(&parked, &tmp).unwrap();
+                }
+                "replaced-tmp" => {
+                    fs::remove_file(tmp.join("count-spawns")).unwrap();
+                    fs::remove_dir(&tmp).unwrap();
+                    fs::rename(&parked, &tmp).unwrap();
+                }
+                _ => fs::remove_file(&events).unwrap(),
+            }
+        }
+    }
+
+    #[test]
+    fn account_worker_refuses_replaced_supply_before_spawn() {
+        let fixture = Fixture::new();
+        let (codex, _) = provision(&fixture);
+        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        let request = CodexRequest::new("Sample goal.", &job.path);
+        let tmp = job.path.join(".mir-dispatch/tmp");
+        fs::write(tmp.join("count-spawns"), "").unwrap();
+        for path in [fixture.home.join("active.json"), codex] {
+            let backup = path.with_extension("saved");
+            fs::rename(&path, &backup).unwrap();
+            for replaced in [false, true] {
+                if replaced {
+                    fs::copy(&backup, &path).unwrap();
+                }
+                refused(
+                    run(
+                        &fixture.project,
+                        &provider,
+                        &request,
+                        &held,
+                        "codex",
+                        None,
+                        "sample-attempt",
+                    ),
+                    127,
+                    SUPPLY,
+                );
+                assert!(!tmp.join("transport-spawns").exists());
+            }
+            fs::rename(&backup, &path).unwrap();
+            let original = fs::read(&path).unwrap();
+            let mut edited = original.clone();
+            *edited.last_mut().unwrap() ^= 1;
+            fs::write(&path, edited).unwrap();
             refused(
-                run(&fixture.project, &provider, &request, "codex", None, name),
+                run(
+                    &fixture.project,
+                    &provider,
+                    &request,
+                    &held,
+                    "codex",
+                    None,
+                    "sample-attempt",
+                ),
                 127,
                 SUPPLY,
             );
-            fs::write(&codex, original).unwrap();
+            assert!(!tmp.join("transport-spawns").exists());
+            fs::write(&path, original).unwrap();
         }
-        assert!(!fixture.project.join(".mir-dispatch/events.jsonl").exists());
+        assert!(!job.path.join(".mir-dispatch/events.jsonl").exists());
     }
 
     #[test]
@@ -3195,11 +3234,14 @@ int main(int argc, char **argv) {
             return;
         }
         let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let request = CodexRequest::new("Sample goal.", &fixture.project);
-        let attempt = run(
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        let request = CodexRequest::new("Sample goal.", &job.path);
+        let (attempt, _group) = run(
             &fixture.project,
             &provider,
             &request,
+            &held,
             "codex",
             None,
             "sample-review",
@@ -3207,10 +3249,10 @@ int main(int argc, char **argv) {
         .unwrap();
         assert_eq!(attempt.exit_code, 0, "{:?}", attempt.stderr);
         assert_eq!(attempt.stdout, "sample output");
-        let tmp = fixture.project.join(".mir-dispatch/tmp");
+        let tmp = job.path.join(".mir-dispatch/tmp");
         let observed = fs::read_to_string(tmp.join("provider-env")).unwrap();
         let mut lines = observed.lines();
-        assert_eq!(lines.next(), fixture.project.to_str());
+        assert_eq!(lines.next(), job.path.to_str());
         let home = fixture.home.join("provider-home");
         let config = home.join(".codex");
         let expected = BTreeMap::from([
@@ -3222,8 +3264,7 @@ int main(int argc, char **argv) {
             ("MIR_CODEX_SESSION_ID", "sample-review".into()),
             (
                 "CODEX_EVENTS_FILE",
-                fixture
-                    .project
+                job.path
                     .join(".mir-dispatch/events.jsonl")
                     .display()
                     .to_string(),
@@ -3281,16 +3322,19 @@ int main(int argc, char **argv) {
         let config = home.join(".codex");
         let verify = || VerifiedCodex::verify(&fixture.home);
         let verified = verify().unwrap();
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        let request = CodexRequest::new("Sample goal.", &job.path);
         for directory in [home, config] {
             let backup = fixture.root.join("directory-backup");
             fs::rename(&directory, &backup).unwrap();
             refused(verify(), 127, SUPPLY);
-            let request = CodexRequest::new("Sample goal.", &fixture.project);
             refused(
                 run(
                     &fixture.project,
                     &verified,
                     &request,
+                    &held,
                     "codex",
                     None,
                     "sample-review",
@@ -3321,13 +3365,16 @@ int main(int argc, char **argv) {
         let fixture = Fixture::new();
         provision(&fixture);
         let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let mut request = CodexRequest::new("Sample goal.", &fixture.project);
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        let mut request = CodexRequest::new("Sample goal.", &job.path);
         for backend in ["claude", "alternate"] {
             refused(
                 run(
                     &fixture.project,
                     &provider,
                     &request,
+                    &held,
                     backend,
                     None,
                     "sample-attempt",
@@ -3342,6 +3389,7 @@ int main(int argc, char **argv) {
                     &fixture.project,
                     &provider,
                     &request,
+                    &held,
                     "codex",
                     Some(approvals),
                     "sample-attempt",
@@ -3357,6 +3405,7 @@ int main(int argc, char **argv) {
                 &fixture.project,
                 &provider,
                 &request,
+                &held,
                 "codex",
                 None,
                 "sample-attempt",
@@ -3371,6 +3420,7 @@ int main(int argc, char **argv) {
                 &fixture.project,
                 &provider,
                 &request,
+                &held,
                 "codex",
                 None,
                 "sample-attempt",
@@ -3387,6 +3437,7 @@ int main(int argc, char **argv) {
                 &fixture.project,
                 &provider,
                 &request,
+                &held,
                 "codex",
                 None,
                 "sample-attempt",
@@ -3394,7 +3445,7 @@ int main(int argc, char **argv) {
             2,
             COMPATIBILITY,
         );
-        assert!(!fixture.project.join(".mir-dispatch/events.jsonl").exists());
+        assert!(!job.path.join(".mir-dispatch/events.jsonl").exists());
     }
 
     fn local(profile: Value, mut config: Value) -> LocalConfig {
@@ -3422,7 +3473,7 @@ int main(int argc, char **argv) {
             assert_eq!(checked.prompt(), "Sample goal.");
             assert_eq!(checked.sha256(), sha256_bytes(&raw[..limit]));
             assert!(
-                matches!(prepare(&options, config), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+                matches!(prepare(&options, config), Err(DispatchGateError::BriefLimit(error)) if error.kind == "ValueError")
             );
         }
 
@@ -3504,14 +3555,14 @@ int main(int argc, char **argv) {
             json!({"input_limit_bytes":100}),
         );
         assert!(
-            matches!(prepare(&options, &lower), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
+            matches!(prepare(&options, &lower), Err(DispatchGateError::BriefLimit(error)) if error.kind == "ValueError")
         );
         let negative = local(
             json!({"name":"base_v1","input_bound":"expanded_goal"}),
             json!({"input_limit_bytes":-1}),
         );
         assert!(
-            matches!(prepare(&options, &negative), Err(DispatchGateError::Brief(error)) if error.message == "delegated input exceeds -1 bytes (16); refusing rather than truncating"),
+            matches!(prepare(&options, &negative), Err(DispatchGateError::BriefLimit(error)) if error.message == "delegated input exceeds -1 bytes (16); refusing rather than truncating"),
             "{:?}",
             prepare(&options, &negative).err()
         );
@@ -3651,7 +3702,7 @@ int main(int argc, char **argv) {
     }
 
     #[test]
-    fn account_dispatch_brief_and_transport_match_native() {
+    fn account_worker_attempt_carries_group_witness() {
         let plain = local(json!({"name":"base_v1"}), json!({}));
         let policy = Policy::resolve(&json!({}));
         let options = json!({"dispatch_brief":"brief.json"});
@@ -3789,16 +3840,114 @@ int main(int argc, char **argv) {
                 None,
             )
             .unwrap();
-            let tmp = job_tree.join(".mir-dispatch/tmp");
-            fs::create_dir_all(&tmp).unwrap();
-            let mut request = CodexRequest::new(checked.prompt(), job_tree);
+            let job = create_account_dispatch_worktree(root, SWEEP_TREE, checked.prompt()).unwrap();
+            let held = recheck_account_worktree(root, &job).unwrap();
+            let tmp = job.path.join(".mir-dispatch/tmp");
+            fs::write(tmp.join("count-spawns"), "").unwrap();
+            let mut request = CodexRequest::new(checked.prompt(), &job.path);
             request.agent_route = route.as_ref();
             request.model = Some("sample-model");
             request.reasoning_effort = Some("medium");
-            let attempt = run(root, &provider, &request, "codex", None, "sample-attempt").unwrap();
-            assert_eq!(attempt.exit_code, 0, "{:?}", attempt.stderr);
-            assert_eq!(fs::read(tmp.join("provider-wire")).unwrap(), expected);
+            let (attempt, _group) = run(
+                root,
+                &provider,
+                &request,
+                &held,
+                "codex",
+                None,
+                "sample-attempt",
+            )
+            .unwrap();
+            assert_eq!(
+                fs::read_to_string(tmp.join("provider-wire")).unwrap(),
+                String::from_utf8(expected)
+                    .unwrap()
+                    .replace(job_tree.to_str().unwrap(), job.path.to_str().unwrap())
+            );
+            assert_eq!(
+                fs::read_to_string(tmp.join("transport-spawns")).unwrap(),
+                "spawn\n"
+            );
+            assert_matches_legacy(&fixture, &codex, &request, &attempt);
             fixture.untouched();
         }
+    }
+
+    fn assert_matches_legacy(
+        fixture: &Fixture,
+        codex: &Path,
+        request: &CodexRequest<'_>,
+        attempt: &CodexAttempt,
+    ) {
+        use handoff_packet::executor_dispatch_provider::{codex_attempt, codex_call_options};
+        let mut command = fixture.command(codex);
+        command
+            .arg("app-server")
+            .current_dir(request.cwd)
+            .env("TMPDIR", request.cwd.join(".mir-dispatch/tmp"));
+        let oracle = request.cwd.join(".mir-dispatch/oracle.jsonl");
+        let expected = codex_attempt(
+            command,
+            codex_call_options(&fixture.project, request).unwrap(),
+            Duration::from_secs(5),
+            Duration::from_secs(1),
+            Some(&oracle),
+        )
+        .unwrap();
+        assert_eq!(attempt, &expected);
+        let frames = |path: &Path| {
+            let raw = fs::read_to_string(path).unwrap();
+            assert!(raw.ends_with('\n'));
+            raw.split_inclusive('\n')
+                .map(|line| {
+                    let (head, tail) = line.split_once("\"duration_s\": ").unwrap();
+                    let (duration, tail) = tail.split_once(',').unwrap();
+                    assert!(serde_json::from_str::<Value>(duration).unwrap().is_number());
+                    format!("{head}\"duration_s\": 0,{tail}")
+                })
+                .collect::<String>()
+        };
+        let actual = frames(&request.cwd.join(".mir-dispatch/events.jsonl"));
+        assert_eq!(actual, frames(&oracle));
+        let literal = if request.cwd.join(".mir-dispatch/tmp/rpc-fail").exists() {
+            concat!(
+                r#"{"transport": "app-server", "event": "progress", "duration_s": 0, "method": "sample/progress"}"#,
+                "\n",
+                r#"{"exit_code": 1, "duration_s": 0, "error_sig": "05d9e1df1eb3", "transport": "app-server", "threadId": null, "lane_unavailable": false}"#,
+                "\n",
+            )
+        } else {
+            concat!(
+                r#"{"transport": "app-server", "event": "progress", "duration_s": 0, "method": "turn/completed"}"#,
+                "\n",
+                r#"{"exit_code": 0, "duration_s": 0, "error_sig": "", "transport": "app-server", "threadId": "sample-thread", "lane_unavailable": false}"#,
+                "\n",
+            )
+        };
+        assert_eq!(actual, literal);
+    }
+
+    #[test]
+    fn account_dispatch_sink_frames_match_legacy() {
+        let fixture = Fixture::new();
+        let (codex, _) = provision(&fixture);
+        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
+        let job = allocate(&fixture);
+        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
+        fs::write(job.path.join(".mir-dispatch/tmp/rpc-fail"), "").unwrap();
+        let request = CodexRequest::new("Sample goal.", &job.path);
+        let (attempt, _group) = run(
+            &fixture.project,
+            &provider,
+            &request,
+            &held,
+            "codex",
+            None,
+            "sample-attempt",
+        )
+        .unwrap();
+        assert_eq!(attempt.exit_code, 1);
+        assert_eq!(attempt.stderr, "sample RPC failure");
+        assert_matches_legacy(&fixture, &codex, &request, &attempt);
     }
 }

@@ -422,29 +422,42 @@ impl AgentReadError {
 
 pub(crate) type ReadAgent<'a> = dyn Fn(&Path) -> Result<Option<Vec<u8>>, AgentReadError> + 'a;
 
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+pub(crate) struct StagedAgentCriteria<'a>(pub Option<&'a serde_json::Map<String, Value>>);
+
 #[derive(Clone, Copy)]
 pub(crate) enum AgentReader<'a> {
     Legacy,
     Account(&'a ReadAgent<'a>),
+    #[cfg(unix)]
+    AccountSnapshot(&'a ReadAgent<'a>, StagedAgentCriteria<'a>),
 }
 
-impl AgentReader<'_> {
+impl<'a> AgentReader<'a> {
+    pub(crate) fn checked_reader(self) -> Option<&'a ReadAgent<'a>> {
+        match self {
+            Self::Legacy => None,
+            Self::Account(read) => Some(read),
+            #[cfg(unix)]
+            Self::AccountSnapshot(read, _) => Some(read),
+        }
+    }
+
     fn text(self, path: &Path) -> Result<Option<(String, Option<String>)>, AgentReadError> {
-        let (text, raw_hash) = match self {
-            Self::Legacy if path.is_file() => {
-                (fs::read_to_string(path).map_err(|e| e.to_string())?, None)
-            }
-            Self::Legacy => return Ok(None),
-            Self::Account(read) => {
-                let Some(raw) = read(path)? else {
-                    return Ok(None);
-                };
-                let hash = crate::digest::sha256(&raw);
-                let mut text = String::new();
-                std::io::Read::read_to_string(&mut raw.as_slice(), &mut text)
-                    .map_err(|e| e.to_string())?;
-                (text, Some(hash))
-            }
+        let (text, raw_hash) = if let Some(read) = self.checked_reader() {
+            let Some(raw) = read(path)? else {
+                return Ok(None);
+            };
+            let hash = crate::digest::sha256(&raw);
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut raw.as_slice(), &mut text)
+                .map_err(|e| e.to_string())?;
+            (text, Some(hash))
+        } else if path.is_file() {
+            (fs::read_to_string(path).map_err(|e| e.to_string())?, None)
+        } else {
+            return Ok(None);
         };
         // Native text parsing normalizes newlines. The legacy hash does too.
         Ok(Some((
@@ -551,12 +564,22 @@ pub(crate) fn agent_route_with_reader(
                         format!("agent {} has invalid sandbox_mode", python_repr(name))
                     })?;
                 let widens = declared == "danger-full-access"
-                    && LocalConfig::load(root)
-                        .map_err(|e| e.to_string())?
-                        .raw()
-                        .get("codex_sandbox_default")
-                        .and_then(Value::as_str)
-                        != Some("danger-full-access");
+                    && match reader {
+                        #[cfg(unix)]
+                        AgentReader::AccountSnapshot(..) => {
+                            return Err(AgentReadError::Account(
+                                crate::account_executor::DispatchGateError::Compatibility,
+                            ));
+                        }
+                        _ => {
+                            LocalConfig::load(root)
+                                .map_err(|e| e.to_string())?
+                                .raw()
+                                .get("codex_sandbox_default")
+                                .and_then(Value::as_str)
+                                != Some("danger-full-access")
+                        }
+                    };
                 if !readonly && !widens {
                     sandbox = Some(declared.into())
                 }
@@ -565,25 +588,34 @@ pub(crate) fn agent_route_with_reader(
         if sandbox.is_none() {
             sandbox = Some("workspace-write".into())
         }
-        let lock = root.join("config").join("model-routing.lock.json");
-        let lock = if lock.is_file() {
-            read(&lock).unwrap_or(json!({}))
-        } else {
-            json!({})
-        };
-        let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
-        if !criteria.is_object() {
-            return Err("model-routing lock `agent_criteria` must be a JSON object".into());
-        }
-        let criteria = criteria.get(name).cloned().unwrap_or(json!({}));
-        if !criteria.is_object() {
-            return Err(format!(
-                "model-routing lock `agent_criteria[{name}]` must be a JSON object"
-            )
-            .into());
-        }
+        let criteria =
+            match reader {
+                #[cfg(unix)]
+                AgentReader::AccountSnapshot(_, criteria) => criteria.0.cloned(),
+                _ => {
+                    let lock = root.join("config").join("model-routing.lock.json");
+                    let lock = if lock.is_file() {
+                        read(&lock).unwrap_or(json!({}))
+                    } else {
+                        json!({})
+                    };
+                    let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
+                    let criteria = criteria
+                        .as_object()
+                        .ok_or("model-routing lock `agent_criteria` must be a JSON object")?;
+                    criteria
+                        .get(name)
+                        .map(|entry| {
+                            entry.as_object().cloned().ok_or_else(|| {
+                    format!("model-routing lock `agent_criteria[{name}]` must be a JSON object")
+                })
+                        })
+                        .transpose()?
+                }
+            };
         let category = criteria
-            .get("category")
+            .as_ref()
+            .and_then(|entry| entry.get("category"))
             .and_then(Value::as_str)
             .unwrap_or("implementation");
         let route = policy.category(category);

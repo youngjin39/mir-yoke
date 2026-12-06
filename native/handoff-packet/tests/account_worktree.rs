@@ -223,6 +223,7 @@ impl Seed {
         command
             .current_dir(self.temp.path())
             .env("HOME", self.temp.path().join("home"))
+            .env("XDG_CONFIG_HOME", self.temp.path().join("home/.config"))
             .env("GIT_CEILING_DIRECTORIES", self.temp.path());
         command
     }
@@ -345,8 +346,15 @@ pub(crate) fn snapshot(path: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 
 #[cfg(unix)]
 fn fixture_environment(command: &mut Command) {
+    // The child recomputes this environment, so it inherits the parent's scratch base.
+    let scratch = scratch();
+    let empty_home = scratch.join("unused-git-home");
+    assert!(!empty_home.exists());
     command
         .env_clear()
+        .env("TMPDIR", &scratch)
+        .env("HOME", &empty_home)
+        .env("XDG_CONFIG_HOME", &empty_home)
         .env("PATH", "/usr/bin:/bin")
         .env("LC_ALL", "C")
         .env("GIT_CONFIG_NOSYSTEM", "1")
