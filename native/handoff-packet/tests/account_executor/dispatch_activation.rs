@@ -16,7 +16,7 @@ const COMPAT: &str = "mir executor: execute --dispatch requires Python compatibi
 
 // Inject a disposable passwd home for the legacy oracle too. The constructor
 // can remove one supply input only after the installed query re-execs itself.
-const PROBE: &str = r#"
+pub(super) const PROBE: &str = r#"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -607,7 +607,7 @@ fn account_dispatch_background_reverifies_supply() {
 }
 
 #[test]
-fn account_dispatch_preserves_ordinary_execute_and_resume() {
+fn account_dispatch_preserves_ordinary_execute_and_refuses_legacy_resume() {
     let image = DispatchFixture::new();
     let run = |account| {
         let case = DispatchFixture::with_image(Some(&image.provider));
@@ -635,7 +635,7 @@ fn account_dispatch_preserves_ordinary_execute_and_resume() {
             let before = sweep_snapshot(&f.project);
             let mut resume = f.invocation(&f.project, &["resume", "--job-id=sample-job"]);
             case.command(&mut resume);
-            compatibility(resume.output().unwrap(), "resume");
+            refusal(resume.output().unwrap(), 2, RESUME_COMPAT);
             assert_eq!(sweep_snapshot(&f.project), before);
         }
         (
@@ -646,6 +646,423 @@ fn account_dispatch_preserves_ordinary_execute_and_resume() {
         )
     };
     assert_eq!(run(true), run(false));
+}
+
+const RESUME: &[&str] = &["resume", "--job-id=sample-job", "--timeout=15"];
+const RESUME_COMPAT: &str =
+    "mir executor: resume requires Python compatibility; use the existing project executor\n";
+const RESUME_MISSING: &str =
+    "[mir_executor] resume requires an existing job with a dispatch_brief_path\n";
+const OLD_ID: &str = "00000000000000000000000000000001";
+const OLD_ATTEMPT: &str = "00000000000000000000000000000002";
+
+impl DispatchFixture {
+    fn seed_resume(&self) -> PathBuf {
+        self.seed_edit();
+        let root = &self.fixture.project;
+        let db = root.join("tasks/jobs.db");
+        let brief = root.join("brief.json");
+        let options = json!({
+            "dispatch_brief":brief, "brief_sha256":sha256_bytes(&fs::read(&brief).unwrap()),
+            "execution_backend":"codex","model":"fixture","reasoning_effort":"low",
+            "allow_paths":["nested/"],"verify_cmds":["git-diff-check"],"max_codex_attempts":1,
+        });
+        let history = json!({"dispatch_id":OLD_ATTEMPT,"dispatch_ids":[OLD_ID,OLD_ATTEMPT]});
+        rusqlite::Connection::open(&db).unwrap().execute(
+            "UPDATE jobs SET status='failed', dispatch_brief_path=?, dispatch_options_json=?,
+             execution_backend='codex', resolved_model='fixture', resolved_reasoning_effort='low',
+             target_agent='sample-agent', ai_run_metadata=?, cancel_requested=1 WHERE job_id='sample-job'",
+            rusqlite::params![brief.to_str(), options.to_string(), history.to_string()],
+        ).unwrap();
+        db
+    }
+
+    fn resume(&self, args: &[&str], account: bool) -> Command {
+        let f = &self.fixture;
+        let mut command = if account {
+            f.invocation(&f.project, args)
+        } else {
+            f.pinned(args)
+        };
+        self.command(&mut command);
+        command
+    }
+
+    fn assert_resume_launches(&self) {
+        assert_eq!(
+            fs::read(self.provider.with_file_name("launches")).unwrap(),
+            b"provider\nverify\nprovider\n"
+        );
+        assert!(!self.fixture.root.join("decoy-ran").exists());
+        self.fixture.untouched();
+    }
+}
+
+fn resume_projection(db: &Path) -> (String, Value) {
+    let db = rusqlite::Connection::open(db).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM jobs", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    db.query_row(
+        "SELECT job_id, status, resume_count, started_at, last_resumed_at, completed_at,
+                exit_code, cancel_requested, stdout, stderr, ai_run_metadata FROM jobs", [],
+        |r| {
+            let metadata: Value = serde_json::from_str(&r.get::<_, String>(10)?).unwrap();
+            let id = metadata["dispatch_id"].as_str().unwrap().to_owned();
+            assert!(regex::Regex::new("^[0-9a-f]{32}$").unwrap().is_match(&id));
+            assert_ne!(id, OLD_ID);
+            assert_ne!(id, OLD_ATTEMPT);
+            assert_eq!(metadata["dispatch_ids"], json!([OLD_ID, OLD_ATTEMPT, id]));
+            let utc = regex::Regex::new(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)$").unwrap();
+            for col in [4, 5] {
+                assert!(utc.is_match(&r.get::<_, String>(col)?), "{:?}", r.get::<_, String>(col)?);
+            }
+            let stdout: String = r.get(8)?;
+            assert_eq!(stdout, format!("artifacts=tasks/dispatch/{id}"));
+            let (job, status, count, start, exit, cancel): (String, String, i64, String, i64, i64) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(6)?, r.get(7)?);
+            assert_eq!((job.as_str(), status.as_str(), count, start.as_str(), exit, cancel),
+                ("sample-job", "completed", 1, "2026-01-01", 0, 0));
+            Ok((id.clone(), json!({
+                "stderr":r.get::<_, Option<String>>(9)?,
+                "metadata": metadata.to_string().replace(&id, "<attempt>"),
+            })))
+        },
+    ).unwrap()
+}
+
+#[test]
+fn account_resume_matches_pin_for_modern_python_row() {
+    let image = DispatchFixture::new();
+    let run = |account: bool| {
+        let case = DispatchFixture::with_image(Some(&image.provider));
+        let db = case.seed_resume();
+        let f = &case.fixture;
+        let root = &f.project;
+        if !account {
+            // The pinned parser takes the bound controls from the saved row.
+            let path = root.join(CONFIG);
+            let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let policy = config["native_policy"].as_object_mut().unwrap();
+            policy.remove("brief_profile");
+            policy.remove("brief_controls");
+            policy.insert("target_admission".into(), json!({}));
+            fs::write(path, config.to_string()).unwrap();
+        }
+        let artifacts = root.join("tasks/dispatch");
+        let trees = root.join(".mir/dispatch-worktrees");
+        for old in [artifacts.join(OLD_ATTEMPT), trees.join(OLD_ATTEMPT)] {
+            fs::create_dir_all(&old).unwrap();
+            fs::write(old.join("sentinel"), b"old attempt").unwrap();
+        }
+        let output = case.resume(RESUME, account).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        case.assert_resume_launches();
+        if !account {
+            assert!(f.root.join("session/passwd-used").is_file());
+        }
+        let (id, row) = resume_projection(&db);
+        assert!(!trees.join(&id).exists());
+        for old in [artifacts.join(OLD_ATTEMPT), trees.join(OLD_ATTEMPT)] {
+            assert_eq!(fs::read(old.join("sentinel")).unwrap(), b"old attempt");
+            assert_eq!(fs::read_dir(old).unwrap().count(), 1);
+        }
+        assert_eq!(
+            fs::read(root.join("nested/text")).unwrap(),
+            b"fixture edit\n"
+        );
+        let archive = artifacts.join(&id);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("[FINALIZE] action=merged"), "{stdout}");
+        let normalize = |s: String| s.replace(&id, "<attempt>");
+        let mut status: Value =
+            serde_json::from_slice(&fs::read(archive.join("status.json")).unwrap()).unwrap();
+        let commit = status["base_commit"].as_str().unwrap();
+        assert!(matches!(commit.len(), 40 | 64) && commit.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(status["dispatch_id"], id);
+        status["base_commit"] = json!("<base>");
+        status["dispatch_id"] = json!("<attempt>");
+        let review = fs::read(archive.join("reviewer.json")).unwrap();
+        let receipt: Value = serde_json::from_slice(&review).unwrap();
+        assert_eq!(receipt["passed"], true);
+        assert_eq!(receipt["reason"], "approved");
+        let read = |name| normalize(fs::read_to_string(archive.join(name)).unwrap());
+        (
+            normalize(stdout),
+            normalize(String::from_utf8(output.stderr).unwrap()),
+            row,
+            status,
+            read("brief.md"),
+            read("dispatch-events.jsonl"),
+            read("result.json"),
+            review,
+        )
+    };
+    assert_eq!(run(true), run(false));
+}
+
+#[test]
+fn account_resume_uses_checkout_registry_from_subdirectory() {
+    let case = DispatchFixture::new();
+    let db = case.seed_resume();
+    let cwd = case.fixture.project.join("nested");
+    let decoy = cwd.join("tasks/jobs.db");
+    fs::create_dir(decoy.parent().unwrap()).unwrap();
+    drop(JobRegistry::open(&decoy).unwrap());
+    let before = fs::read(&decoy).unwrap();
+
+    let output = case.resume(RESUME, true).current_dir(cwd).output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "expected resume from the checkout registry: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.starts_with(b"[RESUME] job_id=sample-job "));
+    resume_projection(&db);
+    assert_eq!(fs::read(&decoy).unwrap(), before);
+    case.assert_resume_launches();
+}
+
+#[test]
+fn account_resume_refuses_legacy_and_foreign_rows_before_write() {
+    let case = DispatchFixture::new();
+    let f = &case.fixture;
+    let db = case.seed_resume();
+    let other = f.root.join("other");
+    f.checkout(&other, "foreign");
+    let foreign = sweep_snapshot(&other);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let options: String = conn
+        .query_row("SELECT dispatch_options_json FROM jobs", [], |r| r.get(0))
+        .unwrap();
+    for (sql, code, diagnostic) in [
+        (
+            "UPDATE jobs SET dispatch_options_json=NULL",
+            2,
+            RESUME_COMPAT,
+        ),
+        (
+            "UPDATE jobs SET repo_root=?1, dispatch_options_json=?2",
+            2,
+            RESUME_COMPAT,
+        ),
+        ("DELETE FROM jobs", 1, RESUME_MISSING),
+    ] {
+        if sql.contains("?1") {
+            conn.execute(sql, [other.to_str().unwrap(), &options])
+                .unwrap();
+        } else {
+            conn.execute(sql, []).unwrap();
+        }
+        let before = sweep_snapshot(&f.project);
+        refusal(
+            case.resume(RESUME, true).output().unwrap(),
+            code,
+            diagnostic,
+        );
+        assert_eq!(sweep_snapshot(&f.project), before);
+        assert_eq!(sweep_snapshot(&other), foreign);
+        case.untouched();
+    }
+}
+
+// Pause both processes after their read snapshots have closed, at SQLite's
+// first writable open. Order only the commits so the loser sees a stale row
+// generation with neither a busy lock nor a hot rollback journal.
+const RESUME_GATE: &str = r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static void gate(const char *path, int flags) {
+    const char *db = getenv("FIXTURE_RESUME_DB");
+    if (!db || (flags & O_ACCMODE) != O_RDWR || strcmp(db, path)) return;
+    const char *ready = getenv("FIXTURE_RESUME_READY");
+    const char *go = getenv("FIXTURE_RESUME_GO");
+    FILE *file = fopen(ready, "w");
+    if (!file || fclose(file)) abort();
+    // Hang detector only: cover the Rust waits before the loser is released.
+    for (unsigned i = 0; i < 30000; i++) {
+        if (access(go, F_OK) == 0) return;
+        usleep(10000);
+    }
+    _exit(98);
+}
+
+#define HOOK(name, target) \
+int name(const char *path, int flags, ...) { \
+    unsigned int mode = 0; \
+    if (flags & O_CREAT) { \
+        va_list args; \
+        va_start(args, flags); \
+        mode = va_arg(args, unsigned int); \
+        va_end(args); \
+    } \
+    gate(path, flags); \
+    return target(path, flags, mode); \
+}
+#ifdef __APPLE__
+HOOK(fixture_open, open)
+__attribute__((used, section("__DATA,__interpose")))
+static const void *hooks[][2] = {{fixture_open, open}};
+#else
+#define NEXT(name) ((int (*)(const char *, int, ...))dlsym(RTLD_NEXT, name))
+HOOK(open, NEXT("open"))
+HOOK(open64, NEXT("open64"))
+#endif
+"#;
+
+struct ResumeContender {
+    child: std::process::Child,
+    ready: PathBuf,
+    go: PathBuf,
+}
+
+impl ResumeContender {
+    fn start(case: &DispatchFixture, db: &Path, label: &str, probe: &Path) -> Self {
+        let ready = case.fixture.root.join(format!("{label}-ready"));
+        let go = case.fixture.root.join(format!("{label}-go"));
+        let child = case
+            .resume(RESUME, true)
+            .env(
+                query_probe_variable(),
+                std::env::join_paths([case.probe.as_path(), probe]).unwrap(),
+            )
+            .env("FIXTURE_RESUME_DB", db)
+            .env("FIXTURE_RESUME_READY", &ready)
+            .env("FIXTURE_RESUME_GO", &go)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Self { child, ready, go }
+    }
+
+    fn wait(mut self) -> Self {
+        // Bounds only catch a hang; the full suite loads the host heavily.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !self.ready.exists() {
+            if self.child.try_wait().unwrap().is_some() {
+                panic!(
+                    "exited before writable open: {:?}",
+                    self.child.wait_with_output().unwrap()
+                );
+            }
+            if std::time::Instant::now() >= end {
+                self.child.kill().unwrap();
+                panic!(
+                    "timed out before writable open: {:?}",
+                    self.child.wait_with_output().unwrap()
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        self
+    }
+
+    fn finish(mut self) -> Output {
+        fs::write(&self.go, []).unwrap();
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while self.child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= end {
+                self.child.kill().unwrap();
+                panic!(
+                    "timed out after writable open: {:?}",
+                    self.child.wait_with_output().unwrap()
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        self.child.wait_with_output().unwrap()
+    }
+}
+
+const CLAIM_LOST: &str = "[mir_executor] account resume claim was lost\n";
+
+#[test]
+fn account_resume_claims_terminal_job_once() {
+    let case = DispatchFixture::new();
+    let db = case.seed_resume();
+    let probe = build_named_query_probe(&case.fixture, RESUME_GATE, "resume-gate");
+    let winner = ResumeContender::start(&case, &db, "winner", &probe).wait();
+    let loser = ResumeContender::start(&case, &db, "loser", &probe).wait();
+    let won = winner.finish();
+    assert_eq!(won.status.code(), Some(0), "{won:?}");
+    assert!(won.stdout.starts_with(b"[RESUME] job_id=sample-job "));
+    case.assert_resume_launches();
+    let before = sweep_snapshot(&case.fixture.project);
+    let lost = loser.finish();
+    case.assert_resume_launches();
+    refusal(lost, 1, CLAIM_LOST);
+    assert_eq!(sweep_snapshot(&case.fixture.project), before);
+    resume_projection(&db);
+}
+
+#[test]
+fn account_resume_handles_interrupt_at_public_route() {
+    let case = DispatchFixture::new();
+    let db = case.seed_resume();
+    let probe = build_named_query_probe(&case.fixture, RESUME_GATE, "resume-gate");
+    let contender = ResumeContender::start(&case, &db, "interrupt", &probe).wait();
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute("DELETE FROM jobs", [])
+        .unwrap();
+    let before = sweep_snapshot(&case.fixture.project);
+    assert_eq!(
+        unsafe { libc::kill(contender.child.id() as libc::pid_t, libc::SIGINT) },
+        0
+    );
+    refusal(contender.finish(), 130, CLAIM_LOST);
+    assert_eq!(sweep_snapshot(&case.fixture.project), before);
+    case.untouched();
+}
+
+#[test]
+fn account_resume_refuses_unsupported_forms() {
+    let case = DispatchFixture::new();
+    case.seed_resume();
+    let before = sweep_snapshot(&case.fixture.project);
+    for args in [
+        [RESUME, &["--background"]].concat(),
+        [RESUME, &["--async"]].concat(),
+        [RESUME, &["--repo-root=."]].concat(),
+        ["--jobs-db=tasks/jobs.db"]
+            .into_iter()
+            .chain(RESUME.iter().copied())
+            .collect(),
+        vec!["resume", "--job-id="],
+    ] {
+        refusal(case.resume(&args, true).output().unwrap(), 2, RESUME_COMPAT);
+        assert_eq!(sweep_snapshot(&case.fixture.project), before);
+    }
+    refusal(
+        case.resume(RESUME, true)
+            .env("PYTHONIOENCODING", "cp437")
+            .output()
+            .unwrap(),
+        2,
+        RESUME_COMPAT,
+    );
+    assert_eq!(sweep_snapshot(&case.fixture.project), before);
+    refusal(
+        case.resume(&[RESUME, &["--background"]].concat(), true)
+            .env("PYTHONIOENCODING", "utf-16")
+            .output()
+            .unwrap(),
+        2,
+        RESUME_COMPAT,
+    );
+    assert_eq!(sweep_snapshot(&case.fixture.project), before);
+    case.untouched();
 }
 
 #[test]

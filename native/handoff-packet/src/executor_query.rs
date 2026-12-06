@@ -744,13 +744,17 @@ fn account_query(raw: &[OsString]) -> i32 {
         Some("policy-resolve") if executor_policy_query::account_streams_supported() => {
             emit_policy(Some(executor_policy_query::run_account(args, &scope)))
         }
-        Some("execute") => {
+        Some(action @ ("execute" | "resume")) => {
             handoff_packet::executor_process_unix::install_interrupts();
-            let code = handoff_packet::executor_execute::run_account(args, &scope, child);
+            let code = if action == "resume" {
+                handoff_packet::executor_resume_cli::run_account(args, &scope)
+            } else {
+                handoff_packet::executor_execute::run_account(args, &scope, child)
+            };
             let number = handoff_packet::executor_process_unix::interruption();
             if number != 0 { 128 + number } else { code }
         }
-        Some(action @ ("resume" | "policy-resolve")) => account_executor::compatibility(action),
+        Some("policy-resolve") => account_executor::compatibility("policy-resolve"),
         _ => {
             eprintln!("mir executor: expected a supported executor subcommand");
             2

@@ -21,19 +21,31 @@ pub fn count_consecutive_codex_failures(
     change_id_prefix: &str,
 ) -> Result<usize> {
     let registry = JobRegistry::open(jobs_db_path).map_err(Error::Registry)?;
-    consecutive_failures(&registry, change_id_prefix)
+    consecutive_failures(&registry, change_id_prefix, None)
 }
 
 pub(crate) fn consecutive_failures(
     registry: &JobRegistry,
     change_id_prefix: &str,
+    repo_root: Option<&Path>,
 ) -> Result<usize> {
+    let (sql, root) = match repo_root {
+        Some(root) => (
+            "SELECT change_id,status,stderr FROM jobs WHERE repo_root = ? COLLATE BINARY ORDER BY started_at DESC",
+            root.to_str(),
+        ),
+        None => (
+            "SELECT change_id,status,stderr FROM jobs ORDER BY started_at DESC",
+            None,
+        ),
+    };
+    let params = repo_root.map(|_| root);
     let mut statement = registry
         .connection()
-        .prepare("SELECT change_id,status,stderr FROM jobs ORDER BY started_at DESC")
+        .prepare(sql)
         .map_err(|e| Error::Registry(e.into()))?;
     let jobs = statement
-        .query_map([], |row| {
+        .query_map(rusqlite::params_from_iter(params), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

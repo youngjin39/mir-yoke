@@ -343,6 +343,8 @@ pub fn registry_error(error: RegistryError, path: &Path) -> String {
             "ValueError: jobs database must be a regular file: {}",
             os_text(path.as_os_str())
         ),
+        #[cfg(unix)]
+        RegistryError::ResumeProjectionMiss => "saved running generation no longer matches".into(),
         RegistryError::Text(error) => format!("ValueError: {error:?}"),
     }
 }

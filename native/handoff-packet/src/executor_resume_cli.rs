@@ -401,6 +401,15 @@ impl Drop for Lease {
 }
 /// Exit 64 declines silently before the ownership receipt or Python effects.
 pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
+    run_with_environment(raw, cwd, home, || std::env::vars_os().collect())
+}
+
+pub(crate) fn run_with_environment(
+    raw: &[OsString],
+    cwd: &Path,
+    home: &Path,
+    environment: impl FnOnce() -> BTreeMap<OsString, OsString>,
+) -> i32 {
     // Python resolves the invoking root as well as the selected repo root.
     // Aliased temp paths must not enter cross-target admission and spawn git.
     let home = match crate::executor_admission::resolved(home, cwd) {
@@ -519,7 +528,7 @@ pub fn run(raw: &[OsString], cwd: &Path, home: &Path) -> i32 {
             Err(_) => return crate::executor_protocol::decline("resume local source read"),
         }
     }
-    let environment: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+    let environment = environment();
     let target_policy = match target_policy {
         Ok(policy) => policy,
         Err(error) => {
@@ -981,4 +990,197 @@ mod tests {
             "\0resume_uncaught:ValueError: owned"
         );
     }
+}
+
+#[cfg(all(test, unix))]
+mod account_resume_tests;
+
+#[cfg(unix)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AccountResumeRefusal {
+    NotFound,
+    Compatibility,
+}
+
+#[cfg(unix)]
+impl AccountResumeRefusal {
+    pub(crate) fn diagnostic(&self) -> (i32, String) {
+        match self {
+            Self::NotFound => (
+                1,
+                "[mir_executor] resume requires an existing job with a dispatch_brief_path\n"
+                    .into(),
+            ),
+            Self::Compatibility => (2, crate::account_executor::compatibility_text("resume")),
+        }
+    }
+}
+
+/// Read one explicitly named row from the checkout's checked DB for admission.
+#[cfg(unix)]
+fn read_account_resume_args(
+    flags: &[OsString],
+    root: &Path,
+    db: &Path,
+) -> std::result::Result<executor_resume::ImportedAccountResume, AccountResumeRefusal> {
+    use crate::executor_dispatch_cli::account_dispatch::AccountRegistry;
+    use AccountResumeRefusal::{Compatibility, NotFound};
+    if root.to_str().is_none() || db.to_str().is_none() {
+        return Err(Compatibility);
+    }
+    let mut job = None;
+    let mut timeout = None;
+    let mut words = flags.iter();
+    while let Some(flag) = words.next() {
+        let flag = flag.to_str().ok_or(Compatibility)?;
+        let (key, value) = match flag.split_once('=') {
+            Some(pair) => pair,
+            None => (
+                flag,
+                words.next().and_then(|s| s.to_str()).ok_or(Compatibility)?,
+            ),
+        };
+        match key {
+            "--job-id" if job.is_none() && !value.trim().is_empty() && !value.starts_with('-') => {
+                job = Some(value);
+            }
+            "--timeout" if timeout.is_none() => {
+                timeout = Some(
+                    value
+                        .parse::<i64>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or(Compatibility)?,
+                );
+            }
+            _ => return Err(Compatibility),
+        }
+    }
+    let job = job.ok_or(Compatibility)?;
+    let (row, identity) = AccountRegistry::read_resume(root, db, |registry| {
+        executor_resume::SavedAccountResume::read(registry, job)
+    })
+    .map_err(|_| Compatibility)?
+    .ok_or(NotFound)?;
+    row.ok_or(NotFound)?
+        .import_args(
+            job,
+            root,
+            defaults(root, db).map_err(|_| Compatibility)?,
+            timeout,
+            identity,
+        )
+        .ok_or(Compatibility)
+}
+
+#[cfg(all(unix, test))]
+pub(crate) fn read_account_resume(
+    flags: &[OsString],
+    root: &Path,
+    db: &Path,
+) -> std::result::Result<executor_resume::PreparedAccountResume, AccountResumeRefusal> {
+    read_account_resume_args(flags, root, db)?
+        .prepare(root)
+        .ok_or(AccountResumeRefusal::Compatibility)
+}
+
+/// Serve an explicit synchronous resume in the verified invoking checkout.
+#[cfg(unix)]
+pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope) -> i32 {
+    use crate::account_executor::{compatibility, compatibility_text, facade_streams_supported};
+    use std::io::{self, Write};
+
+    let Some((command, flags)) = raw.split_first() else {
+        return compatibility("resume");
+    };
+    if command != "resume" || !facade_streams_supported() {
+        return compatibility("resume");
+    }
+    let compatibility = compatibility_text("resume");
+    execute_account_resume(
+        flags,
+        scope,
+        &scope.invoking().join("tasks/jobs.db"),
+        &std::env::vars_os().collect(),
+        |text, stderr| {
+            if stderr && text == compatibility {
+                io::stderr().lock().write_all(text.as_bytes())
+            } else {
+                execute::emit(text, stderr)
+            }
+        },
+        #[cfg(test)]
+        |_| {},
+    )
+}
+
+/// Admit the saved dispatch and execute it only after claiming its generation.
+#[cfg(unix)]
+pub(crate) fn execute_account_resume(
+    flags: &[OsString],
+    scope: &crate::account_executor::Scope,
+    db: &Path,
+    environment: &BTreeMap<OsString, OsString>,
+    mut output: impl FnMut(&str, bool) -> std::io::Result<()>,
+    #[cfg(test)] after_allocation: impl FnOnce(&Path),
+) -> i32 {
+    use crate::{
+        account_executor::compatibility_text,
+        executor_admission::{Admission, Request, admit_account_dispatch},
+        executor_dispatch_cli::account_dispatch::{DispatchStart, execute_with_output},
+    };
+    let mut refuse = |refusal: AccountResumeRefusal| {
+        let (code, message) = refusal.diagnostic();
+        let _ = output(&message, true);
+        code
+    };
+    let root = scope.invoking();
+    let imported = match read_account_resume_args(flags, root, db) {
+        Ok(imported) => imported,
+        Err(error) => return refuse(error),
+    };
+    let request = Request {
+        argv: &["execute".into(), "--dispatch".into()],
+        cwd: scope.cwd(),
+        invoking_home: root,
+        environment,
+        interpreter: Path::new(""),
+        bridge_script: Path::new(""),
+    };
+    let mut args = imported.args.clone();
+    // Saved relative brief paths are relative to the saved checkout, even when
+    // the caller resumes from a subdirectory.
+    let Ok(path) = crate::executor_brief_profile::account_brief_path(&args) else {
+        return refuse(AccountResumeRefusal::Compatibility);
+    };
+    args["dispatch_brief"] = json!(root.join(path));
+    let target = match admit_account_dispatch(
+        &request,
+        args,
+        root,
+        scope.home(),
+        #[cfg(test)]
+        || {},
+    ) {
+        Ok(target) => target,
+        Err(Admission::Refused { code, stderr })
+            if stderr != compatibility_text("execute --dispatch").as_bytes() =>
+        {
+            let _ = output(&String::from_utf8_lossy(&stderr), true);
+            return code;
+        }
+        Err(_) => return refuse(AccountResumeRefusal::Compatibility),
+    };
+    if !imported.matches_target(&target) {
+        return refuse(AccountResumeRefusal::Compatibility);
+    }
+    execute_with_output(
+        scope,
+        target,
+        DispatchStart::Resume(Box::new(imported)),
+        output,
+        |_| {},
+        #[cfg(test)]
+        after_allocation,
+    )
 }

@@ -73,6 +73,19 @@ impl Fixture {
             project,
         };
         fixture.write_receipt(&fixture.receipt());
+        for name in ["codex", "claude"] {
+            let path = fixture.root.join("path").join(name);
+            fs::write(
+                &path,
+                "#!/bin/sh\n: > \"$TMPDIR/provider-decoy-ran\"\nexit 97\n",
+            )
+            .unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+        {
+            build_named_query_probe(&fixture, dispatch_activation::PROBE, "account-home");
+        }
         fixture.checkout(&fixture.project, "invoking-output");
         fixture
     }
@@ -83,6 +96,9 @@ impl Fixture {
             .env("MIR_CAPABILITY_HOME", &self.home)
             .env("HOME", self.root.join("session"))
             .env("XDG_CONFIG_HOME", self.root.join("session"))
+            .env("XDG_CACHE_HOME", self.root.join("session"))
+            .env("XDG_DATA_HOME", self.root.join("session"))
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("TMPDIR", self.root.join("tmp"))
@@ -93,6 +109,14 @@ impl Fixture {
             )
             .env("MIR_SUB_AGENT_POLICY", self.root.join("routing.json"))
             .current_dir(&self.root);
+        #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+        {
+            let probe = self.root.join("account-home.so");
+            if probe.is_file() {
+                cmd.env(query_probe_variable(), probe)
+                    .env("FIXTURE_ACCOUNT_HOME", self.root.join("session"));
+            }
+        }
         cmd
     }
 
@@ -264,6 +288,14 @@ done
 
     fn untouched(&self) {
         assert!(!self.root.join("tmp/child-ran").exists());
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert!(!self.root.join("tmp/provider-decoy-ran").exists());
+        }
     }
 }
 
@@ -1464,8 +1496,13 @@ fn account_executor_execute_never_starts_python() {
 
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 fn build_query_probe(fixture: &Fixture, source: &str) -> PathBuf {
-    let probe = fixture.root.join("query-probe.c");
-    let library = fixture.root.join("query-probe.so");
+    build_named_query_probe(fixture, source, "query-probe")
+}
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+fn build_named_query_probe(fixture: &Fixture, source: &str, name: &str) -> PathBuf {
+    let probe = fixture.root.join(format!("{name}.c"));
+    let library = fixture.root.join(format!("{name}.so"));
     fs::write(&probe, source).unwrap();
     let mut compiler = fixture.command("/usr/bin/cc");
     if cfg!(target_os = "macos") {
@@ -1625,7 +1662,7 @@ int stat64(const char *path, struct stat64 *buf) {
 }
 
 #[test]
-fn account_executor_refuses_facade_only_requests() {
+fn account_executor_refuses_unsupported_facade_forms() {
     // Resolve the staged finalizer from the normal library build while exercising the public refusals.
     let _finalizer = handoff_packet::executor_worktree::finalize_account_dispatch;
     let fixture = Fixture::new();
@@ -1633,6 +1670,10 @@ fn account_executor_refuses_facade_only_requests() {
     for (args, action) in [
         (&["execute", "--dispatch"][..], "execute --dispatch"),
         (&["resume"][..], "resume"),
+        (
+            &["resume", "--job-id=sample-job", "--background"][..],
+            "resume",
+        ),
     ] {
         compatibility(fixture.run(args), action);
     }

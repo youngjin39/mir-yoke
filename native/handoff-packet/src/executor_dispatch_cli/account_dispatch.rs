@@ -5,13 +5,14 @@ use crate::{
         AttemptProjection, DispatchOutcome, bounded_attempts, render_attempt_event,
     },
     executor_dispatch_provider::{AccountCodexRun, AccountWorkerError, RetainedTransport},
+    executor_resume::{AccountResumeClaim, ClaimedAccountResume, ImportedAccountResume},
     executor_review::AccountReviewer,
     executor_target_policy::{AccountDispatchTarget, checked_dispatch_db},
     executor_verifier::{AttemptGroups, Error as VerifierError, timeout_duration},
     executor_worktree::{
         AccountWorktreeError, AccountWorktreeFailure, VerifierSupply,
-        create_account_dispatch_worktree, finalize_account_dispatch_with_supply,
-        recheck_account_worktree,
+        check_account_dispatch_worktree, create_account_dispatch_worktree,
+        finalize_account_dispatch_with_supply, recheck_account_worktree,
     },
 };
 use std::os::unix::fs::MetadataExt;
@@ -33,6 +34,8 @@ pub(crate) enum AccountDispatchError {
     SummaryOutput,
     Timeout(VerifierError),
     Registry(String),
+    ResumeLost,
+    ResumeProjection(Box<Self>),
     Projection(Box<Self>, Box<Self>),
 }
 
@@ -59,6 +62,14 @@ impl AccountDispatchError {
             Self::Projection(error, projection) => {
                 format!("Projection({error:?}, {projection:?})")
             }
+            Self::ResumeLost => "account resume claim was lost".into(),
+            Self::ResumeProjection(error) => {
+                let detail = match error.as_ref() {
+                    Self::Registry(message) => message.clone(),
+                    other => other.message(),
+                };
+                format!("account resume projection failed: {detail}")
+            }
             Self::Timeout(error) => error.to_string(),
             Self::Output(error) => error.to_string(),
             _ => format!("{self:?}"),
@@ -66,10 +77,16 @@ impl AccountDispatchError {
     }
 }
 
-struct AccountRegistry<'a> {
+pub(crate) struct AccountRegistry<'a> {
     db: JobRegistry,
     root: &'a Path,
     path: &'a Path,
+    identities: [(u64, u64); 2],
+}
+
+#[derive(Debug)]
+pub(crate) struct ResumeRegistryIdentity {
+    path: PathBuf,
     identities: [(u64, u64); 2],
 }
 
@@ -88,6 +105,110 @@ impl<'a> AccountRegistry<'a> {
     fn check(root: &Path, path: &Path) -> Result<(), AccountDispatchError> {
         if checked_dispatch_db(root, path).map_err(AccountDispatchError::Gate)? != path {
             return Err(AccountDispatchError::Gate(DispatchGateError::Scope));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn read_resume<T>(
+        root: &'a Path,
+        path: &'a Path,
+        read: impl FnOnce(&JobRegistry) -> executor_registry::Result<T>,
+    ) -> Result<Option<(T, ResumeRegistryIdentity)>, AccountDispatchError> {
+        Self::check_resume_path(root, path)?;
+        match fs::symlink_metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(AccountDispatchError::Registry(error.to_string())),
+            Ok(_) => {}
+        }
+        let identities = Self::identities(path)?;
+        let db = JobRegistry::open_resume_read_only(path).map_err(|e| Self::error(path, e))?;
+        let registry = Self {
+            db,
+            root,
+            path,
+            identities,
+        };
+        Self::check_resume_path(root, path)?;
+        let result = registry.access(read)?;
+        Self::check_resume_path(root, path)?;
+        registry.check_live()?;
+        Ok(Some((
+            result,
+            ResumeRegistryIdentity {
+                path: path.into(),
+                identities,
+            },
+        )))
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        self.root
+    }
+
+    pub(crate) fn open_resume(
+        root: &'a Path,
+        path: &'a Path,
+        identity: &ResumeRegistryIdentity,
+    ) -> Result<Self, AccountDispatchError> {
+        let check = || {
+            Self::check_resume_path(root, path)?;
+            if path != identity.path || Self::identities(path)? != identity.identities {
+                return Err(AccountDispatchError::Gate(DispatchGateError::Scope));
+            }
+            JobRegistry::check_resume_header(path).map_err(|e| Self::error(path, e))?;
+            Ok(())
+        };
+        check()?;
+        let db = JobRegistry::open_resume_existing(path).map_err(|e| Self::error(path, e))?;
+        check()?;
+        Ok(Self {
+            db,
+            root,
+            path,
+            identities: identity.identities,
+        })
+    }
+
+    pub(crate) fn claim_resume(
+        &self,
+        saved: &crate::executor_resume::SavedAccountResume,
+        claim: ClaimedAccountResume,
+        model: &str,
+        effort: &str,
+    ) -> Result<AccountResumeClaim, AccountDispatchError> {
+        Self::check_resume_path(self.root, self.path)?;
+        self.access(|db| db.claim_resume(saved, claim, model, effort))
+    }
+
+    fn project(
+        &self,
+        id: &str,
+        claim: Option<&ClaimedAccountResume>,
+        metadata: Option<&Value>,
+        status: &str,
+        fields: &Value,
+    ) -> Result<(), AccountDispatchError> {
+        if let Some(claim) = claim {
+            Self::check_resume_path(self.root, self.path)
+                .and_then(|()| {
+                    self.access(|db| db.project_resume(self.root, claim, metadata, status, fields))
+                })
+                .map_err(|error| AccountDispatchError::ResumeProjection(Box::new(error)))
+        } else {
+            self.access(|db| db.update_status(id, status, fields))
+        }
+    }
+
+    fn check_resume_path(root: &Path, path: &Path) -> Result<(), AccountDispatchError> {
+        Self::check(root, path)?;
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let mut sidecar = path.as_os_str().to_owned();
+            sidecar.push(suffix);
+            if !fs::symlink_metadata(sidecar)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            {
+                return Err(AccountDispatchError::Gate(DispatchGateError::Scope));
+            }
         }
         Ok(())
     }
@@ -126,9 +247,14 @@ impl<'a> AccountRegistry<'a> {
 
     fn prior_failures(&self, change: &str) -> Result<usize, AccountDispatchError> {
         self.check_live()?;
-        Ok(executor_dispatch::consecutive_failures(&self.db, change)?)
+        Ok(executor_dispatch::consecutive_failures(
+            &self.db,
+            change,
+            Some(self.root),
+        )?)
     }
 
+    #[cfg(test)]
     fn job_exists(&self, id: &str) -> Result<bool, AccountDispatchError> {
         self.access(|db| {
             Ok(db.connection().query_row(
@@ -140,22 +266,46 @@ impl<'a> AccountRegistry<'a> {
     }
 }
 
+pub(crate) enum DispatchStart {
+    Fresh,
+    Resume(Box<ImportedAccountResume>),
+}
+
 pub(crate) fn execute_account_dispatch(
     scope: &Scope,
     target: AccountDispatchTarget,
     before_start: impl FnOnce(),
 ) -> i32 {
+    execute_with_output(
+        scope,
+        target,
+        DispatchStart::Fresh,
+        emit,
+        |_| before_start(),
+        #[cfg(test)]
+        |_| {},
+    )
+}
+
+pub(crate) fn execute_with_output(
+    scope: &Scope,
+    target: AccountDispatchTarget,
+    start: DispatchStart,
+    mut output: impl FnMut(&str, bool) -> std::io::Result<()>,
+    before_start: impl FnOnce(&str),
+    #[cfg(test)] after_allocation: impl FnOnce(&Path),
+) -> i32 {
+    let fresh = matches!(start, DispatchStart::Fresh);
     let mut reported = false;
     let result = run_with_preflight(
         scope,
         target,
-        emit,
+        start,
+        &mut output,
         before_start,
         &mut reported,
         #[cfg(test)]
-        |_| {},
-        #[cfg(test)]
-        |_, _| {},
+        (after_allocation, |_: &Path, _: &str| {}),
     );
     match result {
         Ok((outcome, result)) => dispatch_terminal(&outcome, Some(&result)).1,
@@ -168,12 +318,16 @@ pub(crate) fn execute_account_dispatch(
                 if let AccountDispatchError::Gate(gate) = &error
                     && let Some((_, stderr, code)) = gate.refusal_output()
                 {
-                    return crate::executor_execute::account_dispatch_refusal(
-                        code,
-                        stderr.as_bytes(),
-                    );
+                    if fresh {
+                        return crate::executor_execute::account_dispatch_refusal(
+                            code,
+                            stderr.as_bytes(),
+                        );
+                    }
+                    let _ = output(&stderr, true);
+                    return code;
                 }
-                diagnostic(&error.message());
+                let _ = output(&format!("[mir_executor] {}\n", error.message()), true);
             }
             1
         }
@@ -200,25 +354,27 @@ fn run_account_dispatch_with_output(
     run_with_preflight(
         scope,
         target,
+        DispatchStart::Fresh,
         output,
-        || {},
+        |_| {},
         &mut false,
-        after_allocation,
-        observe_status,
+        (after_allocation, observe_status),
     )
 }
 
 fn run_with_preflight(
     scope: &Scope,
     target: AccountDispatchTarget,
+    start: DispatchStart,
     mut output: impl FnMut(&str, bool) -> std::io::Result<()>,
-    before_start: impl FnOnce(),
+    before_start: impl FnOnce(&str),
     reported: &mut bool,
-    #[cfg(test)] after_allocation: impl FnOnce(&Path),
-    #[cfg(test)] mut observe_status: impl FnMut(&Path, &str),
+    #[cfg(test)] seams: (impl FnOnce(&Path), impl FnMut(&Path, &str)),
 ) -> std::result::Result<(DispatchOutcome, executor_finalize::FinalizeResult), AccountDispatchError>
 {
     use AccountDispatchError as Error;
+    #[cfg(test)]
+    let (after_allocation, mut observe_status) = seams;
     let root = scope.invoking();
     let recheck = || {
         if target.root != root
@@ -271,18 +427,18 @@ fn run_with_preflight(
     let effort = args["reasoning_effort"]
         .as_str()
         .filter(|text| !text.trim().is_empty());
-    if model.is_none() || effort.is_none() {
+    let (Some(model), Some(effort)) = (model, effort) else {
         return Err(Error::Gate(DispatchGateError::Policy(
             "Codex dispatch requires an explicit model and reasoning effort".into(),
         )));
-    }
+    };
 
     let id = options.dispatch_id.clone();
     let prompt = target.brief.prompt();
     let cwd = root.join(".mir/dispatch-worktrees").join(&id);
     let mut request = CodexRequest::new(prompt, &cwd);
-    request.model = model;
-    request.reasoning_effort = effort;
+    request.model = Some(model);
+    request.reasoning_effort = Some(effort);
     request.agent_route = target.route.as_ref();
     request.timeout = worker_timeout;
     request.stall_timeout = stall_timeout;
@@ -295,62 +451,114 @@ fn run_with_preflight(
         .map(|identity| {
             identity
                 .render_scope(args)
-                .unwrap_or_else(|| json!(identity.render(true, prompt, model)))
+                .unwrap_or_else(|| json!(identity.render(true, prompt, Some(model))))
         });
     let policy = native.and_then(|p| p.result_policy);
     let provider = VerifiedCodex::verify(scope.home()).map_err(Error::Gate)?;
     for pin in &target.verifiers {
         pin.recheck().map_err(Error::Gate)?;
     }
-    let change = args["change_id"]
-        .as_str()
-        .map_or_else(|| format!("dispatch-{id}"), str::to_owned);
-    let mut fields = dispatch_option_fields(args);
-    fields["dispatch_brief"] = json!(target.brief.path());
-    fields["brief_sha256"] = json!(target.brief.sha256());
-    fields["model"] = json!(model);
-    fields["reasoning_effort"] = json!(effort);
-    fields["execution_backend"] = json!("codex");
-    fields["artifacts_dir"] = Value::Null;
     let db = &target.jobs_db;
-    let encoded =
-        executor_registry::json(&fields, true).map_err(|e| AccountRegistry::error(db, e))?;
     recheck()?;
     AccountRegistry::check(root, db)?;
-    before_start();
-    if !target.route_warning.is_empty() {
-        output(&target.route_warning, true).map_err(Error::Output)?;
-    }
-    let registry = AccountRegistry::open(root, db)?;
-    options.prior_consecutive_codex_failures = registry.prior_failures(&change)? as i64;
-    let history = json!({"dispatch_id":id,"dispatch_ids":[id]});
-    let pending = json!({
-        "job_id":id, "change_id":change, "category":args["category"].as_str().unwrap_or("unclassified"),
-        "family":args["family"], "repo_root":root, "codex_args":[], "dispatch_brief_path":target.brief.path(),
-        "allow_harness_self_modify":false, "timeout_seconds":args["timeout"].as_i64().unwrap_or(600),
-        "status":"running", "started_at":utc_now(), "cancel_requested":false, "resume_count":0,
-        "identity_json":identity, "dispatch_options_json":encoded,
-    });
-    let mut running = pending.clone();
-    running["ai_run_metadata"] = history.clone();
-    running["execution_backend"] = json!("codex");
-    running["resolved_model"] = json!(model);
-    running["resolved_reasoning_effort"] = json!(effort);
-    let artifact = PathBuf::from("tasks/dispatch").join(&id);
-    let work = || {
+    let warn_route = |output: &mut dyn FnMut(&str, bool) -> std::io::Result<()>| {
+        if !target.route_warning.is_empty() {
+            output(&target.route_warning, true).map_err(Error::Output)?;
+        }
+        Ok::<(), Error>(())
+    };
+    let (registry, claim, pending, prior) = match start {
+        DispatchStart::Fresh => {
+            let change = args["change_id"]
+                .as_str()
+                .map_or_else(|| format!("dispatch-{id}"), str::to_owned);
+            let mut fields = dispatch_option_fields(args);
+            fields["dispatch_brief"] = json!(target.brief.path());
+            fields["brief_sha256"] = json!(target.brief.sha256());
+            fields["model"] = json!(model);
+            fields["reasoning_effort"] = json!(effort);
+            fields["execution_backend"] = json!("codex");
+            fields["artifacts_dir"] = Value::Null;
+            let encoded = executor_registry::json(&fields, true)
+                .map_err(|e| AccountRegistry::error(db, e))?;
+            before_start(&id);
+            warn_route(&mut output)?;
+            let registry = AccountRegistry::open(root, db)?;
+            let prior = registry.prior_failures(&change)?;
+            let pending = json!({
+                "job_id":id, "change_id":change, "category":args["category"].as_str().unwrap_or("unclassified"),
+                "family":args["family"], "repo_root":root, "codex_args":[], "dispatch_brief_path":target.brief.path(),
+                "allow_harness_self_modify":false, "timeout_seconds":args["timeout"].as_i64().unwrap_or(600),
+                "status":"running", "started_at":utc_now(), "cancel_requested":false, "resume_count":0,
+                "identity_json":identity, "dispatch_options_json":encoded,
+            });
+            (registry, None, Some(pending), prior)
+        }
+        DispatchStart::Resume(imported) => {
+            before_start(&id);
+            check_account_dispatch_worktree(root, &id).map_err(Error::Allocate)?;
+            let registry = AccountRegistry::open_resume(root, db, &imported.identity)?;
+            registry.access(|db| JobRegistry::check_resume_schema(db.connection()))?;
+            let prior = registry.prior_failures(imported.change_id())?;
+            recheck()?;
+            let claim = imported.claim_on(&registry, &id, &utc_now(), model, effort)?;
+            let AccountResumeClaim::Claimed(claim) = claim else {
+                return Err(Error::ResumeLost);
+            };
+            (registry, Some(claim), None, prior)
+        }
+    };
+    options.prior_consecutive_codex_failures = prior as i64;
+    let (job_id, id, history) = match &claim {
+        Some(claim) => (
+            claim.job_id.as_str(),
+            claim.attempt_id.as_str(),
+            claim.history.clone(),
+        ),
+        None => (
+            id.as_str(),
+            id.as_str(),
+            json!({"dispatch_id": id, "dispatch_ids": [id]}),
+        ),
+    };
+    let artifact = PathBuf::from("tasks/dispatch").join(id);
+    let warning = (|| -> Result<(), Error> {
+        if claim.is_some() {
+            output(
+                &format!("[RESUME] job_id={job_id} allow_harness_self_modify=False\n"),
+                false,
+            )
+            .map_err(Error::Output)?;
+            warn_route(&mut output)?;
+        }
         if !target.policy_warning.is_empty() {
             output(&target.policy_warning, true).map_err(Error::Output)?;
         }
+        Ok(())
+    })();
+    let owns_row = claim.is_some() || warning.is_ok();
+    if let Some(pending) = &pending
+        && owns_row
+    {
+        let mut running = pending.clone();
+        running["ai_run_metadata"] = history.clone();
+        running["execution_backend"] = json!("codex");
+        running["resolved_model"] = json!(model);
+        running["resolved_reasoning_effort"] = json!(effort);
+        // An insert error grants no authority to project onto this ID.
         registry.access(|db| db.insert(&running))?;
-        let job = create_account_dispatch_worktree(root, &id, prompt).map_err(Error::Allocate)?;
+    }
+    let work = || {
+        warning?;
+        let job = create_account_dispatch_worktree(root, id, prompt).map_err(Error::Allocate)?;
         #[cfg(test)]
         after_allocation(&job.path);
         let held = recheck_account_worktree(root, &job).map_err(Error::Worktree)?;
-        let worktree = held.attempt_worktree(&id);
+        let worktree = held.attempt_worktree(id);
         let run = AccountCodexRun {
             backend: "codex",
             approvals: None,
-            session: &id,
+            session: id,
             worktree: &held,
             initialize_timeout: Duration::from_secs(15),
             kill_timeout: Duration::from_secs(1),
@@ -428,7 +636,7 @@ fn run_with_preflight(
         let (result, retained) = finalize_account_dispatch_with_supply(
             &held,
             root,
-            &id,
+            id,
             &outcome,
             &finalize,
             &snapshot,
@@ -444,31 +652,30 @@ fn run_with_preflight(
         if crate::executor_process_unix::interruption() != 0 {
             return Err(Error::Interrupted);
         }
-        let mut metadata = history;
-        metadata["model_id"] = outcome.model_id.as_ref().map_or(json!(model), |v| json!(v));
-        metadata["tokens_used"] = json!(
-            outcome
-                .tokens_used
-                .iter()
-                .cloned()
-                .collect::<BTreeMap<_, _>>()
-        );
-        metadata["mcp_protocol"] = json!(outcome.mcp_protocol);
-        registry.access(|db| db.update_ai_run_metadata(&id, &metadata))?;
+        let metadata = json!({
+            "dispatch_id": id,
+            "dispatch_ids": history["dispatch_ids"],
+            "model_id": outcome.model_id.as_ref().map_or(json!(model), |v| json!(v)),
+            "tokens_used": outcome.tokens_used.iter().cloned().collect::<BTreeMap<_, _>>(),
+            "mcp_protocol": outcome.mcp_protocol,
+        });
+        if claim.is_none() {
+            registry.access(|db| db.update_ai_run_metadata(job_id, &metadata))?;
+        }
         if outcome.status == "blocked" {
             let _ = output(&blocked_artifact_hint(&artifact), true);
         }
         let (status, code, reason) = dispatch_terminal(&outcome, Some(&result));
-        registry.access(|db| {
-            db.update_status(
-                &id,
-                status,
-                &json!({
-                    "exit_code":code, "stdout":format!("artifacts={}", artifact.display()),
-                    "stderr":reason, "completed_at":utc_now(),
-                }),
-            )
-        })?;
+        registry.project(
+            job_id,
+            claim.as_ref(),
+            Some(&metadata),
+            status,
+            &json!({
+                "exit_code":code, "stdout":format!("artifacts={}", artifact.display()),
+                "stderr":reason, "completed_at":utc_now(),
+            }),
+        )?;
         Ok((outcome, result))
     };
     match work() {
@@ -480,6 +687,7 @@ fn run_with_preflight(
                 .map_err(|_| Error::SummaryOutput)?;
             Ok((outcome, result))
         }
+        Err(error @ Error::ResumeProjection(_)) => Err(error),
         Err(error) => {
             let unconfirmed = matches!(
                 error,
@@ -499,18 +707,16 @@ fn run_with_preflight(
                 ("failed", error.message())
             };
             let projection = (|| {
-                if !registry.job_exists(&id)? {
-                    registry.access(|db| db.insert(&pending))?;
+                if !owns_row && let Some(pending) = &pending {
+                    registry.access(|db| db.insert(pending))?;
                 }
-                registry.access(|db| {
-                    db.update_status(
-                        &id,
-                        status,
-                        &json!({
-                            "exit_code":1, "stderr":message, "completed_at":utc_now(),
-                        }),
-                    )
-                })
+                registry.project(
+                    job_id,
+                    claim.as_ref(),
+                    None,
+                    status,
+                    &json!({"exit_code":1, "stderr":message, "completed_at":utc_now()}),
+                )
             })();
             *reported = true;
             let _ = output(
@@ -519,6 +725,10 @@ fn run_with_preflight(
             );
             match projection {
                 Ok(()) => Err(error),
+                Err(projection @ Error::ResumeProjection(_)) => {
+                    *reported = false;
+                    Err(projection)
+                }
                 Err(projection) => Err(Error::Projection(Box::new(error), Box::new(projection))),
             }
         }

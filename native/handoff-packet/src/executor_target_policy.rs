@@ -1081,10 +1081,8 @@ pub(crate) fn inspect_account_dispatch(
     };
     let compatibility = DispatchGateError::Compatibility;
     let brief = prepare_account_brief(root, cwd, args, local)?;
-    for key in ["allow_paths", "verify_cmds"] {
-        if !args[key].is_null() && args[key] != json!([]) && args[key] != brief.controls[key] {
-            return Err(compatibility);
-        }
+    if !brief.accepts_dispatch_controls(args) {
+        return Err(compatibility);
     }
     let ids: Vec<_> = brief.controls["verify_cmds"]
         .as_array()

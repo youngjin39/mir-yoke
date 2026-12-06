@@ -17,6 +17,67 @@ const BUDGET: i64 = 2;
 const MISSING_ROUTE_WARNING: &[u8] =
     b"[mir_executor] warning: no definition for target agent 'worker'; dispatching without an agent route\n";
 
+#[test]
+fn account_resume_fresh_dispatch_collision_preserves_existing_job() {
+    if !isolated_oracle("account_resume_fresh_dispatch_collision_preserves_existing_job") {
+        return;
+    }
+    let fixture = supply();
+    for warning_failure in [false, true] {
+        let (seed, scope, mut target) = setup(&fixture, json!({}));
+        let db = target.jobs_db.clone();
+        let mut before = Vec::new();
+        let warning = "[mir policy] fixture warning\n";
+        if warning_failure {
+            target.route_warning.clear();
+            target.policy_warning = warning.into();
+        }
+        let result = run_with_preflight(
+            &scope,
+            target,
+            DispatchStart::Fresh,
+            |text, _| {
+                if warning_failure && text == warning {
+                    Err(io::Error::other("fixture warning write failed"))
+                } else {
+                    Ok(())
+                }
+            },
+            |id| {
+                JobRegistry::open(&db)
+                    .unwrap()
+                    .insert(&json!({
+                        "job_id":id,"change_id":"collision","category":"unit","repo_root":seed.root,
+                        "codex_args":[],"timeout_seconds":10,"status":"cancelled","started_at":"prior",
+                        "completed_at":"prior-terminal","cancel_requested":true,"resume_count":4,
+                        "allow_harness_self_modify":false
+                    }))
+                    .unwrap();
+                before = fs::read(&db).unwrap();
+            },
+            &mut false,
+            (
+                |_: &Path| panic!("collision must stop before allocation"),
+                |_: &Path, _: &str| panic!("collision must stop before any attempt"),
+            ),
+        );
+        assert!(
+            fs::read(&db).unwrap() == before,
+            "collision overwrote the existing row (warning_failure={warning_failure})"
+        );
+        if warning_failure {
+            assert!(
+                matches!(result, Err(AccountDispatchError::Projection(error, projection))
+                if matches!(*error, AccountDispatchError::Output(_))
+                    && matches!(*projection, AccountDispatchError::Registry(_)))
+            );
+        } else {
+            assert!(matches!(result, Err(AccountDispatchError::Registry(_))));
+        }
+        assert!(!seed.root.join("tasks/dispatch").exists());
+    }
+}
+
 fn setup(fixture: &Fixture, args: Value) -> (Seed, Scope, AccountDispatchTarget) {
     setup_with(Seed::new(), fixture, args, |_| {})
 }
@@ -175,6 +236,79 @@ fn isolated_oracle(test: &str) -> bool {
     );
     assert!(!root.join("tmp/decoy-ran").exists());
     false
+}
+
+#[test]
+fn account_resume_imports_s5_saved_null_controls() {
+    const TEST: &str = "account_resume_imports_s5_saved_null_controls";
+    if !isolated_oracle(TEST) {
+        return;
+    }
+    let fixture = supply();
+    let (seed, scope, target) = setup_with(Seed::new(), &fixture, json!({}), |config| {
+        config["timeout_seconds_range"] = json!([1, 600]);
+    });
+    let db = target.jobs_db.clone();
+    run_account_dispatch(&scope, target, |tree| modes(tree, &["rpc-fail"])).unwrap();
+    let registry = JobRegistry::open(&db).unwrap();
+    let (id, saved): (String, String) = registry
+        .connection()
+        .query_row(
+            "SELECT job_id, dispatch_options_json FROM jobs WHERE status='failed'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let options: serde_json::Map<String, Value> = serde_json::from_str(&saved).unwrap();
+    let mut non_null = options.clone();
+    non_null.retain(|_, value| !value.is_null());
+    let null_keys: Vec<_> = options
+        .keys()
+        .filter(|key| !non_null.contains_key(*key))
+        .collect();
+    assert_eq!(
+        null_keys,
+        [
+            "artifacts_dir",
+            "category",
+            "change_id",
+            "expect_changes",
+            "finalize_lock_timeout",
+            "max_codex_attempts",
+            "stall_timeout",
+            "timeout",
+        ]
+    );
+    let mut cases = vec![("exact S5 row", saved)];
+    for key in null_keys {
+        let mut single_null = non_null.clone();
+        single_null.insert(key.clone(), Value::Null);
+        cases.push((key.as_str(), serde_json::to_string(&single_null).unwrap()));
+    }
+    let mut failures = Vec::new();
+    for (case, saved) in cases {
+        if case != "exact S5 row" {
+            registry
+                .connection()
+                .execute("UPDATE jobs SET dispatch_options_json=?1", [&saved])
+                .unwrap();
+        }
+        let flags = ["--job-id".into(), id.as_str().into()];
+        match crate::executor_resume_cli::read_account_resume(&flags, &seed.root, &db) {
+            Ok(imported) => {
+                let args = imported.args;
+                assert_eq!(args["expect_changes"], true, "{case}");
+                assert_eq!(args["max_codex_attempts"], 1, "{case}");
+                assert_eq!(args["finalize_lock_timeout"], 30, "{case}");
+                assert_eq!(args["stall_timeout"], Value::Null, "{case}");
+                if matches!(case, "exact S5 row" | "timeout") {
+                    assert_eq!(args["timeout"], Value::Null, "{case}");
+                }
+            }
+            Err(error) => failures.push(format!("{case}: {error:?}")),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
 }
 
 #[test]
@@ -403,6 +537,11 @@ fn account_dispatch_registry_reads_refuse_drift() {
 
 #[test]
 fn account_dispatch_warning_failure_follows_legacy_phase() {
+    if !isolated_oracle("account_dispatch_warning_failure_follows_legacy_phase") {
+        return;
+    }
+    use crate::executor_resume_cli::{AccountResumeRefusal, read_account_resume};
+
     let fixture = supply();
     for policy in [false, true] {
         let (seed, scope, mut target) = setup(&fixture, json!({}));
@@ -442,6 +581,48 @@ fn account_dispatch_warning_failure_follows_legacy_phase() {
                 terminal_status(&seed),
                 ("failed".into(), Some("fixture warning write failed".into()))
             );
+            let db = seed.root.join("tasks/jobs.db");
+            let connection = rusqlite::Connection::open(&db).unwrap();
+            let (id, saved): (String, String) = connection
+                .query_row(
+                    "SELECT job_id, dispatch_options_json FROM jobs
+                     WHERE execution_backend IS NULL AND resolved_model IS NULL
+                       AND resolved_reasoning_effort IS NULL",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            let mut options: Value = serde_json::from_str(&saved).unwrap();
+            assert_eq!(options["execution_backend"], "codex");
+            let flags = ["--job-id".into(), id.into()];
+            let imported = read_account_resume(&flags, &seed.root, &db).unwrap();
+            for key in ["execution_backend", "model", "reasoning_effort"] {
+                assert_eq!(imported.args[key], options[key], "{key}");
+            }
+            // Keep the real row and change only its backend selectors.
+            for (row_backend, saved_backend) in [
+                (Some("claude"), Some("codex")),
+                (Some("codex"), Some("claude")),
+                (None, Some("claude")),
+                (None, None),
+            ] {
+                if let Some(backend) = saved_backend {
+                    options["execution_backend"] = json!(backend);
+                } else {
+                    options.as_object_mut().unwrap().remove("execution_backend");
+                }
+                connection
+                    .execute(
+                        "UPDATE jobs SET execution_backend=?1, dispatch_options_json=?2",
+                        rusqlite::params![row_backend, options.to_string()],
+                    )
+                    .unwrap();
+                assert_eq!(
+                    read_account_resume(&flags, &seed.root, &db).unwrap_err(),
+                    AccountResumeRefusal::Compatibility,
+                    "{row_backend:?}, {saved_backend:?}"
+                );
+            }
         } else {
             assert_eq!(stream.len(), 1);
             assert!(!seed.root.join("tasks/jobs.db").exists());
@@ -2166,4 +2347,697 @@ int main(void) {{
         serde_json::from_str::<Value>(&render).unwrap()
     );
     assert_eq!(archived.lines().count(), 1);
+}
+
+#[test]
+fn account_dispatch_counts_prior_failures_only_in_invoking_checkout() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let path = root.join("tasks/jobs.db");
+    let registry = AccountRegistry::open(&root, &path).unwrap();
+    for (i, (checkout, status)) in [
+        (root.clone(), "completed"),
+        (root.clone(), "failed"),
+        (root.join("foreign"), "failed"),
+        (root.clone(), "failed"),
+        (root.join("foreign"), "failed"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        registry
+            .db
+            .insert(&json!({
+                "job_id":i.to_string(), "repo_root":checkout, "change_id":"sample-change",
+                "category":"unit", "codex_args":[], "timeout_seconds":1, "status":status,
+                "started_at":i.to_string(), "allow_harness_self_modify":false,
+                "cancel_requested":false, "resume_count":0
+            }))
+            .unwrap();
+    }
+    assert_eq!(
+        executor_dispatch::count_consecutive_codex_failures(&path, "sample").unwrap(),
+        4
+    );
+    assert_eq!(registry.prior_failures("sample").unwrap(), 2);
+}
+
+fn seed_facade_resume(
+    target: &AccountDispatchTarget,
+    status: &str,
+    definition: Option<(&Path, &str)>,
+) {
+    let mut options = dispatch_option_fields(&target.args);
+    options["dispatch_brief"] = json!(target.brief.path());
+    options["brief_sha256"] = json!(target.brief.sha256());
+    options["execution_backend"] = json!("codex");
+    let registry = JobRegistry::open(&target.jobs_db).unwrap();
+    registry.insert(&json!({
+        "job_id":"saved","change_id":"persisted-change","category":"unclassified",
+        "repo_root":target.root,"codex_args":[],"dispatch_brief_path":target.brief.path(),
+        "dispatch_options_json":options.to_string(),"execution_backend":"codex",
+        "resolved_model":"fixture","resolved_reasoning_effort":"low","target_agent":"worker",
+        "agent_definition_path": definition.map(|(path, _)| path),
+        "agent_definition_sha256": definition.map(|(_, digest)| digest),
+        "ai_run_metadata":{"dispatch_id":"old-current","dispatch_ids":["old-first","old-current"],"custom":{"kept":true}},
+        "timeout_seconds":5,"status":status,"resume_count":0,"started_at":"original-start",
+        "completed_at":"old-completion",
+        "stdout":"artifacts=/outside/old-evidence","stderr":"old error","cancel_requested":true,
+        "allow_harness_self_modify":false
+    })).unwrap();
+}
+
+fn resume_fixture(
+    scope: &Scope,
+    db: &Path,
+    output: impl FnMut(&str, bool) -> io::Result<()>,
+    allocate: impl FnOnce(&Path),
+) -> i32 {
+    crate::executor_resume_cli::execute_account_resume(
+        &["--job-id", "saved", "--timeout", "7"].map(OsString::from),
+        scope,
+        db,
+        &BTreeMap::new(),
+        output,
+        allocate,
+    )
+}
+
+fn resumed_row(db: &Path) -> (String, i64, Value, Option<String>) {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT status,resume_count,ai_run_metadata,stdout FROM jobs WHERE job_id='saved'",
+            [],
+            |row| {
+                let metadata: String = row.get(2)?;
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    serde_json::from_str(&metadata).unwrap(),
+                    row.get(3)?,
+                ))
+            },
+        )
+        .unwrap()
+}
+
+#[test]
+fn account_resume_matches_pin_for_modern_python_row() {
+    if !isolated_oracle("account_resume_matches_pin_for_modern_python_row") {
+        return;
+    }
+    use crate::executor_execute::DISPATCH_FRAMES;
+    let fixture = supply();
+    for status in ["failed", "cancelled"] {
+        let run = |account: bool| {
+            let (seed, scope, target) =
+                setup(&fixture, json!({"timeout":600,"max_codex_attempts":1}));
+            if !account {
+                // The older CLI validator expects explicit bound controls from the saved options.
+                let path = seed.root.join(CONFIG);
+                let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                config["native_policy"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("brief_profile");
+                config["native_policy"]["target_admission"] = json!({});
+                fs::write(path, config.to_string()).unwrap();
+                fs::write(seed.root.join("config/fixture-policy.json"), "{}").unwrap();
+            }
+            seed_facade_resume(&target, status, None);
+            // An extra producer column carries a sentinel PID that resume never uses.
+            rusqlite::Connection::open(&target.jobs_db)
+                .unwrap()
+                .execute_batch(
+                    "ALTER TABLE jobs ADD COLUMN pid INTEGER; UPDATE jobs SET pid=2147483647",
+                )
+                .unwrap();
+
+            let old = seed.root.join("tasks/dispatch/old-current");
+            let old_tree = seed.root.join(".mir/dispatch-worktrees/old-current");
+            for path in [&old, &old_tree] {
+                fs::create_dir_all(path).unwrap();
+                fs::write(path.join("sentinel"), b"keep").unwrap();
+            }
+            let db = &target.jobs_db;
+            let mut history = vec![json!("old-first"), json!("old-current")];
+            let mut runs = Vec::new();
+            for generation in 1..=2 {
+                let success = generation == 2;
+                DISPATCH_FRAMES.set(Some(Vec::new()));
+                let (code, checks) = capture(|| {
+                    if account {
+                        resume_fixture(&scope, db, emit, |tree| {
+                            modes(
+                                tree,
+                                &[
+                                    if success { "dispatch-edit" } else { "rpc-fail" },
+                                    "dispatch-usage",
+                                ],
+                            );
+                        })
+                    } else {
+                        let tmp = seed
+                            .temp
+                            .path()
+                            .join(format!("legacy-provider-{generation}"));
+                        fs::create_dir(&tmp).unwrap();
+                        for flag in [
+                            if success {
+                                "native-dispatch-edit"
+                            } else {
+                                "rpc-fail"
+                            },
+                            "dispatch-usage",
+                        ] {
+                            fs::write(tmp.join(flag), []).unwrap();
+                        }
+                        crate::account_home::FIXTURE_HOME.replace(Some(fixture.home.clone()));
+                        let code = crate::executor_resume_cli::run_with_environment(
+                            &["resume", "--job-id", "saved", "--timeout", "7"].map(OsString::from),
+                            &seed.root,
+                            &seed.root,
+                            || {
+                                BTreeMap::from([
+                                    (
+                                        "CODEX_BIN".into(),
+                                        fixture
+                                            .path("worker")
+                                            .with_file_name("codex")
+                                            .into_os_string(),
+                                    ),
+                                    (
+                                        "HOME".into(),
+                                        fixture.home.join("provider-home").into_os_string(),
+                                    ),
+                                    ("TMPDIR".into(), tmp.into_os_string()),
+                                    (
+                                        "MIR_SUB_AGENT_POLICY".into(),
+                                        seed.root
+                                            .join("config/fixture-policy.json")
+                                            .into_os_string(),
+                                    ),
+                                ])
+                            },
+                        );
+                        crate::account_home::FIXTURE_HOME.replace(None);
+                        code
+                    }
+                });
+                let frames = DISPATCH_FRAMES.take().unwrap();
+                assert_eq!(code, i32::from(!success), "{frames:?}");
+                assert!(!checks.iter().any(|check| matches!(check, Check::Leaf(path) | Check::Read(path)
+                    if path.starts_with(&old) || path.starts_with(&old_tree) || path.starts_with("/outside"))));
+                let (state, count, mut metadata, stdout) = resumed_row(db);
+                let attempt = metadata["dispatch_id"].as_str().unwrap().to_owned();
+                assert_ne!(attempt, "saved");
+                assert_eq!(
+                    attempt.len(),
+                    32,
+                    "account={account}: {:?}",
+                    frames
+                        .iter()
+                        .map(|(stderr, bytes)| (stderr, String::from_utf8_lossy(bytes)))
+                        .collect::<Vec<_>>()
+                );
+                assert!(
+                    attempt
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                );
+                assert!(!history.contains(&json!(attempt)));
+                history.push(json!(attempt));
+                assert_eq!(
+                    (state.as_str(), count),
+                    (if success { "completed" } else { "failed" }, generation)
+                );
+                assert_eq!(metadata["dispatch_ids"], json!(history));
+                assert_eq!(
+                    stdout.unwrap(),
+                    format!("artifacts=tasks/dispatch/{attempt}")
+                );
+                let archive = seed.root.join("tasks/dispatch").join(&attempt);
+                let normalize = |text: String| text.replace(&attempt, "<attempt>");
+                let read = |name: &str| normalize(fs::read_to_string(archive.join(name)).unwrap());
+                let mut status: Value = serde_json::from_str(&read("status.json")).unwrap();
+                let base = status["base_commit"].as_str().unwrap();
+                assert!(
+                    matches!(base.len(), 40 | 64) && base.bytes().all(|b| b.is_ascii_hexdigit())
+                );
+                assert_eq!(status["dispatch_id"], "<attempt>");
+                status["base_commit"] = json!("<base>");
+                let reviewer = success.then(|| read("reviewer.json"));
+                let terminal = terminal_status(&seed);
+                runs.push((
+                    frames
+                        .into_iter()
+                        .map(|(err, bytes)| (err, normalize(String::from_utf8(bytes).unwrap())))
+                        .collect::<Vec<_>>(),
+                    status,
+                    read("brief.md"),
+                    read("dispatch-events.jsonl"),
+                    reviewer,
+                    terminal,
+                    {
+                        metadata["dispatch_id"] = json!("<attempt>");
+                        metadata["dispatch_ids"][2] = json!("<first-attempt>");
+                        if generation == 2 {
+                            metadata["dispatch_ids"][3] = json!("<second-attempt>");
+                        }
+                        metadata
+                    },
+                ));
+            }
+            for path in [&old, &old_tree] {
+                assert_eq!(fs::read(path.join("sentinel")).unwrap(), b"keep");
+                assert_eq!(fs::read_dir(path).unwrap().count(), 1);
+            }
+            let connection = rusqlite::Connection::open(db).unwrap();
+            let pinned = connection
+                .query_row(
+                    "SELECT COUNT(*), started_at, timeout_seconds, pid, change_id FROM jobs",
+                    [],
+                    |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, i64>(3)?,
+                            r.get::<_, String>(4)?,
+                        ))
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                pinned,
+                (
+                    1,
+                    "original-start".into(),
+                    5,
+                    2147483647,
+                    "persisted-change".into()
+                )
+            );
+            assert_eq!(
+                fs::read(seed.root.join("nested/text")).unwrap(),
+                b"fixture edit\n"
+            );
+            runs
+        };
+        assert_eq!(run(true), run(false), "{status}");
+    }
+}
+
+#[test]
+fn account_resume_rejects_before_claim_and_fences_after_claim() {
+    if !isolated_oracle("account_resume_rejects_before_claim_and_fences_after_claim") {
+        return;
+    }
+    let compatibility = crate::account_executor::compatibility_text("resume");
+    for case in [
+        "digest",
+        "config",
+        "supply",
+        "verifier",
+        "review-gate",
+        "git",
+        "worker",
+        "reviewer",
+        "summary",
+        "persisted-change",
+        "fence",
+    ] {
+        let fixture = supply();
+        let (seed, scope, target) = setup(&fixture, json!({"timeout":5,"max_codex_attempts":1}));
+        let db = &target.jobs_db;
+        seed_facade_resume(&target, "failed", None);
+        match case {
+            "digest" => {
+                let brief = target.brief.path();
+                let mut data = fs::read(brief).unwrap();
+                data.push(b' ');
+                fs::write(brief, data).unwrap();
+            }
+            "config" => fs::write(seed.root.join(CONFIG), "invalid JSON").unwrap(),
+            "supply" => {
+                let pin = fixture.home.join("active.json");
+                let saved = fs::read(&pin).unwrap();
+                let mut receipt: Value = serde_json::from_slice(&saved).unwrap();
+                receipt["native_artifacts"]["codex"] = Value::Null;
+                fs::write(pin, receipt.to_string()).unwrap();
+            }
+            "verifier" | "review-gate" => {
+                let mut config: Value =
+                    serde_json::from_slice(&fs::read(seed.root.join(CONFIG)).unwrap()).unwrap();
+                if case == "verifier" {
+                    config["verifiers"][VERIFIER] = json!([fixture.path("missing")]);
+                } else {
+                    config["require_review"] = json!(false);
+                }
+                fs::write(seed.root.join(CONFIG), config.to_string()).unwrap();
+            }
+            "git" => {
+                seed.git(&["config", "include.path", "absent"]);
+            }
+            "persisted-change" => {
+                let connection = rusqlite::Connection::open(db).unwrap();
+                connection.execute(
+                    "INSERT INTO jobs(job_id,change_id,category,repo_root,codex_args,timeout_seconds,status,started_at)
+                     VALUES('historical','persisted-change/unit','unit',?,'[]',5,'failed','earlier')",
+                    [seed.root.to_str().unwrap()],
+                ).unwrap();
+            }
+            _ => {}
+        }
+        let before = fs::read(db).unwrap();
+        let mut emitted = Vec::new();
+        let mut fenced_row = None;
+        let code = resume_fixture(
+            &scope,
+            db,
+            |text, err| {
+                emitted.push((text.to_owned(), err));
+                if case == "summary" && text.starts_with("[DISPATCH]") {
+                    return Err(io::Error::other("fixture stdout"));
+                }
+                Ok(())
+            },
+            |tree| match case {
+                "worker" => {
+                    ACCOUNT_PROVIDER_PROBE_FAILS.set(true);
+                    modes(tree, &["dispatch-edit"]);
+                }
+                "reviewer" => {
+                    ACCOUNT_PROVIDER_PROBE_FAILS.set(false);
+                    ACCOUNT_PROVIDER_CONFIRMATIONS.set(0);
+                    crate::executor_verifier::ACCOUNT_PROVIDER_PROBE_FAIL_ON.set(Some(2));
+                    modes(tree, &["dispatch-edit"]);
+                }
+                "summary" => modes(tree, &["dispatch-edit"]),
+                "persisted-change" => modes(tree, &["rpc-fail"]),
+                "fence" => {
+                    let connection = rusqlite::Connection::open(db).unwrap();
+                    connection.execute_batch("UPDATE jobs SET resume_count=2, status='cancelled', stderr='later generation'").unwrap();
+                    fenced_row = Some(fs::read(db).unwrap());
+                    modes(tree, &["rpc-fail"]);
+                }
+                _ => panic!("{case} allocated a worktree"),
+            },
+        );
+        match case {
+            "config" | "supply" | "verifier" | "digest" | "git" | "review-gate" => {
+                assert_ne!(code, 0, "{case}: {emitted:?}");
+                assert_eq!(fs::read(db).unwrap(), before, "{case} claimed the row");
+                assert!(!seed.root.join(".mir/dispatch-worktrees").exists());
+                let expected = match case {
+                    "config" => (
+                        1,
+                        "[mir_executor] Expecting value: line 1 column 1 (char 0)\n",
+                    ),
+                    "supply" => (
+                        127,
+                        "mir: account executor unavailable; sync Mir capabilities for this account\n",
+                    ),
+                    "digest" | "verifier" | "review-gate" => (2, compatibility.as_str()),
+                    "git" => (
+                        1,
+                        "[mir_executor] dispatch requires compatibility: unsupported local Git config\n",
+                    ),
+                    _ => unreachable!(),
+                };
+                assert_eq!(
+                    (code, emitted),
+                    (expected.0, vec![(expected.1.into(), true)]),
+                    "{case}"
+                );
+            }
+            "worker" | "reviewer" => {
+                ACCOUNT_PROVIDER_PROBE_FAILS.set(false);
+                crate::executor_verifier::ACCOUNT_PROVIDER_PROBE_FAIL_ON.set(None);
+                assert_eq!(code, 1, "{case}: {emitted:?}");
+                assert_eq!(
+                    terminal_status(&seed),
+                    ("blocked".into(), Some("group-unconfirmed".into()))
+                );
+                assert!(retained_tree(&seed).is_dir());
+                let metadata = resumed_row(db).2;
+                let attempt = metadata["dispatch_id"].as_str().unwrap();
+                assert_eq!(
+                    metadata,
+                    json!({
+                        "dispatch_id":attempt, "dispatch_ids":["old-first","old-current",attempt],
+                        "custom":{"kept":true}
+                    })
+                );
+            }
+            "summary" => {
+                assert_eq!(code, 1, "{emitted:?}");
+                assert_eq!(resumed_row(db).0, "completed");
+                assert!(
+                    !emitted
+                        .iter()
+                        .any(|(text, _)| text.starts_with("[FINALIZE]"))
+                );
+            }
+            "fence" => {
+                assert_eq!(code, 1, "{emitted:?}");
+                assert_eq!(fs::read(db).unwrap(), fenced_row.unwrap());
+                assert_eq!(
+                    emitted.last().map(|(text, err)| (text.as_str(), *err)),
+                    Some((
+                        "[mir_executor] account resume projection failed: saved running generation no longer matches\n",
+                        true
+                    )),
+                    "{emitted:?}"
+                );
+            }
+            "persisted-change" => {
+                assert_eq!(code, 1, "{emitted:?}");
+                assert!(emitted.contains(&(
+                    "[DISPATCH] status=blocked attempts=1 fell_back=False reason='codex-outage'\n".into(),
+                    false,
+                )), "{emitted:?}");
+                assert_eq!(resumed_row(db).0, "failed");
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn account_resume_surfaces_projection_storage_error_after_banner_failure() {
+    const TEST: &str = "account_resume_surfaces_projection_storage_error_after_banner_failure";
+    if !isolated_oracle(TEST) {
+        return;
+    }
+    let fixture = supply();
+    let (_seed, scope, target) = setup(&fixture, json!({"timeout":5}));
+    let db = &target.jobs_db;
+    seed_facade_resume(&target, "failed", None);
+    let mut locked = None;
+    let mut running = Vec::new();
+    let mut stderr = Vec::new();
+    let code = resume_fixture(
+        &scope,
+        db,
+        |text, err| {
+            if err {
+                stderr.push(text.to_owned());
+                return Ok(());
+            }
+            assert_eq!(
+                text,
+                "[RESUME] job_id=saved allow_harness_self_modify=False\n"
+            );
+            let writer = rusqlite::Connection::open(db).unwrap();
+            writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+            running = fs::read(db).unwrap();
+            locked = Some(writer);
+            Err(io::Error::other("fixture banner write failed"))
+        },
+        |_| panic!("banner write failed before allocation"),
+    );
+    locked.unwrap().execute_batch("ROLLBACK").unwrap();
+    assert_eq!(fs::read(db).unwrap(), running);
+    assert_eq!(resumed_row(db).0, "running");
+    assert_eq!(code, 1);
+    assert_eq!(
+        stderr,
+        [
+            "[mir_executor] dispatch failed: fixture banner write failed\n",
+            "[mir_executor] account resume projection failed: sqlite3.OperationalError: database is locked\n",
+        ]
+    );
+}
+
+#[test]
+fn account_resume_refuses_empty_and_dot_option_brief_paths() {
+    const TEST: &str = "account_resume_refuses_empty_and_dot_option_brief_paths";
+    if !isolated_oracle(TEST) {
+        return;
+    }
+    let fixture = supply();
+    let actual = ["", "."].map(|path| {
+        let (seed, scope, target) = setup(&fixture, json!({"timeout":5}));
+        let db = &target.jobs_db;
+        seed_facade_resume(&target, "failed", None);
+        rusqlite::Connection::open(db).unwrap().execute(
+            "UPDATE jobs SET dispatch_options_json=json_set(dispatch_options_json,'$.dispatch_brief',?)",
+            [path],
+        ).unwrap();
+        let before = fs::read(db).unwrap();
+        let mut emitted = Vec::new();
+        let code = resume_fixture(
+            &scope,
+            db,
+            |text, err| { emitted.push((text.to_owned(), err)); Ok(()) },
+            |_| panic!("{path:?} must refuse before allocation"),
+        );
+        assert_eq!(fs::read(db).unwrap(), before);
+        assert!(!seed.root.join(".mir/dispatch-worktrees").exists());
+        (code, emitted)
+    });
+    let compatibility = crate::account_executor::compatibility_text("resume");
+    assert_eq!(
+        actual,
+        ["", "."].map(|_| (2, vec![(compatibility.clone(), true)]))
+    );
+}
+
+#[test]
+fn account_resume_binds_saved_brief_and_definition_pins() {
+    const TEST: &str = "account_resume_binds_saved_brief_and_definition_pins";
+    if !isolated_oracle(TEST) {
+        return;
+    }
+    let fixture = supply();
+    for case in [
+        "absolute",
+        "relative",
+        "dotdot",
+        "brief-row-path",
+        "brief-option-path",
+        "brief-digest",
+        "brief-no-option-path",
+        "brief-no-digest",
+        "definition-path",
+        "definition-digest",
+        "definition-no-path",
+        "definition-no-digest",
+    ] {
+        let seed = Seed::new();
+        let definition = seed.root.join(".claude/agents/worker.md");
+        fs::create_dir_all(definition.parent().unwrap()).unwrap();
+        fs::write(
+            &definition,
+            b"---\nname: worker\nexecution_backend: codex\ndisallowedTools: [Write, Edit]\n---\nFixture instructions.\n",
+        ).unwrap();
+        let (seed, scope, target) = setup_with(
+            seed,
+            &fixture,
+            json!({"execution_backend":"codex","timeout":5}),
+            |_| {},
+        );
+        let route = target.route.as_ref().unwrap();
+        assert_eq!(route["sandbox"], "read-only");
+        let digest = route["definition_sha256"].as_str().unwrap();
+        seed_facade_resume(&target, "cancelled", Some((&definition, digest)));
+
+        // The alternate files have the admitted bytes, so digest equality alone is insufficient.
+        let alternate_brief = seed.root.join("alternate.json");
+        let alternate_definition = seed.root.join(".claude/agents/alternate.md");
+        fs::copy(target.brief.path(), &alternate_brief).unwrap();
+        fs::copy(&definition, &alternate_definition).unwrap();
+        let db = &target.jobs_db;
+        let connection = rusqlite::Connection::open(db).unwrap();
+        let saved: String = connection
+            .query_row(
+                "SELECT dispatch_options_json FROM jobs WHERE job_id='saved'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut options: Value = serde_json::from_str(&saved).unwrap();
+        let mut row_path = target.brief.path();
+        let mut definition_path = Some(definition.as_path());
+        let mut definition_digest = Some(digest);
+        let wrong_digest = "0".repeat(64);
+        match case {
+            "absolute" => {}
+            "relative" | "dotdot" => {
+                (row_path, definition_path) = if case == "relative" {
+                    (
+                        Path::new("brief.json"),
+                        Some(Path::new(".claude/agents/worker.md")),
+                    )
+                } else {
+                    (
+                        Path::new("config/../brief.json"),
+                        Some(Path::new(".claude/agents/../agents/worker.md")),
+                    )
+                };
+                options["dispatch_brief"] = json!(row_path);
+            }
+            "brief-row-path" => row_path = &alternate_brief,
+            "brief-option-path" => options["dispatch_brief"] = json!(alternate_brief),
+            "brief-digest" => options["brief_sha256"] = json!(wrong_digest),
+            "brief-no-option-path" => {
+                options.as_object_mut().unwrap().remove("dispatch_brief");
+            }
+            "brief-no-digest" => {
+                options.as_object_mut().unwrap().remove("brief_sha256");
+            }
+            "definition-path" => definition_path = Some(&alternate_definition),
+            "definition-digest" => definition_digest = Some(&wrong_digest),
+            "definition-no-path" => definition_path = None,
+            "definition-no-digest" => definition_digest = None,
+            _ => unreachable!(),
+        }
+        connection.execute(
+            "UPDATE jobs SET dispatch_brief_path=?,dispatch_options_json=?,agent_definition_path=?,
+                agent_definition_sha256=? WHERE job_id='saved'",
+            rusqlite::params![
+                row_path.to_str().unwrap(), options.to_string(),
+                definition_path.map(|path| path.to_str().unwrap()), definition_digest,
+            ],
+        ).unwrap();
+        let before = fs::read(db).unwrap();
+        let mut allocated = false;
+        let mut emitted = Vec::new();
+        let code = resume_fixture(
+            &scope,
+            db,
+            |text, err| {
+                emitted.push((text.to_owned(), err));
+                Ok(())
+            },
+            |tree| {
+                allocated = true;
+                // The admitted read-only route permits an empty diff.
+                modes(tree, &["dispatch-usage"]);
+            },
+        );
+        if matches!(case, "absolute" | "relative" | "dotdot") {
+            assert!(allocated, "{case}: {emitted:?}");
+            assert_eq!(code, 0, "{case}: {emitted:?}");
+            let (state, generation, _, _) = resumed_row(db);
+            assert_eq!((state.as_str(), generation), ("completed", 1), "{case}");
+        } else {
+            assert_eq!(
+                (code, emitted),
+                (
+                    2,
+                    vec![(crate::account_executor::compatibility_text("resume"), true)]
+                ),
+                "{case}"
+            );
+            assert!(!allocated, "{case}");
+            assert_eq!(fs::read(db).unwrap(), before, "{case}");
+            assert!(
+                !seed.root.join(".mir/dispatch-worktrees").exists(),
+                "{case}"
+            );
+        }
+    }
 }

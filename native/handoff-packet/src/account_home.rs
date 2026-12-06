@@ -46,7 +46,18 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static FIXTURE_HOME: std::cell::RefCell<Option<PathBuf>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
 pub(crate) fn get() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(home) = FIXTURE_HOME.with_borrow(Clone::clone) {
+        return Some(home);
+    }
     lookup(1024, None)
 }
 

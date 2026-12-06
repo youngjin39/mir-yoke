@@ -15,6 +15,8 @@ pub enum Error {
     Sql(rusqlite::Error),
     Text(crate::Error),
     Shape,
+    #[cfg(unix)]
+    ResumeProjectionMiss,
 }
 // Sweep exposes Debug diagnostics; operation metadata must not change those bytes.
 impl std::fmt::Debug for Error {
@@ -24,6 +26,8 @@ impl std::fmt::Debug for Error {
             Self::Sql(error) => f.debug_tuple("Sql").field(error).finish(),
             Self::Text(error) => f.debug_tuple("Text").field(error).finish(),
             Self::Shape => f.write_str("Shape"),
+            #[cfg(unix)]
+            Self::ResumeProjectionMiss => f.write_str("ResumeProjectionMiss"),
         }
     }
 }
@@ -408,7 +412,161 @@ pub struct JobRegistry {
     db: Connection,
     path: PathBuf,
 }
+
+#[cfg(all(test, unix))]
+pub(crate) mod claim_test_hooks {
+    thread_local! {
+        pub(crate) static AFTER_CHECKS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+        pub(crate) static BEFORE_COMMIT: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn account_resume_open_rejects_mismatched_sqlite_access_mode() {
+    use rusqlite::OpenFlags;
+    let scratch = tempfile::tempdir().unwrap();
+    let path = scratch.path().join("jobs.db");
+    drop(JobRegistry::open(&path).unwrap());
+    assert!(matches!(
+        JobRegistry::open_resume(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, false),
+        Err(Error::Shape)
+    ));
+}
+
 impl JobRegistry {
+    #[cfg(unix)]
+    pub(crate) fn check_resume_header(path: &Path) -> Result<()> {
+        use std::{io::Read, os::unix::fs::OpenOptionsExt};
+
+        // WAL readers can create shared-memory sidecars even on a read-only open.
+        let mut header = [0; 100];
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?
+            .read_exact(&mut header)?;
+        if &header[..16] != b"SQLite format 3\0" || header[18..20] != [1, 1] {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn open_resume_read_only(path: &Path) -> Result<Self> {
+        Self::check_resume_header(path)?;
+        Self::open_resume(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY, true)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn open_resume_existing(path: &Path) -> Result<Self> {
+        Self::open_resume(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE, false)
+    }
+
+    #[cfg(unix)]
+    fn open_resume(path: &Path, mode: rusqlite::OpenFlags, readonly: bool) -> Result<Self> {
+        use rusqlite::OpenFlags;
+        let db = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+        if db.is_readonly("main")? != readonly {
+            return Err(Error::Shape);
+        }
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")?;
+        if readonly {
+            db.execute_batch("PRAGMA query_only=ON;")?;
+        }
+        Ok(Self {
+            db,
+            path: path.into(),
+        })
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn claim_resume(
+        &self,
+        saved: &crate::executor_resume::SavedAccountResume,
+        claim: crate::executor_resume::ClaimedAccountResume,
+        model: &str,
+        effort: &str,
+    ) -> Result<crate::executor_resume::AccountResumeClaim> {
+        use crate::executor_resume::{AccountResumeClaim, SavedAccountResume};
+        use rusqlite::{Transaction, TransactionBehavior, params};
+
+        let transaction = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let update = || {
+            Self::check_resume_schema(&transaction)?;
+            // Compare the raw admitted fields under the write reservation. Passing
+            // the comparison into the UPDATE makes a stale generation a zero-row write.
+            let current = SavedAccountResume::read_generation(&transaction, &claim.job_id)?;
+            #[cfg(test)]
+            if let Some(pause) = claim_test_hooks::AFTER_CHECKS.take() {
+                pause();
+            }
+            let changed = transaction.execute(
+                "UPDATE main.jobs
+                    SET resume_count=?,last_resumed_at=?,status='running',exit_code=NULL,
+                        stdout=NULL,stderr=NULL,duration_seconds=NULL,completed_at=NULL,cancel_requested=0,
+                        ai_run_metadata=?,execution_backend='codex',resolved_model=?,resolved_reasoning_effort=?
+                  WHERE job_id=? AND status IN ('failed','cancelled') AND ?",
+                params![claim.resume_count, claim.resumed_at, json(&claim.history, false)?,
+                    model, effort, claim.job_id, current.as_ref() == Some(saved)],
+            )?;
+            if changed == 0 {
+                return Ok(AccountResumeClaim::Lost);
+            }
+            if changed != 1 {
+                return Err(Error::Shape);
+            }
+            #[cfg(test)]
+            if let Some(replace) = claim_test_hooks::BEFORE_COMMIT.take() {
+                replace();
+            }
+            Self::check_resume_db_unmoved(&transaction)?;
+            transaction.execute_batch("COMMIT")?;
+            Ok(AccountResumeClaim::Claimed(claim))
+        };
+        let result = update();
+        transaction.finish()?;
+        result
+    }
+
+    #[cfg(unix)]
+    fn check_resume_db_unmoved(db: &Connection) -> Result<()> {
+        if !crate::executor_registry_file::main_file_unmoved(db) {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn check_resume_schema(db: &Connection) -> Result<()> {
+        let supported: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_list('jobs')
+                           WHERE schema='main' AND type='table')
+                AND NOT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='trigger')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !supported {
+            return Err(Error::Shape);
+        }
+        let mut stmt =
+            db.prepare("SELECT name,pk,hidden FROM pragma_table_xinfo('jobs','main')")?;
+        let mut rows = stmt.query([])?;
+        let mut modern_columns = 0;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            if row.get::<_, i64>(1)? != i64::from(name == "job_id") || row.get::<_, i64>(2)? != 0 {
+                return Err(Error::Shape);
+            }
+            modern_columns += usize::from(COLUMNS.contains(&name.as_str()));
+        }
+        if modern_columns != COLUMNS.len() {
+            return Err(Error::Shape);
+        }
+        Ok(())
+    }
+
     /// Check the resolved path before an account mutation opens the registry.
     #[cfg(unix)]
     pub fn account_path_allowed(path: &Path, root: &Path) -> bool {
@@ -563,6 +721,15 @@ impl JobRegistry {
         Ok(())
     }
     pub fn update_status(&self, id: &str, status: &str, options: &Value) -> Result<()> {
+        let (sets, mut values) = Self::status_update(status, options)?;
+        values.push(SqlValue::Text(id.into()));
+        self.write(
+            &format!("UPDATE jobs SET {} WHERE job_id=?", sets.join(",")),
+            &values,
+        )?;
+        Ok(())
+    }
+    fn status_update(status: &str, options: &Value) -> Result<(Vec<String>, Vec<SqlValue>)> {
         let mut sets = vec!["status=?".to_owned()];
         let mut values = vec![SqlValue::Text(status.into())];
         for name in [
@@ -584,13 +751,54 @@ impl JobRegistry {
                 sets.push(format!("{name}=NULL"));
             }
         }
-        values.push(SqlValue::Text(id.into()));
-        self.write(
-            &format!("UPDATE jobs SET {} WHERE job_id=?", sets.join(",")),
-            &values,
-        )?;
-        Ok(())
+        Ok((sets, values))
     }
+
+    #[cfg(unix)]
+    pub(crate) fn project_resume(
+        &self,
+        root: &Path,
+        claim: &crate::executor_resume::ClaimedAccountResume,
+        metadata: Option<&Value>,
+        status: &str,
+        options: &Value,
+    ) -> Result<()> {
+        use rusqlite::{Transaction, TransactionBehavior};
+        let (mut sets, mut values) = Self::status_update(status, options)?;
+        if let Some(metadata) = metadata {
+            sets.push("ai_run_metadata=?".into());
+            values.push(SqlValue::Text(json(metadata, false)?));
+        }
+        values.extend([
+            SqlValue::Text(claim.job_id.clone()),
+            SqlValue::Text(root.to_str().ok_or(Error::Shape)?.into()),
+            SqlValue::Integer(claim.resume_count),
+            SqlValue::Text(claim.resumed_at.clone()),
+            SqlValue::Text(json(&claim.history, false)?),
+        ]);
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let result = (|| {
+            Self::check_resume_schema(&tx)?;
+            let changed = tx.execute(
+                &format!(
+                    "UPDATE main.jobs SET {} WHERE job_id=? AND repo_root=? COLLATE BINARY
+                        AND status='running' AND resume_count=? AND last_resumed_at=?
+                        AND ai_run_metadata=? COLLATE BINARY",
+                    sets.join(","),
+                ),
+                params_from_iter(values),
+            )?;
+            if changed != 1 {
+                return Err(Error::ResumeProjectionMiss);
+            }
+            Self::check_resume_db_unmoved(&tx)?;
+            tx.execute_batch("COMMIT")?;
+            Ok(())
+        })();
+        tx.finish()?;
+        result
+    }
+
     pub fn cancel(&self, id: &str) -> Result<bool> {
         Ok(self.write(
             "UPDATE jobs SET cancel_requested=1 WHERE job_id=?",

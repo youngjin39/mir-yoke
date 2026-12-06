@@ -1710,7 +1710,8 @@ pub use account_worktree::{
 };
 #[cfg(unix)]
 pub(crate) use account_worktree::{
-    CheckedProviderSinks, VerifierSupply, finalize_account_dispatch_with_supply,
+    CheckedProviderSinks, VerifierSupply, check_account_dispatch_worktree,
+    finalize_account_dispatch_with_supply,
 };
 
 #[cfg(unix)]
@@ -3156,6 +3157,43 @@ mod account_worktree {
         brief: &str,
         #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
     ) -> std::result::Result<CheckedWorktree, AccountWorktreeError> {
+        allocate_or_check_account_worktree(
+            root,
+            id,
+            Some(brief),
+            #[cfg(test)]
+            seams,
+        )
+        .and_then(|job| {
+            job.ok_or_else(|| AccountWorktreeError {
+                cause: AccountWorktreeFailure::Compatibility(
+                    "account worktree allocation was not started",
+                ),
+                left: Vec::new(),
+            })
+        })
+    }
+
+    pub(crate) fn check_account_dispatch_worktree(
+        root: &Path,
+        id: &str,
+    ) -> std::result::Result<(), AccountWorktreeError> {
+        allocate_or_check_account_worktree(
+            root,
+            id,
+            None,
+            #[cfg(test)]
+            &AccountWorktreeSeams::default(),
+        )
+        .map(|_| ())
+    }
+
+    fn allocate_or_check_account_worktree(
+        root: &Path,
+        id: &str,
+        brief: Option<&str>,
+        #[cfg(test)] seams: &AccountWorktreeSeams<'_>,
+    ) -> std::result::Result<Option<CheckedWorktree>, AccountWorktreeError> {
         let mut left = Vec::new();
         let result = (|| {
             if id.len() != 32
@@ -3266,6 +3304,9 @@ mod account_worktree {
             {
                 return Err(AccountWorktreeFailure::Unsafe(common.path));
             }
+            let Some(brief) = brief else {
+                return Ok(None);
+            };
             #[cfg(test)]
             if let Some(before_write) = seams.before_write {
                 before_write();
@@ -3334,7 +3375,7 @@ mod account_worktree {
             let tmp = fence.create(&dispatch, "tmp", &mut left)?;
             let provider_dirs = (dispatch.identity()?, tmp.identity()?);
             let identities = (tree.identity()?, scratch.identity()?);
-            Ok(CheckedWorktree {
+            Ok(Some(CheckedWorktree {
                 path: tree.path,
                 scratch: scratch.path,
                 branch,
@@ -3345,7 +3386,7 @@ mod account_worktree {
                 admin_identity: admin.identity()?,
                 common: (common.path.clone(), common.identity()?),
                 invoking: (git_dir, invoking_identity),
-            })
+            }))
         })();
         result.map_err(|cause| AccountWorktreeError { cause, left })
     }

@@ -45,6 +45,12 @@ impl AccountBrief {
     pub fn target_agent(&self) -> &str {
         &self.target_agent
     }
+
+    pub(crate) fn accepts_dispatch_controls(&self, args: &Value) -> bool {
+        ["allow_paths", "verify_cmds"].into_iter().all(|key| {
+            args[key].is_null() || args[key] == json!([]) || args[key] == self.controls[key]
+        })
+    }
 }
 
 /// Prepare the brief from effective options without consulting a bridge or the job store.
@@ -56,6 +62,26 @@ pub fn prepare_account_brief(
     local: &LocalConfig,
 ) -> Result<AccountBrief, DispatchGateError> {
     prepare_account_brief_with_reader(root, cwd, args, local, read_account_brief)
+}
+
+#[cfg(all(unix, test))]
+pub(crate) fn prepare_account_resume_brief(
+    root: &Path,
+    saved_path: &Path,
+    args: &Value,
+    local: &LocalConfig,
+) -> Result<AccountBrief, DispatchGateError> {
+    if saved_path.as_os_str().is_empty() || saved_path == Path::new(".") {
+        return Err(DispatchGateError::Compatibility);
+    }
+    prepare_account_brief_with_reader(root, root, args, local, |root, options_path, limit| {
+        let saved = read_account_brief(root, &root.join(saved_path), limit)?;
+        let options = read_account_brief(root, options_path, limit)?;
+        if saved.path != options.path {
+            return Err(DispatchGateError::Compatibility);
+        }
+        Ok(saved)
+    })
 }
 
 #[cfg(unix)]

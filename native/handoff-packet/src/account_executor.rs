@@ -671,6 +671,21 @@ pub(crate) mod admission_checks {
 /// Check every traversed directory below the root, including before any '..'.
 /// The caller handles the leaf and whether it may be absent.
 pub(crate) fn dispatch_file(root: &Path, path: &Path) -> Result<PathBuf, DispatchGateError> {
+    checked_dispatch_file(root, path, true)
+}
+
+pub(crate) fn existing_dispatch_file(
+    root: &Path,
+    path: &Path,
+) -> Result<PathBuf, DispatchGateError> {
+    checked_dispatch_file(root, path, false)
+}
+
+fn checked_dispatch_file(
+    root: &Path,
+    path: &Path,
+    allow_missing: bool,
+) -> Result<PathBuf, DispatchGateError> {
     if !root.is_absolute() || !account_console::real_directory(root) {
         return Err(DispatchGateError::Scope);
     }
@@ -686,7 +701,7 @@ pub(crate) fn dispatch_file(root: &Path, path: &Path) -> Result<PathBuf, Dispatc
                 if components.peek().is_some() {
                     match fs::symlink_metadata(&checked) {
                         Ok(metadata) if metadata.is_dir() && git_marker_missing(&checked) => (),
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                        Err(error) if allow_missing && error.kind() == io::ErrorKind::NotFound => {}
                         _ => return Err(DispatchGateError::Scope),
                     }
                 } else {
@@ -694,7 +709,7 @@ pub(crate) fn dispatch_file(root: &Path, path: &Path) -> Result<PathBuf, Dispatc
                     admission_checks::record(admission_checks::Check::Leaf(checked.clone()));
                     match fs::symlink_metadata(&checked) {
                         Ok(metadata) if metadata.is_file() => return Ok(checked),
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        Err(error) if allow_missing && error.kind() == io::ErrorKind::NotFound => {
                             return Ok(checked);
                         }
                         _ => return Err(DispatchGateError::Scope),
