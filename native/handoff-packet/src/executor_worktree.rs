@@ -8554,7 +8554,7 @@ mod account_worktree {
                 "Docs/x",
                 "Tasks/tdd.json",
                 "tasks/TDD.json",
-                "한글/new.md",
+                "\u{d55c}\u{ae00}/new.md",
             ];
             let ordered = ["Config/first", "Config/planted", "config/planted"];
             let exact = "tasks/tdd.json";
@@ -8665,8 +8665,8 @@ mod account_worktree {
                 unchanged();
             }
 
-            fs::create_dir(root.join("한글")).unwrap();
-            let changed = [exact, "한글/new.md"];
+            fs::create_dir(root.join("\u{d55c}\u{ae00}")).unwrap();
+            let changed = [exact, "\u{d55c}\u{ae00}/new.md"];
             let plan = prepare(&changed, false).unwrap().unwrap();
             assert!(plan.skipped.is_empty());
             assert_eq!(
@@ -8674,9 +8674,9 @@ mod account_worktree {
                 changed
             );
             let mut expected = before_names;
-            expected.extend(["tasks".into(), "한글".into()]);
+            expected.extend(["tasks".into(), "\u{d55c}\u{ae00}".into()]);
             assert_eq!(names(&held.root.descriptor), expected);
-            for (dir, leaf) in [("tasks", "tdd.json"), ("한글", "new.md")] {
+            for (dir, leaf) in [("tasks", "tdd.json"), ("\u{d55c}\u{ae00}", "new.md")] {
                 let entry = held.root.child(dir).unwrap();
                 assert_eq!(names(&entry.open_file().unwrap()), [leaf.into()].into());
                 assert_eq!(
