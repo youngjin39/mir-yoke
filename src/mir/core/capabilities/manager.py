@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -980,6 +981,9 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     acknowledgements: tuple[tuple[str, str], ...] = ()
 
 
+_DerivativeManifest = dict[Path, dict[Path, tuple[int, str | None]] | None]
+
+
 @dataclass
 class _ConvertedState:
     files: dict[Path, tuple[bytes, int] | None]
@@ -989,6 +993,8 @@ class _ConvertedState:
     created: dict[Path, tuple[int, int]] = dataclass_field(default_factory=dict)
     moved: bool = False
     published: tuple[int, int] | None = None
+    derivatives: _DerivativeManifest | None = None
+    derivatives_attempted: bool = False
 
 
 class _ConvertedRecovery(typing.NamedTuple):
@@ -1004,6 +1010,20 @@ def _recovery_directory(path: Path) -> tuple[int, int] | None:
     if not stat.S_ISDIR(info.st_mode):
         raise CapabilityError(f"unsafe recovery directory: {path}")
     return info.st_dev, info.st_ino
+
+
+def _recovery_file(path: Path, *, limit: int | None = None) -> tuple[bytes, int] | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        mode = os.fstat(stream.fileno()).st_mode
+        if not stat.S_ISREG(mode):
+            raise CapabilityError(f"unsafe recovery file: {path}")
+        # A bounded re-read still differs from a capture of at most `limit` bytes.
+        body = stream.read() if limit is None else stream.read(limit + 1)
+        return body, stat.S_IMODE(mode)
 
 
 class _ConvertedAdmission(typing.NamedTuple):
@@ -2751,7 +2771,7 @@ class CapabilityManager:
                 missing.append(path)
         return missing
 
-    def _assert_derivative_paths_safe(self) -> None:
+    def _assert_derivative_paths_safe(self, *, paths_out: set[str] | None = None) -> None:
         paths = set((*self.config.required_project_paths, *_DERIVATIVE_STATIC_PATHS))
         for source_root in _DERIVATIVE_SOURCE_ROOTS:
             root = self._project_target(source_root)
@@ -2762,10 +2782,44 @@ class CapabilityManager:
             for source in root.rglob("CLAUDE.md"):
                 if source.is_file() and not source.is_symlink():
                     paths.add(source.relative_to(self.project_root).with_name("AGENTS.md").as_posix())
+        if paths_out is not None:
+            # Recovery can report discovered names even when a target fails validation.
+            paths_out.update(paths)
         for relative in sorted(paths):
             target = self._project_target(relative)
             if target.is_symlink():
                 raise CapabilityError(f"project derivative path is a symlink: {relative}")
+
+    def _converted_derivative_manifest(self) -> _DerivativeManifest:
+        paths: set[str] = set()
+        self._assert_derivative_paths_safe(paths_out=paths)
+        manifest: _DerivativeManifest = {}
+        for relative in sorted(paths):
+            root = self._project_target(relative)
+            try:
+                mode = root.lstat().st_mode
+            except FileNotFoundError:
+                manifest[root] = None
+                continue
+            entries: dict[Path, tuple[int, str | None]] = {}
+            queue = [(root, mode)]
+            while queue:
+                path, mode = queue.pop()
+                value = None
+                if stat.S_ISLNK(mode):
+                    value = os.readlink(path)
+                elif stat.S_ISDIR(mode):
+                    queue.extend((child, child.lstat().st_mode) for child in path.iterdir())
+                elif stat.S_ISREG(mode):
+                    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    with os.fdopen(fd, "rb") as stream:
+                        mode = os.fstat(stream.fileno()).st_mode
+                        if not stat.S_ISREG(mode):
+                            raise CapabilityError(f"unsafe derivative file: {path}")
+                        value = hashlib.file_digest(stream, "sha256").hexdigest()
+                entries[path.relative_to(root)] = mode, value
+            manifest[root] = entries
+        return manifest
 
     def _project_target(self, relative: str) -> Path:
         self._assert_project_root_identity()
@@ -2791,7 +2845,9 @@ class CapabilityManager:
             raise CapabilityError(f"project target escapes repository: {relative}") from exc
         return target
 
-    def _capture_converted_state(self, changed_project_paths: Sequence[str]) -> _ConvertedState:
+    def _capture_converted_state(
+        self, changed_project_paths: Sequence[str], *, derivatives: bool = False
+    ) -> _ConvertedState:
         """Capture managed paths and a source config change supplied by the caller."""
         self._assert_capability_home_safe(allow_missing=False)
         paths = [self._project_target(relative) for relative in changed_project_paths]
@@ -2804,20 +2860,78 @@ class CapabilityManager:
             if parent.is_relative_to(self.project_root)
             or parent.is_relative_to(self.capability_home)
         }
-        files: dict[Path, tuple[bytes, int] | None] = dict.fromkeys(paths)
-        for path in files:
-            try:
-                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            except FileNotFoundError:
-                continue
-            with os.fdopen(fd, "rb") as stream:
-                mode = os.fstat(stream.fileno()).st_mode
-                if not stat.S_ISREG(mode):
-                    raise CapabilityError(f"unsafe recovery file: {path}")
-                files[path] = stream.read(), stat.S_IMODE(mode)
-        return _ConvertedState(files, parents, _recovery_directory(self.active_path))
+        files = {path: _recovery_file(path) for path in dict.fromkeys(paths)}
+        return _ConvertedState(
+            files,
+            parents,
+            _recovery_directory(self.active_path),
+            derivatives=self._converted_derivative_manifest() if derivatives else None,
+        )
 
-    def _restore_converted_state(self, state: _ConvertedState) -> _ConvertedRecovery:
+    def _assert_converted_backup_absent(self) -> None:
+        self._assert_capability_home_safe(allow_missing=False)
+        backup = self.capability_home / ".active.previous"
+        if _recovery_directory(backup) is not None:
+            raise CapabilityError(f"prior capability backup exists: {backup}")
+
+    def _dispose_converted_backup(self, state: _ConvertedState) -> _ConvertedRecovery:
+        """Dispose of the previous active tree after commit under the caller's guard."""
+        backup = self.capability_home / ".active.previous"
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+            identity = _recovery_directory(backup)
+            if identity is not None:
+                if identity != state.active:
+                    return _ConvertedRecovery(False, (backup,))
+                _rmtree(backup)
+        except (OSError, CapabilityError):
+            return _ConvertedRecovery(False, (backup,))
+        return _ConvertedRecovery(True, ())
+
+    def _recheck_converted_restore(
+        self, state: _ConvertedState, touched: Sequence[Path]
+    ) -> list[Path]:
+        unsafe = []
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+        except (OSError, CapabilityError):
+            unsafe.append(self.capability_home)
+        for parent, identity in state.parents.items():
+            if any(parent.is_relative_to(path) for path in unsafe):
+                continue
+            try:
+                if _recovery_directory(parent) == (identity or state.created.get(parent)):
+                    continue
+            except (OSError, CapabilityError):
+                pass
+            unsafe.append(parent)
+        pending = list(unsafe)
+        if state.moved or state.published is not None:
+            backup = self.capability_home / ".active.previous"
+            expected = state.active if state.moved else None
+            for path, identity in ((self.active_path, expected), (backup, None)):
+                try:
+                    if _recovery_directory(path) == identity:
+                        continue
+                except (OSError, CapabilityError):
+                    pass
+                pending.append(path)
+        for path in touched:
+            captured = state.files[path]
+            limit = len(captured[0]) if captured is not None else 0
+            try:
+                if not any(path.is_relative_to(parent) for parent in unsafe) and (
+                    _recovery_file(path, limit=limit) == captured
+                ):
+                    continue
+            except (OSError, CapabilityError):
+                pass
+            pending.append(path)
+        return pending
+
+    def _restore_converted_state(
+        self, state: _ConvertedState, *, remove_created: bool = False
+    ) -> _ConvertedRecovery:
         """Recover recorded effects under the caller's guard, stopping at the first failure."""
         active, backup = self.active_path, self.capability_home / ".active.previous"
         moved, published = state.moved, state.published
@@ -2825,6 +2939,9 @@ class CapabilityManager:
         created = sorted(state.created, key=lambda path: len(path.parts), reverse=True)
         pending = ([active] if published is not None else []) + ([backup] if moved else [])
         pending.extend((*touched, *created))
+        prior = state.derivatives
+        derivatives = list(prior or (self.project_root,)) if state.derivatives_attempted else []
+        regenerated = None
         try:
             self._assert_capability_home_safe(allow_missing=False)
             for parent, identity in state.parents.items():
@@ -2847,9 +2964,55 @@ class CapabilityManager:
                 else:
                     _atomic_write_bytes(path, previous[0], mode=previous[1])
                 pending.remove(path)
+            if state.derivatives_attempted and prior is not None:
+                try:
+                    regenerated = self._regenerate_agent_derivatives(raise_on_error=False)
+                except Exception:
+                    regenerated = False
+                try:
+                    recheck = self._recheck_converted_restore(state, touched)
+                except Exception:
+                    recheck = [self.capability_home, *touched]
+                pending.extend(recheck)
+                if recheck:
+                    remove_created = False
+            if remove_created:
+                for path in created:
+                    if path not in state.parents or state.parents[path] is not None:
+                        continue
+                    if _recovery_directory(path) != state.created[path]:
+                        continue
+                    try:
+                        path.rmdir()
+                    except OSError as exc:
+                        if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                            continue
+                        raise
+                    pending.remove(path)
         except (OSError, CapabilityError):
             pass
-        return _ConvertedRecovery(not pending, tuple(pending))
+        if regenerated is not None and prior is not None:
+            try:
+                if regenerated:
+                    fresh = self._converted_derivative_manifest()
+                    derivatives = sorted(
+                        path
+                        for path in prior.keys() | fresh.keys()
+                        if path not in prior or path not in fresh or prior[path] != fresh[path]
+                    )
+            except Exception:
+                regenerated = False
+            if not regenerated:
+                paths: set[str] = set()
+                try:
+                    self._assert_derivative_paths_safe(paths_out=paths)
+                except Exception:
+                    if not paths:
+                        paths.add(".")
+                derivatives = sorted(prior.keys() | {self.project_root / path for path in paths})
+        return _ConvertedRecovery(
+            not (pending or derivatives), tuple(dict.fromkeys(pending + derivatives))
+        )
 
     def _active_integrity(self, lock: dict[str, object] | None, plugins: Sequence[str]) -> bool:
         self._assert_capability_home_safe(allow_missing=True)

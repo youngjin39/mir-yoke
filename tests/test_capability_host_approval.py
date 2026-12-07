@@ -4241,3 +4241,321 @@ def test_converted_restore_keeps_a_path_pending_when_its_mode_is_not_applied(
             result = manager._restore_converted_state(captured)
     assert not result.complete and result.pending == (agent,)
     assert agent.read_bytes() == b"candidate agent"
+
+
+def test_converted_restore_removes_empty_created_parents_deepest_first(
+    converted_guard, recovery_files
+):
+    _, manager, _ = converted_guard
+    command = recovery_files["new-command"]
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        put(command.parent, command.name, "candidate command")
+        parents = command.parents[:2]
+        captured.created.update({path: module._directory_identity(path) for path in parents})
+        captured.touched.append(command)
+        result = manager._restore_converted_state(captured, remove_created=True)
+    assert result.complete and result.pending == ()
+    assert all(not path.exists() for path in parents)
+
+
+def test_converted_restore_default_preserves_exception_boundary(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    agent = recovery_files["agent"]
+
+    def write_error(*_args, **_kwargs):
+        raise subprocess.SubprocessError("fixture write failure")
+
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        captured.touched.append(agent)
+        monkeypatch.setattr(module, "_atomic_write_bytes", write_error)
+        with pytest.raises(subprocess.SubprocessError, match="fixture write failure"):
+            manager._restore_converted_state(captured)
+
+
+@pytest.mark.parametrize("condition", ["pre-existing", "non-empty", "foreign"])
+def test_converted_restore_preserves_pending_directory(converted_guard, recovery_files, condition):
+    work, manager, _ = converted_guard
+    parent = recovery_files["new-command"].parent
+    sibling = parent.with_name("fixture-sibling")
+    parent.parent.mkdir()
+    if condition == "pre-existing":
+        parent.mkdir()
+    with manager._converted_apply_guard():
+        captured = manager._capture_converted_state(
+            [(path / "fixture").relative_to(work.project).as_posix() for path in (parent, sibling)]
+        )
+        parent.mkdir(exist_ok=True)
+        captured.created[parent] = module._directory_identity(parent)
+        if condition == "foreign":
+            parent.rename(work.root / "parked-parent")
+            parent.mkdir()
+        elif condition == "non-empty":
+            put(parent, "fixture", "preserve me")
+            sibling.mkdir()
+            captured.created[sibling] = module._directory_identity(sibling)
+        before = recovery_tree(parent)
+        result = manager._restore_converted_state(captured, remove_created=True)
+    assert not result.complete and result.pending == (parent,)
+    assert parent.is_dir() and recovery_tree(parent) == before
+    assert not sibling.exists()
+
+
+def test_converted_restore_rechecks_created_directory_before_removal(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    parent = recovery_files["new-command"].parent
+    agent = recovery_files["agent"]
+    parent.parent.mkdir()
+    write = module._atomic_write_bytes
+
+    def replace_parent_after_write(path, body, **kwargs):
+        write(path, body, **kwargs)
+        parent.rename(work.root / "parked-parent")
+        parent.mkdir()
+
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        parent.mkdir()
+        captured.created[parent] = module._directory_identity(parent)
+        agent.write_text("candidate agent")
+        captured.touched.append(agent)
+        monkeypatch.setattr(module, "_atomic_write_bytes", replace_parent_after_write)
+        result = manager._restore_converted_state(captured, remove_created=True)
+    assert not result.complete and result.pending == (parent,)
+    assert parent.is_dir()
+
+
+@pytest.mark.parametrize("foreign", [False, True], ids=["owned", "foreign"])
+def test_converted_commit_disposes_only_owned_backup(converted_guard, recovery_files, foreign):
+    work, manager, _ = converted_guard
+    put(manager.active_path, "fixture", "prior active")
+    backup = manager.capability_home / ".active.previous"
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        publish_recovery(manager, work)
+        if foreign:
+            backup.rename(work.root / "parked-backup")
+            put(backup, "fixture", "foreign backup")
+        result = manager._dispose_converted_backup(captured)
+    assert (manager.active_path / "fixture").read_text() == "candidate active"
+    if foreign:
+        assert not result.complete and result.pending == (backup,)
+        assert (backup / "fixture").read_text() == "foreign backup"
+    else:
+        assert result.complete and result.pending == ()
+        assert not backup.exists()
+
+
+@pytest.mark.parametrize("shape", ["directory", "file", "symlink", "dangling"])
+def test_converted_publication_refuses_preexisting_backup_before_rename(converted_guard, shape):
+    work, manager, _ = converted_guard
+    put(manager.active_path, "fixture", "prior active")
+    backup = manager.capability_home / ".active.previous"
+    if shape == "directory":
+        put(backup, "fixture", "prior backup")
+    elif shape == "file":
+        backup.write_text("prior backup")
+    else:
+        target = manager.active_path if shape == "symlink" else work.root / "missing-backup"
+        backup.symlink_to(target, target_is_directory=True)
+    with manager._converted_apply_guard():
+        before = recovery_tree(work.root)
+        with pytest.raises(CapabilityError, match=r"\.active\.previous"):
+            manager._assert_converted_backup_absent()
+            publish_recovery(manager, work)
+        assert recovery_tree(work.root) == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "equal",
+        "byte",
+        "mode",
+        "added",
+        "removed",
+        "failed",
+        "raised",
+        "not-attempted",
+        "symlink",
+        "symlink-text",
+        "managed-change",
+        "failed-with-new-output",
+        "failed-with-link-output",
+        "scan-error",
+        "discovery-error",
+        "runner-error",
+    ],
+)
+def test_converted_restore_verifies_derivative_manifest(
+    converted_guard, recovery_files, monkeypatch, change
+):
+    work, manager, _ = converted_guard
+    script = put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    put(work.project, "src/fixture/CLAUDE.md", "fixture source")
+    nested = put(work.project, "src/fixture/AGENTS.md", "fixture derivative")
+    static = put(work.project, ".codex/agents/sub/fixture.toml", "prior bytes")
+    static.chmod(0o640)
+    tree = static.parent.parent
+    outside = put(work.root, "outside/fixture", "outside bytes")
+    link = tree / "fixture-link"
+    if change in {"symlink", "symlink-text"}:
+        link.symlink_to(outside.parent, target_is_directory=True)
+    agent = recovery_files["agent"]
+    original = agent.read_bytes()
+    discovered = work.project / "src/new-fixture/AGENTS.md"
+    calls = []
+
+    def scan_error(**_):
+        raise RuntimeError("fixture scan failure")
+
+    def regenerate(argv, *, cwd, **_):
+        assert argv == [sys.executable, str(script)] and cwd == work.project
+        assert agent.read_bytes() == original
+        calls.append(argv)
+        static.write_text("prior byte!" if change == "byte" else "prior bytes")
+        static.chmod(0o600 if change == "mode" else 0o640)
+        if change == "added":
+            put(tree, "added", "unexpected derivative")
+        elif change == "removed":
+            static.unlink()
+        elif change == "symlink":
+            outside.write_text("changed outside the derivative tree")
+        elif change == "symlink-text":
+            equal_file = put(work.root, "other/fixture", outside.read_text())
+            link.unlink()
+            link.symlink_to(equal_file.parent, target_is_directory=True)
+        elif change == "managed-change":
+            agent.write_bytes(b"generator changed the restored agent")
+        elif change == "raised":
+            raise subprocess.SubprocessError("fixture regeneration failure")
+        elif change == "runner-error":
+            raise RuntimeError("fixture runner failure")
+        elif change in {"failed-with-new-output", "scan-error", "discovery-error"}:
+            put(discovered.parent, "CLAUDE.md", "new fixture source")
+            put(discovered.parent, discovered.name, "new fixture output")
+            if change in {"scan-error", "discovery-error"}:
+                monkeypatch.setattr(manager, "_converted_derivative_manifest", scan_error)
+            if change == "discovery-error":
+                monkeypatch.setattr(manager, "_assert_derivative_paths_safe", scan_error)
+        elif change == "failed-with-link-output":
+            put(discovered.parent, "CLAUDE.md", "new fixture source")
+            discovered.symlink_to(outside)
+        return subprocess.CompletedProcess(
+            argv, int(change in {"failed", "failed-with-new-output", "failed-with-link-output"})
+        )
+
+    monkeypatch.setattr(manager, "command_runner", regenerate)
+    with manager._converted_apply_guard():
+        captured = manager._capture_converted_state(
+            [agent.relative_to(work.project).as_posix()], derivatives=True
+        )
+        assert nested in captured.derivatives
+        if change == "symlink":
+            assert captured.derivatives[tree][Path(link.name)][1] == str(outside.parent)
+        agent.write_text("candidate agent")
+        captured.touched.append(agent)
+        static.write_text("candidate derivative")
+        captured.derivatives_attempted = change != "not-attempted"
+        result = manager._restore_converted_state(captured)
+    assert len(calls) == int(change != "not-attempted")
+    if change in {"failed", "raised", "runner-error"}:
+        assert not result.complete and set(result.pending) == captured.derivatives.keys()
+    elif change in {"failed-with-new-output", "failed-with-link-output", "scan-error"}:
+        assert not result.complete and set(result.pending) == captured.derivatives.keys() | {
+            discovered
+        }
+    elif change == "discovery-error":
+        assert not result.complete and set(result.pending) == captured.derivatives.keys() | {
+            work.project
+        }
+    elif change in {"byte", "mode", "added", "removed", "symlink-text"}:
+        assert not result.complete and result.pending == (tree,)
+    elif change == "managed-change":
+        assert not result.complete and result.pending == (agent,)
+    else:
+        assert result.complete and result.pending == ()
+
+
+@pytest.mark.parametrize("change", ["ancestor-link", "empty-derivative-parent"])
+def test_converted_restore_rechecks_before_directory_cleanup(converted_guard, monkeypatch, change):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    root = work.project / (".claude/commands" if change == "ancestor-link" else ".codex/agents")
+    root.mkdir(parents=True)
+    parent = root / "new-fixture"
+    target = parent / "fixture.md"
+    parked = work.root / "parked-fixture"
+
+    def regenerate(argv, **_):
+        assert not target.exists() and parent.is_dir()
+        if change == "ancestor-link":
+            root.rename(parked)
+            root.symlink_to(parked, target_is_directory=True)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(manager, "command_runner", regenerate)
+    with manager._converted_apply_guard():
+        captured = manager._capture_converted_state(
+            [target.relative_to(work.project).as_posix()], derivatives=True
+        )
+        put(parent, target.name, "candidate")
+        captured.created[parent] = module._directory_identity(parent)
+        captured.touched.append(target)
+        captured.derivatives_attempted = True
+        result = manager._restore_converted_state(captured, remove_created=True)
+    if change == "ancestor-link":
+        assert not result.complete and {parent, root} <= set(result.pending)
+        assert (parked / parent.name).is_dir()
+    else:
+        assert result.complete and result.pending == ()
+        assert not parent.exists()
+
+
+@pytest.mark.parametrize("change", ["active", "backup", "recheck-error"])
+def test_converted_restore_rechecks_active_rollback_after_generator(
+    converted_guard, recovery_files, monkeypatch, change
+):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    put(manager.active_path, "fixture", "prior active")
+    backup = manager.capability_home / ".active.previous"
+    agent = recovery_files["agent"]
+
+    def regenerate(argv, **_):
+        if change == "active":
+            manager.active_path.rename(work.root / "parked-active")
+            put(manager.active_path, "fixture", "prior active")
+        elif change == "backup":
+            backup.mkdir()
+        else:
+            monkeypatch.setattr(module, "_recovery_file", fail_recheck)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def fail_recheck(*_args, **_kwargs):
+        raise MemoryError("fixture recheck failure")
+
+    monkeypatch.setattr(manager, "command_runner", regenerate)
+    with manager._converted_apply_guard():
+        captured = manager._capture_converted_state(
+            [agent.relative_to(work.project).as_posix()], derivatives=True
+        )
+        published = publish_recovery(manager, work)
+        module._atomic_write_bytes(agent, b"candidate agent")
+        captured.touched.append(agent)
+        captured.moved, captured.published = True, published
+        captured.derivatives_attempted = True
+        result = manager._restore_converted_state(captured)
+    expected = {"active": manager.active_path, "backup": backup, "recheck-error": agent}[change]
+    assert not result.complete and expected in result.pending
+
+
+def test_converted_recovery_reread_is_bounded(tmp_path):
+    path = put(tmp_path, "fixture", "x" * 64)
+    body, _ = module._recovery_file(path, limit=3)
+    assert body == b"xxxx"
