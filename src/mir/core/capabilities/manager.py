@@ -953,6 +953,21 @@ class _ConvertedCaptures(typing.TypedDict):
     verified_active_trees: typing.NotRequired[dict[str, bytes]]
 
 
+class _ConvertedPriorCaptures(_ConvertedCaptures):
+    active_exists: bool
+    receipt: bytes | None
+    active_config: bytes | None
+    materialized_plugins: dict[str, str]
+    runtime_registration: dict[str, tuple[str, str, tuple[str, ...]]]
+
+
+class _ConvertedRollbackPlan(typing.NamedTuple):
+    approval_id: str | None
+    plugins: tuple[tuple[str, str], ...]
+    registration: tuple[tuple[str, tuple[str, str, tuple[str, ...]]], ...]
+    cache_evidence: None = None  # Deferred pending the runtime discovery contract.
+
+
 class _ConvertedAdmission(typing.NamedTuple):
     approval_id: str
     plan: _ConvertedRegistrationPlan
@@ -1493,6 +1508,133 @@ class CapabilityManager:
             return _ConvertedAdmission(
                 approval_id, plan, {ref: proof.copy() for ref, proof in tags.items()}, saved_inputs
             )
+
+    def _verify_converted_prior(
+        self, captured: _ConvertedPriorCaptures, *, client: HostApprovalClient
+    ) -> _ConvertedRollbackPlan:
+        from .host_approval_client import ApprovalReceipt, HostApprovalRefusal
+
+        def refusal(member: str, reason: str = "invalid") -> CapabilityError:
+            return CapabilityError("unverified prior state", reason=reason, member=member)
+
+        def check_mapping(member: str, value: object, kind: type | tuple[type, ...]) -> None:
+            if not isinstance(value, dict) or not all(
+                isinstance(key, str) and isinstance(item, kind) for key, item in value.items()
+            ):
+                raise refusal(member)
+
+        def parse(data: bytes, path: Path, member: str) -> dict:
+            try:
+                return _read_json(path, contents=data)
+            except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
+                raise refusal(member) from exc
+
+        check_mapping("prior", captured, object)
+        optional = _ConvertedPriorCaptures.__optional_keys__
+        if captured.keys() - _ConvertedPriorCaptures.__required_keys__ - optional:
+            raise refusal("prior")
+        if _ConvertedPriorCaptures.__required_keys__ - captured.keys() - {"verified_active_trees"}:
+            raise refusal("prior", "missing")
+        if type(captured["active_exists"]) is not bool:
+            raise refusal("prior")
+        data, config_bytes = captured["receipt"], captured["active_config"]
+        byte_types = (bytes, type(None))
+        if not isinstance(data, byte_types) or not isinstance(config_bytes, byte_types):
+            raise refusal("active-config" if isinstance(data, byte_types) else "active-receipt")
+        registry, bindings = captured["registry"], captured["bindings"]
+        check_mapping("registry", registry, object)
+        check_mapping("bindings", bindings, str)
+        rows, schema = registry.get("consumers"), registry.get("schema_version")
+        hashes, runtime = captured["materialized_plugins"], captured["runtime_registration"]
+        if type(schema) is not int or schema not in (1, 2, 3):
+            raise refusal("registry")
+        check_mapping("registry", rows, dict)
+        for row in rows.values():
+            check_mapping("registry", row, object)
+            check_mapping("registry", row.get("plugins"), str)
+            if not all(isinstance(row.get(key), str) for key in ("commit", "profile", "binding")):
+                raise refusal("registry")
+        check_mapping("materialized-plugins", hashes, str)
+        if any(not _CONSUMER_BINDING.fullmatch(pin) for pin in hashes.values()):
+            raise refusal("materialized-plugins")
+        check_mapping("runtime-registration", runtime, tuple)
+        for row in runtime.values():
+            match row:
+                case (str(), str(), tuple() as names) if all(isinstance(n, str) for n in names):
+                    continue
+            raise refusal("runtime-registration")
+        trees = captured.get("verified_active_trees", {})
+        check_mapping("prior", trees, bytes)
+        locks, paths = captured["project_locks"], captured["verified_project_paths"]
+        check_mapping("project-lock", locks, byte_types)
+        check_mapping("project-lock", paths, byte_types)
+        if locks.keys() != rows.keys() | {str(self.project_root)} or paths != locks:
+            raise refusal("project-lock")
+        if {key for key, lock in locks.items() if lock is not None} != rows.keys():
+            raise refusal("project-lock")
+        commit, active_plugins = registry.get("active_commit"), registry.get("active_plugins", {})
+        check_mapping("registry", active_plugins, str)
+        if commit is not None and not isinstance(commit, str):
+            raise refusal("registry")
+        if data is None and config_bytes is None and not captured["active_exists"]:
+            if commit is not None or any((rows, bindings, hashes, runtime, trees, active_plugins)):
+                raise refusal("prior")
+            return _ConvertedRollbackPlan(None, (), ())
+        if data is None or config_bytes is None or not captured["active_exists"]:
+            raise refusal("prior")
+        receipt = parse(data, self.active_receipt_path, "active-receipt")
+        if type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 3:
+            raise refusal("active-receipt", "unsupported")
+        if receipt.get("config_sha256") != hashlib.sha256(config_bytes).hexdigest():
+            raise refusal("active-config", "mismatch")
+        try:
+            path = self.active_path / "config/capability-sources.json"
+            text = config_bytes.decode("utf-8")
+            config = load_capability_config(path, skip_inline_acknowledgements=True, text=text)
+        except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
+            raise refusal("active-config") from exc
+        approval_id = receipt.get("approval_id")
+        if not isinstance(approval_id, str) or not _CONSUMER_BINDING.fullmatch(approval_id):
+            raise refusal("approval-id")
+        metadata = {key: receipt.get(key) for key in ApprovalReceipt.__annotations__}
+        if not metadata["provider"] == receipt.get("source_url") == config.source_url:
+            raise refusal("active-receipt", "mismatch")
+        root = self.active_path
+        if receipt.get("materialized_root") != str(root):
+            raise refusal("active-receipt", "mismatch")
+        try:
+            client.active(approval_id, metadata, {"root": root, "plugin_paths": config.plugins})
+        except HostApprovalRefusal as exc:
+            raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+        if hashes.keys() != config.plugins.keys() or receipt.get("materialized_plugins") != hashes:
+            raise refusal("materialized-plugins", "mismatch")
+        prior = copy(self)
+        prior.config = config
+        try:
+            names = prior._registered_plugin_names(rows, bindings)
+        except CapabilityError as exc:
+            raise refusal("bindings") from exc
+        expected = {name: hashes[name] for name in names}
+        commit_matches = commit == receipt.get("commit") == metadata["export_commit"]
+        union_matches = receipt.get("plugins") == active_plugins == expected and names
+        if schema != 3 or not commit_matches or not union_matches or bindings.keys() != rows.keys():
+            raise refusal("registry", "mismatch")
+        for key, row in rows.items():
+            if row["commit"] != commit or row["plugins"].items() - expected.items():
+                raise refusal("registry", "mismatch")
+            lock = parse(locks[key], self.lock_path, "project-lock")
+            if type(lock.get("schema_version")) is not int:
+                raise refusal("project-lock")
+            if lock.get("profile") != row["profile"] or not prior._consumer_lock_fields_match(
+                lock, row, row["commit"], bindings[key], None, lock
+            ):
+                raise refusal("project-lock")
+        registration = ("mir-yoke", str(root), tuple(sorted(names)))
+        if runtime != dict.fromkeys(config.required_runtimes, registration):
+            raise refusal("runtime-registration", "mismatch")
+        return _ConvertedRollbackPlan(
+            approval_id, tuple(sorted(expected.items())), tuple(sorted(runtime.items()))
+        )
 
     def _load_lock(self) -> dict[str, object] | None:
         self._assert_project_lock_path_safe()

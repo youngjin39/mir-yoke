@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -3059,3 +3059,390 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
         assert checkpoint_events == ["bytes", "probe"]
     else:
         assert not probe_calls
+
+
+@pytest.fixture
+def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    pending = "e" * 64
+    selection = put(work.state, "selection.json", {"approval_id": pending})
+    expected_id = "d" * 64
+    metadata = {
+        "provider": ORIGIN,
+        "export_commit": ACTIVE,
+        "source_commit": LOCKED,
+        "release_kind": "stable",
+        "release_tag": "fixture-old",
+    }
+    calls = []
+
+    def active(approval_id, receipt, tree):
+        calls.append((approval_id, receipt, tree))
+        if approval_id != expected_id:
+            raise HostApprovalRefusal("mismatch", "approval-id")
+        if receipt != metadata:
+            raise HostApprovalRefusal("mismatch", "fixture-receipt-metadata")
+        return VerifiedHostApproval(approval_id=expected_id)
+
+    client.active = active
+    for name in (
+        "_converted_stage",
+        "_converted_registration_plan",
+        "_install_and_verify",
+        "_rollback_runtime_registration",
+        "_receipt_acknowledgements",
+        "_consumer_digest_acknowledgements",
+        "_read_preview_file",
+        "_active_config_path",
+    ):
+        monkeypatch.setattr(manager, name, unexpected)
+    monkeypatch.setattr(module, "_atomic_write_json", unexpected)
+    monkeypatch.setattr(module, "_atomic_write_bytes", unexpected)
+    monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
+    monkeypatch.setattr(module.os, "replace", unexpected)
+    monkeypatch.setattr(module, "warm_artifacts", unexpected)
+
+    def capture(*, empty=False):
+        captures = planning_inputs(work, schema=3)
+        prior = dict(
+            captures,
+            active_exists=False,
+            receipt=None,
+            active_config=None,
+            materialized_plugins={},
+            runtime_registration={},
+        )
+        if empty:
+            return prior
+        schema4(work.provider)
+        shutil.copytree(work.provider, manager.active_path)
+        config_path = manager.active_path / CONFIG
+        data = config_path.read_bytes()
+        config = load_capability_config(config_path)
+        materialized = {
+            name: module._tree_digest(manager.active_path / path)
+            for name, path in config.plugins.items()
+        }
+        plugins = {CORE: materialized[CORE]}
+        receipt = dict(
+            metadata,
+            schema_version=3,
+            approval_id=expected_id,
+            commit=ACTIVE,
+            source_url=ORIGIN,
+            config_sha256=hashlib.sha256(data).hexdigest(),
+            materialized_root=str(manager.active_path),
+            plugins=plugins,
+            materialized_plugins=materialized,
+        )
+        key, binding = str(work.project), "a" * 64
+        row = {"commit": ACTIVE, "profile": "code_app", "plugins": plugins, "binding": binding}
+        lock = captured_enrollment(config, row, binding=binding)
+        prior["registry"].update(active_commit=ACTIVE, active_plugins=plugins, consumers={key: row})
+        prior["bindings"][key] = binding
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = lock
+        prior["verified_active_trees"][key] = lock
+        put(manager.capability_home, "active.json", receipt)
+        prior.update(
+            active_exists=True,
+            receipt=manager.active_receipt_path.read_bytes(),
+            active_config=data,
+            materialized_plugins=materialized.copy(),
+            runtime_registration={
+                runtime: ("mir-yoke", str(manager.active_path), (CORE,))
+                for runtime in module._RUNTIMES
+            },
+        )
+        return prior
+
+    def verify(prior):
+        old_config = manager.config
+        with manager._converted_apply_guard(), unchanged(work):
+            try:
+                return manager._verify_converted_prior(prior, client=client)
+            finally:
+                assert manager.config is old_config
+                assert candidate.active_digest_acknowledgements == {}
+
+    return SimpleNamespace(
+        capture=capture,
+        verify=verify,
+        work=work,
+        manager=manager,
+        client=client,
+        approval_id=expected_id,
+        pending=pending,
+        selection=selection,
+        calls=calls,
+        metadata=metadata,
+    )
+
+
+def test_converted_verifies_empty_prior(prior_checkpoint):
+    state = prior_checkpoint
+    plan = state.verify(state.capture(empty=True))
+    assert (plan.approval_id, plan.plugins, plan.registration) == (None, (), ())
+    assert state.calls == []
+
+
+def test_converted_verifies_prior_receipt_with_different_pending_selection(prior_checkpoint):
+    state = prior_checkpoint
+    prior = state.capture()
+    assert json.loads(state.selection.read_bytes())["approval_id"] == state.pending
+    plan = state.verify(prior)
+    assert state.calls == [
+        (
+            state.approval_id,
+            state.metadata,
+            {
+                "root": state.manager.active_path,
+                "plugin_paths": {CORE: f"plugins/{CORE}", PEER: f"plugins/{PEER}"},
+            },
+        )
+    ]
+    assert plan.approval_id == state.approval_id
+    assert plan.plugins == ((CORE, prior["materialized_plugins"][CORE]),)
+    assert plan.registration == tuple(sorted(prior["runtime_registration"].items()))
+    assert plan.cache_evidence is None
+    prior["materialized_plugins"].clear()
+    prior["runtime_registration"].clear()
+    assert plan.plugins and plan.registration
+    with pytest.raises(AttributeError):
+        plan.approval_id = state.pending
+
+
+def test_converted_verifies_config_from_capture_without_path_reads(prior_checkpoint, monkeypatch):
+    state = prior_checkpoint
+    prior = state.capture()
+    state.selection.write_text(json.dumps({"approval_id": state.approval_id}))
+    config_path = state.manager.active_path / CONFIG
+    config_path.write_text("fixture changed after capture")
+    path_reads = []
+    verify = state.manager._verify_converted_prior
+    path_open = Path.open
+
+    def record_open(path, *args, **kwargs):
+        if path == config_path:
+            path_reads.append(path)
+        return path_open(path, *args, **kwargs)
+
+    def record_verifier_reads(*args, **kwargs):
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "open", record_open)
+            return verify(*args, **kwargs)
+
+    def refuse_tree(approval_id, receipt, tree):
+        state.calls.append((approval_id, receipt, tree))
+        raise HostApprovalRefusal("mismatch", "fixture-old-tree")
+
+    monkeypatch.setattr(state.manager, "_verify_converted_prior", record_verifier_reads)
+    state.client.active = refuse_tree
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert path_reads == []
+    assert (error.value.reason, error.value.member) == ("mismatch", "fixture-old-tree")
+    assert state.calls == [
+        (
+            state.approval_id,
+            state.metadata,
+            {
+                "root": state.manager.active_path,
+                "plugin_paths": {CORE: f"plugins/{CORE}", PEER: f"plugins/{PEER}"},
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "bad", "member", "empty"),
+    [
+        ("active_exists", None, "prior", True),
+        ("receipt", "{}", "active-receipt", False),
+        ("active_config", "{}", "active-config", False),
+        ("registry", None, "registry", False),
+        ("bindings", [], "bindings", True),
+        ("project_locks", None, "project-lock", False),
+        ("verified_project_paths", MappingProxyType, "project-lock", True),
+        ("verified_active_trees", [], "prior", True),
+        ("materialized_plugins", None, "materialized-plugins", True),
+        ("runtime_registration", [], "runtime-registration", True),
+    ],
+)
+def test_converted_refuses_wrong_prior_capture_types(prior_checkpoint, field, bad, member, empty):
+    state = prior_checkpoint
+    prior = state.capture(empty=empty)
+    prior[field] = MappingProxyType(prior[field]) if bad is MappingProxyType else bad
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", member)
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("shape", ["none", "list", "extra-key", "extra-string-key"])
+def test_converted_refuses_malformed_prior_snapshot(prior_checkpoint, shape):
+    state = prior_checkpoint
+    prior = state.capture(empty=True)
+    if shape == "none":
+        prior = None
+    elif shape == "list":
+        prior = []
+    elif shape == "extra-key":
+        prior[None] = None
+    else:
+        prior["unexpected_capture"] = None
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "prior")
+    assert state.calls == []
+
+
+def test_converted_refuses_non_integer_lock_schema(prior_checkpoint):
+    state = prior_checkpoint
+    prior = state.capture()
+    key = str(state.work.project)
+    lock = json.loads(prior["project_locks"][key])
+    assert lock["schema_version"] == 2
+    data = json.dumps(lock).encode().replace(b'"schema_version": 2', b'"schema_version": 2.0', 1)
+    assert data != json.dumps(lock).encode()
+    prior["project_locks"][key] = prior["verified_project_paths"][key] = data
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize("field", ["receipt", "active_config", "project_lock"])
+@pytest.mark.parametrize("payload", ["nested", "integer"])
+def test_converted_refuses_prior_json_decoder_failures(prior_checkpoint, field, payload):
+    state = prior_checkpoint
+    prior = state.capture()
+    if payload == "nested":
+        data = b"[" * 10000 + b"]" * 10000
+    else:
+        data = b"1" * 5000
+    if field == "receipt":
+        prior[field] = data
+        member = "active-receipt"
+    elif field == "active_config":
+        receipt = json.loads(prior["receipt"])
+        receipt["config_sha256"] = hashlib.sha256(data).hexdigest()
+        prior["receipt"] = json.dumps(receipt).encode()
+        prior[field] = data
+        member = "active-config"
+    else:
+        key = str(state.work.project)
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = data
+        member = "project-lock"
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", member)
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        pytest.param("wrong-prior-id", ("mismatch", "approval-id")),
+        pytest.param("wrong-config-digest", ("mismatch", "active-config")),
+        pytest.param("wrong-pins", ("mismatch", "materialized-plugins")),
+        pytest.param("wrong-union", ("mismatch", "registry")),
+        pytest.param("wrong-current-row-pin", ("mismatch", "registry")),
+        pytest.param("mixed-shape", ("invalid", "prior")),
+        pytest.param("missing-capture", ("missing", "prior")),
+        pytest.param("invalid-receipt", ("invalid", "active-receipt")),
+        pytest.param("invalid-config", ("invalid", "active-config")),
+        pytest.param("orphan-registration", ("invalid", "prior")),
+        pytest.param("orphan-project-lock", ("invalid", "project-lock")),
+        pytest.param("wrong-registration", ("mismatch", "runtime-registration")),
+        pytest.param("wrong-binding", ("invalid", "bindings")),
+        pytest.param("missing-project-lock", ("invalid", "project-lock")),
+        pytest.param("wrong-receipt-metadata", ("mismatch", "fixture-receipt-metadata")),
+        pytest.param("active-refusal", ("missing", "fixture-old-tree")),
+        pytest.param("wrong-materialized-root", ("mismatch", "active-receipt")),
+        pytest.param("wrong-registry-schema", ("mismatch", "registry")),
+        pytest.param("orphan-binding", ("invalid", "prior")),
+        pytest.param("wrong-lock-profile", ("invalid", "project-lock")),
+        pytest.param("wrong-lock-source-commit", ("invalid", "project-lock")),
+        pytest.param("non-string-absent-lock-key", ("invalid", "project-lock")),
+        pytest.param("extra-absent-lock", ("invalid", "project-lock")),
+        pytest.param("malformed-unregistered-peer-digest", ("invalid", "materialized-plugins")),
+        pytest.param("off-commit-row-and-lock", ("mismatch", "registry")),
+        pytest.param("unattested-lock-bytes", ("invalid", "project-lock")),
+        pytest.param("orphan-active-tree", ("invalid", "prior")),
+    ],
+)
+def test_converted_refuses_unverified_prior_state_before_mutation(prior_checkpoint, fault, pair):
+    state = prior_checkpoint
+    prior = state.capture(empty=fault.startswith("orphan-"))
+    key = str(state.work.project)
+    receipt = json.loads(prior["receipt"]) if prior["receipt"] else {}
+    if fault == "wrong-prior-id":
+        receipt["approval_id"] = "c" * 64
+    elif fault == "wrong-config-digest":
+        receipt["config_sha256"] = "0" * 64
+    elif fault == "wrong-pins":
+        prior["materialized_plugins"][PEER] = "0" * 64
+    elif fault == "wrong-union":
+        prior["registry"]["active_plugins"] = {PEER: prior["materialized_plugins"][PEER]}
+    elif fault == "wrong-current-row-pin":
+        prior["registry"]["consumers"][key]["plugins"] = {CORE: "0" * 64}
+    elif fault == "mixed-shape":
+        prior["active_exists"] = False
+    elif fault == "missing-capture":
+        prior.pop("runtime_registration")
+    elif fault == "invalid-receipt":
+        prior["receipt"] = b"[]"
+    elif fault == "invalid-config":
+        prior["active_config"] = b"[]"
+        receipt["config_sha256"] = hashlib.sha256(prior["active_config"]).hexdigest()
+    elif fault == "orphan-registration":
+        prior["runtime_registration"]["claude-code"] = ("mir-yoke", "/fixture/active", (CORE,))
+    elif fault == "orphan-project-lock":
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = b"{}"
+    elif fault == "wrong-registration":
+        prior["runtime_registration"].pop("claude-code")
+    elif fault == "wrong-binding":
+        prior["bindings"][key] = "0" * 64
+    elif fault == "missing-project-lock":
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = None
+    elif fault == "wrong-receipt-metadata":
+        receipt["source_commit"] = "0" * 40
+    elif fault == "wrong-materialized-root":
+        receipt["materialized_root"] = "/fixture/other-active"
+    elif fault == "wrong-registry-schema":
+        prior["registry"]["schema_version"] = 2
+    elif fault == "orphan-binding":
+        prior["bindings"][key] = "a" * 64
+    elif fault in {"wrong-lock-profile", "wrong-lock-source-commit", "off-commit-row-and-lock"}:
+        lock = json.loads(prior["project_locks"][key])
+        if fault == "wrong-lock-profile":
+            lock["profile"] = "infra_runtime"
+        else:
+            lock["source"]["commit"] = LOCKED
+        if fault == "off-commit-row-and-lock":
+            prior["registry"]["consumers"][key]["commit"] = LOCKED
+        lock_bytes = json.dumps(lock).encode()
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = lock_bytes
+    elif fault == "non-string-absent-lock-key":
+        prior["project_locks"][None] = prior["verified_project_paths"][None] = None
+    elif fault == "extra-absent-lock":
+        absent = "/fixture/absent"
+        prior["project_locks"][absent] = prior["verified_project_paths"][absent] = None
+    elif fault == "unattested-lock-bytes":
+        prior["verified_project_paths"][key] = prior["project_locks"][key] + b" "
+    elif fault == "orphan-active-tree":
+        prior["verified_active_trees"] = {"/fixture/active": b"fixture tree\n"}
+    elif fault == "malformed-unregistered-peer-digest":
+        prior["materialized_plugins"][PEER] = receipt["materialized_plugins"][PEER] = "A" * 64
+    elif fault == "active-refusal":
+
+        def refuse(*args):
+            raise HostApprovalRefusal(*pair)
+
+        state.client.active = refuse
+    if receipt and fault != "invalid-receipt":
+        prior["receipt"] = json.dumps(receipt).encode()
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == pair
+    if fault == "wrong-materialized-root":
+        assert state.calls == []

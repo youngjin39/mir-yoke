@@ -10595,7 +10595,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "7e66fe1bfa3aeb375f2c832cf840c50b0f9d21cd2ad01a92e7cfa14b78ea82c7"
+      "sha256": "35b5ce900af101f8e7a985d327f7673c1a1066e05799e2030ca784883542d05a"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11735,7 +11735,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_host_approval.py",
-      "sha256": "3869c3f765ffe7ac6a59c81a1ec456f9b3cac35d97c33216a7b2530c53acaa14"
+      "sha256": "49bf4dab01fb64289b45464931c66361507f17ba2b046b3dd2a9a9127e66bd21"
     },
     {
       "classification": "template-maintainer-tool",
