@@ -30,6 +30,7 @@ from mir.core.capabilities.config import (
     MCP_NAME,
     CapabilityConfigError,
     load_capability_config,
+    load_consumer_acknowledgements,
 )
 from mir.core.capabilities.host_approval_client import (
     HostApprovalClient,
@@ -4397,12 +4398,17 @@ def test_converted_accepts_a_project_ref_that_differs_from_the_export(
 
 
 @pytest.mark.parametrize("field", ["legacy_marketplaces", "legacy_native", "local_hook_acks"])
-def test_converted_refuses_legacy_only_fields_on_schema3(prior_checkpoint, field):
+@pytest.mark.parametrize("guarded", [False, True])
+def test_converted_refuses_legacy_only_fields_on_schema3(prior_checkpoint, request, field, guarded):
     state = prior_checkpoint
     prior = state.capture()
     prior[field] = {}
+    verify = state.verify
+    if guarded:
+        _, install, verify = request.getfixturevalue("guarded_prior")
+        install(prior)
     with pytest.raises(CapabilityError) as error:
-        state.verify(prior)
+        verify(prior)
     assert (error.value.reason, error.value.member) == ("mismatch", "host-mode")
     assert state.calls == []
 
@@ -7193,3 +7199,1037 @@ def test_converted_export_allocates_under_bound_parent_after_temp_change(
     monkeypatch.setattr(module.tempfile, "TemporaryDirectory", allocate)
     with pytest.raises(ReachedAllocator):
         manager._execute("check", profile=None, apply=False, inputs=inputs)
+
+
+@pytest.fixture
+def guarded_prior(prior_checkpoint, monkeypatch):
+    state = prior_checkpoint
+    manager = state.manager
+
+    def read_runtime_config(path, **options):
+        assert path == state.work.account / ".codex/config.toml"
+        return CapabilityManager._read_preview_file(manager, path, **options)
+
+    monkeypatch.setattr(manager, "_read_preview_file", read_runtime_config)
+
+    def read_local_acks(path):
+        assert path.is_relative_to(state.work.export_root)
+        return load_consumer_acknowledgements(path)
+
+    monkeypatch.setattr(module, "load_consumer_acknowledgements", read_local_acks)
+
+    def install(prior):
+        put(manager.registry_path.parent, manager.registry_path.name, prior["registry"])
+        put(
+            manager.consumer_bindings_path.parent,
+            manager.consumer_bindings_path.name,
+            {"schema_version": 1, "consumers": prior["bindings"]},
+        ).chmod(0o600)
+        if prior["receipt"] is not None:
+            manager.active_receipt_path.write_bytes(prior["receipt"])
+            (manager.active_path / CONFIG).write_bytes(prior["active_config"])
+            if prior["host_mode"] == "converted":
+                restrict_prior_marketplaces(manager, json.loads(prior["receipt"])["plugins"])
+        lock = prior["project_locks"][str(manager.project_root)]
+        if lock is not None:
+            manager.lock_path.parent.mkdir(exist_ok=True)
+            manager.lock_path.write_bytes(lock)
+
+    def verify(prior):
+        inputs = installed_prior_runtime_inputs(state, prior)
+        with manager._converted_apply_guard() as lease:
+            return manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+
+    return state, install, verify
+
+
+def test_converted_refuses_unverified_prior_state_before_mutation_guarded(guarded_prior):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    state.manager.lock_path.write_bytes(b"{}")
+    inputs = installed_prior_runtime_inputs(state, prior)
+    with state.manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError, match="unverified prior state") as error:
+            state.manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize(
+    ("spelling", "member"),
+    [
+        ("dot", "registry"),
+        ("dotdot", "registry"),
+        ("relative", "registry"),
+        ("case", "bindings"),
+        ("unicode", "bindings"),
+        ("link", "project_locks"),
+        ("separator", "verified_project_paths"),
+    ],
+)
+def test_converted_prior_refuses_current_project_alias(
+    guarded_prior, monkeypatch, spelling, member
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    project = state.manager.project_root
+    key = str(project)
+    link = project.with_name("linked-project")
+    link.symlink_to(project, target_is_directory=True)
+    monkeypatch.chdir(project.parent)
+    alias = {
+        "dot": key + "/.",
+        "dotdot": key + "/../" + project.name,
+        "relative": project.name,
+        "case": key.upper(),
+        "unicode": key.replace("k", "\u212a", 1),
+        "link": str(link),
+        "separator": key + "/",
+    }[spelling]
+    assert alias != key
+    if member == "registry":
+        rows = prior["registry"]["consumers"]
+        rows[alias] = rows.pop(key)
+        for name in ("bindings", "project_locks", "verified_project_paths"):
+            prior[name][alias] = prior[name].pop(key)
+        prior["project_locks"][key] = None
+    else:
+        prior[member][alias] = prior[member][key]
+        if spelling == "link":
+            prior[member] = MappingProxyType(prior[member])
+        monkeypatch.setattr(state.manager, "_verify_converted_prior", unexpected)
+    install(prior)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == (
+        "invalid",
+        member if member in {"registry", "bindings"} else "project-lock",
+    )
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    ("member", "field", "value", "reason"),
+    [
+        ("registry", "schema_version", 4, "invalid"),
+        ("registry", "active_commit", "bad-pin", "mismatch"),
+        ("registry", "active_plugins", {}, "mismatch"),
+        ("bindings", None, "bad-pin", "invalid"),
+    ],
+)
+def test_converted_prior_document_refusal_matches_8b(guarded_prior, member, field, value, reason):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    prior[member][field or str(state.manager.project_root)] = value
+    install(prior)
+    with pytest.raises(CapabilityError) as standalone:
+        state.verify(prior)
+    with pytest.raises(CapabilityError) as guarded:
+        verify(prior)
+    assert (standalone.value.reason, standalone.value.member) == (reason, member)
+    assert (guarded.value.reason, guarded.value.member) == (reason, member)
+
+
+def test_converted_prior_closes_raw_descriptor_when_wrapper_fails(guarded_prior, monkeypatch):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    descriptors = []
+
+    def fail(fd, *_args, **_kwargs):
+        assert os.path.samestat(os.fstat(fd), state.manager.lock_path.stat())
+        descriptors.append(fd)
+        raise OSError("fixture wrapper failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fdopen", fail)
+        with pytest.raises(CapabilityError, match="fixture wrapper failure"):
+            verify(prior)
+    (fd,) = descriptors
+    try:
+        os.fstat(fd)
+    except OSError as error:
+        assert error.errno == errno.EBADF
+    else:
+        os.close(fd)
+        pytest.fail("raw descriptor is still open")
+
+
+def test_converted_prior_types_final_recheck_oserror(guarded_prior, monkeypatch):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    directory = module._recovery_directory
+
+    def fail_after_verdict(path):
+        if state.calls:
+            raise FileNotFoundError("fixture final recheck failure")
+        return directory(path)
+
+    monkeypatch.setattr(module, "_recovery_directory", fail_after_verdict)
+    with pytest.raises(CapabilityError, match="fixture final recheck failure") as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "prior-state")
+    assert len(state.calls) == 1
+
+
+@pytest.mark.parametrize("relative", [CONFIG, "active.json", *module._MARKETPLACE_PATHS])
+def test_converted_refuses_same_byte_replacement_during_verdict(
+    guarded_prior, monkeypatch, relative
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    path = (
+        manager.active_receipt_path if relative == "active.json" else manager.active_path / relative
+    )
+    spare = path.with_suffix(".fixture")
+    spare.write_bytes(path.read_bytes())
+    active = state.client.active
+    replace_path = state.recovery_writers[1]
+
+    def swap(*args):
+        verdict = active(*args)
+        replace_path(spare, path)
+        return verdict
+
+    monkeypatch.setattr(state.client, "active", swap)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "prior-state")
+    assert len(state.calls) == 1
+
+
+def test_converted_legacy_prior_config_and_receipt_use_captured_bytes_guarded(
+    guarded_legacy_prior, guarded_prior, monkeypatch
+):
+    state, install, verify = guarded_prior
+    prior = guarded_legacy_prior
+    install(prior)
+    manager = state.manager
+    reads = []
+    recovery_file = module._recovery_file
+
+    def read(path, **kwargs):
+        assert kwargs["parent"] is not None
+        reads.append(path.name)
+        return recovery_file(path, **kwargs)
+
+    monkeypatch.setattr(module, "_recovery_file", read)
+    state_files, plan = verify(dict(prior, receipt=b"untrusted", active_config=b"untrusted"))
+    assert state_files.files[manager.active_receipt_path][0] == prior["receipt"]
+    assert state_files.file_identities[manager.active_receipt_path] == (
+        manager.active_receipt_path.stat().st_dev,
+        manager.active_receipt_path.stat().st_ino,
+    )
+    assert plan.plugins == tuple(sorted(json.loads(prior["receipt"])["plugins"].items()))
+    state_files_read = [
+        manager.lock_path.name,
+        manager.registry_path.name,
+        manager.consumer_bindings_path.name,
+        manager.active_receipt_path.name,
+        Path(CONFIG).name,
+    ]
+    assert [name for name in reads if name in state_files_read] == state_files_read
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("fault", ["absent", "released", "foreign", "stale"])
+def test_converted_prior_capture_refuses_invalid_lease_before_read(
+    converted_guard, monkeypatch, fault
+):
+    work, manager, client = converted_guard
+    with manager._converted_apply_guard() as lease:
+        foreign = module._ConvertedGuardLease(copy(manager), lease.check)
+        if fault == "stale":
+            (work.capability / ".apply.lock").rename(work.capability / ".old-apply.lock")
+            (work.capability / ".apply.lock").mkdir()
+            monkeypatch.setattr(manager, "_capture_converted_state", unexpected)
+            try:
+                with pytest.raises(CapabilityError, match="lock changed"):
+                    manager._capture_and_verify_converted_prior(
+                        {}, inputs=None, client=client, lease=lease
+                    )
+            finally:
+                (work.capability / ".apply.lock").rmdir()
+                (work.capability / ".old-apply.lock").rename(work.capability / ".apply.lock")
+            return
+
+        if fault == "foreign":
+            monkeypatch.setattr(manager, "_capture_converted_state", unexpected)
+            with pytest.raises(CapabilityError, match="invalid apply lease"):
+                manager._capture_and_verify_converted_prior(
+                    {}, inputs=None, client=client, lease=foreign
+                )
+            return
+
+    monkeypatch.setattr(manager, "_capture_converted_state", unexpected)
+    with pytest.raises(CapabilityError, match="invalid apply lease"):
+        kwargs = {"lease": lease} if fault == "released" else {}
+        manager._capture_and_verify_converted_prior({}, inputs=None, client=client, **kwargs)
+
+
+def installed_prior_runtime_inputs(state, prior):
+    registration = prior["runtime_registration"]
+    return prior_runtime_inputs(
+        state, registration, {runtime: row[2] for runtime, row in registration.items()}, []
+    )
+
+
+def prior_runtime_inputs(
+    state,
+    markets,
+    plugins,
+    calls,
+    *,
+    claude_rows=None,
+    codex_rows=None,
+    codex_plugins=None,
+    codex_source=None,
+    missing_market_source=None,
+):
+    work, manager = state.work, state.manager
+    claude, codex = module._RUNTIMES
+    sources = {
+        claude: {
+            "name": "mir-yoke",
+            "source": "directory",
+            "path": str(manager.active_path),
+            "installLocation": str(manager.active_path),
+        },
+        codex: {
+            "name": "mir-yoke",
+            "root": str(manager.active_path),
+            "marketplaceSource": {"sourceType": "local", "source": str(manager.active_path)},
+        },
+    }
+    if missing_market_source is not None:
+        field = "source" if missing_market_source == claude else "marketplaceSource"
+        del sources[missing_market_source][field]
+
+    def run(argv, **options):
+        runtime = {"fixture-c": claude, "fixture-x": codex}[Path(argv[0]).name]
+        assert options["cwd"] == work.control
+        args = tuple(argv[1:])
+        calls.append((runtime, args))
+        if args == ("plugin", "marketplace", "list", "--json"):
+            market_rows = [sources[runtime]] if runtime in markets else []
+            payload = {"marketplaces": market_rows} if runtime == codex else market_rows
+        else:
+            assert args == ("plugin", "list", "--json")
+            if runtime == codex:
+                payload = fixture_plugin_listing(runtime, rows, source=str(manager.active_path))
+                if codex_rows is not None:
+                    payload["installed"] = codex_rows
+            else:
+                payload = (
+                    claude_rows
+                    if claude_rows is not None
+                    else [
+                        {"id": f"{name}@mir-yoke", "enabled": True, "scope": "user"}
+                        for name in plugins.get(runtime, ())
+                    ]
+                )
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload))
+
+    for home in (work.account / ".claude", work.account / ".codex"):
+        home.mkdir(exist_ok=True)
+    rows = [
+        {"name": name, "marketplaceName": "mir-yoke", "enabled": True}
+        for name in plugins.get(codex, ())
+    ]
+    if codex_plugins is None:
+        codex_plugins = {row["name"]: row["enabled"] for row in rows}
+    config = ""
+    if codex in markets:
+        config = (
+            '[marketplaces.mir-yoke]\nsource_type = "local"\n'
+            f"source = {json.dumps(codex_source or str(manager.active_path))}\n"
+        )
+    config += "".join(
+        f'[plugins."{name}@mir-yoke"]\nenabled = {json.dumps(enabled)}\n'
+        for name, enabled in codex_plugins.items()
+    )
+    if config:
+        put(work.account / ".codex", "config.toml", config)
+    return fixture_operation_inputs(work, manager, runner=run, view_parent=work.export_root)
+
+
+def restrict_prior_marketplaces(manager, names):
+    for relative in module._MARKETPLACE_PATHS:
+        path = manager.active_path / relative
+        document = json.loads(path.read_bytes())
+        document["plugins"] = [entry for entry in document["plugins"] if entry["name"] in names]
+        put(path.parent, path.name, document)
+
+
+@pytest.mark.parametrize(
+    ("survivor", "listed", "configured"),
+    [
+        (None, None, None),
+        ("marketplace", None, None),
+        ("plugin", None, None),
+        ("codex-enabled", True, True),
+        ("codex-disabled", False, False),
+        ("codex-persistent", None, False),
+        ("codex-unbound", True, None),
+    ],
+)
+def test_converted_prior_observes_empty_runtime(guarded_prior, survivor, listed, configured):
+    state, install, _ = guarded_prior
+    prior = state.capture(empty=True)
+    install(prior)
+    manager = state.manager
+    claude = module._RUNTIMES[0]
+    calls = []
+    inputs = prior_runtime_inputs(
+        state,
+        {claude} if survivor == "marketplace" else set(),
+        {claude: (CORE,)} if survivor == "plugin" else {},
+        calls,
+        codex_rows=[] if listed is None else [{"name": "fixture-extra", "enabled": listed}],
+        codex_plugins={} if configured is None else {"fixture-extra": configured},
+    )
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        if survivor is None:
+            _, plan = manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+            assert plan == module._ConvertedRollbackPlan(None, (), ())
+        else:
+            with pytest.raises(CapabilityError) as error:
+                manager._capture_and_verify_converted_prior(
+                    prior, inputs=inputs, lease=lease, client=state.client
+                )
+            expected = ("invalid", "prior")
+            if listed != configured:
+                expected = ("mismatch", "runtime-registration")
+            assert (error.value.reason, error.value.member) == expected
+    assert set(calls) == {
+        (runtime, args)
+        for runtime in module._RUNTIMES
+        for args in (("plugin", "marketplace", "list", "--json"), ("plugin", "list", "--json"))
+    }
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    "fault", ["persistent-source", "listed-source", "enabled-set", "disabled", "extra"]
+)
+def test_converted_prior_reconciles_bound_codex_config(guarded_prior, fault):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    enabled = fault != "disabled"
+    market_source = str(state.work.outside if fault == "listed-source" else manager.active_path)
+    rows = fixture_plugin_listing(
+        module._RUNTIMES[1],
+        [{"name": CORE, "marketplaceName": "mir-yoke", "enabled": enabled}],
+        source=market_source,
+    )["installed"]
+    configured = {CORE: enabled and fault != "enabled-set"}
+    if fault == "extra":
+        rows.append({"name": "fixture-extra", "enabled": True})
+        configured["fixture-extra"] = True
+    inputs = prior_runtime_inputs(
+        state,
+        module._RUNTIMES,
+        dict.fromkeys(module._RUNTIMES, (CORE,)),
+        [],
+        codex_rows=rows,
+        codex_plugins=configured,
+        codex_source=str(state.work.outside) if fault == "persistent-source" else None,
+    )
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("mismatch", "runtime-registration")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    ("runtime", "field", "reported"),
+    [
+        (module._RUNTIMES[1], "source", {"source": "local", "path": f"./plugins/{PEER}"}),
+        (module._RUNTIMES[1], "source", {"source": "local", "path": None}),
+        (module._RUNTIMES[0], "source", f"./plugins/{PEER}"),
+        (module._RUNTIMES[0], "installPath", f"./plugins/{PEER}"),
+    ],
+)
+def test_converted_prior_refuses_reported_plugin_source(guarded_prior, runtime, field, reported):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    claude, codex = module._RUNTIMES
+    row = {"name": CORE, "marketplaceName": "mir-yoke", "enabled": True}
+    if runtime == codex:
+        rows = fixture_plugin_listing(codex, [row], source=str(manager.active_path))["installed"]
+        rows[0][field] = reported
+        override = {"codex_rows": rows}
+    else:
+        override = {"claude_rows": [{**row, "scope": "user", field: reported}]}
+    inputs = prior_runtime_inputs(
+        state, module._RUNTIMES, dict.fromkeys(module._RUNTIMES, (CORE,)), [], **override
+    )
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", runtime)
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("runtime", module._RUNTIMES)
+def test_converted_prior_refuses_conflicting_name_qualifier(guarded_prior, runtime):
+    state, install, _ = guarded_prior
+    prior = state.capture(empty=True)
+    install(prior)
+    manager = state.manager
+    field = "claude_rows" if runtime == module._RUNTIMES[0] else "codex_rows"
+    row = {"name": "fixture-extra@mir-yoke", "marketplaceName": "other", "enabled": False}
+    inputs = prior_runtime_inputs(state, set(), {}, [], **{field: [row]})
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", runtime)
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["invalid-utf8", "invalid-toml", "missing-claude-source", "missing-codex-source", "status"],
+)
+def test_converted_prior_refuses_malformed_runtime_observation(guarded_prior, fault):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    claude, codex = module._RUNTIMES
+    runtime = claude if fault == "missing-claude-source" else codex
+    row = {"name": CORE, "marketplaceName": "mir-yoke", "enabled": True, "status": "disabled"}
+    inputs = prior_runtime_inputs(
+        state,
+        module._RUNTIMES,
+        dict.fromkeys(module._RUNTIMES, (CORE,)),
+        [],
+        codex_rows=[row] if fault == "status" else None,
+        missing_market_source=runtime if fault.startswith("missing-") else None,
+    )
+    if fault in ("invalid-utf8", "invalid-toml"):
+        path = state.work.account / ".codex/config.toml"
+        path.write_bytes(b"\xff" if fault == "invalid-utf8" else b"[plugins\n")
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", runtime)
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("relative", ["fixture\0leaf", "fixture\0parent/leaf"])
+def test_converted_prior_refuses_nul_in_changed_project_path(guarded_prior, relative):
+    state, install, _ = guarded_prior
+    prior = state.capture(empty=True)
+    install(prior)
+    manager = state.manager
+    inputs = prior_runtime_inputs(state, set(), {}, [])
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior,
+                inputs=inputs,
+                lease=lease,
+                client=state.client,
+                changed_project_paths=[relative],
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", "project-path")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected"),
+    [
+        ("digest", ("mismatch", "active-config")),
+        ("missing-mode", ("missing", "prior")),
+        ("missing-locks", ("missing", "prior")),
+        ("receipt", ("invalid", "active-receipt")),
+    ],
+)
+def test_converted_prior_envelope_precedes_evidence(guarded_prior, monkeypatch, fault, expected):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    if fault == "digest":
+        (manager.active_path / CONFIG).write_bytes(b"\xff")
+    elif fault == "missing-mode":
+        prior.pop("host_mode")
+    elif fault == "missing-locks":
+        prior.pop("project_locks")
+    else:
+        manager.active_receipt_path.write_bytes(b"\xff")
+    monkeypatch.setattr(manager, "_observe_prior_runtime", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == expected
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("fault", ["plugin-swap", "extra-key", "source", "name"])
+def test_converted_prior_binds_marketplace_and_plugin_evidence(guarded_prior, monkeypatch, fault):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    restrict_prior_marketplaces(manager, {CORE})
+    calls = []
+    inputs = prior_runtime_inputs(
+        state, module._RUNTIMES, dict.fromkeys(module._RUNTIMES, (CORE,)), calls
+    )
+    prior["runtime_registration"] = {}
+    if fault == "plugin-swap":
+        active = state.client.active
+        plugin = manager.active_path / "plugins" / CORE
+        spare = manager.active_path / "spare-plugin"
+        shutil.copytree(plugin, spare)
+
+        def swap(*args):
+            result = active(*args)
+            plugin.rename(manager.active_path / "parked-plugin")
+            spare.rename(plugin)
+            return result
+
+        monkeypatch.setattr(state.client, "active", swap)
+        expected = ("mismatch", "prior-state")
+    else:
+        relative = module._MARKETPLACE_PATHS[1 if fault == "source" else 0]
+        path = manager.active_path / relative
+        document = json.loads(path.read_bytes())
+        entry = document["plugins"][0]
+        if fault == "source":
+            entry["source"]["path"] = f"./plugins/{PEER}"
+        elif fault == "name":
+            entry.update(name=PEER, source=f"./plugins/{PEER}")
+        else:
+            entry["fixture-extra"] = True
+        put(path.parent, path.name, document)
+        expected = ("invalid", relative)
+
+    with manager._converted_apply_guard() as lease, pytest.raises(CapabilityError) as error:
+        manager._capture_and_verify_converted_prior(
+            prior, inputs=inputs, lease=lease, client=state.client
+        )
+    assert (error.value.reason, error.value.member) == expected
+    if fault == "plugin-swap":
+        assert state.calls[0][2]["plugin_paths"][CORE] == f"plugins/{CORE}"
+    elif fault == "name":
+        assert len(state.calls) == 1
+    else:
+        assert state.calls == []
+
+
+@pytest.fixture
+def guarded_legacy_prior(legacy_prior, guarded_prior, request):
+    state, _, _ = guarded_prior
+    prior = legacy_prior(registry_schema=getattr(request, "param", None))
+    manager = state.manager
+    marketplace_pins = {
+        path: {"sha256": module._file_digest(manager.active_path / path)}
+        for path in module._MARKETPLACE_PATHS
+    }
+    prior["legacy_marketplaces"] = {path: pin["sha256"] for path, pin in marketplace_pins.items()}
+    receipt = json.loads(prior["receipt"])
+    receipt["marketplaces"] = marketplace_pins
+    prior["receipt"] = json.dumps(receipt).encode()
+    key = str(manager.project_root)
+    lock = json.loads(prior["project_locks"][key])
+    if lock["schema_version"] == 2:
+        lock["marketplaces"] = marketplace_pins
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][key] = json.dumps(lock).encode()
+    return prior
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "supplied-digest",
+        "file-change",
+        "native-change",
+        "lock-json",
+        "lock-native",
+        "missing-native",
+    ],
+)
+def test_converted_prior_derives_plugin_digests(guarded_prior, monkeypatch, fault):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    manager = state.manager
+    plugin = manager.active_path / "plugins" / PEER
+    if fault != "file-change":
+        contents = "fixture native"
+        path = put(plugin, "bin/fixture", contents)
+        path.chmod(0o700)
+        record = {
+            "plugin": PEER,
+            "install_path": "bin/fixture",
+            "targets": {
+                "aarch64-apple-darwin": {
+                    "url": "fixture",
+                    "sha256": hashlib.sha256(contents.encode()).hexdigest(),
+                    "size": len(contents),
+                },
+            },
+        }
+        key = str(manager.project_root)
+        lock = json.loads(prior["project_locks"][key])
+        lock["native_artifacts"] = {"fixture": record}
+        if fault == "lock-native":
+            lock["native_artifacts"]["fixture"] = []
+        contents = b"{" if fault == "lock-json" else json.dumps(lock).encode()
+        for field in ("project_locks", "verified_project_paths"):
+            prior[field][key] = contents
+        monkeypatch.setattr(module, "host_target", lambda: "aarch64-apple-darwin")
+    else:
+        (path,) = (plugin / "skills").glob("*/SKILL.md")
+    install(prior)
+    if fault in {"lock-json", "lock-native", "missing-native"}:
+        if fault == "missing-native":
+            path.unlink()
+            path.parent.rmdir()
+        with pytest.raises(CapabilityError) as error:
+            verify(prior)
+        member = "materialized-plugins" if fault == "missing-native" else "project-lock"
+        assert (error.value.reason, error.value.member) == ("invalid", member)
+        assert state.calls == []
+        return
+    if fault == "supplied-digest":
+        prior["materialized_plugins"][PEER] = "0" * 64
+        _, plan = verify(prior)
+        assert plan.approval_id == state.approval_id
+    else:
+        active = state.client.active
+
+        def change(*args):
+            result = active(*args)
+            with path.open("ab") as stream:
+                stream.write(b" changed")
+            return result
+
+        monkeypatch.setattr(state.client, "active", change)
+        with pytest.raises(CapabilityError) as error:
+            verify(prior)
+        assert (error.value.reason, error.value.member) == ("mismatch", "prior-state")
+    assert len(state.calls) == 1
+
+
+@pytest.mark.parametrize("fixture_evidence", ["absent", "inconsistent", "optional-native"])
+def test_converted_prior_derives_legacy_evidence(
+    guarded_legacy_prior, guarded_prior, monkeypatch, fixture_evidence
+):
+    state, install, _ = guarded_prior
+    prior = guarded_legacy_prior
+    manager = state.manager
+    receipt = json.loads(prior["receipt"])
+    provider = state.work.provider
+    schema4(provider, hooks=True)
+    plugin = Path("plugins") / PEER
+    shutil.copytree(provider / plugin / "hooks", manager.active_path / plugin / "hooks")
+    config = json.loads(prior["active_config"])
+    config["plugins"][PEER] = json.loads((provider / CONFIG).read_bytes())["plugins"][PEER]
+    prior["active_config"] = json.dumps(config).encode()
+    receipt["config_sha256"] = hashlib.sha256(prior["active_config"]).hexdigest()
+    pin = module._tree_digest(manager.active_path / plugin)
+    receipt["materialized_plugins"][PEER] = pin
+    acknowledgements = {PEER: pin}
+    put(
+        manager.project_root,
+        "config/capability-acknowledgements.local.json",
+        {"active_package_digest_acknowledgements": acknowledgements},
+    )
+    target = "aarch64-apple-darwin"
+    monkeypatch.setattr(module, "host_target", lambda: target)
+    binary = put(manager.active_path / plugin, "bin/fixture", "fixture native")
+    binary.chmod(0o700)
+    receipt["native_artifacts"] = {
+        "fixture": {
+            "plugin": PEER,
+            "install_path": "bin/fixture",
+            "targets": {
+                target: {
+                    "url": "fixture",
+                    "sha256": module._file_digest(binary),
+                    "size": binary.stat().st_size,
+                },
+            },
+        },
+    }
+    if fixture_evidence == "optional-native":
+        binary.unlink()
+        binary.parent.rmdir()
+    prior["receipt"] = json.dumps(receipt).encode()
+    install(prior)
+    expected = prior["runtime_registration"]
+    for field in (
+        "runtime_registration",
+        "materialized_plugins",
+        "legacy_marketplaces",
+        "legacy_native",
+        "local_hook_acks",
+    ):
+        prior.pop(field)
+    if fixture_evidence == "inconsistent":
+        unrelated = {**receipt["native_artifacts"]["fixture"], "install_path": "bin/other"}
+        prior.update(
+            legacy_marketplaces=dict.fromkeys(module._MARKETPLACE_PATHS, "e" * 64),
+            legacy_native={"fixture": unrelated},
+            local_hook_acks={PEER: "f" * 64},
+        )
+    inputs = prior_runtime_inputs(
+        state, expected, {runtime: row[2] for runtime, row in expected.items()}, []
+    )
+    with manager._converted_apply_guard() as lease, unchanged(state.work):
+        _, plan = manager._capture_and_verify_converted_prior(
+            prior, inputs=inputs, lease=lease, client=state.client
+        )
+    assert plan.approval_id is None
+    assert plan.registration == tuple(sorted(expected.items()))
+    assert plan.plugins == tuple(sorted(receipt["plugins"].items()))
+    assert plan.acknowledgements == tuple(acknowledgements.items())
+    assert state.calls == []
+    if fixture_evidence == "inconsistent":
+        binary.write_bytes(b"changed native")
+        with manager._converted_apply_guard() as lease, pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+        assert (error.value.reason, error.value.member) == ("invalid", "materialized-plugins")
+
+
+@pytest.mark.parametrize("guarded_legacy_prior", [3], indirect=True)
+def test_converted_legacy_prior_ignores_peer_native_pins(guarded_legacy_prior, guarded_prior):
+    state, install, verify = guarded_prior
+    prior = guarded_legacy_prior
+    current = str(state.work.project)
+    peer = str(state.work.root / "fixture-peer")
+    binding = "b" * 64
+    rows = prior["registry"]["consumers"]
+    rows[peer] = {**rows[current], "binding": binding}
+    prior["bindings"][peer] = binding
+    lock = json.loads(prior["project_locks"][current])
+    lock["consumer_binding"] = binding
+    record = {
+        "plugin": PEER,
+        "install_path": "bin/fixture",
+        "targets": {"aarch64-apple-darwin": {"url": "fixture", "sha256": "a" * 64, "size": 1}},
+    }
+    plans = []
+    for records in ({}, {"fixture": record}):
+        contents = json.dumps({**lock, "native_artifacts": records}).encode()
+        prior["project_locks"][peer] = prior["verified_project_paths"][peer] = contents
+        prior["verified_active_trees"][peer] = contents
+        install(prior)
+        _, plan = verify(prior)
+        plans.append(plan)
+    assert plans[0] == plans[1]
+    assert plans[0].plugins == tuple(sorted(prior["registry"]["active_plugins"].items()))
+    assert state.calls == []
+
+
+def test_converted_guarded_prior_refuses_malformed_legacy_native_lock(
+    guarded_legacy_prior, guarded_prior
+):
+    state, install, verify = guarded_prior
+    prior = guarded_legacy_prior
+    key = str(state.work.project)
+    lock = json.loads(prior["project_locks"][key])
+    lock["native_artifacts"] = {"fixture-bin": []}
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][key] = json.dumps(lock).encode()
+    install(prior)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("invalid_id", [False, True])
+@pytest.mark.parametrize("malformed_lock", [False, True], ids=["valid-lock", "invalid-native-map"])
+def test_converted_guarded_prior_older_peer_refusal_order(
+    guarded_prior, invalid_id, malformed_lock
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    current = str(state.work.project)
+    peer = str(state.work.root / "fixture-peer")
+    row = prior["registry"]["consumers"][current]
+    binding = "b" * 64
+    prior["registry"]["consumers"][peer] = {**row, "commit": LOCKED, "binding": binding}
+    prior["bindings"][peer] = binding
+    lock = json.loads(prior["project_locks"][current])
+    lock["source"]["commit"] = LOCKED
+    lock["consumer_binding"] = binding
+    prior["project_locks"][peer] = prior["verified_project_paths"][peer] = json.dumps(lock).encode()
+    if malformed_lock:
+        current_lock = json.loads(prior["project_locks"][current])
+        current_lock["native_artifacts"] = []
+        for field in ("project_locks", "verified_project_paths"):
+            prior[field][current] = json.dumps(current_lock).encode()
+    if invalid_id:
+        receipt = json.loads(prior["receipt"])
+        receipt["approval_id"] = "invalid"
+        prior["receipt"] = json.dumps(receipt).encode()
+    install(prior)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    expected = ("invalid", "approval-id") if invalid_id else ("mismatch", "registry")
+    assert (error.value.reason, error.value.member) == expected
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("historical", [True, False], ids=["historical-digest", "current-digest"])
+def test_converted_guarded_prior_schema1_digest(legacy_prior, guarded_prior, historical):
+    state, install, verify = guarded_prior
+    prior = legacy_prior(1)
+    plugin = state.manager.active_path / "plugins" / CORE
+    put(plugin, "skills/fixture.pyo", "historical digest includes this file")
+    historical_digest = module._legacy_tree_digest(plugin)
+    current_digest = module._tree_digest(plugin)
+    assert historical_digest != current_digest
+    digest = historical_digest if historical else current_digest
+    key = str(state.work.project)
+    prior["registry"]["consumers"][key]["plugins"][CORE] = digest
+    receipt = json.loads(prior["receipt"])
+    receipt["plugins"][CORE] = digest
+    prior["receipt"] = json.dumps(receipt).encode()
+    lock = json.loads(prior["project_locks"][key])
+    lock["plugins"][CORE]["sha256"] = digest
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][key] = json.dumps(lock).encode()
+    install(prior)
+    if historical:
+        _, plan = verify(prior)
+        assert plan.plugins == ((CORE, historical_digest),)
+    else:
+        with pytest.raises(CapabilityError) as error:
+            verify(prior)
+        assert (error.value.reason, error.value.member) == ("mismatch", "materialized-plugins")
+    assert state.calls == []
+
+
+def test_converted_prior_refuses_tampered_legacy_evidence(guarded_legacy_prior, guarded_prior):
+    state, install, verify = guarded_prior
+    prior = guarded_legacy_prior
+    install(prior)
+    path = state.manager.active_path / module._MARKETPLACE_PATHS[0]
+    with path.open("ab") as stream:
+        stream.write(b" ")
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "materialized-plugins")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("fault", [None, "cache", "folder", "unmanaged-cache"])
+def test_converted_prior_checks_recorded_claude_row_paths(guarded_prior, fault):
+    state, install, _ = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager, work = state.manager, state.work
+    claude, _ = module._RUNTIMES
+    registration = prior["runtime_registration"]
+    cache = work.account / ".claude" / "plugins" / "cache" / "mir-yoke"
+    rows = [
+        {
+            "id": f"{name}@mir-yoke",
+            "version": "1.0.0",
+            "scope": "user",
+            "enabled": True,
+            "installPath": str(cache / name / "1.0.0"),
+            "readFromFolder": str(manager.active_path / "plugins" / name),
+        }
+        for name in registration[claude][2]
+    ]
+    if fault == "cache":
+        rows[0]["installPath"] = str(work.outside / "cache" / "1.0.0")
+    elif fault == "folder":
+        rows[0]["readFromFolder"] = str(manager.active_path / "plugins" / PEER)
+    elif fault == "unmanaged-cache":
+        rows[0]["installPath"] = str(cache.with_name("other") / rows[0]["id"] / "1.0.0")
+    inputs = prior_runtime_inputs(
+        state,
+        registration,
+        {runtime: row[2] for runtime, row in registration.items()},
+        [],
+        claude_rows=rows,
+    )
+    with manager._converted_apply_guard() as lease:
+        if fault is None:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+            return
+        with pytest.raises(CapabilityError) as error:
+            manager._capture_and_verify_converted_prior(
+                prior, inputs=inputs, lease=lease, client=state.client
+            )
+    assert (error.value.reason, error.value.member) == ("invalid", claude)
+
+
+def test_converted_prior_refuses_tree_digest_other_than_receipt(guarded_prior):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    manager = state.manager
+    plugin = manager.active_path / "plugins" / CORE
+    leaf = next(path for path in sorted(plugin.rglob("*.md")) if path.is_file())
+    leaf.write_bytes(leaf.read_bytes() + b"\nchanged after the receipt\n")
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "materialized-plugins")
+
+
+def test_converted_prior_refuses_case_alias_absent_on_case_sensitive_volume(
+    guarded_prior, monkeypatch
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    key = str(state.manager.project_root)
+    alias = key.upper()
+    prior["bindings"][alias] = prior["bindings"][key]
+    install(prior)
+    stat = os.stat
+
+    def case_sensitive_stat(path, *args, **kwargs):
+        if path == alias:
+            raise FileNotFoundError(path)
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", case_sensitive_stat)
+    monkeypatch.setattr(state.manager, "_verify_converted_prior", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "bindings")
+
+
+def test_converted_prior_refuses_unparsable_registry_typed(guarded_prior):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    install(prior)
+    state.manager.registry_path.write_bytes(b"{")
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")

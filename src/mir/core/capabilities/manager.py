@@ -17,7 +17,7 @@ import tempfile
 import tomllib
 import typing
 import unicodedata
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import copy, deepcopy
 from dataclasses import dataclass, replace
@@ -1001,6 +1001,7 @@ class _ConvertedState:
     uncertain: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
     restored: set[Path] = dataclass_field(default_factory=set)
     derivative_pending: list[Path] | None = None
+    file_identities: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
 
     def parent_identity(self, path: Path) -> tuple[int, int] | None:
         return self.parents.get(path) or (None if path in self.restored else self.created.get(path))
@@ -1100,13 +1101,18 @@ def _converted_file_parent(
     *,
     create: bool = False,
     defer_close: Callable[..., object] | None = None,
+    anchor: tuple[Path, int] | None = None,
 ) -> Iterator[int]:
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with contextlib.ExitStack() as opened:
         defer = defer_close or opened.callback
-        fd = os.open(path.anchor, flags)
-        defer(os.close, fd)
+        root, fd = anchor or (None, None)
+        if fd is None:
+            fd = os.open(path.anchor, flags)
+            defer(os.close, fd)
         for parent in reversed(path.parents[:-1]):
+            if anchor is not None and (parent == root or not parent.is_relative_to(root)):
+                continue
             expected = state.parent_identity(parent)
             if create and parent in state.parents and expected is None:
                 with _converted_creating_entry(state, parent, fd):
@@ -2010,7 +2016,12 @@ class CapabilityManager:
             )
 
     def _verify_converted_prior(
-        self, captured: _ConvertedPriorCaptures, *, client: HostApprovalClient
+        self,
+        captured: _ConvertedPriorCaptures,
+        *,
+        client: HostApprovalClient,
+        observe=None,
+        derive=None,
     ) -> _ConvertedRollbackPlan:
         from .host_approval_client import ApprovalReceipt, HostApprovalRefusal
 
@@ -2090,6 +2101,8 @@ class CapabilityManager:
                 or any((rows, bindings, hashes, runtime, trees, active_plugins))
             ):
                 raise refusal("prior")
+            if observe is not None and observe(None, legacy=False):
+                raise refusal("prior")
             return _ConvertedRollbackPlan(None, (), ())
         if data is None or config_bytes is None or not captured["active_exists"]:
             raise refusal("prior")
@@ -2115,19 +2128,20 @@ class CapabilityManager:
             or receipt.get("source_url") != config.source_url
         ):
             raise refusal("active-receipt", "mismatch")
-        if hashes.keys() != config.plugins.keys():
+        if derive is None and hashes.keys() != config.plugins.keys():
             raise refusal("materialized-plugins", "mismatch")
         prior = copy(self)
         prior.config = prior._enrollment_config = config
         acknowledgements, approval_id = (), None
-        if legacy:
-            marketplaces = captured.get("legacy_marketplaces")
-            local = captured.get("local_hook_acks", {})
+
+        def verify_legacy_evidence(hashes, evidence):
+            marketplaces = evidence.get("legacy_marketplaces")
+            local = evidence.get("local_hook_acks", {})
             check_mapping("legacy-marketplaces", marketplaces, str)
             check_mapping("legacy-acknowledgements", local, str)
-            if "legacy_native" not in captured:
+            if "legacy_native" not in evidence:
                 raise refusal("legacy-native", "missing")
-            native = captured["legacy_native"]
+            native = evidence["legacy_native"]
             check_mapping("legacy-native", native, dict)
             if marketplaces.keys() != set(_MARKETPLACE_PATHS) or any(
                 not _CONSUMER_BINDING.fullmatch(pin)
@@ -2147,6 +2161,11 @@ class CapabilityManager:
                 raise refusal("materialized-plugins") from exc
             if not pins_match or not materialized or acknowledgements is None:
                 raise refusal("materialized-plugins", "mismatch")
+            return acknowledgements
+
+        if legacy:
+            if derive is None:
+                acknowledgements = verify_legacy_evidence(hashes, captured)
         else:
             approval_id = receipt.get("approval_id")
             if not isinstance(approval_id, str) or not _CONSUMER_BINDING.fullmatch(approval_id):
@@ -2154,11 +2173,18 @@ class CapabilityManager:
             metadata = {key: receipt.get(key) for key in ApprovalReceipt.__annotations__}
             if metadata["provider"] != config.source_url:
                 raise refusal("active-receipt", "mismatch")
-            try:
-                client.active(approval_id, metadata, {"root": root, "plugin_paths": config.plugins})
-            except HostApprovalRefusal as exc:
-                raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
-            if receipt.get("materialized_plugins") != hashes:
+
+            def verify_active():
+                try:
+                    client.active(
+                        approval_id, metadata, {"root": root, "plugin_paths": config.plugins}
+                    )
+                except HostApprovalRefusal as exc:
+                    raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+
+            if observe is None:
+                verify_active()
+            if derive is None and receipt.get("materialized_plugins") != hashes:
                 raise refusal("materialized-plugins", "mismatch")
             if schema != 3 or commit != metadata["export_commit"]:
                 raise refusal("registry", "mismatch")
@@ -2173,10 +2199,27 @@ class CapabilityManager:
             or (bindings and (schema == 1 or config.source_schema_version < 3))
         ):
             raise refusal("registry", "mismatch")
+        if derive is not None:
+            # Check registry and lock agreement against receipt claims before reading packages.
+            hashes = receipt.get("plugins" if version == 1 else "materialized_plugins")
+            if not isinstance(hashes, dict) or (
+                version != 1 and hashes.keys() != config.plugins.keys()
+            ):
+                raise refusal("materialized-plugins", "mismatch")
+            if legacy and not isinstance(receipt.get("plugins"), dict):
+                raise refusal("materialized-plugins", "mismatch")
         parsed = {key: parse(locks[key], self.lock_path, "project-lock") for key in rows}
-        lock_marketplaces = (
-            {path: {"sha256": digest} for path, digest in marketplaces.items()} if legacy else None
-        )
+        lock_marketplaces = None
+        if legacy:
+            lock_marketplaces = (
+                receipt.get("marketplaces")
+                if derive is not None
+                else {
+                    path: {"sha256": digest}
+                    for path, digest in captured["legacy_marketplaces"].items()
+                }
+            )
+        current_records = {}
         for key, lock in parsed.items():
             lock_schema = lock.get("schema_version")
             if (
@@ -2194,10 +2237,13 @@ class CapabilityManager:
                     raise refusal("project-lock")
                 if lock.get("marketplaces") != (lock_marketplaces if lock_schema == 2 else None):
                     raise refusal("project-lock")
+            if legacy or (derive is not None and key == str(self.project_root)):
                 try:
-                    prior._native_records(lock)
+                    records = prior._native_records(lock)
                 except (CapabilityError, ValueError, TypeError, RecursionError) as exc:
                     raise refusal("project-lock") from exc
+                if not legacy:
+                    current_records = records
         for key, lock in list(parsed.items()):
             source = lock.get("source")
             if isinstance(source, dict) and isinstance(source.get("ref"), str) and source["ref"]:
@@ -2234,8 +2280,19 @@ class CapabilityManager:
                 ):
                     raise refusal("project-lock")
         registration = ("mir-yoke", str(root), tuple(sorted(expected)))
+        # Reconcile guarded observations before asking for the active verdict.
+        if observe is not None:
+            runtime = observe(config, legacy=legacy)
         if runtime != dict.fromkeys(config.required_runtimes, registration):
             raise refusal("runtime-registration", "mismatch")
+        if derive is not None:
+            actual, evidence = derive(prior, receipt, current_records=current_records)
+            if legacy:
+                acknowledgements = verify_legacy_evidence(actual, evidence)
+            elif actual != hashes:
+                raise refusal("materialized-plugins", "mismatch")
+        if observe is not None and not legacy:
+            verify_active()
         return _ConvertedRollbackPlan(
             approval_id,
             tuple(sorted(expected.items())),
@@ -2387,8 +2444,8 @@ class CapabilityManager:
         finally:
             os.close(parent)
 
-    def _load_preview_registry(self) -> dict[str, object]:
-        contents = self._read_preview_file(self.registry_path, optional=True)
+    def _load_preview_registry(self, *, read=None) -> dict[str, object]:
+        contents = (read or self._read_preview_file)(self.registry_path, optional=True)
         if contents is None:
             return {"schema_version": 1, "active_commit": None, "consumers": {}}
         registry = _read_json(self.registry_path, contents=contents)
@@ -2407,9 +2464,9 @@ class CapabilityManager:
             raise CapabilityError("global consumer registry active commit is invalid")
         return registry
 
-    def _load_consumer_bindings(self, *, preview: bool = False) -> dict[str, str]:
+    def _load_consumer_bindings(self, *, preview: bool = False, read=None) -> dict[str, str]:
         if preview:
-            contents = self._read_preview_file(
+            contents = (read or self._read_preview_file)(
                 self.consumer_bindings_path, optional=True, private=True
             )
             if contents is None:
@@ -3293,11 +3350,296 @@ class CapabilityManager:
             raise CapabilityError(f"project target escapes repository: {relative}") from exc
         return target
 
+    def _capture_and_verify_converted_prior(
+        self,
+        captured: _ConvertedPriorCaptures,
+        *,
+        client: HostApprovalClient,
+        inputs: _ConvertedOperationInputs,
+        lease: _ConvertedGuardLease | None = None,
+        changed_project_paths: Sequence[str] = (),
+    ) -> tuple[_ConvertedState, _ConvertedRollbackPlan]:
+        """Verify managed bytes and derive the prior package evidence under the lease."""
+        mismatch = CapabilityError("changed prior state", reason="mismatch", member="prior-state")
+        with self._converted_guard_scope(lease), contextlib.ExitStack() as stack:
+            leaves = {}
+
+            def fingerprint(info):
+                return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_ctime_ns
+
+            def read(path, parents, *, anchored=None):
+                missing = next(
+                    (p for p in reversed(path.parents) if p in parents and parents[p] is None), None
+                )
+                state = _ConvertedState({}, parents, None)
+                with _converted_file_parent(state, missing or path, anchor=anchored) as fd:
+                    if missing is not None:
+                        if _converted_entry_identity(fd, missing.name) is not None:
+                            raise mismatch
+                        return None, None
+                    leaves[path] = None
+
+                    @contextmanager
+                    def stream_for(fd, mode):
+                        with contextlib.ExitStack() as opened:
+                            opened.callback(os.close, fd)
+                            stream = opened.enter_context(os.fdopen(fd, mode, closefd=False))
+                            leaves[path] = fingerprint(os.fstat(fd))
+                            yield stream
+                            if fingerprint(os.fstat(fd)) != leaves[path]:
+                                raise mismatch
+
+                    contents = _recovery_file(Path(path.name), parent=fd, stream_for=stream_for)
+                    return contents, leaves[path][:2] if contents is not None else None
+
+            def recheck():
+                try:
+                    lease.check()
+                    for parent, identity in parents.items():
+                        if _recovery_directory(parent) != identity:
+                            raise mismatch
+                    for path, saved in leaves.items():
+                        try:
+                            if anchored is not None and path.is_relative_to(root):
+                                with _converted_file_parent(state, path, anchor=anchored) as fd:
+                                    named = fingerprint(os.lstat(path.name, dir_fd=fd))
+                            else:
+                                named = fingerprint(path.lstat())
+                        except FileNotFoundError:
+                            named = None
+                        if named != saved:
+                            raise mismatch
+                except OSError as exc:
+                    raise CapabilityError(str(exc), reason="invalid", member="prior-state") from exc
+
+            try:
+                state = self._capture_converted_state(changed_project_paths, read=read)
+                root = self.active_path
+                config_path = root / "config/capability-sources.json"
+                parents = state.parents | {root: state.active}
+                anchored = None
+                if state.active is not None:
+                    parents[config_path.parent] = _recovery_directory(config_path.parent)
+                    fd = stack.enter_context(
+                        _converted_file_parent(_ConvertedState({}, parents, None), root / "leaf")
+                    )
+                    anchored = root, fd
+                active_config, _ = read(config_path, parents, anchored=anchored)
+            except OSError as exc:
+                raise CapabilityError(str(exc), reason="invalid", member="prior-state") from exc
+            recheck()
+
+            def body(path, **options):
+                saved = state.files[path]
+                if saved is not None and options.get("private") and saved[1] != 0o600:
+                    raise CapabilityError("consumer binding ledger is invalid")
+                return saved[0] if saved is not None else None
+
+            registry_bytes = body(self.registry_path)
+            try:
+                # Let the prior verifier classify invalid and mismatched registry fields.
+                registry = (
+                    self._load_preview_registry(read=body)
+                    if registry_bytes is None
+                    else _read_json(self.registry_path, contents=registry_bytes)
+                )
+            except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
+                raise CapabilityError(
+                    "unverified prior state", reason="invalid", member="registry"
+                ) from exc
+            try:
+                bindings = self._load_consumer_bindings(preview=True, read=body)
+            except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
+                raise CapabilityError(
+                    "unverified prior state", reason="invalid", member="bindings"
+                ) from exc
+
+            current_key = str(self.project_root)
+            current_path_key = _converted_path_key(self.project_root)
+            current_identity = parents[self.project_root]
+            rows = registry.get("consumers")
+            locks = {
+                field: captured[field]
+                for field in ("project_locks", "verified_project_paths")
+                if field in captured and isinstance(captured[field], Mapping)
+            }
+            for member, keys in (
+                ("registry", rows.keys() if isinstance(rows, dict) else ()),
+                ("bindings", bindings.keys()),
+                *(("project-lock", lock_map) for lock_map in locks.values()),
+            ):
+                for key in keys:
+                    if not isinstance(key, str) or key == current_key:
+                        continue
+                    try:
+                        normalized = _converted_path_key(Path(os.path.abspath(key)))
+                        aliased = normalized == current_path_key
+                        if not aliased:
+                            info = os.stat(key)
+                            aliased = (info.st_dev, info.st_ino) == current_identity
+                    except (FileNotFoundError, NotADirectoryError):
+                        continue
+                    except (OSError, ValueError) as exc:
+                        raise CapabilityError(
+                            "invalid prior project path", reason="invalid", member=member
+                        ) from exc
+                    if aliased:
+                        raise CapabilityError(
+                            "aliased current project", reason="invalid", member=member
+                        )
+
+            current = {current_key: body(self.lock_path)}
+            prior = dict(
+                captured,
+                registry=registry,
+                bindings=bindings,
+                receipt=body(self.active_receipt_path),
+                active_exists=state.active is not None,
+                active_config=active_config[0] if active_config is not None else None,
+                runtime_registration={},
+                materialized_plugins={},
+            )
+            prior.update({field: {**lock_map, **current} for field, lock_map in locks.items()})
+            markets = {}
+
+            def derive(operation, receipt, *, current_records):
+                from .native import NativeArtifactError, _entries, disposable_native_tree
+
+                def save(path, target, *, anchor):
+                    saved = state.files.get(path)
+                    if path not in state.files:
+                        saved, _ = read(path, parents, anchored=anchor)
+                    if saved is not None:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(saved[0])
+                        target.chmod(saved[1] & 0o777)
+
+                def snapshot(path, target, *, anchor):
+                    with _converted_file_parent(state, path / "leaf", anchor=anchor) as fd:
+                        leaves[path] = fingerprint(os.fstat(fd))
+                        target.mkdir(parents=True, exist_ok=True)
+                        for name in os.listdir(fd):
+                            child = path / name
+                            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                            if stat.S_ISDIR(info.st_mode):
+                                snapshot(child, target / name, anchor=(path, fd))
+                            else:
+                                save(child, target / name, anchor=(path, fd))
+
+                member = "materialized-plugins"
+                try:
+                    version = receipt["schema_version"]
+                    legacy = version != 3
+                    records = operation._native_records(receipt) if legacy else current_records
+                    self._check_stage_view_parent(inputs.view_parent)
+                    with disposable_native_tree(
+                        inputs.view_parent, prefix="prior-", member=member, remove=_rmtree
+                    ) as (view, _):
+                        config, target = operation.config, host_target()
+                        hashes, evidence, observed = {}, {}, {}
+                        for relative, name in sorted((p, n) for n, p in config.plugins.items()):
+                            if root / relative not in leaves:
+                                snapshot(root / relative, view / relative, anchor=anchored)
+                            kind = "skills" if version == 1 else config.plugin_kinds[name]
+                            hashes[name] = operation._materialized_plugin(
+                                view / relative,
+                                name,
+                                package_kind=kind,
+                                native_artifacts=records,
+                                bound_view=(target, inputs.view_parent),
+                            )
+                            if version == 1:
+                                hashes[name] = _legacy_tree_digest(view / relative)
+                            for artifact, path, pin in _entries(name, records, target):
+                                binary = view / relative / path
+                                if not legacy and pin is not None and not binary.is_file():
+                                    raise ValueError(f"required native artifact is missing: {path}")
+                                if legacy and binary.is_file():
+                                    pin = {
+                                        **pin,
+                                        "size": binary.stat().st_size,
+                                        "sha256": _file_digest(binary),
+                                    }
+                                    observed[artifact] = {
+                                        **records[artifact],
+                                        "targets": {
+                                            **records[artifact]["targets"],
+                                            target: pin,
+                                        },
+                                    }
+                        if legacy:
+                            for relative in _MARKETPLACE_PATHS:
+                                save(root / relative, view / relative, anchor=anchored)
+                            evidence["legacy_marketplaces"] = _validate_marketplaces(view, config)
+                            # Other targets and optional absent binaries have declaration pins only.
+                            evidence["legacy_native"] = records | observed
+                            member = "legacy-acknowledgements"
+                            ack = self._acknowledgements_path
+                            parents.setdefault(ack.parent, _recovery_directory(ack.parent))
+                            saved_ack = view / ack.name
+                            save(ack, saved_ack, anchor=None)
+                            acks = load_consumer_acknowledgements(saved_ack)
+                            evidence["local_hook_acks"] = {
+                                name: digest
+                                for name, digest in acks.items()
+                                if config.plugin_kinds.get(name) == "skills-hooks"
+                            }
+                        return hashes, evidence
+                except CapabilityError as exc:
+                    if exc.reason is not None:
+                        raise
+                    raise CapabilityError(str(exc), reason="invalid", member=member) from exc
+                except (NativeArtifactError, OSError, ValueError, RecursionError) as exc:
+                    raise CapabilityError(str(exc), reason="invalid", member=member) from exc
+
+            def observe(config, *, legacy):
+                runtimes = set(inputs.observations or ()) | set(self.config.required_runtimes)
+                if config is not None:
+                    runtimes.update(config.required_runtimes)
+                runtime = self._observe_prior_runtime(
+                    sorted(runtimes), inputs=inputs, config=config
+                )
+                if config is None or legacy:
+                    return runtime
+                keys = (_CLAUDE_MARKETPLACE_PLUGIN_KEYS, _CODEX_MARKETPLACE_PLUGIN_KEYS)
+                errors = (CapabilityError, OSError, ValueError, TypeError, KeyError, RecursionError)
+                try:
+                    for member, allowed in zip(_MARKETPLACE_PATHS, keys, strict=True):
+                        saved, _ = read(path := root / member, parents, anchored=anchored)
+                        payload = _read_json(path, contents=saved[0]) if saved else {}
+                        for name, entry in _marketplace_entries(payload, member).items():
+                            source = f"./{config.plugins[name]}"
+                            if member == _MARKETPLACE_PATHS[1]:
+                                source = dict(source="local", path=source)
+                            if entry.keys() - allowed:
+                                raise ValueError("invalid prior marketplace entry")
+                            if entry.get("source") != source:
+                                raise ValueError("invalid prior marketplace source")
+                            markets[name] = member
+                except errors as exc:
+                    raise CapabilityError(str(exc), reason="invalid", member=member) from exc
+                return runtime
+
+            plan = self._verify_converted_prior(
+                prior, client=client, observe=observe, derive=derive
+            )
+            recheck()
+            for name in markets.keys() - dict(plan.plugins).keys():
+                raise CapabilityError("unregistered plugin", reason="invalid", member=markets[name])
+            state.file_identities = {
+                path: leaves[path][:2] if leaves.get(path) else None for path in state.files
+            }
+            return state, plan
+
     def _capture_converted_state(
-        self, changed_project_paths: Sequence[str], *, derivatives: bool = False
+        self, changed_project_paths: Sequence[str], *, derivatives: bool = False, read=None
     ) -> _ConvertedState:
         """Capture managed paths and a source config change supplied by the caller."""
         self._assert_capability_home_safe(allow_missing=False)
+        if any("\0" in relative for relative in changed_project_paths):
+            raise CapabilityError(
+                "NUL in project target path", reason="invalid", member="project-path"
+            )
         paths = [self._project_target(relative) for relative in changed_project_paths]
         paths += [self._project_target(".mir/capability-lock.json"), self.registry_path]
         paths += [self.consumer_bindings_path, self.active_receipt_path]
@@ -3313,9 +3655,8 @@ class CapabilityManager:
         identities: set[tuple[int, int]] = set()
         for path in {str(path): path for path in paths}.values():
             key = _converted_path_key(path)
-            captured = _recovery_file(path)
-            identity = None
-            if captured is not None:
+            captured, identity = read(path, parents) if read else (_recovery_file(path), None)
+            if not read and captured is not None:
                 info = path.lstat()
                 identity = (info.st_dev, info.st_ino)
             if key in keys or identity in identities:
@@ -6190,7 +6531,9 @@ class CapabilityManager:
             ),
         )
 
-    def _converted_runtime_binding(self, runtimes, inputs: _ConvertedOperationInputs):
+    def _converted_runtime_binding(
+        self, runtimes, inputs: _ConvertedOperationInputs, *, read_only=False
+    ):
         def refuse(reason: str, member: str) -> typing.NoReturn:
             raise CapabilityError(reason, reason=reason, member=member)
 
@@ -6280,7 +6623,137 @@ class CapabilityManager:
                     completed.check_returncode()
             return list_plugins(runtime, known_names)
 
-        return operation, list_runtime, check_runtime_paths, refuse
+        def read_codex_config():
+            try:
+                contents = operation._read_preview_file(homes[codex] / "config.toml", optional=True)
+            except CapabilityError:
+                refuse("invalid", codex)
+            check_runtime_paths(codex, require_home=True)
+            return {} if contents is None else tomllib.loads(contents.decode())
+
+        reads = read_list, read_codex_config
+        return reads if read_only else (operation, list_runtime, check_runtime_paths, refuse)
+
+    def _observe_prior_runtime(self, runtimes, *, inputs, config):
+        read_list, read_codex_config = self._converted_runtime_binding(
+            runtimes, inputs, read_only=True
+        )
+        registration, root = {}, str(self.active_path)
+        plugin_paths = config.plugins if config is not None else {}
+        errors = (OSError, ValueError, KeyError, TypeError, RecursionError, SubprocessError)
+        for runtime in runtimes:
+            try:
+                payload = read_list(runtime, "plugin", "marketplace", "list", "--json")
+                markets = _converted_marketplace_names(runtime, payload)
+                # Bare rows cannot establish that an installed plugin belongs to another market.
+                entries, enabled = [], set()
+                for name, market, entry in _restore_plugin_entries(
+                    read_list(runtime, "plugin", "list", "--json"), qualified_name=True
+                ):
+                    status = entry.get("status") == "enabled"
+                    if (
+                        ("status" in entry and entry["status"] not in ("enabled", "disabled"))
+                        or ("enabled" in entry and type(entry["enabled"]) is not bool)
+                        or ("enabled" in entry and "status" in entry and entry["enabled"] != status)
+                    ):
+                        raise ValueError("invalid runtime plugin enablement")
+                    if market is not None and market != "mir-yoke":
+                        continue
+                    cache = None
+                    if runtime == _RUNTIMES[0]:
+                        cache = inputs.homes[runtime] / "plugins" / "cache" / "mir-yoke" / name
+                    self._check_prior_plugin_source(entry, plugin_paths.get(name), cache)
+                    entries.append((name, entry))
+                    if entry.get("enabled", status) is True:
+                        enabled.add(name)
+                names = {name for name, _ in entries}
+                claude = runtime == _RUNTIMES[0]
+                rows = payload if claude else payload["marketplaces"]
+                row = None
+                if "mir-yoke" in markets:
+                    (row,) = (row for row in rows if row["name"] == "mir-yoke")
+                if not claude:
+                    persistent = read_codex_config()
+                    plugins = persistent.get("plugins", {})
+                    marketplaces = persistent.get("marketplaces", {})
+                    if not isinstance(plugins, dict) or not isinstance(marketplaces, dict):
+                        raise ValueError("invalid Codex config")
+                    keys = {
+                        key.removesuffix("@mir-yoke")
+                        for key in plugins
+                        if key.endswith("@mir-yoke")
+                    }
+                    market = marketplaces.get("mir-yoke")
+                    source = None
+                    if market is not None:
+                        source = dict(sourceType=market["source_type"], source=market["source"])
+                    listed_source = row["marketplaceSource"] if row is not None else None
+                    if (
+                        names != keys
+                        or enabled != self._codex_enabled_plugins(persistent)
+                        or (row is None) != (market is None)
+                        or source != listed_source
+                        or any(
+                            entry.get("marketplaceSource", source) != source for _, entry in entries
+                        )
+                    ):
+                        raise CapabilityError(
+                            "inconsistent Codex registration",
+                            reason="mismatch",
+                            member="runtime-registration",
+                        )
+                if row is None:
+                    if entries:
+                        registration[runtime] = ("mir-yoke", "", ())
+                    continue
+                local = dict(root=root, marketplaceSource=dict(sourceType="local", source=root))
+                if claude:
+                    local = dict(source="directory", path=root, installLocation=root)
+                if local.keys() - row.keys():
+                    raise ValueError("missing prior marketplace source")
+                source = root if local.items() <= row.items() else ""
+                if len(entries) != len(enabled) or (
+                    claude and any(entry.get("scope") != "user" for _, entry in entries)
+                ):
+                    source = ""
+                registration[runtime] = ("mir-yoke", source, tuple(sorted(n for n, _ in entries)))
+            except errors as exc:
+                raise CapabilityError(str(exc), reason="invalid", member=runtime) from exc
+        return registration
+
+    def _check_prior_plugin_source(self, entry, expected, cache=None):
+        allowed = (
+            ()
+            if expected is None
+            else (expected, f"./{expected}", str(self.active_path / expected))
+        )
+        for field in (
+            "source",
+            "sourcePath",
+            "readFromFolder",
+            "installedPath",
+            "installPath",
+            "installed_path",
+            "path",
+            "installLocation",
+        ):
+            if field not in entry:
+                continue
+            source = entry[field]
+            # Claude reports its per-version cache copy as the install path.
+            if field == "installPath" and cache is not None:
+                if expected is None or not isinstance(source, str) or Path(source).parent != cache:
+                    raise ValueError("invalid prior plugin cache")
+                continue
+            if (
+                field == "source"
+                and isinstance(source, dict)
+                and source.keys() == {"source", "path"}
+                and source["source"] == "local"
+            ):
+                source = source["path"]
+            if source not in allowed:
+                raise ValueError("invalid prior plugin source")
 
     def _converted_codex_source(self, home):
         config = tomllib.loads(self._read_preview_file(home / "config.toml").decode())
@@ -6611,7 +7084,9 @@ def _converted_marketplace_names(runtime: str, payload: object) -> set[str]:
     return names
 
 
-def _restore_plugin_entries(payload: object) -> Iterator[tuple[str, str | None, dict[str, object]]]:
+def _restore_plugin_entries(
+    payload: object, *, qualified_name: bool = False
+) -> Iterator[tuple[str, str | None, dict[str, object]]]:
     if isinstance(payload, dict):
         fields = [field for field in ("installed", "plugins") if field in payload]
         if len(fields) != 1:
@@ -6631,7 +7106,7 @@ def _restore_plugin_entries(payload: object) -> Iterator[tuple[str, str | None, 
                 raise ValueError("expected a string in the runtime plugin identity")
             if field == "marketplaceName":
                 markets.add(value)
-            elif field == "name" or "@" not in value:
+            elif (field == "name" and not qualified_name) or "@" not in value:
                 names.add(value)
             else:
                 name, market = value.split("@", 1)
@@ -6641,6 +7116,8 @@ def _restore_plugin_entries(payload: object) -> Iterator[tuple[str, str | None, 
                 markets.add(market)
         if len(names) != 1 or "" in names or len(markets) > 1:
             raise ValueError("inconsistent runtime plugin identity")
+        if qualified_name and any(not market or "@" in market for market in markets):
+            raise ValueError("invalid runtime plugin marketplace")
         yield next(iter(names)), next(iter(markets), None), entry
 
 
