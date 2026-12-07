@@ -427,7 +427,62 @@ def place_artifacts_strict(
 
 
 @contextmanager
-def source_tree(root: Path, plugin: str, records: dict, *, target=None, validate_only=False):
+def disposable_native_tree(
+    parent: Path, *, prefix: str, member: str, remove: Callable[[Path], None] | None = None
+):
+    """Allocate under a bound parent and remove only the directory created here."""
+    if not parent.is_absolute() or ".." in parent.parts:
+        raise NativeArtifactError("invalid", member)
+    try:
+        if _check_native_parents(parent / "view") != parent:
+            raise ValueError("temporary parent is missing")
+        parent_stat = parent.lstat()
+        temporary = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    except (OSError, ValueError) as exc:
+        raise NativeArtifactError("invalid", member) from exc
+    try:
+        temporary_stat = temporary.lstat()
+        if not stat.S_ISDIR(temporary_stat.st_mode):
+            raise ValueError("allocated path is not a directory")
+    except (OSError, ValueError) as exc:
+        error = NativeArtifactError("cleanup incomplete", member)
+        error.args = (f"{error}; cleanup incomplete: {temporary}",)
+        raise error from exc
+
+    def check_identity() -> None:
+        if (
+            _check_native_parents(temporary / "source") != temporary
+            or not os.path.samestat(parent_stat, parent.lstat())
+            or not os.path.samestat(temporary_stat, temporary.lstat())
+        ):
+            raise NativeArtifactError("mismatch", member)
+
+    try:
+        yield temporary, check_identity
+    finally:
+        failure = sys.exception()
+        try:
+            check_identity()
+            (remove or shutil.rmtree)(temporary)
+        except (OSError, ValueError, NativeArtifactError) as exc:
+            error = NativeArtifactError(
+                getattr(failure, "reason", None) or "cleanup incomplete",
+                getattr(failure, "member", None) or member,
+            )
+            error.args = (f"{failure or exc}; cleanup incomplete: {temporary}",)
+            raise error from (failure or exc)
+
+
+@contextmanager
+def _bound_source_view(parent: Path, plugin: str):
+    with disposable_native_tree(parent, prefix="native-check-", member=plugin) as (path, _):
+        yield path
+
+
+@contextmanager
+def source_tree(
+    root: Path, plugin: str, records: dict, *, target=None, validate_only=False, view_parent=None
+):
     """Verify present artifacts, then expose the original strict source-tree view.
 
     Only declared files are removed. Ancestors are pruned only when empty, so every
@@ -506,7 +561,12 @@ def source_tree(root: Path, plugin: str, records: dict, *, target=None, validate
         yield root
         return
     # Keep symlinks as links: the strict source validator must still reject them.
-    with tempfile.TemporaryDirectory(prefix="native-check-") as temporary:
+    temporary_view = (
+        tempfile.TemporaryDirectory(prefix="native-check-")
+        if view_parent is None
+        else _bound_source_view(view_parent, plugin)
+    )
+    with temporary_view as temporary:
         view = Path(temporary) / "source"
         shutil.copytree(root, view, symlinks=True)
         for relative, contents in declarations.items():

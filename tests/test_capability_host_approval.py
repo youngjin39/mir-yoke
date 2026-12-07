@@ -2079,3 +2079,530 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
             "enabled": [CORE],
             "plugins": {CORE: {"installed_path": str(caches[runtime]), "sha256": digest}},
         }
+
+
+@pytest.fixture
+def staged_checkpoint(converted_guard):
+    from mir.core.capabilities.config import _MCP_COMPONENT_POLICY, MCP_METADATA
+
+    work, manager, client = converted_guard
+    export = work.next_provider
+    server = module.MCP_NAME
+    config = json.loads(schema4(export).read_bytes())
+    config.update(schema_version=5, plugin_component_policy=_MCP_COMPONENT_POLICY)
+    config["plugins"][server] = MCP_METADATA
+    put(export, CONFIG, config)
+    candidate = load_capability_config(export / CONFIG)
+    plugin = export / candidate.plugins[server]
+    for relative in MCP_METADATA["files"]:
+        put(plugin, relative, "# Fixture\n")
+    for runtime, marketplace in zip(("claude", "codex"), module._MARKETPLACE_PATHS, strict=True):
+        manifest = {
+            "name": server,
+            "version": "1.0.0",
+            "description": "Fixture server",
+            "mcpServers": f"./.mcp.{runtime}.json",
+        }
+        entry = {"name": server, "source": f"./{candidate.plugins[server]}", "version": "1.0.0"}
+        extra = {"type": "stdio"}
+        if runtime == "codex":
+            manifest.update(
+                author={"name": "Fixture"},
+                interface={"displayName": "Fixture", "shortDescription": "Fixture"},
+            )
+            entry = {
+                "name": server,
+                "source": {"source": "local", "path": entry["source"]},
+                "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+            }
+            extra = {"env_vars": []}
+        put(plugin, f".{runtime}-plugin/plugin.json", manifest)
+        put(
+            plugin,
+            f".mcp.{runtime}.json",
+            json.dumps(
+                {"mcpServers": {server: {**module.MCP_LAUNCHERS[runtime], **extra}}}, indent=2
+            )
+            + "\n",
+        )
+        market = json.loads((export / marketplace).read_bytes())
+        market["plugins"].append(entry)
+        put(export, marketplace, market)
+    hashes = {
+        name: module._validate_plugin(
+            export / relative, name, package_kind=candidate.plugin_kinds[name]
+        )
+        for name, relative in candidate.plugins.items()
+    }
+    module._validate_marketplaces(export, candidate)
+    client.admit = lambda _: admission_verdict(work)
+    admission = manager._converted_guarded_admission(
+        candidate,
+        "code_app",
+        (CORE, server),
+        hashes,
+        client=client,
+        capture=lambda: planning_inputs(work),
+        export_tree=export,
+        export_lock=export / LOCK,
+        export_proof=(FETCH_ORIGIN, REMOTE),
+    )
+    return work, manager, client, admission, candidate
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("ok", None),
+        ("missing-pin", ("missing", "mir-mcp")),
+        ("bad-pin-bytes", ("invalid", "mir-mcp")),
+        ("marketplace", ("mismatch", ".agents/plugins/marketplace.json")),
+        ("declaration", ("mismatch", ".mcp.codex.json")),
+        ("disabled", ("disabled", "native-artifacts")),
+        ("verifier-refusal", ("mismatch", CORE)),
+        ("cleanup", ("mismatch", CORE)),
+        ("view-cleanup", ("cleanup incomplete", "mir-mcp")),
+        ("linked-parent", ("invalid", "stage-parent")),
+        ("missing-parent", ("invalid", "stage-parent")),
+        ("preexisting-parent", None),
+        ("active-alias", ("invalid", "stage-parent")),
+        ("active-view", ("invalid", "view-parent")),
+        ("stale-view", ("invalid", "view-parent")),
+        ("external-stale-view", ("invalid", "view-parent")),
+        ("state-view", ("invalid", "view-parent")),
+        ("project-view", ("invalid", "view-parent")),
+        ("lock-view", ("invalid", "view-parent")),
+        ("linked-view", ("invalid", "view-parent")),
+        ("missing-view", ("invalid", "view-parent")),
+        ("null-view", ("invalid", "view-parent")),
+        ("stage-stat", ("cleanup incomplete", "stage-parent")),
+        ("view-stat", ("cleanup incomplete", "mir-mcp")),
+        ("invalid-record", ("invalid", "fixture-extra")),
+        ("missing-home-identity", ("invalid", "capability-home")),
+        ("marketplace-read", ("invalid", ".claude-plugin/marketplace.json")),
+        ("body-error", None),
+        ("bound-null-view", ("invalid", "view-parent")),
+        ("nul-view", ("invalid", "view-parent")),
+        ("nul-stage", ("invalid", "stage-parent")),
+        ("overlap-records", ("invalid", "fixture-overlap")),
+        ("claude-isfile", ("invalid", ".claude-plugin/marketplace.json")),
+        ("codex-prefix-read", ("invalid", ".agents/plugins/marketplace.json")),
+    ],
+)
+def test_converted_stage_checkpoint(staged_checkpoint, monkeypatch, fault, pair):
+    _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair)
+
+
+def test_converted_stage_rejects_valid_plugin_drift_before_verdict(staged_checkpoint, monkeypatch):
+    _check_converted_stage(staged_checkpoint, monkeypatch, "plugin-drift", ("mismatch", PEER))
+
+
+def test_converted_stage_refuses_cross_device_parent(staged_checkpoint, monkeypatch):
+    _check_converted_stage(
+        staged_checkpoint, monkeypatch, "cross-device", ("invalid", "stage-parent")
+    )
+
+
+def test_converted_stage_cleanup_preserves_replacement(staged_checkpoint, monkeypatch):
+    _check_converted_stage(staged_checkpoint, monkeypatch, "replacement", ("mismatch", CORE))
+
+
+def test_converted_stage_refuses_held_apply_guard(staged_checkpoint, monkeypatch):
+    _check_converted_stage(staged_checkpoint, monkeypatch, "held-lock", ("invalid", "apply-lock"))
+
+
+def test_converted_stage_refuses_outside_parent(staged_checkpoint, monkeypatch):
+    _check_converted_stage(
+        staged_checkpoint, monkeypatch, "outside-parent", ("invalid", "stage-parent")
+    )
+
+
+def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
+    work, manager, client, admission, candidate = staged_checkpoint
+    server = module.MCP_NAME
+    target = "aarch64-apple-darwin"
+    data = b"synthetic native bytes"
+    url = f"https://example.invalid/fixture/download/native-{REMOTE[:12]}/fixture"
+    pin = {"url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    records = {
+        server: {
+            "plugin": server,
+            "install_path": "bin/mir-mcp",
+            "targets": {} if fault == "missing-pin" else {target: pin},
+        }
+    }
+    stage_parent, view_parent = work.capability / "stage", work.export_root
+    if fault == "active-alias":
+        stage_parent = work.capability / "Active"
+    if fault == "outside-parent":
+        stage_parent = work.root / "outside-stage"
+    stale = put(work.capability, ".active.stale-fixture/keep", "unrelated\n")
+    put(manager.active_path, "previous", "previous active bytes\n")
+    put(manager.active_receipt_path.parent, manager.active_receipt_path.name, {})
+    lock = work.capability / ".apply.lock"
+    if fault in {"held-lock", "lock-view"}:
+        put(lock, "keep", "fixture lock\n")
+    if fault == "linked-view":
+        view_parent = work.export_root / "linked"
+        view_parent.symlink_to(work.outside, target_is_directory=True)
+    if fault == "external-stale-view":
+        view_parent = work.export_root / ".active.stale-fixture"
+        view_parent.mkdir()
+    view_parent = {
+        "active-view": manager.active_path,
+        "stale-view": stale.parent,
+        "state-view": work.state,
+        "project-view": work.project,
+        "lock-view": lock,
+        "missing-view": work.export_root / "missing",
+        "null-view": None,
+        "bound-null-view": None,
+        "nul-view": Path(f"{work.export_root}\0fixture"),
+    }.get(fault, view_parent)
+    if fault == "linked-parent":
+        stage_parent.symlink_to(work.outside, target_is_directory=True)
+    elif fault != "missing-parent" and not stage_parent.exists():
+        stage_parent.mkdir()
+    if fault == "preexisting-parent":
+        put(stage_parent, "keep", "unrelated\n")
+    if fault == "invalid-record":
+        records["fixture-extra"] = {}
+    if fault == "overlap-records":
+        records = {
+            "fixture-core": {
+                "plugin": CORE,
+                "install_path": "bin/fixture-core",
+                "targets": {target: pin},
+            },
+            **records,
+            "fixture-overlap": {**records[server], "install_path": "bin/mir-mcp/extra"},
+        }
+    if fault == "nul-stage":
+        stage_parent = Path(f"{stage_parent}\0fixture")
+    if fault == "bound-null-view":
+        monkeypatch.setattr(manager, "_check_stage_view_parent", lambda parent: None)
+    if fault == "missing-home-identity":
+        monkeypatch.setattr(manager, "_capability_home_identity", None)
+    parked = stage_parent / "parked"
+    body_error = OSError("fixture body error")
+
+    def protected():
+        return [
+            snapshot(root)
+            for root in (
+                work.account,
+                work.control,
+                work.project,
+                work.outside,
+                manager.active_path,
+                stale.parent,
+                work.next_provider,
+            )
+        ]
+
+    with_lock = snapshot(lock) if lock.is_dir() else None
+    before = protected()
+    view_entries = set(work.export_root.iterdir())
+    parent_entries = set(stage_parent.iterdir()) if stage_parent.exists() else set()
+    cap_entries = set(work.capability.iterdir())
+    trace = []
+    stage_roots = []
+    copy2, write, remove = shutil.copy2, module._atomic_write_bytes, module._rmtree
+    copy_tree, remove_tree = shutil.copytree, shutil.rmtree
+    mkdtemp = module.tempfile.mkdtemp
+    validate, marketplaces = module._validate_plugin, module._validate_marketplaces
+    environment_get = type(os.environ).get
+    identity, lstat, path_open = module._directory_identity, Path.lstat, Path.open
+    stat_failures = []
+    allocation_failures = []
+    parked_contents = {}
+    file_comparisons = []
+    file_digest = module._file_digest
+    claude_market = module._MARKETPLACE_PATHS[0]
+    preflight = {
+        "active-alias",
+        "active-view",
+        "stale-view",
+        "external-stale-view",
+        "state-view",
+        "project-view",
+        "lock-view",
+        "linked-view",
+        "missing-view",
+        "null-view",
+        "nul-view",
+        "nul-stage",
+        "cross-device",
+        "held-lock",
+        "outside-parent",
+        "missing-home-identity",
+    }
+
+    def bound_temp(*args, dir=None, prefix=None, **kwargs):
+        assert dir is not None
+        trace.append(("allocating", dir))
+        assert fault not in preflight, "preflight allowed scratch allocation"
+        path = Path(mkdtemp(*args, dir=dir, prefix=prefix, **kwargs))
+        trace.append(("allocate", path.parent))
+        if path.parent == stage_parent:
+            stage_roots.append(path)
+        assert path.is_relative_to(stage_parent) or path.is_relative_to(view_parent)
+        if (fault, prefix) in {("stage-stat", "apply-"), ("view-stat", "native-check-")}:
+            allocation_failures.append(path)
+            stat_failures.append(path)
+        return str(path)
+
+    def injected_identity(path):
+        if path == stage_parent and fault == "active-alias":
+            return identity(manager.active_path)
+        if path == stage_parent and fault == "cross-device":
+            device, inode = identity(path)
+            return device + 1, inode
+        return identity(path)
+
+    def injected_lstat(path, *args, **kwargs):
+        if path in stat_failures:
+            stat_failures.remove(path)
+            raise OSError("fixture first post-allocation stat failure")
+        return lstat(path, *args, **kwargs)
+
+    def guarded_open(path, *args, **kwargs):
+        if path == manager.active_receipt_path:
+            pytest.fail("staged normalization read the active receipt")
+        if (
+            fault == "marketplace-read"
+            and path.as_posix().endswith(claude_market)
+            and any(path.is_relative_to(root) for root in stage_roots)
+            and path in file_comparisons
+        ):
+            assert ("marketplace-read", path) not in trace
+            trace.append(("marketplace-read", path))
+            raise OSError("fixture Claude marketplace read failure")
+        return path_open(path, *args, **kwargs)
+
+    def checked_digest(path):
+        digest = file_digest(path)
+        file_comparisons.append(path)
+        return digest
+
+    def env_get(env, key, default=None):
+        if key in {"MIR_CAPABILITY_NATIVE_ARTIFACTS", "TMPDIR", "TEMP", "TMP"}:
+            unexpected(key)
+        return environment_get(env, key, default)
+
+    def read(asset_url, size):
+        assert (asset_url, size) == (url, pin["size"])
+        trace.append(("read", server))
+        return b"x" * len(data) if fault == "bad-pin-bytes" else data
+
+    def copy_file(source, dest, **kwargs):
+        result = copy2(source, dest, **kwargs)
+        if fault == "marketplace" and Path(dest).as_posix().endswith(module._MARKETPLACE_PATHS[1]):
+            Path(dest).write_bytes(b"{}")
+        return result
+
+    def copy_directory(source, dest, *args, **kwargs):
+        result = copy_tree(source, dest, *args, **kwargs)
+        if fault == "plugin-drift" and source == work.next_provider / candidate.plugins[PEER]:
+            with (dest / f"skills/{PEER}/SKILL.md").open("a") as stream:
+                stream.write("\nValid fixture Markdown.\n")
+        return result
+
+    def write_bytes(path, payload, **kwargs):
+        write(path, payload, **kwargs)
+        trace.append(("declaration", path.name))
+        if fault == "declaration" and path.name == ".mcp.codex.json":
+            path.write_bytes(b"{}")
+
+    def staged_plugin(path, name, **kwargs):
+        digest = validate(path, name, **kwargs)
+        trace.append(("plugin", name))
+        return digest
+
+    def staged_marketplaces(root, config):
+        trace.append(("marketplaces", root))
+        return marketplaces(root, config)
+
+    def cleanup(path):
+        trace.append(("cleanup", path))
+        if fault == "cleanup" and path in stage_roots:
+            raise PermissionError("fixture cleanup failure")
+        remove(path)
+
+    def cleanup_view(path, *args, **kwargs):
+        if Path(path).parent == view_parent:
+            trace.append(("view-cleanup", Path(path)))
+            if fault == "view-cleanup":
+                raise PermissionError("fixture view cleanup failure")
+        return remove_tree(path, *args, **kwargs)
+
+    def verify(approval_id, copy, tree):
+        root = tree["root"]
+        trace.append(("bytes", root))
+        assert approval_id == admission.approval_id and copy == "staged"
+        assert tree["plugin_paths"] == candidate.plugins
+        assert [name for kind, name in trace if kind == "plugin"] == list(candidate.plugins)
+        assert root.parent in stage_roots and root.parent.stat().st_mode & 0o777 == 0o700
+        assert (root / CONFIG).read_bytes() == (work.next_provider / CONFIG).read_bytes()
+        for relative in module._MARKETPLACE_PATHS:
+            assert (root / relative).read_bytes() == (work.next_provider / relative).read_bytes()
+        assert not list(view_parent.iterdir())
+        plugin = root / candidate.plugins[server]
+        assert (plugin / "bin/mir-mcp").read_bytes() == data
+        assert (plugin / "bin/native-artifacts.json").is_file()
+        for runtime in ("claude", "codex"):
+            path = plugin / f".mcp.{runtime}.json"
+            assert path.stat().st_mode & 0o777 == 0o600
+            launcher = json.loads(path.read_bytes())["mcpServers"][server]
+            assert launcher["command"].endswith("/bin/mir-mcp")
+        if fault in {"verifier-refusal", "cleanup"}:
+            raise HostApprovalRefusal("mismatch", CORE)
+        if fault == "replacement":
+            parked_contents.update(snapshot(root.parent))
+            parked_contents.pop(Path("."))
+            root.parent.rename(parked)
+            put(root.parent, "keep", "replacement\n")
+            raise HostApprovalRefusal("mismatch", CORE)
+        return VerifiedHostApproval(approval_id=approval_id)
+
+    monkeypatch.setattr(module.tempfile, "mkdtemp", bound_temp)
+    monkeypatch.setattr(module.tempfile, "_get_default_tempdir", unexpected)
+    monkeypatch.setattr(module.tempfile, "gettempdir", unexpected)
+    monkeypatch.setattr(type(os.environ), "get", env_get)
+    monkeypatch.setattr(native, "host_target", unexpected)
+    monkeypatch.setattr(native, "_read", unexpected)
+    monkeypatch.setattr(shutil, "copy2", copy_file)
+    monkeypatch.setattr(shutil, "copytree", copy_directory)
+    monkeypatch.setattr(shutil, "rmtree", cleanup_view)
+    monkeypatch.setattr(module, "_atomic_write_bytes", write_bytes)
+    monkeypatch.setattr(module, "_validate_plugin", staged_plugin)
+    monkeypatch.setattr(module, "_validate_marketplaces", staged_marketplaces)
+    monkeypatch.setattr(module, "_rmtree", cleanup)
+    monkeypatch.setattr(module, "_directory_identity", injected_identity)
+    monkeypatch.setattr(module, "_file_digest", checked_digest)
+    monkeypatch.setattr(Path, "lstat", injected_lstat)
+    is_file = Path.is_file
+
+    one_shot = {
+        "claude-isfile": (claude_market, ""),
+        "codex-prefix-read": (
+            module._MARKETPLACE_PATHS[1],
+            f"fixture failure below {claude_market}",
+        ),
+    }
+
+    def injected_is_file(path, *args, **kwargs):
+        suffix, message = one_shot.get(fault, (None, ""))
+        if (
+            suffix is not None
+            and path.as_posix().endswith(suffix)
+            and any(path.is_relative_to(root) for root in stage_roots)
+            and path in file_comparisons
+        ):
+            del one_shot[fault]
+            raise OSError(message)
+        return is_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", injected_is_file)
+    monkeypatch.setattr(manager, "_provider_native_records", unexpected)
+    client.verify_bytes = verify
+
+    def stage():
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "open", guarded_open)
+            enter_stage()
+
+    def enter_stage():
+        with manager._converted_stage(
+            admission,
+            candidate,
+            client=client,
+            export_tree=work.next_provider,
+            stage_parent=stage_parent,
+            view_parent=view_parent,
+            native_records=records,
+            target=target,
+            enabled=fault != "disabled",
+            reader=read,
+            source_commit=REMOTE,
+        ) as root:
+            trace.append(("yield", root))
+            assert trace.index(("bytes", root)) < trace.index(("yield", root))
+            if fault == "body-error":
+                raise body_error
+
+    try:
+        if fault == "body-error":
+            with pytest.raises(OSError) as caught:
+                stage()
+            assert caught.value is body_error
+        elif pair is None:
+            stage()
+        else:
+            with pytest.raises(CapabilityError) as caught:
+                stage()
+            assert (caught.value.reason, caught.value.member) == pair
+            assert not any(kind == "yield" for kind, _ in trace)
+            if fault == "replacement":
+                (replacement,) = stage_roots
+                assert "cleanup incomplete" in str(caught.value)
+                assert str(replacement) in str(caught.value)
+                assert set(replacement.iterdir()) == {replacement / "keep"}
+                assert (replacement / "keep").read_text() == "replacement\n"
+                observed = snapshot(parked)
+                observed.pop(Path("."))
+                assert observed == parked_contents
+                assert ("cleanup", replacement) not in trace
+                remove_tree(replacement)
+                remove_tree(parked)
+            if fault in {"stage-stat", "view-stat"}:
+                (remaining,) = allocation_failures
+                assert "cleanup incomplete" in str(caught.value)
+                assert str(remaining) in str(caught.value)
+                assert remaining.is_dir()
+                assert not stat_failures
+                assert ("cleanup", remaining) not in trace
+                assert ("view-cleanup", remaining) not in trace
+                remove_tree(remaining)
+            if fault == "cleanup":
+                assert "cleanup incomplete" in str(caught.value)
+                assert str(stage_roots[0]) in str(caught.value)
+                assert stage_roots[0].is_dir()
+            else:
+                assert all(not path.exists() for path in stage_roots)
+            if fault == "view-cleanup":
+                (remaining,) = view_parent.iterdir()
+                assert str(remaining) in str(caught.value)
+                remove_tree(remaining)
+    finally:
+        assert protected() == before
+        assert set(work.export_root.iterdir()) == view_entries
+        if with_lock is not None:
+            assert snapshot(lock) == with_lock
+    if fault != "cleanup":
+        assert set(work.capability.iterdir()) == cap_entries
+        if stage_parent.exists():
+            assert set(stage_parent.iterdir()) == parent_entries
+    events = [kind for kind, _ in trace]
+    if fault in {
+        "ok",
+        "preexisting-parent",
+        "verifier-refusal",
+        "cleanup",
+        "body-error",
+        "replacement",
+    }:
+        assert events.index("read") < trace.index(("declaration", ".mcp.codex.json"))
+        assert trace.index(("declaration", ".mcp.codex.json")) < events.index("plugin")
+        assert trace.index(("plugin", server)) < events.index("marketplaces")
+        assert events.index("marketplaces") < events.index("bytes")
+    else:
+        assert "bytes" not in events
+    if fault in preflight:
+        assert "allocating" not in events
+    if fault == "plugin-drift":
+        assert ("plugin", PEER) in trace
+    if fault in {"invalid-record", "overlap-records"}:
+        assert "read" not in events
+    if fault in {"disabled", "missing-pin", "linked-parent", "missing-parent"} | preflight:
+        assert "read" not in events

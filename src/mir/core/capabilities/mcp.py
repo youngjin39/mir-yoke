@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
@@ -160,6 +161,31 @@ def mcp_registration_launchers_strict(
     except (KeyError, TypeError, ValueError, OSError, RecursionError) as exc:
         raise native.NativeArtifactError("invalid", MCP_NAME) from exc
     raise native.NativeArtifactError("invalid", MCP_NAME)
+
+
+def write_native_declarations(
+    installed: Path,
+    records: dict,
+    source_commit: str,
+    *,
+    target: str,
+    writer: Callable[..., None],
+) -> None:
+    """Materialize strict launcher declarations using the caller's private writer."""
+    launchers = mcp_registration_launchers_strict(installed, records, source_commit, target=target)
+    for runtime, launcher in launchers.items():
+        member = f".mcp.{runtime}.json"
+        extra = {"type": "stdio"} if runtime == "claude" else {"env_vars": []}
+        value = {"mcpServers": {MCP_NAME: {**launcher, **extra}}}
+        payload = (json.dumps(value, indent=2) + "\n").encode()
+        path = installed / member
+        try:
+            writer(path, payload, private=True)
+            observed = path.read_bytes()
+        except OSError as exc:
+            raise native.NativeArtifactError("write", member) from exc
+        if observed != payload:
+            raise native.NativeArtifactError("mismatch", member)
 
 
 def mcp_observed_launcher(runtime: str, installed: Path, *, native: bool = False) -> dict:

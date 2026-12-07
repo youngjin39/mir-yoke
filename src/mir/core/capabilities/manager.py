@@ -1431,7 +1431,17 @@ class CapabilityManager:
     def _materialized_plugin(
         self, root: Path, name: str, *, package_kind: str, native_artifacts=None,
         digest_only: bool = False,
+        bound_view: tuple[str, Path] | None = None,
     ) -> str:
+        if bound_view is not None:
+            target, parent = bound_view
+            if parent is None:
+                raise CapabilityError("unsafe view parent", reason="invalid", member="view-parent")
+            source = source_tree(root, name, native_artifacts, target=target, view_parent=parent)
+            with source as view:
+                if digest_only:
+                    return _tree_digest(view)
+                return _validate_plugin(view, name, package_kind=package_kind)
         if native_artifacts is None:
             receipt = _read_json(self.active_receipt_path) or {}
             native_artifacts = getattr(self, "_pending_native_artifacts", None)
@@ -4617,6 +4627,169 @@ class CapabilityManager:
                 + "then run capability finalize --apply --after-restart"
             ),
         }
+
+    def _check_stage_view_parent(self, parent: Path | None) -> None:
+        error = CapabilityError("unsafe view parent", reason="invalid", member="view-parent")
+        if parent is None or not parent.is_absolute() or ".." in parent.parts:
+            raise error
+        if "\0" in str(parent):
+            raise error
+        roots = (self.active_path, self._host_state_root, self.project_root)
+        protected = {_directory_identity(root) for root in roots if root is not None}
+        for path in (*reversed(parent.parents), parent):
+            identity = _directory_identity(path)
+            if identity is None or identity in protected or path in roots or path.is_junction():
+                raise error
+            name = path.name.casefold()
+            if name.startswith(".active") or (
+                name == ".apply.lock"
+                and _directory_identity(path.parent) == self._capability_home_identity
+            ):
+                raise error
+
+    def _validate_staged_marketplaces(self, root: Path, candidate: CapabilityConfig) -> None:
+        expected = set(candidate.plugins)
+        policy = {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
+        shapes = (
+            (_CLAUDE_MARKETPLACE_KEYS, _CLAUDE_MARKETPLACE_PLUGIN_KEYS),
+            (_CODEX_MARKETPLACE_KEYS, _CODEX_MARKETPLACE_PLUGIN_KEYS),
+        )
+        for member, (keys, plugin_keys) in zip(_MARKETPLACE_PATHS, shapes, strict=True):
+            try:
+                payload = _read_json(root / member)
+                valid = isinstance(payload, dict) and payload.get("name") == "mir-yoke"
+                valid = valid and not set(payload) - keys
+                names = set(entries := _marketplace_entries(payload, member) if valid else {})
+                schema3 = candidate.source_schema_version >= 3
+                valid = valid and (names == expected if schema3 else expected <= names)
+                for name, relative in candidate.plugins.items() if valid else ():
+                    entry, source = entries[name], f"./{relative}"
+                    if member == _MARKETPLACE_PATHS[0]:
+                        manifest = _read_json(root / relative / ".claude-plugin" / "plugin.json")
+                        valid = valid and manifest is not None
+                        valid = valid and entry.get("version") == manifest.get("version")
+                        valid = valid and entry.get("source") == source
+                    else:
+                        local = {"source": "local", "path": source}
+                        valid = valid and entry.get("source") == local
+                        valid = valid and entry.get("policy") == policy
+                    valid = valid and not set(entry) - plugin_keys
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise CapabilityError(str(exc), reason="invalid", member=member) from exc
+            if not valid:
+                raise CapabilityError("staged marketplace drift", reason="invalid", member=member)
+        try:
+            _validate_marketplaces(root, candidate)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise CapabilityError(str(exc), reason="invalid", member="marketplaces") from exc
+
+    @contextmanager
+    def _converted_stage(
+        self,
+        admission: _ConvertedAdmission,
+        candidate: CapabilityConfig,
+        *,
+        export_tree: Path,
+        stage_parent: Path,
+        view_parent: Path,
+        client: HostApprovalClient,
+        native_records: dict,
+        target: str,
+        enabled: bool,
+        reader: Callable[[str, int], bytes],
+        source_commit: str,
+    ) -> Iterator[Path]:
+        """Build and verify a disposable stage from an already verified export."""
+        from .host_approval_client import HostApprovalRefusal
+        from .mcp import write_native_declarations
+        from .native import disposable_native_tree, place_artifacts_strict
+
+        if (home_identity := self._capability_home_identity) is None:
+            raise CapabilityError("unsafe home", reason="invalid", member="capability-home")
+        if (
+            "\0" in str(stage_parent)
+            or stage_parent.parent != self._capability_home_anchor
+            or stage_parent.name.startswith(".")
+            or stage_parent == self.active_path
+            or (parent := _directory_identity(stage_parent)) is None
+            or parent[0] != home_identity[0]
+            or parent == _directory_identity(self.active_path)
+        ):
+            raise CapabilityError("unsafe stage parent", reason="invalid", member="stage-parent")
+        member = "stage-parent"
+        self._check_stage_view_parent(view_parent)
+        body_error = None
+        try:
+            with (
+                self._converted_apply_guard(),
+                disposable_native_tree(
+                    stage_parent, prefix="apply-", member=member, remove=_rmtree
+                ) as (stage, check_stage),
+            ):
+                if not isinstance(native_records, dict):
+                    raise CapabilityError("invalid native records", member="native-artifacts")
+                prefix = {}
+                for member, record in native_records.items():
+                    prefix[member] = record
+                    validate_artifacts(prefix, candidate.plugins)
+                active = stage / "active"
+                files = ("config/capability-sources.json", *_MARKETPLACE_PATHS)
+                for member in files:
+                    destination = active / member
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(export_tree / member, destination)
+                for member, relative in candidate.plugins.items():
+                    destination = active / relative
+                    shutil.copytree(export_tree / relative, destination, symlinks=True)
+                    place_artifacts_strict(
+                        destination,
+                        member,
+                        native_records,
+                        target=target,
+                        enabled=enabled,
+                        reader=reader,
+                    )
+                    if member == MCP_NAME:
+                        write_native_declarations(
+                            destination,
+                            native_records,
+                            source_commit,
+                            target=target,
+                            writer=_atomic_write_bytes,
+                        )
+                for member, relative in candidate.plugins.items():
+                    destination = active / relative
+                    digest = self._materialized_plugin(
+                        destination,
+                        member,
+                        package_kind=candidate.plugin_kinds[member],
+                        native_artifacts=native_records,
+                        bound_view=(target, view_parent),
+                    )
+                    if digest != _tree_digest(export_tree / relative):
+                        raise CapabilityError("plugin drift", reason="mismatch", member=member)
+                for member in files:
+                    if _file_digest(active / member) != _file_digest(export_tree / member):
+                        raise CapabilityError("staged file drift", reason="mismatch", member=member)
+                self._validate_staged_marketplaces(active, candidate)
+                self._assert_capability_home_safe(allow_missing=False)
+                check_stage()
+                member = "staged"
+                tree = {"root": active, "plugin_paths": candidate.plugins}
+                client.verify_bytes(admission.approval_id, "staged", tree)
+                try:
+                    yield active
+                except BaseException as exc:
+                    body_error = exc
+                    raise
+        except (HostApprovalRefusal, OSError, ValueError, RuntimeError) as exc:
+            if exc is body_error:
+                raise
+            raise CapabilityError(
+                str(exc),
+                reason=getattr(exc, "reason", None) or "invalid",
+                member=getattr(exc, "member", None) or member,
+            ) from exc
 
     def _converted_install_and_verify(
         self,
