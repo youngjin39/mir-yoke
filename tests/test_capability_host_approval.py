@@ -35,6 +35,9 @@ from mir.core.capabilities.host_approval_client import (
 from mir.core.capabilities.manager import CapabilityError, CapabilityManager, GitClient
 from tests.test_host_approval_client import scenario as scenario
 
+if os.name == "posix":
+    import fcntl
+
 FIXTURES = Path(__file__).parent / "fixtures" / "host-release-approval"
 CASES = json.loads((FIXTURES / "preview-cases.json").read_bytes())
 ORIGIN = "https://github.com/fixture-lab/fixture-provider.git"
@@ -2289,6 +2292,330 @@ def test_converted_published_checkpoint(staged_checkpoint, monkeypatch, refuse):
         )
     ]
     assert snapshot(published) == before
+
+
+@pytest.fixture
+def commit_checkpoint(converted_plan, converted_guard):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    work.state.chmod(0o700)
+    requests = []
+
+    def admit(inputs):
+        requests.append(inputs)
+        return admission_verdict(work)
+
+    client.admit = admit
+    admission = admit_captures(
+        work, manager, client, candidate, {CORE: "a" * 64}, planning_inputs(work)
+    )
+    published = work.root / "published"
+    shutil.copytree(work.next_provider, published)
+
+    def enter(commit):
+        return manager._converted_commit(
+            admission, candidate, published_root=published, client=commit
+        )
+
+    return work, manager, candidate, admission, requests[0], published, enter
+
+
+@contextmanager
+def competing_root_lock(state):
+    fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        yield lambda: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
+
+
+def test_converted_commit_replays_snapshot_under_parent_lock(commit_checkpoint, monkeypatch):
+    work, _, candidate, admission, sent, published, enter = commit_checkpoint
+    root = work.state.stat()
+    assert stat.S_IMODE(root.st_mode) == 0o700
+    assert admission.inputs == sent
+    assert admission.inputs is not sent
+    union = sent["registration_union"].copy()
+    sent["registration_union"].clear()
+    sent["plugin_paths"] = {}
+    guard = work.capability / ".apply.lock"
+    trace = []
+    root_fds = []
+    open_dir, fstat, flock = os.open, os.fstat, fcntl.flock
+
+    def record_open(path, flags, *args, dir_fd=None, **kwargs):
+        fd = open_dir(path, flags, *args, dir_fd=dir_fd, **kwargs)
+        if path == work.state.name and dir_fd is not None:
+            assert flags & os.O_DIRECTORY and flags & os.O_NOFOLLOW
+            assert os.path.samestat(fstat(dir_fd), work.state.parent.stat())
+            assert guard.is_dir()
+            root_fds.append(fd)
+            trace.append("walk")
+        return fd
+
+    def record_fstat(fd):
+        info = fstat(fd)
+        if fd in root_fds:
+            assert os.path.samestat(info, root)
+            trace.append("identity")
+        return info
+
+    def record_flock(fd, operation):
+        if fd in root_fds:
+            trace.append(operation)
+        return flock(fd, operation)
+
+    verifier = HostApprovalClient(work.helper, work.pin)
+
+    def exchange(frame, operation, *, pass_fds, expected_id):
+        trace.append("commit")
+        (fd,) = root_fds
+        assert pass_fds == (fd,)
+        assert not os.get_inheritable(fd)
+        assert operation == "commit" and expected_id == admission.approval_id
+        assert json.loads(frame) == {
+            "version": 1,
+            "request": {
+                "op": "commit",
+                "root_fd": fd,
+                "root_identity": {"device": root.st_dev, "inode": root.st_ino},
+                "approval_id": admission.approval_id,
+                "capability_home": os.fsencode(work.capability).hex(),
+                "inputs": {
+                    "export_tree": os.fsencode(work.next_provider).hex(),
+                    "lock_path": os.fsencode(work.next_provider / LOCK).hex(),
+                    "actual_origin": FETCH_ORIGIN,
+                    "fetched_commit": REMOTE,
+                    "registration_union": union,
+                    "plugin_paths": {
+                        name: os.fsencode(path).hex() for name, path in candidate.plugins.items()
+                    },
+                },
+                "exact_tags": admission.exact_tags,
+                "tree": {
+                    "root": os.fsencode(published).hex(),
+                    "plugin_paths": {
+                        name: os.fsencode(path).hex() for name, path in candidate.plugins.items()
+                    },
+                },
+            },
+        }
+        with pytest.raises(BlockingIOError):
+            try_exclusive()
+
+        class Reply:
+            @property
+            def approval_id(self):
+                trace.append("id")
+                return admission.approval_id
+
+        return Reply()
+
+    monkeypatch.setattr(os, "open", record_open)
+    monkeypatch.setattr(os, "fstat", record_fstat)
+    monkeypatch.setattr(fcntl, "flock", record_flock)
+    monkeypatch.setattr(verifier, "_call", exchange)
+    with competing_root_lock(work.state) as try_exclusive:
+        with enter(verifier):
+            trace.append("body")
+            assert guard.is_dir()
+            with pytest.raises(BlockingIOError):
+                try_exclusive()
+        try_exclusive()
+    (fd,) = root_fds
+    with pytest.raises(OSError):
+        fstat(fd)
+    assert not guard.exists()
+    assert trace == [
+        "walk",
+        "identity",
+        fcntl.LOCK_SH | fcntl.LOCK_NB,
+        "identity",  # The client checks the descriptor before including it in pass_fds.
+        "commit",
+        "id",
+        "body",
+        fcntl.LOCK_UN,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("replaced", ("mismatch", "root-identity")),
+        ("missing", ("invalid", "state-root")),
+        ("file", ("invalid", "state-root")),
+        ("symlink", ("invalid", "state-root")),
+        ("ancestor-symlink", ("invalid", "state-root")),
+        ("fstat", ("invalid", "state-root")),
+    ],
+)
+def test_converted_commit_refuses_invalid_root(commit_checkpoint, monkeypatch, fault, pair):
+    work, _, _, _, _, _, enter = commit_checkpoint
+    if fault == "ancestor-symlink":
+        parked = work.account.rename(work.root / "parked-account")
+        work.account.symlink_to(parked, target_is_directory=True)
+    elif fault == "fstat":
+        identity, fstat = work.state.stat(), os.fstat
+
+        def fail_root_fstat(fd):
+            info = fstat(fd)
+            if os.path.samestat(info, identity):
+                raise OSError("fixture fstat failure")
+            return info
+
+        monkeypatch.setattr(os, "fstat", fail_root_fstat)
+    else:
+        parked = work.state.rename(work.account / "parked-state")
+        if fault == "replaced":
+            work.state.mkdir(mode=0o700)
+        elif fault == "file":
+            work.state.touch()
+        elif fault == "symlink":
+            work.state.symlink_to(parked, target_is_directory=True)
+    with pytest.raises(CapabilityError) as error, enter(SimpleNamespace(commit=unexpected)):
+        unexpected()
+    assert (error.value.reason, error.value.member) == pair
+    assert not (work.capability / ".apply.lock").exists()
+
+
+def test_converted_commit_refuses_exclusive_holder_without_waiting(commit_checkpoint, monkeypatch):
+    work, _, _, _, _, _, enter = commit_checkpoint
+    with competing_root_lock(work.state) as try_exclusive:
+        try_exclusive()
+        flock = fcntl.flock
+
+        def nonblocking(fd, operation):
+            assert operation & fcntl.LOCK_NB
+            return flock(fd, operation)
+
+        monkeypatch.setattr(fcntl, "flock", nonblocking)
+        with pytest.raises(CapabilityError) as error, enter(SimpleNamespace(commit=unexpected)):
+            unexpected()
+    assert (error.value.reason, error.value.member) == ("invalid", "root-lock")
+    assert not (work.capability / ".apply.lock").exists()
+
+
+def test_converted_commit_refuses_held_apply_guard_first(commit_checkpoint, monkeypatch):
+    work, manager, _, _, _, _, enter = commit_checkpoint
+    with manager._converted_apply_guard():
+        with monkeypatch.context() as patch:
+            open_dir = os.open
+
+            def no_root_walk(path, *args, **kwargs):
+                assert path != work.state.name
+                return open_dir(path, *args, **kwargs)
+
+            patch.setattr(os, "open", no_root_walk)
+            with pytest.raises(CapabilityError) as error, enter(SimpleNamespace(commit=unexpected)):
+                unexpected()
+        assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
+        assert (work.capability / ".apply.lock").is_dir()
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("refusal", ("mismatch", "selection")),
+        ("timeout", ("helper_timeout", "helper")),
+        ("death", ("child_died", "helper")),
+        ("malformed", ("malformed_frame", "reply")),
+        ("mismatched-id", ("mismatch", "approval-id")),
+        ("wire-mismatched-id", ("unexpected_reply", "reply")),
+    ],
+)
+def test_converted_commit_releases_root_on_refusal(commit_checkpoint, fault, pair):
+    from mir.core.capabilities.host_approval_client import _reply
+
+    work, _, _, admission, _, _, enter = commit_checkpoint
+    seen = []
+
+    def commit(*, root_fd, **kwargs):
+        seen.append(root_fd)
+        with pytest.raises(BlockingIOError):
+            try_exclusive()
+        if fault == "mismatched-id":
+            return VerifiedHostApproval(approval_id="0" * 64)
+        if fault == "death":
+            return _reply(b"", -9, "commit", admission.approval_id)
+        if fault == "malformed":
+            return _reply(b"{\n", 0, "commit", admission.approval_id)
+        if fault == "wire-mismatched-id":
+            frame = json.dumps({"result": {"approval_id": "b" * 64}}).encode() + b"\n"
+            return _reply(frame, 0, "commit", admission.approval_id)
+        raise HostApprovalRefusal(*pair)
+
+    with competing_root_lock(work.state) as try_exclusive:
+        with pytest.raises(CapabilityError) as error, enter(SimpleNamespace(commit=commit)):
+            unexpected()
+        assert (error.value.reason, error.value.member) == pair
+        (fd,) = seen
+        with pytest.raises(OSError):
+            os.fstat(fd)
+        try_exclusive()
+    assert not (work.capability / ".apply.lock").exists()
+
+
+def test_converted_commit_releases_root_on_body_error(commit_checkpoint):
+    work, _, _, admission, _, _, enter = commit_checkpoint
+    failure = OSError("fixture write failure")
+    seen = []
+
+    def commit(*, root_fd, **kwargs):
+        seen.append(root_fd)
+        return VerifiedHostApproval(approval_id=admission.approval_id)
+
+    with competing_root_lock(work.state) as try_exclusive:
+        with pytest.raises(OSError) as error, enter(SimpleNamespace(commit=commit)):
+            with pytest.raises(BlockingIOError):
+                try_exclusive()
+            raise failure
+        assert error.value is failure
+        (fd,) = seen
+        with pytest.raises(OSError):
+            os.fstat(fd)
+        try_exclusive()
+    assert not (work.capability / ".apply.lock").exists()
+
+
+@pytest.mark.parametrize("fault", ["refusal", "body"])
+def test_converted_commit_keeps_first_failure_over_guard_release(
+    commit_checkpoint, monkeypatch, fault
+):
+    work, _, _, admission, _, _, enter = commit_checkpoint
+    failure = OSError("fixture write failure")
+    seen = []
+    rmdir = os.rmdir
+
+    def failing_rmdir(path, *args, **kwargs):
+        if path == ".apply.lock":
+            raise OSError("fixture guard release failure")
+        return rmdir(path, *args, **kwargs)
+
+    def commit(*, root_fd, **kwargs):
+        seen.append(root_fd)
+        if fault == "refusal":
+            raise HostApprovalRefusal("mismatch", "selection")
+        return VerifiedHostApproval(approval_id=admission.approval_id)
+
+    monkeypatch.setattr(os, "rmdir", failing_rmdir)
+    with competing_root_lock(work.state) as try_exclusive:
+        with pytest.raises(Exception) as error, enter(SimpleNamespace(commit=commit)):
+            if fault == "refusal":
+                unexpected()
+            raise failure
+        if fault == "refusal":
+            assert isinstance(error.value, CapabilityError)
+            assert (error.value.reason, error.value.member) == ("mismatch", "selection")
+        else:
+            assert error.value is failure
+        (fd,) = seen
+        with pytest.raises(OSError):
+            os.fstat(fd)
+        try_exclusive()
+    monkeypatch.setattr(os, "rmdir", rmdir)
+    guard = work.capability / ".apply.lock"
+    assert guard.is_dir()
+    guard.rmdir()
 
 
 def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):

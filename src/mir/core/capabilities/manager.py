@@ -957,6 +957,7 @@ class _ConvertedAdmission(typing.NamedTuple):
     approval_id: str
     plan: _ConvertedRegistrationPlan
     exact_tags: dict[str, host_approval_client.ExactTagProof]
+    inputs: host_approval_client.ApprovalInputs
 
 
 def _verify_converted_published_tree(
@@ -1276,6 +1277,83 @@ class CapabilityManager:
                         "cannot release apply lock", reason="invalid", member="apply-lock"
                     ) from exc
 
+    @contextmanager
+    def _converted_commit(
+        self,
+        admission: _ConvertedAdmission,
+        candidate: CapabilityConfig,
+        *,
+        published_root: Path,
+        client: HostApprovalClient,
+    ) -> Iterator[None]:
+        """Recheck the published tree and hold the parent lock through fixture writes."""
+        first_error = None
+        try:
+            with self._converted_apply_guard(), contextlib.ExitStack() as descriptors:
+                try:
+                    import fcntl
+
+                    from .host_approval_client import HostApprovalRefusal
+
+                    root = self._host_state_root
+                    identity = self._host_state_identity
+                    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                    try:
+                        if root is None:
+                            raise OSError("state root is missing")
+                        fd = os.open(root.anchor, flags)
+                        descriptors.callback(os.close, fd)
+                        for part in root.parts[1:]:
+                            fd = os.open(part, flags, dir_fd=fd)
+                            descriptors.callback(os.close, fd)
+                        info = os.fstat(fd)
+                        if not stat.S_ISDIR(info.st_mode):
+                            raise OSError("state root is not a directory")
+                    except OSError as exc:
+                        raise CapabilityError(
+                            "unsafe state root", reason="invalid", member="state-root"
+                        ) from exc
+                    if (info.st_dev, info.st_ino) != identity:
+                        raise CapabilityError(
+                            "root changed", reason="mismatch", member="root-identity"
+                        )
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except OSError as exc:
+                        raise CapabilityError(
+                            "cannot acquire root lock", reason="invalid", member="root-lock"
+                        ) from exc
+                    descriptors.callback(fcntl.flock, fd, fcntl.LOCK_UN)
+
+                    device, inode = identity
+                    try:
+                        verdict = client.commit(
+                            root_fd=fd,
+                            root_identity={"device": device, "inode": inode},
+                            approval_id=admission.approval_id,
+                            capability_home=os.fsencode(self._capability_home_anchor),
+                            inputs=admission.inputs,
+                            exact_tags=admission.exact_tags,
+                            tree={"root": published_root, "plugin_paths": candidate.plugins},
+                        )
+                    except HostApprovalRefusal as exc:
+                        raise CapabilityError(
+                            str(exc), reason=exc.reason, member=exc.member
+                        ) from exc
+                    if verdict.approval_id != admission.approval_id:
+                        raise CapabilityError(
+                            "approval ID changed", reason="mismatch", member="approval-id"
+                        )
+                    yield
+                except BaseException as exc:
+                    # Guard or descriptor teardown must not replace the first failure.
+                    first_error = exc
+                    raise
+        except BaseException as exc:
+            if first_error is not None and exc is not first_error:
+                raise first_error from None
+            raise
+
     def _converted_registration_plan(
         self,
         candidate: CapabilityConfig,
@@ -1386,17 +1464,17 @@ class CapabilityManager:
             plan = self._converted_registration_plan(
                 candidate, fetched_commit, profile, selected_plugins, plugin_hashes, **capture()
             )
+            inputs: host_approval_client.ApprovalInputs = {
+                "export_tree": export_tree,
+                "lock_path": export_lock,
+                "actual_origin": actual_origin,
+                "fetched_commit": fetched_commit,
+                "registration_union": list(plan.registration_union),
+                "plugin_paths": candidate.plugins,
+            }
+            saved_inputs = deepcopy(inputs)
             try:
-                verdict = client.admit(
-                    {
-                        "export_tree": export_tree,
-                        "lock_path": export_lock,
-                        "actual_origin": actual_origin,
-                        "fetched_commit": fetched_commit,
-                        "registration_union": list(plan.registration_union),
-                        "plugin_paths": candidate.plugins,
-                    }
-                )
+                verdict = client.admit(inputs)
                 returned_home, root = verdict.capability_home, verdict.root_identity
                 approval_id = verdict.approval_id
             except HostApprovalRefusal as exc:
@@ -1413,7 +1491,7 @@ class CapabilityManager:
             if not tags:
                 raise CapabilityError("tag proofs missing", reason="missing", member="exact_tags")
             return _ConvertedAdmission(
-                approval_id, plan, {ref: proof.copy() for ref, proof in tags.items()}
+                approval_id, plan, {ref: proof.copy() for ref, proof in tags.items()}, saved_inputs
             )
 
     def _load_lock(self) -> dict[str, object] | None:
