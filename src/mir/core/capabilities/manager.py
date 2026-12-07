@@ -18,7 +18,8 @@ import typing
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy, deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
@@ -654,7 +655,9 @@ def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
         temp_path.unlink(missing_ok=True)
 
 
-def _atomic_write_bytes(path: Path, payload: bytes, *, private: bool = False) -> None:
+def _atomic_write_bytes(
+    path: Path, payload: bytes, *, private: bool = False, mode: int | None = None
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, raw_temp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temp_path = Path(raw_temp)
@@ -662,6 +665,10 @@ def _atomic_write_bytes(path: Path, payload: bytes, *, private: bool = False) ->
         with os.fdopen(descriptor, "wb") as stream:
             stream.write(payload)
             stream.flush()
+            if mode is not None:
+                os.fchmod(stream.fileno(), mode)
+                if stat.S_IMODE(os.fstat(stream.fileno()).st_mode) != mode:
+                    raise OSError(f"mode {mode:o} was not applied to {path}")
             os.fsync(stream.fileno())
         if private:
             make_private(temp_path)
@@ -971,6 +978,32 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     registration: tuple[tuple[str, tuple[str, str, tuple[str, ...]]], ...]
     cache_evidence: None = None  # Deferred pending the runtime discovery contract.
     acknowledgements: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass
+class _ConvertedState:
+    files: dict[Path, tuple[bytes, int] | None]
+    parents: dict[Path, tuple[int, int] | None]
+    active: tuple[int, int] | None
+    touched: list[Path] = dataclass_field(default_factory=list)
+    created: dict[Path, tuple[int, int]] = dataclass_field(default_factory=dict)
+    moved: bool = False
+    published: tuple[int, int] | None = None
+
+
+class _ConvertedRecovery(typing.NamedTuple):
+    complete: bool
+    pending: tuple[Path, ...]
+
+
+def _recovery_directory(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        raise CapabilityError(f"unsafe recovery directory: {path}")
+    return info.st_dev, info.st_ino
 
 
 class _ConvertedAdmission(typing.NamedTuple):
@@ -2757,6 +2790,66 @@ class CapabilityManager:
         except ValueError as exc:
             raise CapabilityError(f"project target escapes repository: {relative}") from exc
         return target
+
+    def _capture_converted_state(self, changed_project_paths: Sequence[str]) -> _ConvertedState:
+        """Capture managed paths and a source config change supplied by the caller."""
+        self._assert_capability_home_safe(allow_missing=False)
+        paths = [self._project_target(relative) for relative in changed_project_paths]
+        paths += [self._project_target(".mir/capability-lock.json"), self.registry_path]
+        paths += [self.consumer_bindings_path, self.active_receipt_path]
+        parents = {
+            parent: _recovery_directory(parent)
+            for path in paths
+            for parent in reversed(path.parents)
+            if parent.is_relative_to(self.project_root)
+            or parent.is_relative_to(self.capability_home)
+        }
+        files: dict[Path, tuple[bytes, int] | None] = dict.fromkeys(paths)
+        for path in files:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                continue
+            with os.fdopen(fd, "rb") as stream:
+                mode = os.fstat(stream.fileno()).st_mode
+                if not stat.S_ISREG(mode):
+                    raise CapabilityError(f"unsafe recovery file: {path}")
+                files[path] = stream.read(), stat.S_IMODE(mode)
+        return _ConvertedState(files, parents, _recovery_directory(self.active_path))
+
+    def _restore_converted_state(self, state: _ConvertedState) -> _ConvertedRecovery:
+        """Recover recorded effects under the caller's guard, stopping at the first failure."""
+        active, backup = self.active_path, self.capability_home / ".active.previous"
+        moved, published = state.moved, state.published
+        touched = tuple(dict.fromkeys(state.touched))
+        created = sorted(state.created, key=lambda path: len(path.parts), reverse=True)
+        pending = ([active] if published is not None else []) + ([backup] if moved else [])
+        pending.extend((*touched, *created))
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+            for parent, identity in state.parents.items():
+                if _recovery_directory(parent) != (identity or state.created.get(parent)):
+                    raise CapabilityError(f"recovery parent changed: {parent}")
+            if (moved or published is not None) and _recovery_directory(active) != published:
+                raise CapabilityError("active identity changed")
+            if moved and (state.active is None or _recovery_directory(backup) != state.active):
+                raise CapabilityError("active backup identity changed")
+            if published is not None:
+                _rmtree(active)
+                pending.remove(active)
+            if moved:
+                os.replace(backup, active)
+                pending.remove(backup)
+            for path in touched:
+                previous = state.files[path]
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _atomic_write_bytes(path, previous[0], mode=previous[1])
+                pending.remove(path)
+        except (OSError, CapabilityError):
+            pass
+        return _ConvertedRecovery(not pending, tuple(pending))
 
     def _active_integrity(self, lock: dict[str, object] | None, plugins: Sequence[str]) -> bool:
         self._assert_capability_home_safe(allow_missing=True)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -3100,6 +3101,7 @@ def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
         "_active_config_path",
     ):
         monkeypatch.setattr(manager, name, unexpected)
+    recovery_writers = module._atomic_write_bytes, os.replace
     monkeypatch.setattr(module, "_atomic_write_json", unexpected)
     monkeypatch.setattr(module, "_atomic_write_bytes", unexpected)
     monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
@@ -3181,6 +3183,7 @@ def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
         selection=selection,
         calls=calls,
         metadata=metadata,
+        recovery_writers=recovery_writers,
     )
 
 
@@ -3926,3 +3929,315 @@ def test_converted_legacy_prior_refuses_older_peer_without_evidence(legacy_prior
     with pytest.raises(CapabilityError) as error:
         prior_checkpoint.verify(prior)
     assert (error.value.reason, error.value.member) == ("mismatch", "registry")
+
+
+def recovery_tree(root):
+    return {path: (mode, body) for path, (mode, _, _, _, body) in snapshot(root).items()}
+
+
+@pytest.fixture
+def recovery_files(converted_guard):
+    work, manager, _ = converted_guard
+    files = {
+        "lock": manager.lock_path,
+        "registry": manager.registry_path,
+        "bindings": manager.consumer_bindings_path,
+        "receipt": manager.active_receipt_path,
+        "agent": work.project / ".claude/agents/fixture.md",
+        "config": work.project / CONFIG,
+        "command": work.project / COMMAND,
+        "new-command": work.project / ".claude/new/commands/fixture.md",
+    }
+    for key, path in files.items():
+        if key not in {"command", "new-command"}:
+            put(path.parent, path.name, f'{{ "prior": "{key}" }}\n')
+            path.chmod(0o640)
+    files["command"].parent.mkdir()
+    return files
+
+
+def capture_recovery(manager, files):
+    managed = tuple(
+        files[key].relative_to(manager.project_root).as_posix()
+        for key in ("agent", "command", "new-command")
+    )
+    return manager._capture_converted_state((*managed, CONFIG))
+
+
+def publish_recovery(manager, work):
+    staged = work.root / "candidate"
+    put(staged, "fixture", "candidate active")
+    candidate = module._directory_identity(staged)
+    backup = manager.capability_home / ".active.previous"
+    os.replace(manager.active_path, backup)
+    os.replace(staged, manager.active_path)
+    return candidate
+
+
+def test_converted_first_upgrade_restores_verified_legacy_mcp_only_receipt(
+    legacy_prior, prior_checkpoint, recovery_files, monkeypatch
+):
+    write_bytes, replace_path = prior_checkpoint.recovery_writers
+    prior = legacy_prior(acks="mcp-only")
+    work, manager = prior_checkpoint.work, prior_checkpoint.manager
+    receipt = manager.active_receipt_path
+    receipt.write_bytes(prior["receipt"])
+    receipt.chmod(0o640)
+    (manager.active_path / CONFIG).write_bytes(prior["active_config"])
+    plan = prior_checkpoint.verify(prior)
+    assert plan.acknowledgements and plan.approval_id is None
+    before = recovery_tree(work.root)
+    old_active = module._directory_identity(manager.active_path)
+    monkeypatch.setattr(module, "_atomic_write_bytes", write_bytes)
+    monkeypatch.setattr(os, "replace", replace_path)
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        published = publish_recovery(manager, work)
+        module._atomic_write_bytes(receipt, b'{"candidate": true}')
+        receipt.chmod(0o644)
+        captured.touched.append(receipt)
+        captured.moved, captured.published = True, published
+        result = manager._restore_converted_state(captured)
+    assert result.complete and result.pending == ()
+    assert module._directory_identity(manager.active_path) == old_active
+    assert recovery_tree(work.root) == before
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "backup",
+        "publish",
+        "lock",
+        "registry",
+        "bindings",
+        "receipt",
+        "agent",
+        "config",
+        "after-config",
+    ],
+)
+def test_converted_selection_change_restores_previous_state(
+    commit_checkpoint, recovery_files, monkeypatch, fault
+):
+    work, manager, _, admission, _, staged, enter = commit_checkpoint
+    put(manager.active_path, "fixture", "prior active")
+    before = recovery_tree(work.project), recovery_tree(work.capability)
+    old_active = module._directory_identity(manager.active_path)
+    staged_identity = module._directory_identity(staged)
+    backup = manager.capability_home / ".active.previous"
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+    replace_path = os.replace
+    failed = None
+
+    def replace(source, target):
+        nonlocal failed
+        if failed is None and (
+            (fault == "backup" and target == backup)
+            or (fault == "publish" and source == staged)
+            or target == recovery_files.get(fault)
+        ):
+            failed = target
+            raise OSError("injected replacement failure")
+        replace_path(source, target)
+
+    monkeypatch.setattr(os, "replace", replace)
+    with (
+        competing_root_lock(work.state) as exclusive,
+        enter(
+            SimpleNamespace(
+                commit=lambda **_: VerifiedHostApproval(approval_id=admission.approval_id)
+            )
+        ),
+    ):
+        try:
+            os.replace(manager.active_path, backup)
+            captured.moved = True
+            os.replace(staged, manager.active_path)
+            captured.published = staged_identity
+            for key in (
+                "command",
+                "lock",
+                "registry",
+                "bindings",
+                "receipt",
+                "agent",
+                "config",
+            ):
+                path = recovery_files[key]
+                module._atomic_write_bytes(path, b'{"candidate": true}')
+                captured.touched.append(path)
+            if fault == "after-config":
+                failed = recovery_files["config"]
+                raise OSError("injected failure after replacements")
+        except OSError:
+            assert failed is not None
+        assert failed is not None
+        assert (work.capability / ".apply.lock").is_dir()
+        with pytest.raises(BlockingIOError):
+            exclusive()
+        result = manager._restore_converted_state(captured)
+        assert result.complete and result.pending == ()
+        with pytest.raises(BlockingIOError):
+            exclusive()
+    assert not backup.exists()
+    assert module._directory_identity(manager.active_path) == old_active
+    assert (recovery_tree(work.project), recovery_tree(work.capability)) == before
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "project-root",
+        "capability-home",
+        "parent",
+        "created-parent",
+        "candidate",
+        "backup",
+        "restore-rename",
+        "restore-write",
+    ],
+)
+def test_converted_restore_names_unrecovered_material(
+    converted_guard, recovery_files, monkeypatch, fault
+):
+    work, manager, _ = converted_guard
+    put(manager.active_path, "fixture", "prior active")
+    backup = manager.capability_home / ".active.previous"
+    agent = recovery_files["agent"]
+    command = recovery_files["new-command"]
+    before = capture_recovery(manager, recovery_files)
+    published = publish_recovery(manager, work)
+    module._atomic_write_bytes(agent, b"candidate agent")
+    put(command.parent, command.name, "candidate command")
+    before.created.update({path: module._directory_identity(path) for path in command.parents[:2]})
+    before.touched.extend((agent, command))
+    before.moved, before.published = True, published
+    replaced = {
+        "project-root": work.project,
+        "capability-home": work.capability,
+        "parent": agent.parent,
+        "created-parent": command.parent,
+        "candidate": manager.active_path,
+        "backup": backup,
+    }.get(fault)
+    replace_path = os.replace
+
+    def refuse_replace(source, target):
+        if (fault == "restore-rename" and source == backup) or (
+            fault == "restore-write" and target == agent
+        ):
+            raise OSError("injected recovery failure")
+        replace_path(source, target)
+
+    if replaced is not None:
+        replaced.rename(work.root / "parked")
+        put(replaced, "sentinel", "foreign")
+    monkeypatch.setattr(os, "replace", refuse_replace)
+    start = recovery_tree(work.root)
+    result = manager._restore_converted_state(before)
+    assert not result.complete
+    created = (command.parent, command.parent.parent)
+    assert result.pending == {
+        "restore-rename": (backup, agent, command, *created),
+        "restore-write": (agent, command, *created),
+    }.get(fault, (manager.active_path, backup, agent, command, *created))
+    if replaced is not None:
+        assert backup in result.pending
+        assert recovery_tree(work.root) == start
+    if fault == "restore-rename":
+        assert backup in result.pending and backup.is_dir()
+    if fault == "restore-write":
+        assert not backup.exists()
+        assert agent.read_bytes() == b"candidate agent"
+
+
+def test_converted_restore_prewrite_refusal_leaves_tree_untouched(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    put(manager.active_path, "fixture", "prior active")
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        before = snapshot(work.root)
+        monkeypatch.setattr(module, "_atomic_write_bytes", unexpected)
+        result = manager._restore_converted_state(captured)
+        assert result.complete and result.pending == ()
+        assert snapshot(work.root) == before
+
+
+def test_converted_restore_names_created_parents_after_restoring_absence(
+    converted_guard, recovery_files
+):
+    work, manager, _ = converted_guard
+    command = recovery_files["new-command"]
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        put(command.parent, command.name, "candidate command")
+        parents = command.parents[:2]
+        captured.created.update({path: module._directory_identity(path) for path in parents})
+        captured.touched.append(command)
+        result = manager._restore_converted_state(captured)
+    assert not result.complete and result.pending == parents
+    assert not command.exists()
+    assert all(path.is_dir() for path in parents)
+    assert recovery_files["command"].parent.is_dir()
+    assert work.project.is_dir()
+
+
+def test_converted_capture_refuses_a_leaf_symlink(converted_guard, recovery_files):
+    work, manager, _ = converted_guard
+    agent = recovery_files["agent"]
+    agent.unlink()
+    agent.symlink_to(recovery_files["config"])
+    with manager._converted_apply_guard(), pytest.raises(OSError) as error:
+        capture_recovery(manager, recovery_files)
+    assert error.value.errno == errno.ELOOP
+
+
+def test_converted_capture_fails_on_a_read_error_after_open(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    fdopen = os.fdopen
+
+    class Vanishing:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.stream.close()
+
+        def fileno(self):
+            return self.stream.fileno()
+
+        def read(self):
+            raise FileNotFoundError("injected read failure")
+
+    with manager._converted_apply_guard(), monkeypatch.context() as patch:
+        patch.setattr(
+            os, "fdopen", lambda fd, *args, **kwargs: Vanishing(fdopen(fd, *args, **kwargs))
+        )
+        with pytest.raises(FileNotFoundError):
+            capture_recovery(manager, recovery_files)
+
+
+def test_converted_restore_keeps_a_path_pending_when_its_mode_is_not_applied(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    agent = recovery_files["agent"]
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        assert captured.files[agent][1] == 0o640
+        module._atomic_write_bytes(agent, b"candidate agent")
+        captured.touched.append(agent)
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "fchmod", lambda *_: None)
+            result = manager._restore_converted_state(captured)
+    assert not result.complete and result.pending == (agent,)
+    assert agent.read_bytes() == b"candidate agent"
