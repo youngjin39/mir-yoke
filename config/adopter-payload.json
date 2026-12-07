@@ -10589,7 +10589,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/host_approval_client.py",
-      "sha256": "e81546e69974f5145417cf7b573f558d5fce30eea7c74316cd10a029de6444a9"
+      "sha256": "58c2b5dc43d0a1692755f7af6c6a058b1e34c4085f378ecc611bae15388fa7b2"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12083,7 +12083,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_approval_client.py",
-      "sha256": "9c69878ea175ebe6692620bd9a70d9443325a2760f1414a113622112e3fca941"
+      "sha256": "193e55c30eaee2199d9136ebd83ba10d5c4c64267eca6d76bdb99d0c56faaa7f"
     },
     {
       "classification": "template-maintainer-tool",

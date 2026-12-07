@@ -49,6 +49,7 @@ RAW_ONLY = {
     "commit has trailing input": "more input after commit in one child",
     "positional envelope": "array envelope",
     "duplicate operation": "duplicate operation key",
+    "commit uses saved proof": "public Commit rejects an empty proof map before transport",
 }
 MULTI_FRAME_COMMIT = {"commit is second", "commit has trailing input"}
 MAX_LINE = 1_048_576
@@ -814,7 +815,7 @@ def test_wire_case(case: dict[str, Any], scenario: Path) -> None:
             raw = case["name"] in RAW_ONLY
             _scenario(scenario, frame, _line(reply), case["exit"], structured=not raw)
             exchange = (
-                partial(verifier._call, frame, "mode")
+                partial(verifier._call, frame, send.get("request", {}).get("op", "mode"))
                 if raw
                 else partial(_invoke, verifier, send["request"])
             )
@@ -835,7 +836,18 @@ def test_wire_case(case: dict[str, Any], scenario: Path) -> None:
         os.close(root_fd)
 
 
-def test_commit_inherits_only_root_and_replays_admitted_proofs(scenario: Path) -> None:
+def test_commit_inherits_only_root_and_replays_admitted_proofs(
+    scenario: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launches: list[int] = []
+    popen = subprocess.Popen
+
+    def record_launch(*args: Any, **kwargs: Any) -> subprocess.Popen:
+        child = popen(*args, **kwargs)
+        launches.append(child.pid)
+        return child
+
+    monkeypatch.setattr(client.subprocess, "Popen", record_launch)
     root_fd = os.open(scenario, os.O_RDONLY | os.O_DIRECTORY)
     spare_fd = os.open(WIRE, os.O_RDONLY)
     try:
@@ -854,6 +866,9 @@ def test_commit_inherits_only_root_and_replays_admitted_proofs(scenario: Path) -
         admit_request = _bound(workflow["send"][2], bindings)
         reply = _bound(workflow["replies"][2], bindings)
         expected = reply["result"]["exact_tags"]
+        expected["refs/tags/native-bbbbbbbbbbbb"].update(
+            annotated=True, lightweight_target_type=None
+        )
         expected["refs/tags/unused/nullable"] = {
             "tag": "unused/nullable",
             "annotated": True,
@@ -864,23 +879,59 @@ def test_commit_inherits_only_root_and_replays_admitted_proofs(scenario: Path) -
         verifier = _verifier(scenario)
         admitted = _invoke(verifier, admit_request["request"])
         admit = json.loads((scenario / "witness.json").read_bytes())
+        assert launches == [admit["pid"]]
         assert admit["fds"] == [0, 1, 2]
         assert admitted.exact_tags == expected
 
         bound = _bound(commit_case["send"][0], bindings)
-        bound["request"]["exact_tags"] = expected
+        scripted = bound["request"].pop("exact_tags")
+        assert scripted != expected
+        expected_commit = {**bound, "request": {**bound["request"], "exact_tags": expected}}
         _scenario(
-            scenario, _line(bound), _line({"result": {"approval_id": APPROVAL_ID}}), structured=True
+            scenario,
+            _line(expected_commit),
+            _line({"result": {"approval_id": APPROVAL_ID}}),
+            structured=True,
         )
         request = {**bound["request"], "exact_tags": admitted.exact_tags}
         _assert_result(_invoke(verifier, request), {"approval_id": APPROVAL_ID})
         commit = json.loads((scenario / "witness.json").read_bytes())
+        assert launches == [admit["pid"], commit["pid"]]
         assert commit["fds"] == [0, 1, 2, root_fd]
         assert commit["pid"] != admit["pid"]
         os.fstat(root_fd)
         assert os.get_inheritable(root_fd)
     finally:
         os.close(spare_fd)
+        os.close(root_fd)
+
+
+@pytest.mark.parametrize("proofs", [None, {}], ids=["lost", "empty"])
+def test_commit_refuses_without_proofs_before_starting_helper(
+    scenario: Path, monkeypatch: pytest.MonkeyPatch, proofs: dict[str, client.ExactTagProof] | None
+) -> None:
+    def unexpected_launch(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Commit attempted to start a helper without saved proofs")
+
+    monkeypatch.setattr(client.subprocess, "Popen", unexpected_launch)
+    root_fd = os.open(scenario, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        info = os.fstat(root_fd)
+        with pytest.raises(client.HostApprovalRefusal) as error:
+            _verifier(scenario).commit(
+                root_fd=root_fd,
+                root_identity={"device": info.st_dev, "inode": info.st_ino},
+                approval_id=APPROVAL_ID,
+                capability_home=b"/fixture/capability",
+                inputs=INPUTS,
+                exact_tags=proofs,
+                tree={"root": b"/fixture/published", "plugin_paths": {"fixture": b"fixture"}},
+            )
+        _assert_refusal(error.value, "missing", "exact_tags")
+        with pytest.raises(client.HostApprovalRefusal) as fallback:
+            client.legacy_allowed_for_absent_helper(error.value, client.ProvenHostAbsence.PROVEN)
+        assert fallback.value is error.value
+    finally:
         os.close(root_fd)
 
 

@@ -553,10 +553,12 @@ class HostApprovalClient:
         approval_id: str,
         capability_home: PosixPath,
         inputs: ApprovalInputs,
-        exact_tags: Mapping[str, ExactTagProof],
+        exact_tags: Mapping[str, ExactTagProof] | None,
         tree: ApprovalTree,
     ) -> VerifiedHostApproval:
         """Pass the caller's locked directory descriptor through one fresh child."""
+        if not exact_tags:
+            raise HostApprovalRefusal("missing", "exact_tags")
         return self._request(
             "commit",
             root_fd=root_fd,
