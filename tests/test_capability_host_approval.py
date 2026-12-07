@@ -2073,6 +2073,9 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
         installed[claude][CORE] = fault == "remove-still-listed"
     markets = {}
     executables = {claude: work.control / "fixture-c", codex: work.control / "fixture-x"}
+    for executable in executables.values():
+        executable.write_text("fixture executable")
+    (work.capability / "stage").mkdir()
     runtime_by_path = {str(path): runtime for runtime, path in executables.items()}
     if fault == "missing-cli":
         del executables[codex]
@@ -2210,17 +2213,17 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
         homes = {**homes, codex: work.outside}
 
     def register():
-        return manager._converted_install_and_verify(
-            admission,
-            candidate,
-            client=client,
+        inputs = fixture_operation_inputs(
+            work,
+            manager,
             homes=homes,
             executables=executables,
-            cwd=work.control,
             environment=environment,
             runner=run,
-            warmup=warm,
-            native_records=records,
+            runtimes=candidate.required_runtimes,
+        )
+        return manager._converted_install_and_verify(
+            admission, candidate, client=client, inputs=inputs, warmup=warm, native_records=records
         )
 
     def protected_snapshot():
@@ -4688,7 +4691,7 @@ def test_converted_selection_change_restores_previous_state(
     replace_path = os.replace
     failed = None
 
-    def replace(source, target):
+    def replace(source, target, **kwargs):
         nonlocal failed
         if failed is None and (
             (fault == "backup" and target == backup)
@@ -4697,7 +4700,7 @@ def test_converted_selection_change_restores_previous_state(
         ):
             failed = target
             raise OSError("injected replacement failure")
-        replace_path(source, target)
+        replace_path(source, target, **kwargs)
 
     monkeypatch.setattr(os, "replace", replace)
     with (
@@ -4781,12 +4784,12 @@ def test_converted_restore_names_unrecovered_material(
     }.get(fault)
     replace_path = os.replace
 
-    def refuse_replace(source, target):
+    def refuse_replace(source, target, **kwargs):
         if (fault == "restore-rename" and source == backup) or (
-            fault == "restore-write" and target == agent
+            fault == "restore-write" and target == agent.name
         ):
             raise OSError("injected recovery failure")
-        replace_path(source, target)
+        replace_path(source, target, **kwargs)
 
     if replaced is not None:
         replaced.rename(work.root / "parked")
@@ -4948,8 +4951,9 @@ def test_converted_restore_default_preserves_exception_boundary(
 
     with manager._converted_apply_guard():
         captured = capture_recovery(manager, recovery_files)
+        agent.write_bytes(b"candidate")
         captured.touched.append(agent)
-        monkeypatch.setattr(module, "_atomic_write_bytes", write_error)
+        monkeypatch.setattr(os, "replace", write_error)
         with pytest.raises(subprocess.SubprocessError, match="fixture write failure"):
             manager._restore_converted_state(captured)
 
@@ -4989,10 +4993,10 @@ def test_converted_restore_rechecks_created_directory_before_removal(
     parent = recovery_files["new-command"].parent
     agent = recovery_files["agent"]
     parent.parent.mkdir()
-    write = module._atomic_write_bytes
+    replace = os.replace
 
-    def replace_parent_after_write(path, body, **kwargs):
-        write(path, body, **kwargs)
+    def replace_parent_after_write(source, target, **kwargs):
+        replace(source, target, **kwargs)
         parent.rename(work.root / "parked-parent")
         parent.mkdir()
 
@@ -5002,7 +5006,7 @@ def test_converted_restore_rechecks_created_directory_before_removal(
         captured.created[parent] = module._directory_identity(parent)
         agent.write_text("candidate agent")
         captured.touched.append(agent)
-        monkeypatch.setattr(module, "_atomic_write_bytes", replace_parent_after_write)
+        monkeypatch.setattr(os, "replace", replace_parent_after_write)
         result = manager._restore_converted_state(captured, remove_created=True)
     assert not result.complete and result.pending == (parent,)
     assert parent.is_dir()
@@ -5245,6 +5249,9 @@ def runtime_recovery(converted_guard, monkeypatch):
     claude, codex = module._RUNTIMES
     homes = {claude: work.account / ".claude", codex: work.account / ".codex"}
     executables = {claude: work.control / "fixture-c", codex: work.control / "fixture-x"}
+    for executable in executables.values():
+        executable.write_text("fixture executable")
+    (work.capability / "stage").mkdir()
     for home in homes.values():
         home.mkdir()
     manager = work.manager(client)
@@ -5467,17 +5474,18 @@ def runtime_recovery(converted_guard, monkeypatch):
 
         if not legacy:
             monkeypatch.setattr(client, "verify_bytes", verify, raising=False)
-        return manager._restore_converted_runtime_registration(
-            plan,
-            (CORE,) if legacy else packages,
-            client=client,
+        inputs = fixture_operation_inputs(
+            work,
+            manager,
             homes={**homes, codex: work.outside} if fault == "home" else homes,
             executables={**executables, codex: Path("fixture-x")}
             if fault == "cli"
             else executables,
-            cwd=work.control,
             environment=environment,
             runner=run,
+        )
+        return manager._restore_converted_runtime_registration(
+            plan, (CORE,) if legacy else packages, client=client, inputs=inputs
         )
 
     return SimpleNamespace(**locals())
@@ -5709,9 +5717,9 @@ def test_converted_runtime_reports_legacy_digest_mismatch(runtime_recovery):
 @pytest.mark.parametrize("fault", ["cli", "home"])
 def test_converted_runtime_rejects_invalid_bindings_before_commands(runtime_recovery, fault):
     state = runtime_recovery
-    assert state.restore(fault=fault) == module._ConvertedRecovery(
-        False, tuple(map(Path, state.homes))
-    )
+    with pytest.raises(CapabilityError) as error:
+        state.restore(fault=fault)
+    assert error.value.member == (state.codex if fault == "cli" else "runtime-binding")
     assert not state.trace and not state.checks
 
 
@@ -5774,7 +5782,9 @@ def test_converted_journals_replace_before_temp_cleanup_failure(
         assert temp.parent == target.parent and temp.read_bytes() == b"candidate"
         info = temp.stat()
         assert state.temps[temp] == (info.st_dev, info.st_ino)
-    result = manager._restore_converted_state(state)
+    with monkeypatch.context() as patch, manager._converted_apply_guard():
+        patch.setattr(os, "unlink", fail_unlink)
+        result = manager._restore_converted_state(state)
     assert result.complete is cleanup_effect and result.pending == temps
     for temp in temps:
         assert temp.read_bytes() == b"candidate"
@@ -5868,7 +5878,9 @@ def test_converted_mkdir_effect_with_failed_identity_probe(
             module._write_converted_file(state, target, b"candidate")
     assert journaled_before_mkdir == [True]
     assert state.uncertain == {created: None}
-    assert manager._restore_converted_state(state, remove_created=True) == (False, (created,))
+    assert manager._restore_converted_state(
+        state, remove_created=True
+    ) == module._ConvertedRecovery(False, (created,), True)
     assert created.is_dir() and not list(created.iterdir())
 
 
@@ -5892,7 +5904,9 @@ def test_converted_mkdir_raising_after_its_effect_is_uncertain(
             module._write_converted_file(state, target, b"candidate")
     assert state.uncertain == {created: module._directory_identity(created)}
     assert not state.created
-    assert manager._restore_converted_state(state, remove_created=True) == (False, (created,))
+    assert manager._restore_converted_state(
+        state, remove_created=True
+    ) == module._ConvertedRecovery(False, (created,), True)
     assert created.is_dir()
 
 
@@ -5928,7 +5942,9 @@ def test_converted_exclusive_open_effect_with_failed_fstat(
         fstat(fd)
     assert journaled_before_fstat == [True]
     assert state.uncertain == {temp: None} and not state.temps
-    assert manager._restore_converted_state(state, remove_created=True) == (False, (temp,))
+    assert manager._restore_converted_state(
+        state, remove_created=True
+    ) == module._ConvertedRecovery(False, (temp,), True)
     assert temp.read_bytes() == b""
 
 
@@ -5958,7 +5974,9 @@ def test_converted_replace_effect_with_failed_destination_probe(
     assert state.uncertain == {target: None} and not (state.touched or state.temps)
     # The same target may already be journaled from an earlier confirmed write.
     state.touched.append(target)
-    assert manager._restore_converted_state(state) == (False, (target,))
+    assert manager._restore_converted_state(state) == module._ConvertedRecovery(
+        False, (target,), True
+    )
     assert target.read_bytes() == b"candidate"
 
 
@@ -5999,7 +6017,9 @@ def test_converted_unlink_effect_with_failed_identity_probe(
     (temp,) = removed
     assert removed[temp] is not None and not temp.exists()
     assert state.uncertain == removed and not (state.temps or state.touched)
-    assert manager._restore_converted_state(state) == (False, (temp,))
+    assert manager._restore_converted_state(state) == module._ConvertedRecovery(
+        False, (temp,), True
+    )
 
 
 @pytest.mark.parametrize("tree", ["active", "backup"])
@@ -6021,7 +6041,9 @@ def test_converted_restore_protects_tree_with_aliased_descendant(
     with monkeypatch.context() as patch:
         patch.setattr(module, "_rmtree", unexpected)
         patch.setattr(os, "replace", unexpected)
-        assert manager._restore_converted_state(state) == (False, (active, backup, protected))
+        assert manager._restore_converted_state(state) == module._ConvertedRecovery(
+            False, (active, backup, protected)
+        )
     assert module._directory_identity(active) == state.published
     assert module._directory_identity(backup) == state.active
 
@@ -6043,7 +6065,7 @@ def test_converted_restore_skips_derivatives_with_protected_entry(
 
     result = manager._restore_converted_state(state)
     assert state.derivatives is not None and derivative in state.derivatives
-    assert result == (False, (target, *state.derivatives))
+    assert result == module._ConvertedRecovery(False, (target, *state.derivatives), True)
     assert derivative.read_text() == "candidate derivative"
 
 
@@ -6159,3 +6181,1015 @@ def test_converted_cleanup_failure_raised_inside_caller_except(
                 module._write_converted_file(state, target, b"candidate")
     assert error.value is cleanup_error
     assert state.touched == [target] and len(state.temps) == 1
+
+
+_FIXTURE_CLI_VERSIONS = dict(zip(module._RUNTIMES, ("2.1.335", "0.174.0"), strict=True))
+
+
+def fixture_operation_inputs(work, manager, **overrides):
+    stage = work.capability / "stage"
+    stage.mkdir(exist_ok=True)
+    claude, codex = module._RUNTIMES
+    if "executables" not in overrides:
+        overrides["executables"] = {
+            runtime: put(work.control, name, "fixture executable")
+            for runtime, name in ((claude, "fixture-c"), (codex, "fixture-x"))
+        }
+    runtime_sets = (
+        overrides.pop("runtimes", module._RUNTIMES),
+        overrides.pop("prior_runtimes", ()),
+    )
+    observe = overrides.pop("observe_version", lambda runtime, path: _FIXTURE_CLI_VERSIONS[runtime])
+    cached = overrides.pop("cached_temp", None)
+    compensate = overrides.pop("compensate", False)
+    raw = module._ConvertedOperationInputs(
+        **(
+            dict(
+                homes={claude: work.account / ".claude", codex: work.account / ".codex"},
+                cwd=work.control,
+                environment={"LC_ALL": "C"},
+                runner=unexpected,
+                export_parent=work.export_root,
+                view_parent=work.outside,
+                stage_parent=stage,
+            )
+            | overrides
+        )
+    )
+    options = {"compensate": True} if compensate else {}
+    return manager._converted_operation_inputs(raw, runtime_sets, observe, cached, **options)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "account",
+        "claude",
+        "codex",
+        "state",
+        "capability",
+        "active",
+        "project",
+        "symlink",
+        "identity",
+        "active-identity",
+        "export",
+        "view",
+        "cached",
+        "relative",
+        "missing-stage",
+        "cross-device",
+    ],
+)
+def test_converted_operation_inputs_reject_protected_scratch_before_allocation(
+    converted_guard, monkeypatch, fault
+):
+    work, manager, _ = converted_guard
+    stage = work.capability / "stage"
+    stage.mkdir()
+    for root in (manager.active_path, work.account / ".claude", work.account / ".codex"):
+        root.mkdir()
+    roots = {
+        "account": work.account,
+        "claude": work.account / ".claude",
+        "codex": work.account / ".codex",
+        "state": work.state,
+        "capability": work.capability,
+        "active": manager.active_path,
+        "project": work.project,
+        "relative": Path("fixture-relative"),
+    }
+    options = {}
+    if fault == "symlink":
+        roots[fault] = work.outside / "alias"
+        roots[fault].symlink_to(work.export_root, target_is_directory=True)
+    if fault in {"identity", "active-identity", "cross-device"}:
+        identity = module._directory_identity
+        changed = stage if fault == "cross-device" else work.outside
+        device, inode = identity(stage)
+        alias = {
+            "identity": identity(work.state),
+            "active-identity": identity(manager.active_path),
+            "cross-device": (device + 1, inode),
+        }[fault]
+        monkeypatch.setattr(
+            module, "_directory_identity", lambda p: alias if p == changed else identity(p)
+        )
+        if fault != "cross-device":
+            roots[fault] = changed
+    if fault in roots:
+        variable = {"claude": "TEMP", "codex": "TMP"}.get(fault, "TMPDIR")
+        options["environment"] = {variable: str(roots[fault])}
+    if fault in {"export", "view", "cached"}:
+        options[
+            {"export": "export_parent", "view": "view_parent", "cached": "cached_temp"}[fault]
+        ] = work.capability
+    if fault == "missing-stage":
+        options["stage_parent"] = work.capability / "missing"
+    for name in ("mkdtemp", "gettempdir", "TemporaryDirectory"):
+        monkeypatch.setattr(module.tempfile, name, unexpected)
+    with pytest.raises(CapabilityError) as caught:
+        fixture_operation_inputs(work, manager, **options)
+    expected = {
+        "export": "export-parent",
+        "view": "view-parent",
+        "cross-device": "stage-parent",
+        "missing-stage": "stage-parent",
+    }
+    assert (caught.value.reason, caught.value.member) == (
+        "invalid",
+        expected.get(fault, "scratch-parent"),
+    )
+
+
+@pytest.mark.parametrize("fault", ["version-prefix", "unprobed", "prior-only", "unknown-runtime"])
+def test_converted_operation_inputs_refuse_unapproved_cli_version_or_runtime(
+    converted_guard, fault
+):
+    work, manager, _ = converted_guard
+    claude, codex = module._RUNTIMES
+    observed = []
+
+    def observe(runtime, path):
+        observed.append((runtime, path))
+        if fault == "version-prefix" and runtime == claude:
+            return f"{_FIXTURE_CLI_VERSIONS[runtime]}-fixture"
+        if fault == "unprobed" and runtime == claude:
+            return None
+        if fault == "prior-only" and runtime == codex:
+            return None
+        return _FIXTURE_CLI_VERSIONS[runtime]
+
+    with pytest.raises(CapabilityError) as caught:
+        if fault == "unknown-runtime":
+            runtime = "fixture-runtime"
+            fixture_operation_inputs(
+                work,
+                manager,
+                runtimes=(runtime,),
+                executables={runtime: put(work.control, "unknown-cli", "fixture executable")},
+                observe_version=unexpected,
+            )
+        fixture_operation_inputs(
+            work, manager, runtimes=(claude,), prior_runtimes=(codex,), observe_version=observe
+        )
+    assert caught.value.reason == "invalid"
+    if fault == "unknown-runtime":
+        assert caught.value.member == runtime
+        return
+    assert caught.value.member == (codex if fault == "prior-only" else claude)
+    assert observed[-1][0] == caught.value.member
+
+
+@pytest.mark.parametrize("location", ["control", "account", "runtime-home"])
+def test_converted_runtime_binding_invokes_resolved_cli(converted_guard, location):
+    work, manager, _ = converted_guard
+    _, runtime = module._RUNTIMES
+    home = work.account / ".codex"
+    home.mkdir()
+    root = {"control": work.control, "account": work.account, "runtime-home": home}[location]
+    destination = put(root, "packages/version/bin/fixture-cli", "fixture executable")
+    current = root / "packages/current"
+    current.symlink_to("version", target_is_directory=True)
+    entry = work.outside / "fixture-cli"
+    entry.symlink_to(current / "bin/fixture-cli")
+    observed, commands = [], []
+
+    def observe(name, path):
+        observed.append((name, path))
+        return _FIXTURE_CLI_VERSIONS[name]
+
+    def run(argv, **kwargs):
+        commands.append(argv)
+        return subprocess.CompletedProcess(argv, 0, '{"installed":[]}', "")
+
+    inputs = fixture_operation_inputs(
+        work,
+        manager,
+        executables={runtime: entry},
+        runtimes=(runtime,),
+        observe_version=observe,
+        runner=run,
+    )
+    assert observed == [(runtime, destination)]
+    _, list_runtime, _, _ = manager._converted_runtime_binding((runtime,), inputs)
+    list_runtime(runtime, (), ())
+    assert commands == [[str(destination), "plugin", "list", "--json"]]
+
+
+@pytest.mark.parametrize("fault", ["retarget", "replace"])
+def test_converted_runtime_binding_rechecks_linked_cli_before_next_command(converted_guard, fault):
+    work, manager, _ = converted_guard
+    runtime, _ = module._RUNTIMES
+    (work.account / ".claude").mkdir()
+    destination = put(work.control, "original/fixture-cli", "fixture executable")
+    alternative = put(work.control, "alternative/fixture-cli", "fixture executable")
+    current = work.control / "current"
+    current.symlink_to(destination.parent, target_is_directory=True)
+    entry = work.outside / "fixture-cli"
+    entry.symlink_to(current / destination.name)
+    commands = []
+
+    def run(argv, **kwargs):
+        commands.append(argv)
+        if len(commands) == 1:
+            if fault == "retarget":
+                current.unlink()
+                current.symlink_to(alternative.parent, target_is_directory=True)
+            else:
+                alternative.replace(destination)
+        return subprocess.CompletedProcess(argv, 0, "[]", "")
+
+    inputs = fixture_operation_inputs(
+        work, manager, executables={runtime: entry}, runtimes=(runtime,), runner=run
+    )
+    _, list_runtime, _, _ = manager._converted_runtime_binding((runtime,), inputs)
+    list_runtime(runtime, (), ())
+    with pytest.raises(CapabilityError) as caught:
+        list_runtime(runtime, (), ())
+    assert (caught.value.reason, caught.value.member) == ("mismatch", runtime)
+    assert commands == [[str(destination), "plugin", "list", "--json"]]
+
+
+@pytest.mark.parametrize(
+    "location", ["capability", "project", "state", "stage", "export", "view", "temp"]
+)
+def test_converted_operation_inputs_refuse_cli_in_owned_root(converted_guard, location):
+    work, manager, _ = converted_guard
+    runtime, _ = module._RUNTIMES
+    temp = work.control / "temp"
+    root = {
+        "capability": work.capability,
+        "project": work.project,
+        "state": work.state,
+        "stage": work.capability / "stage",
+        "export": work.export_root,
+        "view": work.outside,
+        "temp": temp,
+    }[location]
+    executable = put(root, "bin/fixture-cli", "fixture executable")
+    entry = work.control / "fixture-cli"
+    entry.symlink_to(executable)
+    with pytest.raises(CapabilityError, match="unsafe CLI location") as caught:
+        fixture_operation_inputs(
+            work,
+            manager,
+            executables={runtime: entry},
+            runtimes=(runtime,),
+            environment={"TMPDIR": str(temp)} if location == "temp" else {},
+            observe_version=unexpected,
+        )
+    assert (caught.value.reason, caught.value.member) == ("invalid", runtime)
+
+
+def test_converted_operation_inputs_refuse_cli_under_owned_root_alias(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    runtime, _ = module._RUNTIMES
+    executable = put(work.control, "alias/bin/fixture-cli", "fixture executable")
+    identity = module._directory_identity
+    owned = identity(manager.project_root)
+    monkeypatch.setattr(
+        module,
+        "_directory_identity",
+        lambda p: owned if p == executable.parent.parent else identity(p),
+    )
+    with pytest.raises(CapabilityError, match="unsafe CLI location") as caught:
+        fixture_operation_inputs(
+            work,
+            manager,
+            executables={runtime: executable},
+            runtimes=(runtime,),
+            observe_version=unexpected,
+        )
+    assert (caught.value.reason, caught.value.member) == ("invalid", runtime)
+
+
+@pytest.mark.parametrize("root_attribute", ["project_root", "_host_state_root"])
+@pytest.mark.parametrize("alias", [False, True], ids=["equal", "identity-alias"])
+def test_converted_operation_inputs_refuse_stage_over_protected_root(
+    converted_guard, monkeypatch, root_attribute, alias
+):
+    work, manager, _ = converted_guard
+    stage = work.capability / "stage"
+    stage.mkdir()
+    if alias:
+        identity = module._directory_identity
+        protected = identity(getattr(manager, root_attribute))
+        monkeypatch.setattr(
+            module, "_directory_identity", lambda p: protected if p == stage else identity(p)
+        )
+    else:
+        monkeypatch.setattr(manager, root_attribute, stage)
+    with pytest.raises(CapabilityError) as caught:
+        fixture_operation_inputs(work, manager, observe_version=unexpected)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "stage-parent")
+
+
+@pytest.mark.parametrize("phase", ["apply", "prior", "restore"])
+@pytest.mark.parametrize("replace_after_first_command", [False, True])
+def test_converted_runtime_rechecks_cli_at_every_plugin_command(
+    converted_guard, phase, replace_after_first_command
+):
+    work, manager, client = converted_guard
+    claude, codex = module._RUNTIMES
+    for home in (".claude", ".codex"):
+        (work.account / home).mkdir()
+    commands = []
+
+    def replace_cli():
+        put(work.control, "replacement", "replacement").replace(inputs.executables[claude])
+
+    def run(argv, **kwargs):
+        runtime = claude if argv[0] == str(inputs.executables[claude]) else codex
+        commands.append((runtime, argv))
+        if runtime == claude and len(commands) == 1 and replace_after_first_command:
+            replace_cli()
+        if argv[2:] == ["marketplace", "list", "--json"]:
+            return subprocess.CompletedProcess(argv, 0, '{"marketplaces":[]}', "")
+        payload = "[]" if runtime == claude else '{"installed":[]}'
+        return subprocess.CompletedProcess(argv, 0, payload, "")
+
+    inputs = fixture_operation_inputs(
+        work, manager, runtimes=(claude,), prior_runtimes=(codex,), runner=run
+    )
+    if not replace_after_first_command:
+        replace_cli()
+    if phase == "restore":
+        plan = module._ConvertedRollbackPlan(None, (), ())
+        result = manager._restore_converted_runtime_registration(
+            plan, (CORE,), client=client, inputs=inputs
+        )
+        assert Path(claude) in result.pending
+    else:
+        with pytest.raises(CapabilityError) as caught:
+            if phase == "apply":
+                admission = SimpleNamespace(
+                    plan=SimpleNamespace(
+                        registration_union=(CORE,), registry='{"active_plugins":{}}'
+                    )
+                )
+                candidate = replace(manager.config, required_runtimes=(claude,))
+                manager._converted_install_and_verify(
+                    admission,
+                    candidate,
+                    client=client,
+                    inputs=inputs,
+                    warmup=unexpected,
+                    native_records={},
+                )
+            else:
+                _, list_runtime, _, _ = manager._converted_runtime_binding((claude,), inputs)
+                list_runtime(claude, (), ())
+                list_runtime(claude, (), ())
+        assert caught.value.member == claude
+    assert sum(runtime == claude for runtime, _ in commands) == int(replace_after_first_command)
+
+
+def test_converted_operation_inputs_and_runtime_binding_preserve_snapshot(
+    converted_guard, monkeypatch
+):
+    work, manager, _ = converted_guard
+    claude, codex = module._RUNTIMES
+    for name in (".claude", ".codex"):
+        (work.account / name).mkdir()
+    environment = {
+        "LC_ALL": "C",
+        "HOME": str(work.outside),
+        "TMPDIR": str(work.export_root),
+        "CLAUDE_SESSION_ID": "fixture-claude-first",
+        "CLAUDE_CODE_SESSION_ID": "fixture-claude-second",
+        "CODEX_THREAD_ID": "",
+        "CODEX_SESSION_ID": "fixture-codex-second",
+        "GIT_TRACE": "fixture-forbidden",
+    }
+    calls = []
+
+    def run(argv, *, cwd, env):
+        calls.append((argv, cwd, env.copy()))
+        env["LC_ALL"] = "fixture-changed"
+        return subprocess.CompletedProcess(argv, 0, "[]", "")
+
+    inputs = fixture_operation_inputs(work, manager, environment=environment, runner=run)
+    environment.clear()
+    monkeypatch.setenv("CLAUDE_SESSION_ID", "fixture-ambient")
+    monkeypatch.setenv("CODEX_THREAD_ID", "fixture-ambient")
+    monkeypatch.setenv("TMPDIR", str(work.capability))
+    monkeypatch.setattr(module.tempfile, "tempdir", str(work.capability))
+    with TemporaryDirectory(dir=inputs.export_parent) as scratch:
+        assert Path(scratch).parent == work.export_root
+        _, list_runtime, _, _ = manager._converted_runtime_binding((claude, codex), inputs)
+        for runtime in (claude, codex):
+            list_runtime(runtime, (), ())
+    assert not Path(scratch).exists()
+    assert inputs.sessions == {claude: "fixture-claude-first", codex: "fixture-codex-second"}
+    assert inputs.view_parent == work.outside and inputs.stage_parent == work.capability / "stage"
+    expected = {
+        "LC_ALL": "C",
+        "HOME": str(work.account),
+        "CLAUDE_CONFIG_DIR": str(work.account / ".claude"),
+        "CODEX_HOME": str(work.account / ".codex"),
+    }
+    assert calls == [
+        ([str(inputs.executables[runtime]), "plugin", "list", "--json"], work.control, expected)
+        for runtime in (claude, codex)
+    ]
+
+
+def test_converted_partial_restore_reports_only_pending_effects(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    active = manager.active_path
+    backup = manager.capability_home / ".active.previous"
+    first, second = (recovery_files[key] for key in ("agent", "config"))
+    put(active, "fixture", "prior active")
+    replace, remove = os.replace, module._rmtree
+    calls = []
+
+    def replace_entry(source, target, **kwargs):
+        calls.append(Path(target).name)
+        if len(calls) == 4:
+            raise OSError("fixture second file failure")
+        replace(source, target, **kwargs)
+
+    def remove_candidate(path):
+        calls.append("remove candidate")
+        remove(path)
+
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        state.published = publish_recovery(manager, work)
+        state.moved = True
+        for path in (first, second):
+            path.write_bytes(b"candidate")
+            path.chmod(0o600)
+            state.touched.append(path)
+        monkeypatch.setattr(os, "replace", replace_entry)
+        monkeypatch.setattr(module, "_rmtree", remove_candidate)
+        result = manager._restore_converted_state(state)
+        assert result.pending == (second,) and not result.complete
+        assert module._directory_identity(active) == state.active and not backup.exists()
+        assert result.active_restored
+        assert (first.read_bytes(), stat.S_IMODE(first.stat().st_mode)) == state.files[first]
+        result = manager._restore_converted_state(state)
+        assert result.complete and result.active_restored and not result.pending
+        assert calls == ["remove candidate", active.name, first.name, second.name, second.name]
+
+
+@pytest.mark.parametrize("effect", ["remove", "rename"])
+def test_converted_restore_reconciles_tree_effect_after_error(
+    converted_guard, recovery_files, monkeypatch, effect
+):
+    work, manager, _ = converted_guard
+    active = manager.active_path
+    backup = manager.capability_home / ".active.previous"
+    put(active, "fixture", "prior active")
+    remove, replace = module._rmtree, os.replace
+    calls = []
+
+    def remove_then_raise(path):
+        calls.append("remove")
+        remove(path)
+        if effect == "remove":
+            raise OSError("fixture post-removal failure")
+
+    def rename_then_raise(source, target, **kwargs):
+        calls.append("rename")
+        replace(source, target, **kwargs)
+        if effect == "rename":
+            raise OSError("fixture post-rename failure")
+
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        state.published = publish_recovery(manager, work)
+        state.moved = True
+        monkeypatch.setattr(module, "_rmtree", remove_then_raise)
+        monkeypatch.setattr(os, "replace", rename_then_raise)
+        result = manager._restore_converted_state(state)
+        assert result.pending == ((backup,) if effect == "remove" else ())
+        assert result.active_restored is (effect == "rename")
+        assert manager._restore_converted_state(state).complete
+        assert calls == ["remove", "rename"]
+        assert module._directory_identity(active) == state.active and not backup.exists()
+
+
+def test_converted_restore_existing_file_refuses_swapped_parent(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    open_entry = os.open
+    parked = work.root / "parked-agents"
+
+    def swap_parent(path, flags, *args, **kwargs):
+        if path == target.parent.name and flags & os.O_DIRECTORY and not parked.exists():
+            target.parent.rename(parked)
+            put(target.parent, target.name, "foreign fixture")
+        return open_entry(path, flags, *args, **kwargs)
+
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        target.write_bytes(b"candidate")
+        state.touched.append(target)
+        monkeypatch.setattr(os, "open", swap_parent)
+        result = manager._restore_converted_state(state)
+    assert result.pending == (target,) and not result.complete
+    assert target.read_bytes() == b"foreign fixture"
+    assert (parked / target.name).read_bytes() == b"candidate"
+
+
+def test_converted_restore_retry_keeps_temp_survivor(converted_guard, recovery_files, monkeypatch):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    target.write_bytes(b"candidate")
+    state.touched.append(target)
+    replace, unlink = os.replace, os.unlink
+    survivors = []
+
+    def replace_with_survivor(source, dest, **kwargs):
+        replace(source, dest, **kwargs)
+        parent = kwargs.get("dst_dir_fd")
+        os.link(dest, source, src_dir_fd=parent, dst_dir_fd=parent)
+        survivors.append(target.with_name(Path(source).name))
+
+    def refuse_cleanup(path, *args, **kwargs):
+        if survivors and Path(path).name == survivors[0].name:
+            raise OSError("fixture temp still present")
+        unlink(path, *args, **kwargs)
+
+    with manager._converted_apply_guard():
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "replace", replace_with_survivor)
+            patch.setattr(os, "unlink", refuse_cleanup)
+            first = manager._restore_converted_state(state)
+            assert survivors and first.pending == tuple(survivors)
+            patch.setattr(os, "replace", unexpected)
+            assert manager._restore_converted_state(state).pending == tuple(survivors)
+        assert manager._restore_converted_state(state).complete
+    assert not survivors[0].exists()
+
+
+@pytest.mark.parametrize("effect", ["replace", "unlink", "rmdir"])
+def test_converted_restore_reconciles_file_and_parent_effects(
+    converted_guard, recovery_files, monkeypatch, effect
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent" if effect == "replace" else "new-command"]
+    action = getattr(os, effect)
+    calls = []
+
+    def act_then_fail(name, *args, **kwargs):
+        action(name, *args, **kwargs)
+        calls.append(Path(args[0]).name if effect == "replace" else name)
+        raise OSError("fixture failure after effect")
+
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        if effect == "replace":
+            target.write_bytes(b"candidate")
+        else:
+            module._write_converted_file(state, target, b"candidate")
+        if effect == "replace":
+            state.touched.append(target)
+        with monkeypatch.context() as patch:
+            patch.setattr(os, effect, act_then_fail)
+            first = manager._restore_converted_state(state, remove_created=True)
+        if effect == "replace":
+            assert first.complete and first.active_restored
+            assert (target.read_bytes(), stat.S_IMODE(target.stat().st_mode)) == state.files[target]
+        else:
+            assert first.pending == target.parents[(effect == "rmdir") : 2]
+            assert not target.exists()
+        with monkeypatch.context() as patch:
+
+            def check_no_replay(name, *args, **kwargs):
+                assert (Path(args[0]).name if effect == "replace" else name) not in calls
+                return action(name, *args, **kwargs)
+
+            patch.setattr(os, effect, check_no_replay)
+            assert manager._restore_converted_state(state, remove_created=True).complete
+        assert len(calls) == 1
+
+
+def test_converted_restore_retry_keeps_discovered_derivative_path(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    put(work.project, "src/fixture/CLAUDE.md", "prior source")
+    put(work.project, "src/fixture/AGENTS.md", "prior output")
+    target = recovery_files["agent"]
+    discovered = work.project / "src/discovered/AGENTS.md"
+
+    def regenerate(argv, **_):
+        put(discovered.parent, "CLAUDE.md", "new source")
+        put(discovered.parent, discovered.name, "new output")
+        return subprocess.CompletedProcess(argv, 1)
+
+    def fail_discovery(**_):
+        raise OSError("fixture discovery unavailable")
+
+    with manager._converted_apply_guard():
+        state = manager._capture_converted_state(
+            [target.relative_to(work.project).as_posix()], derivatives=True
+        )
+        state.derivatives_attempted = True
+        target.write_bytes(b"candidate")
+        state.touched.append(target)
+        monkeypatch.setattr(manager, "command_runner", regenerate)
+        first = manager._restore_converted_state(state)
+        assert discovered in first.pending
+        assert first.active_restored and not first.complete
+        monkeypatch.setattr(manager, "_assert_derivative_paths_safe", fail_discovery)
+        monkeypatch.setattr(os, "replace", unexpected)
+        second = manager._restore_converted_state(state)
+        assert discovered in second.pending
+        assert second.active_restored and not second.complete
+
+
+def test_converted_restore_keeps_orphan_derivative_pending(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    source = work.project / "src/discovered/CLAUDE.md"
+    output = source.with_name("AGENTS.md")
+
+    def regenerate(argv, **_):
+        if output.exists():
+            source.unlink(missing_ok=True)
+            return subprocess.CompletedProcess(argv, 0)
+        put(source.parent, source.name, "fixture source")
+        put(output.parent, output.name, "fixture output")
+        return subprocess.CompletedProcess(argv, 1)
+
+    with manager._converted_apply_guard():
+        state = manager._capture_converted_state([], derivatives=True)
+        state.derivatives_attempted = True
+        monkeypatch.setattr(manager, "command_runner", regenerate)
+        first = manager._restore_converted_state(state)
+        assert output in first.pending and not first.complete
+        second = manager._restore_converted_state(state)
+        assert not source.exists() and output.read_bytes() == b"fixture output"
+        assert second.pending == (output,) and not second.complete
+        assert state.derivative_pending == [output]
+        output.unlink()
+        monkeypatch.setattr(
+            manager, "command_runner", lambda argv, **_: subprocess.CompletedProcess(argv, 0)
+        )
+        assert manager._restore_converted_state(state).complete
+
+
+def test_converted_restore_unlink_probe_error_prevents_replay(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["command"]
+    unlink, identity = os.unlink, module._converted_entry_identity
+    first_error = OSError("fixture post-unlink error")
+    calls = []
+
+    def unlink_then_fail(name, **kwargs):
+        if name == target.name:
+            assert not calls
+            unlink(name, **kwargs)
+            calls.append(name)
+            raise first_error
+        unlink(name, **kwargs)
+
+    def fail_probe(parent, name):
+        if name == target.name and calls:
+            raise MemoryError("fixture unlink probe error")
+        return identity(parent, name)
+
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        module._write_converted_file(state, target, b"candidate")
+        info = target.stat()
+        monkeypatch.setattr(os, "unlink", unlink_then_fail)
+        monkeypatch.setattr(module, "_converted_entry_identity", fail_probe)
+        with module._converted_file_parent(state, target) as parent:
+            with pytest.raises(OSError) as error:
+                with module._converted_restore_effect(state, target, parent) as remove:
+                    assert remove
+                    os.unlink(target.name, dir_fd=parent)
+        assert error.value is first_error
+        assert any("fixture unlink probe error" in note for note in error.value.__notes__)
+        assert state.uncertain == {target: (info.st_dev, info.st_ino)}
+        retry = manager._restore_converted_state(state)
+        assert retry.pending == (target,) and not retry.complete
+        assert calls == [target.name] and not target.exists()
+
+
+@pytest.mark.skipif(
+    os.name == "posix" and os.geteuid() == 0, reason="root can read a write-only candidate"
+)
+def test_converted_restore_replaces_write_only_candidate(converted_guard, recovery_files):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        module._write_converted_file(state, target, b"candidate", mode=0o200)
+        assert stat.S_IMODE(target.stat().st_mode) == 0o200
+        assert manager._restore_converted_state(state).complete
+    assert (target.read_bytes(), stat.S_IMODE(target.stat().st_mode)) == state.files[target]
+
+
+def test_converted_restore_refuses_non_regular_candidate(converted_guard, recovery_files):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    with manager._converted_apply_guard():
+        state = capture_recovery(manager, recovery_files)
+        module._write_converted_file(state, target, b"candidate")
+        decoy = target.with_name("decoy")
+        decoy.write_bytes(b"decoy")
+        target.unlink()
+        target.symlink_to(decoy.name)
+        result = manager._restore_converted_state(state)
+    assert not result.complete and result.pending == (target,)
+    assert target.is_symlink() and decoy.read_bytes() == b"decoy"
+
+
+def test_converted_restore_skips_regeneration_after_restored_file_changes(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    target = recovery_files["agent"]
+    write = module._write_converted_file
+
+    def write_then_change(state, path, *args, **kwargs):
+        write(state, path, *args, **kwargs)
+        if path == target:
+            target.write_bytes(b"changed after restore")
+
+    with manager._converted_apply_guard():
+        state = manager._capture_converted_state(
+            [target.relative_to(work.project).as_posix()], derivatives=True
+        )
+        state.derivatives_attempted = True
+        state.derivative_pending = [work.project / "src/fixture/AGENTS.md"]
+        target.write_bytes(b"candidate")
+        state.touched.append(target)
+        monkeypatch.setattr(module, "_write_converted_file", write_then_change)
+        monkeypatch.setattr(manager, "command_runner", unexpected)
+        result = manager._restore_converted_state(state)
+    assert not result.complete and target in result.pending
+
+
+def bound_stage_fixture(staged_checkpoint, **overrides):
+    work, manager, client, admission, candidate = staged_checkpoint
+    data = b"fixture native bytes"
+    target = "aarch64-apple-darwin"
+    url = f"https://example.invalid/fixture/download/native-{REMOTE[:12]}/fixture"
+    pin = {"url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    records = {
+        MCP_NAME: {"plugin": MCP_NAME, "install_path": "bin/mir-mcp", "targets": {target: pin}}
+    }
+    calls = []
+
+    def read(url_arg, size):
+        assert (url_arg, size) == (url, len(data))
+        calls.append("read")
+        return data
+
+    def probe(argv, *, cwd, env, **kwargs):
+        assert argv == [str(cwd / "bin/mir-mcp"), "--mir-warmup"]
+        assert (cwd / "bin/mir-mcp").read_bytes() == data
+        assert env == {}
+        calls.append("probe")
+        env["FIXTURE"] = "changed"
+        return subprocess.CompletedProcess(argv, 0)
+
+    inputs = fixture_operation_inputs(
+        work, manager, **({"target": target, "reader": read, "probe": probe} | overrides)
+    )
+    client.verify_bytes = lambda *args: calls.append("verify")
+
+    def stage(**arguments):
+        return manager._converted_stage(
+            admission,
+            candidate,
+            export_tree=work.next_provider,
+            client=client,
+            native_records=records,
+            enabled=True,
+            source_commit=REMOTE,
+            inputs=inputs,
+            **arguments,
+        )
+
+    return inputs, stage, calls
+
+
+@pytest.mark.parametrize("seam", ["target", "reader", "probe"])
+def test_converted_stage_uses_bound_native_input(staged_checkpoint, monkeypatch, seam):
+    _, manager, _, _, _ = staged_checkpoint
+    inputs, stage, calls = bound_stage_fixture(staged_checkpoint)
+    if seam == "target":
+        monkeypatch.setattr(module, "host_target", lambda: "x86_64-pc-windows-msvc")
+        monkeypatch.setattr(native, "host_target", module.host_target)
+    elif seam == "reader":
+        monkeypatch.setattr(native, "_read", unexpected)
+    else:
+        monkeypatch.setattr(manager, "command_runner", unexpected)
+    with stage():
+        assert calls == ["read", "verify", "probe", "verify"]
+    assert inputs.probe_environment == {}
+
+
+def test_converted_stage_prefers_bound_native_inputs_over_arguments(staged_checkpoint):
+    _, stage, calls = bound_stage_fixture(staged_checkpoint)
+    with stage(target="x86_64-pc-windows-msvc", reader=unexpected, probe=unexpected):
+        assert calls == ["read", "verify", "probe", "verify"]
+
+
+def test_converted_operation_inputs_keep_supplied_clock(converted_guard):
+    work, manager, _ = converted_guard
+    marker = object()
+    inputs = fixture_operation_inputs(work, manager, clock=lambda tz: marker)
+    assert inputs.clock(module.UTC) is marker
+
+
+def test_converted_operation_inputs_hold_clock_after_ambient_change(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    marker = object()
+    monkeypatch.setattr(module, "datetime", SimpleNamespace(now=lambda tz: marker))
+    inputs = fixture_operation_inputs(work, manager)
+    monkeypatch.setattr(module, "datetime", SimpleNamespace(now=unexpected))
+    assert inputs.clock(module.UTC) is marker
+
+
+def test_converted_preview_refuses_git_marker_created_after_construction(
+    converted_guard, monkeypatch
+):
+    work, manager, _ = converted_guard
+    marker = work.control / ".git"
+
+    def run(*args, **kwargs):
+        pytest.fail("attempted a Git child after the marker appeared")
+
+    monkeypatch.setattr(manager.git, "_runner", run)
+    lexists = os.path.lexists
+    monkeypatch.setattr(
+        os.path, "lexists", lambda path: lexists(marker if path == "/.git" else path)
+    )
+    marker.touch()
+    with pytest.raises(CapabilityError, match="Git working directory"):
+        manager.check()
+
+
+def test_converted_export_refuses_parent_swapped_after_resolve(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    inputs = fixture_operation_inputs(work, manager)
+    parent = inputs.export_parent
+
+    def resolve(*args):
+        parent.rename(work.control / "parked-export")
+        parent.mkdir()
+        return REMOTE
+
+    manager.git = SimpleNamespace(resolve=resolve, export=unexpected)
+    monkeypatch.setattr(module.tempfile, "TemporaryDirectory", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        manager._execute("check", profile=None, apply=False, inputs=inputs)
+    assert (error.value.reason, error.value.member) == ("mismatch", "export-parent")
+    assert list(parent.iterdir()) == []
+
+
+@pytest.mark.parametrize("which", ["stage", "view"])
+def test_converted_stage_refuses_swapped_allocation_parent(staged_checkpoint, monkeypatch, which):
+    work, manager, _, _, _ = staged_checkpoint
+    inputs, stage, _ = bound_stage_fixture(staged_checkpoint)
+    parent = getattr(inputs, f"{which}_parent")
+    old_guard = manager._converted_apply_guard
+    place_artifacts = native.place_artifacts_strict
+    allocate = module.tempfile.mkdtemp
+
+    def swap():
+        parent.rename(work.control / "parked-parent")
+        parent.mkdir()
+
+    @contextmanager
+    def guard():
+        with old_guard():
+            if which == "stage":
+                swap()
+            yield
+
+    def place(*args, **kwargs):
+        place_artifacts(*args, **kwargs)
+        if which == "view" and args[1] == MCP_NAME:
+            swap()
+
+    def checked_allocation(*args, dir=None, **kwargs):
+        assert dir != parent, "replacement received a scratch allocation"
+        return allocate(*args, dir=dir, **kwargs)
+
+    monkeypatch.setattr(manager, "_converted_apply_guard", guard)
+    monkeypatch.setattr(native, "place_artifacts_strict", place)
+    monkeypatch.setattr(module.tempfile, "mkdtemp", checked_allocation)
+    with pytest.raises(CapabilityError) as error, stage():
+        unexpected()
+    assert (error.value.reason, error.value.member) == ("mismatch", f"{which}-parent")
+    assert list(parent.iterdir()) == []
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_converted_empty_prior_compensation_requires_both_runtimes(converted_guard, missing):
+    work, manager, _ = converted_guard
+    claude, codex = module._RUNTIMES
+    executables = {claude: put(work.control, "fixture-c", "fixture executable")}
+    if not missing:
+        executables[codex] = put(work.control, "fixture-x", "fixture executable")
+
+    def bind():
+        return fixture_operation_inputs(
+            work, manager, runtimes=(claude,), executables=executables, compensate=True
+        )
+
+    if missing:
+        partial = fixture_operation_inputs(
+            work, manager, runtimes=(claude,), executables=executables
+        )
+        plan = module._ConvertedRollbackPlan(None, (), ())
+        recovery = manager._restore_converted_runtime_registration(
+            plan, (), client=manager._preview_verifier, inputs=partial
+        )
+        assert recovery == module._ConvertedRecovery(False, tuple(map(Path, module._RUNTIMES)))
+        with pytest.raises(CapabilityError) as error:
+            bind()
+        assert (error.value.reason, error.value.member) == ("missing", codex)
+    else:
+        assert tuple(bind().observations) == (claude, codex)
+
+
+@pytest.mark.parametrize("entry", ["_converted_stage", "_converted_stage_guarded"])
+@pytest.mark.parametrize(
+    ("omitted", "pair"),
+    [
+        ("stage_parent", ("invalid", "stage-parent")),
+        ("view_parent", ("invalid", "view-parent")),
+        ("target", ("missing", "native")),
+        ("reader", ("missing", "native")),
+        ("probe", ("missing", "native")),
+    ],
+)
+def test_converted_stage_refuses_omitted_input_before_effects(
+    staged_checkpoint, monkeypatch, entry, omitted, pair
+):
+    work, manager, client, admission, candidate = staged_checkpoint
+    inputs = fixture_operation_inputs(work, manager)
+    args = dict(
+        export_tree=work.next_provider,
+        stage_parent=inputs.stage_parent,
+        view_parent=inputs.view_parent,
+        client=client,
+        native_records={},
+        target="aarch64-apple-darwin",
+        enabled=True,
+        reader=unexpected,
+        source_commit=REMOTE,
+        probe=unexpected,
+    )
+    del args[omitted]
+
+    def guard():
+        pytest.fail("attempted guard acquisition with an omitted stage input")
+
+    def allocate(*args, **kwargs):
+        pytest.fail("attempted scratch allocation with an omitted stage input")
+
+    monkeypatch.setattr(manager, "_converted_apply_guard", guard)
+    monkeypatch.setattr(native, "disposable_native_tree", allocate)
+    monkeypatch.setattr(module.tempfile, "mkdtemp", allocate)
+    if entry == "_converted_stage_guarded":
+        args["acquire_guard"] = guard
+    with (
+        pytest.raises(CapabilityError) as error,
+        getattr(manager, entry)(admission, candidate, **args),
+    ):
+        pytest.fail("entered stage with an omitted input")
+    assert (error.value.reason, error.value.member) == pair
+
+
+def test_converted_export_allocates_under_bound_parent_after_temp_change(
+    converted_guard, monkeypatch
+):
+    work, manager, _ = converted_guard
+    inputs = fixture_operation_inputs(work, manager)
+    monkeypatch.setenv("TMPDIR", str(work.outside))
+    monkeypatch.setattr(module.tempfile, "tempdir", str(work.outside))
+    assert Path(module.tempfile.gettempdir()) != inputs.export_parent
+    manager.git = SimpleNamespace(resolve=lambda *args: REMOTE, export=unexpected)
+
+    class ReachedAllocator(Exception):
+        pass
+
+    def allocate(*, prefix, dir):
+        assert prefix == "mir-capability-check-"
+        assert dir == inputs.export_parent
+        raise ReachedAllocator
+
+    monkeypatch.setattr(module.tempfile, "TemporaryDirectory", allocate)
+    with pytest.raises(ReachedAllocator):
+        manager._execute("check", profile=None, apply=False, inputs=inputs)

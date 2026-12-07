@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from subprocess import SubprocessError
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from mir.core.adoption.runtime import _is_transient
@@ -998,11 +999,17 @@ class _ConvertedState:
     derivatives: _DerivativeManifest | None = None
     derivatives_attempted: bool = False
     uncertain: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
+    restored: set[Path] = dataclass_field(default_factory=set)
+    derivative_pending: list[Path] | None = None
+
+    def parent_identity(self, path: Path) -> tuple[int, int] | None:
+        return self.parents.get(path) or (None if path in self.restored else self.created.get(path))
 
 
 class _ConvertedRecovery(typing.NamedTuple):
     complete: bool
     pending: tuple[Path, ...]
+    active_restored: bool = False
 
 
 def _recovery_directory(path: Path) -> tuple[int, int] | None:
@@ -1056,6 +1063,31 @@ def _converted_lock_teardown(stack, member, describe, *, typed, preserve=lambda 
     return register
 
 
+class _ConvertedOperationInputs(typing.NamedTuple):
+    executables: typing.Mapping[str, Path]
+    homes: typing.Mapping[str, Path]
+    cwd: Path
+    environment: typing.Mapping[str, str]
+    runner: Run
+    export_parent: Path
+    view_parent: Path
+    stage_parent: Path
+    observations: typing.Mapping | None = None
+    sessions: typing.Mapping | None = None
+    target: str | None = None
+    reader: Callable[[str, int], bytes] | None = None
+    probe: Run | None = None
+    clock: Callable[..., datetime] | None = None
+    probe_environment: typing.Mapping[str, str] | None = None
+    parent_identities: typing.Mapping[str, tuple[int, int]] | None = None
+
+    def checked_parent(self, path: Path, member: str) -> Path:
+        expected = (self.parent_identities or {}).get(member)
+        if expected is None or _directory_identity(path) != expected or path.is_junction():
+            raise CapabilityError("scratch parent changed", reason="mismatch", member=member)
+        return path
+
+
 class _ConvertedGuardLease(typing.NamedTuple):
     owner: CapabilityManager
     check: Callable[[], None]
@@ -1075,7 +1107,7 @@ def _converted_file_parent(
         fd = os.open(path.anchor, flags)
         defer(os.close, fd)
         for parent in reversed(path.parents[:-1]):
-            expected = state.parents.get(parent) or state.created.get(parent)
+            expected = state.parent_identity(parent)
             if create and parent in state.parents and expected is None:
                 with _converted_creating_entry(state, parent, fd):
                     os.mkdir(parent.name, dir_fd=fd)
@@ -1119,8 +1151,35 @@ def _converted_creating_entry(state: _ConvertedState, path: Path, parent: int) -
         raise
 
 
+@contextmanager
+def _converted_restore_effect(
+    state: _ConvertedState, path: Path, parent: int, *, target: str | None = None
+) -> Iterator[bool]:
+    owned = state.temps.get(path)
+    before = _converted_entry_identity(parent, path.name)
+    removed = False
+    try:
+        yield owned is None or before == owned
+    except BaseException as failure:
+        try:
+            observed = _converted_entry_identity(parent, path.name)
+            renamed = target is None or _converted_entry_identity(parent, target) == state.active
+            removed = renamed and (observed is None if owned is None else observed != owned)
+        except Exception as error:
+            state.uncertain[path] = before
+            state.temps.pop(path, None)
+            failure.add_note(repr(error))
+        raise
+    else:
+        removed = True
+    finally:
+        if removed:
+            state.restored.add(path)
+            state.temps.pop(path, None)
+
+
 def _write_converted_file(
-    state: _ConvertedState, path: Path, payload: bytes, *, mode: int = 0o600
+    state: _ConvertedState, path: Path, payload: bytes, *, mode: int = 0o600, restore: bool = False
 ) -> None:
     """Replace a captured file under the caller's guard and record the effects."""
     failure: BaseException | None = None
@@ -1140,6 +1199,7 @@ def _write_converted_file(
 
     @contextmanager
     def resources():
+        prior_failure = failure
         with contextlib.ExitStack() as opened:
 
             def defer(callback, *args):
@@ -1150,7 +1210,7 @@ def _write_converted_file(
             except BaseException as error:
                 if error is not failure:
                     remember(error)
-        if failure is not None:
+        if failure is not prior_failure:
             raise failure
 
     @contextmanager
@@ -1182,10 +1242,17 @@ def _write_converted_file(
         _converted_file_parent(state, path, create=prior is None, defer_close=defer) as parent,
     ):
         limit = len(prior[0]) if prior is not None else 0
-        observed = _recovery_file(
-            Path(path.name), limit=limit, parent=parent, stream_for=read_stream
-        )
-        if observed != prior:
+        before = None
+        if restore:
+            with contextlib.suppress(FileNotFoundError):
+                info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
+                    raise CapabilityError(f"unsafe recovery file: {path}")
+                before = (info.st_dev, info.st_ino)
+        elif (
+            _recovery_file(Path(path.name), limit=limit, parent=parent, stream_for=read_stream)
+            != prior
+        ):
             raise CapabilityError(f"captured file changed: {path}")
         name = f".{path.name}.{secrets.token_hex(8)}"
         temp = path.with_name(name)
@@ -1206,7 +1273,7 @@ def _write_converted_file(
         if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
             raise OSError(f"mode {mode:o} was not applied to {path}")
         os.fsync(fd)
-        state.uncertain[path] = None
+        state.uncertain[path] = before
         try:
             os.replace(name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
         except BaseException as error:
@@ -1214,7 +1281,14 @@ def _write_converted_file(
             replaced = _converted_entry_identity(parent, path.name) == identity
         else:
             replaced = True
-        if replaced:
+        if replaced and restore:
+            state.uncertain[path] = identity
+            if _recovery_file(
+                Path(path.name), limit=limit, parent=parent, stream_for=read_stream
+            ) != (payload, mode):
+                raise CapabilityError(f"restored bytes or mode changed: {path}")
+            state.restored.add(path)
+        elif replaced:
             state.touched.append(path)
         del state.uncertain[path]
         if failure is None:
@@ -3158,12 +3232,16 @@ class CapabilityManager:
             if target.is_symlink():
                 raise CapabilityError(f"project derivative path is a symlink: {relative}")
 
-    def _converted_derivative_manifest(self) -> _DerivativeManifest:
-        paths: set[str] = set()
-        self._assert_derivative_paths_safe(paths_out=paths)
+    def _converted_derivative_manifest(
+        self, *, paths: typing.Iterable[Path] | None = None
+    ) -> _DerivativeManifest:
+        if paths is None:
+            discovered: set[str] = set()
+            self._assert_derivative_paths_safe(paths_out=discovered)
+            paths = (self.project_root / relative for relative in discovered)
         manifest: _DerivativeManifest = {}
-        for relative in sorted(paths):
-            root = self._project_target(relative)
+        for root in sorted(paths):
+            root = self._project_target(root.relative_to(self.project_root).as_posix())
             try:
                 mode = root.lstat().st_mode
             except FileNotFoundError:
@@ -3175,6 +3253,8 @@ class CapabilityManager:
                 path, mode = queue.pop()
                 value = None
                 if stat.S_ISLNK(mode):
+                    if path == root:
+                        raise CapabilityError(f"project derivative path is a symlink: {root}")
                     value = os.readlink(path)
                 elif stat.S_ISDIR(mode):
                     queue.extend((child, child.lstat().st_mode) for child in path.iterdir())
@@ -3274,34 +3354,33 @@ class CapabilityManager:
         return _ConvertedRecovery(True, ())
 
     def _recheck_converted_restore(
-        self, state: _ConvertedState, touched: Sequence[Path]
+        self, state: _ConvertedState, touched: typing.Iterable[Path] | None = None
     ) -> list[Path]:
         unsafe = []
         try:
             self._assert_capability_home_safe(allow_missing=False)
         except (OSError, CapabilityError):
             unsafe.append(self.capability_home)
-        for parent, identity in state.parents.items():
+        for parent in state.parents if touched is not None else ():
             if any(parent.is_relative_to(path) for path in unsafe):
                 continue
             try:
-                if _recovery_directory(parent) == (identity or state.created.get(parent)):
+                if _recovery_directory(parent) == state.parent_identity(parent):
                     continue
             except (OSError, CapabilityError):
                 pass
             unsafe.append(parent)
         pending = list(unsafe)
-        if state.moved or state.published is not None:
+        if touched is None and not unsafe:
             backup = self.capability_home / ".active.previous"
-            expected = state.active if state.moved else None
-            for path, identity in ((self.active_path, expected), (backup, None)):
+            for path, identity in ((self.active_path, state.active), (backup, None)):
                 try:
                     if _recovery_directory(path) == identity:
                         continue
                 except (OSError, CapabilityError):
                     pass
                 pending.append(path)
-        for path in touched:
+        for path in touched or ():
             captured = state.files[path]
             limit = len(captured[0]) if captured is not None else 0
             try:
@@ -3309,7 +3388,7 @@ class CapabilityManager:
                     _recovery_file(path, limit=limit) == captured
                 ):
                     continue
-            except (OSError, CapabilityError):
+            except Exception:
                 pass
             pending.append(path)
         return pending
@@ -3320,23 +3399,23 @@ class CapabilityManager:
         """Recover recorded effects under the caller's guard, stopping at the first failure."""
         active, backup = self.active_path, self.capability_home / ".active.previous"
         active_key, backup_key = _converted_path_key(active), _converted_path_key(backup)
-        moved, published = state.moved, state.published
+        moved = state.moved and backup not in state.restored
+        published = None if active in state.restored else state.published
         protected = state.temps.keys() | state.uncertain.keys()
-        touched = tuple(dict.fromkeys(path for path in state.touched if path not in protected))
         created = sorted(
             (path for path in state.created if path not in protected),
             key=lambda path: len(path.parts),
             reverse=True,
         )
         pending = ([active] if published is not None else []) + ([backup] if moved else [])
-        pending.extend((*touched, *created, *state.temps, *state.uncertain))
         prior = state.derivatives
-        derivatives = list(prior or (self.project_root,)) if state.derivatives_attempted else []
-        regenerated = None
+        if state.derivatives_attempted and state.derivative_pending is None:
+            state.derivative_pending = list(prior or (self.project_root,))
+        regenerated = recheck = None
         try:
             self._assert_capability_home_safe(allow_missing=False)
-            for parent, identity in state.parents.items():
-                if _recovery_directory(parent) != (identity or state.created.get(parent)):
+            for parent in state.parents:
+                if _recovery_directory(parent) != state.parent_identity(parent):
                     raise CapabilityError(f"recovery parent changed: {parent}")
             if (moved or published is not None) and any(
                 path.is_relative_to(active_key) or path.is_relative_to(backup_key)
@@ -3347,71 +3426,86 @@ class CapabilityManager:
                 raise CapabilityError("active identity changed")
             if moved and (state.active is None or _recovery_directory(backup) != state.active):
                 raise CapabilityError("active backup identity changed")
-            if published is not None:
-                _rmtree(active)
-                pending.remove(active)
-            if moved:
-                os.replace(backup, active)
-                pending.remove(backup)
-            for path in touched:
-                previous = state.files[path]
+            if moved or published is not None:
+                with _converted_file_parent(state, active) as parent:
+                    if published is not None:
+                        with _converted_restore_effect(state, active, parent):
+                            _rmtree(active)
+                    if moved:
+                        with _converted_restore_effect(state, backup, parent, target=active.name):
+                            os.replace(backup, active)
+            for path in (*state.touched, *state.temps):
+                if path in state.restored or path in state.uncertain:
+                    continue
+                previous = state.files.get(path)
                 if previous is None:
                     with _converted_file_parent(state, path) as parent:
                         with contextlib.suppress(FileNotFoundError):
-                            os.unlink(path.name, dir_fd=parent)
+                            with _converted_restore_effect(state, path, parent) as remove:
+                                if remove:
+                                    os.unlink(path.name, dir_fd=parent)
                 else:
-                    _atomic_write_bytes(path, previous[0], mode=previous[1])
-                pending.remove(path)
-            if state.derivatives_attempted and prior is not None and not protected:
+                    _write_converted_file(state, path, previous[0], mode=previous[1], restore=True)
+            if state.derivative_pending and prior is not None and not state.uncertain:
+                completed = [path for path in state.touched if path in state.restored]
+                recheck = self._recheck_converted_restore(state, completed)
+                if recheck or self._recheck_converted_restore(state):
+                    raise CapabilityError("restoration changed before derivative regeneration")
                 try:
                     regenerated = self._regenerate_agent_derivatives(raise_on_error=False)
                 except Exception:
                     regenerated = False
-                try:
-                    recheck = self._recheck_converted_restore(state, touched)
-                except Exception:
-                    recheck = [self.capability_home, *touched]
-                pending.extend(recheck)
-                if recheck:
-                    remove_created = False
-            if remove_created:
+                recheck = self._recheck_converted_restore(state, completed)
+            if remove_created and not recheck and not self._recheck_converted_restore(state):
                 for path in created:
-                    if path not in state.parents or state.parents[path] is not None:
+                    if path in state.restored or state.parents.get(path, True) is not None:
                         continue
                     with _converted_file_parent(state, path) as parent:
                         if _converted_entry_identity(parent, path.name) != state.created[path]:
                             continue
                         try:
-                            os.rmdir(path.name, dir_fd=parent)
+                            with _converted_restore_effect(state, path, parent):
+                                os.rmdir(path.name, dir_fd=parent)
                         except OSError as exc:
                             if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
                                 continue
                             raise
-                    pending.remove(path)
         except (OSError, CapabilityError):
             pass
         if regenerated is not None and prior is not None:
+            paths: set[str] = set()
             try:
-                if regenerated:
-                    fresh = self._converted_derivative_manifest()
-                    derivatives = sorted(
-                        path
-                        for path in prior.keys() | fresh.keys()
-                        if path not in prior or path not in fresh or prior[path] != fresh[path]
-                    )
+                self._assert_derivative_paths_safe(paths_out=paths)
             except Exception:
                 regenerated = False
-            if not regenerated:
-                paths: set[str] = set()
+                if not paths:
+                    paths.add(".")
+            reported = prior.keys() | {self.project_root / path for path in paths}
+            reported.update(state.derivative_pending or ())
+            state.derivative_pending = sorted(reported)
+            if regenerated:
                 try:
-                    self._assert_derivative_paths_safe(paths_out=paths)
+                    fresh = self._converted_derivative_manifest(
+                        paths=reported - {self.project_root}
+                    )
                 except Exception:
-                    if not paths:
-                        paths.add(".")
-                derivatives = sorted(prior.keys() | {self.project_root / path for path in paths})
-        return _ConvertedRecovery(
-            not (pending or derivatives), tuple(dict.fromkeys(pending + derivatives))
-        )
+                    pass
+                else:
+                    state.derivative_pending = [
+                        path
+                        for path in state.derivative_pending
+                        if path not in fresh or fresh[path] != prior.get(path)
+                    ]
+        active_pending = [path for path in pending if path not in state.restored]
+        active_pending = active_pending or self._recheck_converted_restore(state)
+        if recheck is None and state.derivatives_attempted and state.restored:
+            recheck = self._recheck_converted_restore(
+                state, (path for path in state.touched if path in state.restored)
+            )
+        pending = [path for path in (*state.touched, *created) if path not in state.restored]
+        pending.extend((*state.temps, *state.uncertain, *(recheck or ())))
+        pending = active_pending + pending + (state.derivative_pending or [])
+        return _ConvertedRecovery(not pending, tuple(dict.fromkeys(pending)), not active_pending)
 
     def _active_integrity(self, lock: dict[str, object] | None, plugins: Sequence[str]) -> bool:
         self._assert_capability_home_safe(allow_missing=True)
@@ -4435,6 +4529,7 @@ class CapabilityManager:
 
     def _execute(
         self, operation: str, *, profile: str | None, apply: bool, mcp: bool | None = None,
+        inputs: _ConvertedOperationInputs | None = None,
     ) -> dict[str, object]:
         verifier = self._preview_verifier
         source_schema = self.config.source_schema_version
@@ -4442,6 +4537,8 @@ class CapabilityManager:
         if verifier is not None:
             if apply:
                 raise CapabilityError("converted apply requires guarded host approval admission")
+            if not Path("/").is_dir() or os.path.lexists("/.git"):
+                raise CapabilityError("converted Git working directory is unsafe")
             # Candidate configuration and its path belong to this preview.
             self = copy(self)
             refusal = dict(
@@ -4455,16 +4552,17 @@ class CapabilityManager:
                     self._host_state_root,
                     self.project_root,
                 )
-                protected = tuple(root.resolve() for root in roots)
-                for name in ("TMPDIR", "TEMP", "TMP"):
-                    if value := os.environ.get(name):
-                        candidate = Path(value).resolve()
-                        if any(candidate.is_relative_to(root) for root in protected):
-                            return {**refusal, "member": "scratch-parent"}
-                parent = Path(tempfile.gettempdir()).resolve()
-                if any(parent.is_relative_to(root) for root in protected):
-                    return {**refusal, "member": "scratch-parent"}
-                temp_options["dir"] = parent
+                if inputs is None:
+                    protected = tuple(root.resolve() for root in roots)
+                    for name in ("TMPDIR", "TEMP", "TMP"):
+                        if value := os.environ.get(name):
+                            candidate = Path(value).resolve()
+                            if any(candidate.is_relative_to(root) for root in protected):
+                                return {**refusal, "member": "scratch-parent"}
+                    parent = Path(tempfile.gettempdir()).resolve()
+                    if any(parent.is_relative_to(root) for root in protected):
+                        return {**refusal, "member": "scratch-parent"}
+                    temp_options["dir"] = parent
             except (OSError, ValueError, RuntimeError):
                 return {**refusal, "member": "scratch-parent"}
         lock = self._load_lock()
@@ -4539,6 +4637,8 @@ class CapabilityManager:
         )
         if not isinstance(desired_commit, str) or _SHA.fullmatch(desired_commit) is None:
             raise CapabilityError("required capability commit is invalid")
+        if verifier is not None and inputs is not None:
+            temp_options["dir"] = inputs.checked_parent(inputs.export_parent, "export-parent")
         with tempfile.TemporaryDirectory(
             prefix="mir-capability-check-", **temp_options
         ) as raw_temp:
@@ -5723,13 +5823,17 @@ class CapabilityManager:
             ),
         }
 
-    def _check_stage_view_parent(self, parent: Path | None) -> None:
-        error = CapabilityError("unsafe view parent", reason="invalid", member="view-parent")
+    def _check_stage_view_parent(
+        self, parent: Path | None, member: str = "view-parent"
+    ) -> tuple[int, int]:
+        error = CapabilityError("unsafe scratch directory", reason="invalid", member=member)
         if parent is None or not parent.is_absolute() or ".." in parent.parts:
             raise error
         if "\0" in str(parent):
             raise error
         roots = (self.active_path, self._host_state_root, self.project_root)
+        roots += (self._capability_home_anchor, self._account_home, self._codex_home_anchor)
+        roots += (self.user_home / ".claude",)
         protected = {_directory_identity(root) for root in roots if root is not None}
         for path in (*reversed(parent.parents), parent):
             identity = _directory_identity(path)
@@ -5741,6 +5845,7 @@ class CapabilityManager:
                 and _directory_identity(path.parent) == self._capability_home_identity
             ):
                 raise error
+        return identity
 
     def _validate_staged_marketplaces(self, root: Path, candidate: CapabilityConfig) -> None:
         expected = set(candidate.plugins)
@@ -5778,20 +5883,27 @@ class CapabilityManager:
         except (OSError, ValueError, RuntimeError) as exc:
             raise CapabilityError(str(exc), reason="invalid", member="marketplaces") from exc
 
-    def _check_converted_stage_parents(self, stage_parent: Path, view_parent: Path) -> None:
+    def _check_converted_stage_parents(
+        self, stage_parent: Path | None, view_parent: Path
+    ) -> tuple[tuple[int, int], tuple[int, int]]:
         if (home_identity := self._capability_home_identity) is None:
             raise CapabilityError("unsafe home", reason="invalid", member="capability-home")
+        roots = (self.active_path, self.project_root, self._host_state_root, self._account_home)
+        roots += (self.user_home / ".claude", self._codex_home_anchor)
         if (
-            "\0" in str(stage_parent)
+            stage_parent is None
+            or "\0" in str(stage_parent)
             or stage_parent.parent != self._capability_home_anchor
             or stage_parent.name.startswith(".")
-            or stage_parent == self.active_path
+            or stage_parent.is_junction()
+            or stage_parent in roots
             or (parent := _directory_identity(stage_parent)) is None
             or parent[0] != home_identity[0]
-            or parent == _directory_identity(self.active_path)
+            or parent == home_identity
+            or any(parent == _directory_identity(root) for root in roots if root is not None)
         ):
             raise CapabilityError("unsafe stage parent", reason="invalid", member="stage-parent")
-        self._check_stage_view_parent(view_parent)
+        return parent, self._check_stage_view_parent(view_parent)
 
     @contextmanager
     def _converted_stage(
@@ -5800,15 +5912,16 @@ class CapabilityManager:
         candidate: CapabilityConfig,
         *,
         export_tree: Path,
-        stage_parent: Path,
-        view_parent: Path,
+        stage_parent: Path | None = None,
+        view_parent: Path | None = None,
         client: HostApprovalClient,
         native_records: dict,
-        target: str,
+        target: str | None = None,
         enabled: bool,
-        reader: Callable[[str, int], bytes],
+        reader: Callable[[str, int], bytes] | None = None,
         source_commit: str,
-        probe: Run,
+        probe: Run | None = None,
+        inputs: _ConvertedOperationInputs | None = None,
     ) -> Iterator[Path]:
         with self._converted_stage_guarded(
             admission,
@@ -5823,6 +5936,7 @@ class CapabilityManager:
             reader=reader,
             source_commit=source_commit,
             probe=probe,
+            inputs=inputs,
             acquire_guard=self._converted_apply_guard,
         ) as stage:
             yield stage
@@ -5846,16 +5960,17 @@ class CapabilityManager:
         candidate,
         *,
         export_tree,
-        stage_parent,
-        view_parent,
+        stage_parent=None,
+        view_parent=None,
         client,
         native_records,
-        target,
+        target=None,
         enabled,
-        reader,
+        reader=None,
         source_commit,
-        probe,
+        probe=None,
         acquire_guard,
+        inputs=None,
     ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
@@ -5864,12 +5979,25 @@ class CapabilityManager:
 
         member = "stage-parent"
         body_error = None
+        if inputs is not None:
+            stage_parent, view_parent = inputs.stage_parent, inputs.view_parent
+            target, reader, probe = inputs.target, inputs.reader, inputs.probe
+
+            def run_probe(argv, *, env, **kwargs):
+                return probe(argv, env=dict(inputs.probe_environment), **kwargs)
+        else:
+            run_probe = probe
+        if target is None or reader is None or probe is None:
+            raise CapabilityError("missing native inputs", reason="missing", member="native")
         self._check_converted_stage_parents(stage_parent, view_parent)
         try:
             with (
                 acquire_guard() if acquire_guard is not None else contextlib.nullcontext(),
                 disposable_native_tree(
-                    stage_parent, prefix="apply-", member=member, remove=_rmtree
+                    inputs.checked_parent(stage_parent, member) if inputs else stage_parent,
+                    prefix="apply-",
+                    member=member,
+                    remove=_rmtree,
                 ) as (stage, check_stage),
             ):
                 if not isinstance(native_records, dict):
@@ -5905,6 +6033,8 @@ class CapabilityManager:
                         )
                 for member, relative in candidate.plugins.items():
                     destination = active / relative
+                    if inputs is not None:
+                        inputs.checked_parent(view_parent, "view-parent")
                     digest = self._materialized_plugin(
                         destination,
                         member,
@@ -5927,7 +6057,9 @@ class CapabilityManager:
                     check_stage()
                     member = MCP_NAME
                     try:
-                        probe_native_start(active / candidate.plugins[member], target, run=probe)
+                        probe_native_start(
+                            active / candidate.plugins[member], target, run=run_probe
+                        )
                     except SubprocessError as exc:
                         raise CapabilityError(str(exc), reason="invalid", member=member) from exc
                     check_stage()
@@ -5957,14 +6089,113 @@ class CapabilityManager:
                 error.add_note(note)
             raise error from exc
 
-    def _converted_runtime_binding(self, runtimes, homes, executables, cwd, environment, runner):
+    @staticmethod
+    def _resolve_converted_executable(entry: Path, runtime: str) -> Path:
+        try:
+            if entry.is_absolute():
+                return entry.resolve(strict=True)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise CapabilityError("invalid CLI", reason="invalid", member=runtime) from exc
+        raise CapabilityError("invalid CLI", reason="invalid", member=runtime)
+
+    @staticmethod
+    def _converted_executable_identity(executable: Path, runtime: str) -> tuple[int, int, int, int]:
+        try:
+            st = executable.lstat()
+            if stat.S_ISREG(st.st_mode):
+                return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+        except OSError as exc:
+            raise CapabilityError("invalid CLI", reason="invalid", member=runtime) from exc
+        raise CapabilityError("invalid CLI", reason="invalid", member=runtime)
+
+    def _converted_operation_inputs(
+        self,
+        raw: _ConvertedOperationInputs,
+        runtime_sets,
+        observe_version,
+        cached_temp,
+        *,
+        compensate: bool = False,
+    ) -> _ConvertedOperationInputs:
+        """Bind fixture inputs, including both runtimes for a compensating operation."""
+        claude, codex = _RUNTIMES
+        environment, homes, executables = map(dict, (raw.environment, raw.homes, raw.executables))
+        expected = {claude: self.user_home / ".claude", codex: self._codex_home_anchor}
+        if self._preview_verifier is None or homes != expected:
+            raise CapabilityError("invalid homes", reason="invalid", member="runtime-binding")
+        scratch_parents = tuple(
+            Path(os.fsdecode(directory))
+            for directory in (cached_temp, *(environment.get(k) for k in ("TMPDIR", "TEMP", "TMP")))
+            if directory
+        )
+        for directory in scratch_parents:
+            self._check_stage_view_parent(directory, "scratch-parent")
+        export_identity = self._check_stage_view_parent(raw.export_parent, "export-parent")
+        stage_identity, view_identity = self._check_converted_stage_parents(
+            raw.stage_parent, raw.view_parent
+        )
+        self._check_stage_view_parent(raw.cwd, "runtime-cwd")
+        write_roots = (self._capability_home_anchor, self.active_path, self._host_state_root)
+        write_roots += (self.project_root, raw.export_parent, raw.view_parent, raw.stage_parent)
+        write_roots = tuple(root for root in (*write_roots, *scratch_parents) if root is not None)
+        write_identities = {
+            identity for root in write_roots if (identity := _directory_identity(root)) is not None
+        }
+        sessions = {
+            runtime: next((environment[k] for k in keys if environment.get(k)), None)
+            for runtime, keys in _SESSION_ENV.items()
+        }
+        child_env = {
+            "HOME": str(self.user_home),
+            "CLAUDE_CONFIG_DIR": str(homes[claude]),
+            "CODEX_HOME": str(homes[codex]),
+        }
+        child_env.update((k, environment[k]) for k in ("PATH", "LC_ALL") if k in environment)
+        versions = {claude: "2.1.335", codex: "0.174.0"}
+        observations = {}
+        required, prior = runtime_sets
+        for runtime in dict.fromkeys((*required, *prior, *(_RUNTIMES if compensate else ()))):
+            if runtime not in versions:
+                raise CapabilityError("unknown runtime", reason="invalid", member=runtime)
+            entry = executables.get(runtime)
+            if entry is None:
+                raise CapabilityError("missing executable", reason="missing", member=runtime)
+            path = self._resolve_converted_executable(entry, runtime)
+            if any(path.is_relative_to(root) for root in write_roots) or any(
+                _directory_identity(parent) in write_identities for parent in path.parents
+            ):
+                raise CapabilityError("unsafe CLI location", reason="invalid", member=runtime)
+            identity = self._converted_executable_identity(path, runtime)
+            try:
+                version = observe_version(runtime, path)
+                if version != versions[runtime]:
+                    raise OSError("unapproved CLI version")
+                observations[runtime] = (path, identity, version)
+            except (OSError, ValueError, SubprocessError) as exc:
+                raise CapabilityError(str(exc), reason="invalid", member=runtime) from exc
+        return raw._replace(
+            homes=MappingProxyType(homes),
+            executables=MappingProxyType(executables),
+            environment=MappingProxyType(child_env),
+            observations=MappingProxyType(observations),
+            sessions=MappingProxyType(sessions),
+            clock=raw.clock if raw.clock is not None else datetime.now,
+            probe_environment=MappingProxyType({}),
+            parent_identities=MappingProxyType(
+                {
+                    "export-parent": export_identity,
+                    "stage-parent": stage_identity,
+                    "view-parent": view_identity,
+                }
+            ),
+        )
+
+    def _converted_runtime_binding(self, runtimes, inputs: _ConvertedOperationInputs):
         def refuse(reason: str, member: str) -> typing.NoReturn:
             raise CapabilityError(reason, reason=reason, member=member)
 
-        claude, codex = "claude-code", "codex-cli-desktop"
-        expected_homes = {claude: self.user_home / ".claude", codex: self._codex_home_anchor}
-        if self._preview_verifier is None or homes != expected_homes or not cwd.is_absolute():
-            refuse("invalid", "runtime-binding")
+        _, codex = _RUNTIMES
+        homes = inputs.homes
         operation, claude_home_identity = copy(self), None
 
         def check_runtime_paths(runtime: str, *, require_home: bool = False) -> None:
@@ -6000,21 +6231,24 @@ class CapabilityManager:
                     refuse("invalid", runtime)
             claude_home_identity = identity
 
-        environment = environment | {
-            "HOME": str(self.user_home),
-            "CLAUDE_CONFIG_DIR": str(homes[claude]),
-            "CODEX_HOME": str(homes[codex]),
-        }
+        observations = inputs.observations or {}
         for runtime in runtimes:
-            executable = executables.get(runtime)
-            if executable is None or not executable.is_absolute():
-                refuse("missing" if executable is None else "invalid", runtime)
+            if runtime not in observations:
+                refuse("missing", runtime)
         for runtime in homes:
             check_runtime_paths(runtime)
 
         def invoke(runtime, args):
             check_runtime_paths(runtime)
-            completed = runner([str(executables[runtime]), *args], cwd=cwd, env=environment.copy())
+            path, identity, _ = observations[runtime]
+            if (
+                self._resolve_converted_executable(inputs.executables[runtime], runtime) != path
+                or self._converted_executable_identity(path, runtime) != identity
+            ):
+                refuse("mismatch", runtime)
+            completed = inputs.runner(
+                [str(path), *args], cwd=inputs.cwd, env=dict(inputs.environment)
+            )
             check_runtime_paths(runtime, require_home=True)
             return completed
 
@@ -6089,11 +6323,7 @@ class CapabilityManager:
         candidate: CapabilityConfig,
         *,
         client: HostApprovalClient,
-        homes: dict[str, Path],
-        executables: dict[str, Path],
-        cwd: Path,
-        environment: dict[str, str],
-        runner: Run,
+        inputs: _ConvertedOperationInputs,
         warmup: Callable[[Path, str, dict], None],
         native_records: dict,
     ) -> dict[str, object]:
@@ -6101,8 +6331,9 @@ class CapabilityManager:
         from .host_approval_client import HostApprovalRefusal
 
         claude, codex = _RUNTIMES
+        homes = inputs.homes
         operation, list_runtime, check_runtime_paths, refuse = self._converted_runtime_binding(
-            candidate.required_runtimes, homes, executables, cwd, environment, runner
+            candidate.required_runtimes, inputs
         )
         names = admission.plan.registration_union
         approved = json.loads(admission.plan.registry)["active_plugins"]
@@ -6168,11 +6399,7 @@ class CapabilityManager:
         candidate_plugins: Sequence[str],
         *,
         client: HostApprovalClient,
-        homes: dict[str, Path],
-        executables: dict[str, Path],
-        cwd: Path,
-        environment: dict[str, str],
-        runner: Run,
+        inputs: _ConvertedOperationInputs,
     ) -> _ConvertedRecovery:
         """Restore the validated registration after the prior active tree is back."""
         from .host_approval_client import HostApprovalRefusal
@@ -6180,12 +6407,13 @@ class CapabilityManager:
         errors = (OSError, ValueError, KeyError, TypeError, RuntimeError, SubprocessError)
         errors += (HostApprovalRefusal,)
         claude, codex = _RUNTIMES
+        homes = inputs.homes
         expected, digests = dict(plan.registration), dict(plan.plugins)
         pending = list(map(Path, _RUNTIMES))
         try:
             self._assert_capability_home_safe(allow_missing=False)
             operation, list_runtime, check_paths, refuse = self._converted_runtime_binding(
-                _RUNTIMES, homes, executables, cwd, environment, runner
+                _RUNTIMES, inputs
             )
             if expected and _directory_identity(self.active_path) is None:
                 refuse("invalid", "active")
