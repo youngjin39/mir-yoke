@@ -80,6 +80,24 @@ def mcp_native_launchers(target: str) -> dict:
     }
 
 
+def probe_native_start(
+    installed: Path, target: str, *, run: Callable[..., subprocess.CompletedProcess[str]]
+) -> None:
+    """Probe a byte-verified stage through the caller's process seam."""
+    argv = [str(installed / "bin" / _native_binary(target)), "--mir-warmup"]
+    result = run(
+        argv,
+        cwd=installed,
+        env={},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=_START_TIMEOUT,
+        check=False,
+    )
+    result.check_returncode()
+
+
 def mcp_registration_launchers(
     installed: Path, records: dict, source_commit: str | None = None,
 ) -> dict:

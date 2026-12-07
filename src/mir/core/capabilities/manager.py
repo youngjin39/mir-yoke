@@ -957,6 +957,23 @@ class _ConvertedAdmission(typing.NamedTuple):
     plan: _ConvertedRegistrationPlan
 
 
+def _verify_converted_published_tree(
+    admission: _ConvertedAdmission,
+    candidate: CapabilityConfig,
+    *,
+    published_root: Path,
+    client: HostApprovalClient,
+) -> None:
+    """Check the complete approved tree at a caller-supplied publication root."""
+    from .host_approval_client import HostApprovalRefusal
+
+    tree = {"root": published_root, "plugin_paths": candidate.plugins}
+    try:
+        client.verify_bytes(admission.approval_id, "published", tree)
+    except HostApprovalRefusal as exc:
+        raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+
+
 class CapabilityManager:
     """Status, check, sync, and update operations for a project consumer."""
 
@@ -4698,10 +4715,11 @@ class CapabilityManager:
         enabled: bool,
         reader: Callable[[str, int], bytes],
         source_commit: str,
+        probe: Run,
     ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
-        from .mcp import write_native_declarations
+        from .mcp import probe_native_start, write_native_declarations
         from .native import disposable_native_tree, place_artifacts_strict
 
         if (home_identity := self._capability_home_identity) is None:
@@ -4777,6 +4795,18 @@ class CapabilityManager:
                 member = "staged"
                 tree = {"root": active, "plugin_paths": candidate.plugins}
                 client.verify_bytes(admission.approval_id, "staged", tree)
+                if MCP_NAME in candidate.plugins:
+                    check_stage()
+                    member = MCP_NAME
+                    try:
+                        probe_native_start(active / candidate.plugins[member], target, run=probe)
+                    except SubprocessError as exc:
+                        raise CapabilityError(str(exc), reason="invalid", member=member) from exc
+                    check_stage()
+                    # The injected probe can change any staged material.
+                    member = "staged"
+                    client.verify_bytes(admission.approval_id, "staged", tree)
+                    check_stage()
                 try:
                     yield active
                 except BaseException as exc:

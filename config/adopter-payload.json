@@ -10595,13 +10595,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "6e162090ed3d5ce74c57575b9750c4b2dbe9bb5cd1bd2e6433348b99d9b23d1b"
+      "sha256": "f095652f613387b2daffd19d19a1805a07669c41960d6f03295ab837f9ba51c7"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/mcp.py",
-      "sha256": "48d4bfddcf0e93a71a7b84e9b5fde61ccab7ea3fc000fa84c1c1e7d2eb9d7d5c"
+      "sha256": "6ae864d369ab6c799fe49caa04cd64044b4378adec91ec0ca8d0e324e71738b7"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11735,7 +11735,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_host_approval.py",
-      "sha256": "7f91d8f395b2bc91a5de676aee9c28ba24cb6c9ea0980dccd1b3e84d604c14fc"
+      "sha256": "505986abb58d7f65bb5f53646d37f3f63db9da1a01988fdc4eeb106dbe2f8986"
     },
     {
       "classification": "template-maintainer-tool",

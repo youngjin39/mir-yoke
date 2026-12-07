@@ -2217,6 +2217,62 @@ def test_converted_stage_refuses_outside_parent(staged_checkpoint, monkeypatch):
     )
 
 
+@pytest.mark.parametrize("plugin", [CORE, PEER])
+def test_converted_stage_refuses_final_drift(staged_checkpoint, monkeypatch, plugin):
+    _check_converted_stage(staged_checkpoint, monkeypatch, "final-refusal", ("mismatch", plugin))
+
+
+@pytest.mark.parametrize("fault", ["probe-failure", "probe-timeout", "probe-status"])
+def test_converted_stage_types_probe_failure(staged_checkpoint, monkeypatch, fault):
+    _check_converted_stage(staged_checkpoint, monkeypatch, fault, ("invalid", "mir-mcp"))
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+def test_converted_published_checkpoint(staged_checkpoint, monkeypatch, refuse):
+    work, manager, client, admission, candidate = staged_checkpoint
+    published = work.root / "published"
+    shutil.copytree(work.next_provider, published)
+    before = snapshot(published)
+    calls = []
+    assert PEER not in admission.plan.registration_union
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("published checkpoint used an unbound dependency")
+
+    def verdict(approval_id, copy, tree):
+        calls.append((approval_id, copy, tree))
+        assert tree["root"] != manager.active_path
+        assert all((tree["root"] / path).is_dir() for path in tree["plugin_paths"].values())
+        if refuse:
+            raise HostApprovalRefusal("mismatch", PEER)
+        return VerifiedHostApproval(approval_id=approval_id)
+
+    client.verify_bytes = verdict
+    with monkeypatch.context() as patch:
+        patch.setattr(type(os.environ), "__getitem__", unexpected)
+        patch.setattr(module.tempfile, "mkdtemp", unexpected)
+        patch.setattr(module.tempfile, "gettempdir", unexpected)
+        patch.setattr(subprocess, "Popen", unexpected)
+        if refuse:
+            with pytest.raises(CapabilityError) as caught:
+                module._verify_converted_published_tree(
+                    admission, candidate, published_root=published, client=client
+                )
+            assert (caught.value.reason, caught.value.member) == ("mismatch", PEER)
+        else:
+            module._verify_converted_published_tree(
+                admission, candidate, published_root=published, client=client
+            )
+    assert calls == [
+        (
+            admission.approval_id,
+            "published",
+            {"root": published, "plugin_paths": candidate.plugins},
+        )
+    ]
+    assert snapshot(published) == before
+
+
 def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
     work, manager, client, admission, candidate = staged_checkpoint
     server = module.MCP_NAME
@@ -2306,6 +2362,9 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
     parent_entries = set(stage_parent.iterdir()) if stage_parent.exists() else set()
     cap_entries = set(work.capability.iterdir())
     trace = []
+    verdicts = []
+    probe_calls = []
+    changed = None
     stage_roots = []
     copy2, write, remove = shutil.copy2, module._atomic_write_bytes, module._rmtree
     copy_tree, remove_tree = shutil.copytree, shutil.rmtree
@@ -2439,6 +2498,7 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
     def verify(approval_id, copy, tree):
         root = tree["root"]
         trace.append(("bytes", root))
+        verdicts.append(tree)
         assert approval_id == admission.approval_id and copy == "staged"
         assert tree["plugin_paths"] == candidate.plugins
         assert [name for kind, name in trace if kind == "plugin"] == list(candidate.plugins)
@@ -2463,7 +2523,38 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
             root.parent.rename(parked)
             put(root.parent, "keep", "replacement\n")
             raise HostApprovalRefusal("mismatch", CORE)
+        if len(verdicts) == 2 and fault == "final-refusal":
+            assert changed is not None and changed.read_bytes() == b"fixture probe bytes\n"
+            raise HostApprovalRefusal(*pair)
         return VerifiedHostApproval(approval_id=approval_id)
+
+    def probe(argv, *, cwd, env, **kwargs):
+        nonlocal changed
+        probe_calls.append((argv, cwd, env))
+        root = stage_roots[0] / "active"
+        trace.append(("probe", root))
+        assert [kind for kind, _ in trace if kind in {"bytes", "probe"}] == ["bytes", "probe"]
+        assert cwd == root / candidate.plugins[server]
+        assert argv == [str(cwd / "bin/mir-mcp"), "--mir-warmup"]
+        assert env == {}
+        assert kwargs == {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "timeout": 3,
+            "check": False,
+        }
+        assert (work.capability / ".apply.lock").is_dir()
+        assert (cwd / "bin/mir-mcp").read_bytes() == data
+        if fault == "final-refusal":
+            plugin = pair[1]
+            assert (plugin in admission.plan.registration_union) == (plugin == CORE)
+            changed = put(root / candidate.plugins[plugin], "probe.txt", "fixture probe bytes\n")
+        if fault == "probe-failure":
+            raise OSError("fixture probe failed")
+        if fault == "probe-timeout":
+            raise subprocess.TimeoutExpired(argv, 1)
+        return subprocess.CompletedProcess(argv, int(fault == "probe-status"))
 
     monkeypatch.setattr(module.tempfile, "mkdtemp", bound_temp)
     monkeypatch.setattr(module.tempfile, "_get_default_tempdir", unexpected)
@@ -2510,6 +2601,8 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
     def stage():
         with monkeypatch.context() as patch:
             patch.setattr(Path, "open", guarded_open)
+            patch.setattr(type(os.environ), "__getitem__", unexpected)
+            patch.setattr(subprocess, "Popen", unexpected)
             enter_stage()
 
     def enter_stage():
@@ -2525,6 +2618,7 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
             enabled=fault != "disabled",
             reader=read,
             source_commit=REMOTE,
+            probe=probe,
         ) as root:
             trace.append(("yield", root))
             assert trace.index(("bytes", root)) < trace.index(("yield", root))
@@ -2591,6 +2685,10 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
         "cleanup",
         "body-error",
         "replacement",
+        "final-refusal",
+        "probe-failure",
+        "probe-timeout",
+        "probe-status",
     }:
         assert events.index("read") < trace.index(("declaration", ".mcp.codex.json"))
         assert trace.index(("declaration", ".mcp.codex.json")) < events.index("plugin")
@@ -2606,3 +2704,13 @@ def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
         assert "read" not in events
     if fault in {"disabled", "missing-pin", "linked-parent", "missing-parent"} | preflight:
         assert "read" not in events
+    checkpoint_events = [kind for kind in events if kind in {"bytes", "probe", "yield"}]
+    if fault in {"ok", "preexisting-parent", "body-error"}:
+        assert checkpoint_events == ["bytes", "probe", "bytes", "yield"]
+    elif fault == "final-refusal":
+        assert checkpoint_events == ["bytes", "probe", "bytes"]
+        assert not changed.exists()
+    elif fault in {"probe-failure", "probe-timeout", "probe-status"}:
+        assert checkpoint_events == ["bytes", "probe"]
+    else:
+        assert not probe_calls
