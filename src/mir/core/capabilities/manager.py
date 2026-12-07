@@ -16,6 +16,7 @@ import sys
 import tempfile
 import tomllib
 import typing
+import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from copy import copy, deepcopy
@@ -991,10 +992,12 @@ class _ConvertedState:
     active: tuple[int, int] | None
     touched: list[Path] = dataclass_field(default_factory=list)
     created: dict[Path, tuple[int, int]] = dataclass_field(default_factory=dict)
+    temps: dict[Path, tuple[int, int]] = dataclass_field(default_factory=dict)
     moved: bool = False
     published: tuple[int, int] | None = None
     derivatives: _DerivativeManifest | None = None
     derivatives_attempted: bool = False
+    uncertain: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
 
 
 class _ConvertedRecovery(typing.NamedTuple):
@@ -1012,18 +1015,210 @@ def _recovery_directory(path: Path) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
-def _recovery_file(path: Path, *, limit: int | None = None) -> tuple[bytes, int] | None:
+def _recovery_file(
+    path: Path,
+    *,
+    limit: int | None = None,
+    parent: int | None = None,
+    stream_for: Callable[..., contextlib.AbstractContextManager[typing.BinaryIO]] | None = None,
+) -> tuple[bytes, int] | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     except FileNotFoundError:
         return None
-    with os.fdopen(fd, "rb") as stream:
+    with (stream_for or os.fdopen)(fd, "rb") as stream:
         mode = os.fstat(stream.fileno()).st_mode
         if not stat.S_ISREG(mode):
             raise CapabilityError(f"unsafe recovery file: {path}")
         # A bounded re-read still differs from a capture of at most `limit` bytes.
         body = stream.read() if limit is None else stream.read(limit + 1)
         return body, stat.S_IMODE(mode)
+
+
+def _converted_lock_teardown(stack, member, describe, *, typed, preserve=lambda _: True):
+    def register(action, *args):
+        @stack.push
+        def cleanup(_kind, first, _trace):
+            try:
+                action(*args)
+            except BaseException as exc:
+                note = f"{member} teardown failed: {exc}; {describe()}"
+                if first is not None and preserve(first):
+                    first.add_note(note)
+                elif typed():
+                    error = CapabilityError("lock teardown failed", reason="invalid", member=member)
+                    error.add_note(note)
+                    raise error from exc
+                else:
+                    exc.add_note(note)
+                    raise
+
+    return register
+
+
+class _ConvertedGuardLease(typing.NamedTuple):
+    owner: CapabilityManager
+    check: Callable[[], None]
+
+
+@contextmanager
+def _converted_file_parent(
+    state: _ConvertedState,
+    path: Path,
+    *,
+    create: bool = False,
+    defer_close: Callable[..., object] | None = None,
+) -> Iterator[int]:
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with contextlib.ExitStack() as opened:
+        defer = defer_close or opened.callback
+        fd = os.open(path.anchor, flags)
+        defer(os.close, fd)
+        for parent in reversed(path.parents[:-1]):
+            expected = state.parents.get(parent) or state.created.get(parent)
+            if create and parent in state.parents and expected is None:
+                with _converted_creating_entry(state, parent, fd):
+                    os.mkdir(parent.name, dir_fd=fd)
+                info = os.stat(parent.name, dir_fd=fd, follow_symlinks=False)
+                expected = state.created[parent] = (info.st_dev, info.st_ino)
+                del state.uncertain[parent]
+            fd = os.open(parent.name, flags, dir_fd=fd)
+            defer(os.close, fd)
+            info = os.fstat(fd)
+            if parent in state.parents and (info.st_dev, info.st_ino) != expected:
+                raise CapabilityError(f"recovery parent changed: {parent}")
+        yield fd
+
+
+def _converted_entry_identity(parent: int, name: str) -> tuple[int, int] | None:
+    try:
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _converted_path_key(path: Path) -> Path:
+    return Path(unicodedata.normalize("NFC", str(path)).casefold())
+
+
+@contextmanager
+def _converted_creating_entry(state: _ConvertedState, path: Path, parent: int) -> Iterator[None]:
+    state.uncertain[path] = None
+    try:
+        yield
+    except BaseException as error:
+        try:
+            identity = _converted_entry_identity(parent, path.name)
+            if identity is None:
+                del state.uncertain[path]
+            else:
+                state.uncertain[path] = identity
+        except BaseException as probe_error:
+            error.add_note(repr(probe_error))
+        raise
+
+
+def _write_converted_file(
+    state: _ConvertedState, path: Path, payload: bytes, *, mode: int = 0o600
+) -> None:
+    """Replace a captured file under the caller's guard and record the effects."""
+    failure: BaseException | None = None
+
+    def remember(error: BaseException) -> None:
+        nonlocal failure
+        if failure is None:
+            failure = error
+        else:
+            failure.add_note(repr(error))
+
+    def cleanup(callback, *args):
+        try:
+            callback(*args)
+        except BaseException as error:
+            remember(error)
+
+    @contextmanager
+    def resources():
+        with contextlib.ExitStack() as opened:
+
+            def defer(callback, *args):
+                opened.callback(cleanup, callback, *args)
+
+            try:
+                yield defer
+            except BaseException as error:
+                if error is not failure:
+                    remember(error)
+        if failure is not None:
+            raise failure
+
+    @contextmanager
+    def read_stream(fd: int, mode: str):
+        with resources() as defer:
+            defer(os.close, fd)
+            stream = os.fdopen(fd, mode, closefd=False)
+            defer(stream.close)
+            yield stream
+
+    def remove_temp(parent: int, temp: Path, identity: tuple[int, int]) -> None:
+        try:
+            if _converted_entry_identity(parent, temp.name) == identity:
+                try:
+                    os.unlink(temp.name, dir_fd=parent)
+                except BaseException as error:
+                    remember(error)
+                    if _converted_entry_identity(parent, temp.name) == identity:
+                        return
+        except BaseException:
+            state.uncertain[temp] = identity
+            del state.temps[temp]
+            raise
+        del state.temps[temp]
+
+    prior = state.files[path]
+    with (
+        resources() as defer,
+        _converted_file_parent(state, path, create=prior is None, defer_close=defer) as parent,
+    ):
+        limit = len(prior[0]) if prior is not None else 0
+        observed = _recovery_file(
+            Path(path.name), limit=limit, parent=parent, stream_for=read_stream
+        )
+        if observed != prior:
+            raise CapabilityError(f"captured file changed: {path}")
+        name = f".{path.name}.{secrets.token_hex(8)}"
+        temp = path.with_name(name)
+        with _converted_creating_entry(state, temp, parent):
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+        defer(os.close, fd)
+        info = os.fstat(fd)
+        identity = state.temps[temp] = (info.st_dev, info.st_ino)
+        del state.uncertain[temp]
+        try:
+            stream = os.fdopen(fd, "wb", closefd=False)
+            defer(stream.close)
+        finally:
+            defer(remove_temp, parent, temp, identity)
+        stream.write(payload)
+        stream.flush()
+        os.fchmod(fd, mode)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+            raise OSError(f"mode {mode:o} was not applied to {path}")
+        os.fsync(fd)
+        state.uncertain[path] = None
+        try:
+            os.replace(name, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+        except BaseException as error:
+            remember(error)
+            replaced = _converted_entry_identity(parent, path.name) == identity
+        else:
+            replaced = True
+        if replaced:
+            state.touched.append(path)
+        del state.uncertain[path]
+        if failure is None:
+            os.fsync(parent)
 
 
 class _ConvertedAdmission(typing.NamedTuple):
@@ -1292,20 +1487,34 @@ class CapabilityManager:
                 guard.rmdir()
 
     @contextmanager
-    def _converted_apply_guard(self) -> Iterator[None]:
+    def _converted_apply_guard(self) -> Iterator[_ConvertedGuardLease]:
         """Anchor the fixture-only guard to the existing capability home."""
         path = self._capability_home_anchor
         name = ".apply.lock"
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        with contextlib.ExitStack() as descriptors:
+        last_known = None
+        borrowed, entered = False, False
+
+        def preserve(failure: BaseException) -> bool:
+            return not entered or borrowed or isinstance(failure, CapabilityError)
+
+        with contextlib.ExitStack() as stack:
+            on_exit = _converted_lock_teardown(
+                stack,
+                "apply-lock",
+                lambda: last_known or path,
+                typed=lambda: borrowed,
+                preserve=preserve,
+            )
             try:
                 parent = os.open(path.anchor, flags)
-                descriptors.callback(os.close, parent)
+                on_exit(os.close, parent)
                 for part in path.parts[1:]:
                     parent = os.open(part, flags, dir_fd=parent)
-                    descriptors.callback(os.close, parent)
+                    on_exit(os.close, parent)
                 home = os.fstat(parent)
-                if (home.st_dev, home.st_ino) != self._capability_home_identity:
+                anchor = (path, (home.st_dev, home.st_ino))
+                if anchor[1] != self._capability_home_identity:
                     raise OSError("capability home identity changed")
             except OSError as exc:
                 raise CapabilityError(
@@ -1323,14 +1532,24 @@ class CapabilityManager:
             check_home()
             try:
                 os.mkdir(name, dir_fd=parent)
+                label = f"last known name: {path / name}"
+                last_known = f"{label} (possible survivor)"
                 created = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                last_known = f"{label} (device {created.st_dev}, inode {created.st_ino})"
                 lock = os.open(name, flags, dir_fd=parent)
-                descriptors.callback(os.close, lock)
+                on_exit(os.close, lock)
                 owned = os.fstat(lock)
-            except OSError as exc:
-                raise CapabilityError(
-                    "cannot acquire apply lock", reason="invalid", member="apply-lock"
-                ) from exc
+            except BaseException as exc:
+                error = exc
+                if isinstance(exc, OSError):
+                    error = CapabilityError(
+                        "cannot acquire apply lock", reason="invalid", member="apply-lock"
+                    )
+                if last_known is not None:
+                    error.add_note(last_known)
+                if error is not exc:
+                    raise error from exc
+                raise
 
             def check_lock() -> None:
                 check_home()
@@ -1338,17 +1557,61 @@ class CapabilityManager:
                 if not os.path.samestat(created, owned) or not os.path.samestat(named, owned):
                     raise CapabilityError("lock changed", reason="mismatch", member="apply-lock")
 
+            def check_lease() -> None:
+                nonlocal borrowed
+                if anchor != (self._capability_home_anchor, self._capability_home_identity):
+                    raise CapabilityError(
+                        "capability home changed", reason="mismatch", member="capability-home"
+                    )
+                check_lock()
+                if not os.path.samestat(os.fstat(lock), owned):
+                    raise CapabilityError("lock changed", reason="mismatch", member="apply-lock")
+                borrowed = True
+
+            lease = _ConvertedGuardLease(self, check_lease)
+            failure = None
             try:
                 check_lock()
-                yield
+                self._active_converted_guard = lease
+                entered = True
+                yield lease
+            except BaseException as exc:
+                failure = exc
+                if not entered:
+                    failure.add_note(last_known)
+                raise
             finally:
+                self._active_converted_guard = None
                 try:
                     check_lock()
                     os.rmdir(name, dir_fd=parent)
-                except OSError as exc:
-                    raise CapabilityError(
-                        "cannot release apply lock", reason="invalid", member="apply-lock"
-                    ) from exc
+                except BaseException as exc:
+                    pending = f"cleanup pending, {last_known}"
+                    if failure is not None and preserve(failure):
+                        failure.add_note(f"apply lock teardown failed: {exc}; {pending}")
+                    else:
+                        if isinstance(exc, OSError) or (
+                            borrowed and not isinstance(exc, CapabilityError)
+                        ):
+                            error = CapabilityError(
+                                "cannot release apply lock", reason="invalid", member="apply-lock"
+                            )
+                            error.add_note(pending)
+                            raise error from exc
+                        exc.add_note(pending)
+                        raise
+
+    @contextmanager
+    def _converted_guard_scope(self, lease: _ConvertedGuardLease) -> Iterator[_ConvertedGuardLease]:
+        active = getattr(self, "_active_converted_guard", None)
+        invalid = CapabilityError("invalid apply lease", reason="invalid", member="apply-lock")
+        if active is None or lease is not active or active.owner is not self:
+            raise invalid
+        try:
+            active.check()
+        except OSError as exc:
+            raise invalid from exc
+        yield active
 
     @contextmanager
     def _converted_commit(
@@ -1359,10 +1622,65 @@ class CapabilityManager:
         published_root: Path,
         client: HostApprovalClient,
     ) -> Iterator[None]:
-        """Recheck the published tree and hold the parent lock through fixture writes."""
         first_error = None
         try:
-            with self._converted_apply_guard(), contextlib.ExitStack() as descriptors:
+            with self._converted_apply_guard():
+                try:
+                    with self._converted_commit_locked(
+                        admission, candidate, published_root=published_root, client=client
+                    ):
+                        yield
+                except BaseException as exc:
+                    first_error = exc
+                    raise
+        except BaseException as exc:
+            if first_error is not None and first_error is not exc:
+                for note in getattr(exc, "__notes__", ()):
+                    first_error.add_note(f"apply lock teardown failed: {exc}; {note}")
+                raise first_error from None
+            raise
+
+    @contextmanager
+    def _converted_commit_with_lease(
+        self,
+        admission: _ConvertedAdmission,
+        candidate: CapabilityConfig,
+        *,
+        published_root: Path,
+        client: HostApprovalClient,
+        lease: _ConvertedGuardLease,
+        recover: Callable[[], object] | None = None,
+    ) -> Iterator[Callable[[], None]]:
+        with (
+            self._converted_guard_scope(lease),
+            self._converted_commit_locked(
+                admission,
+                candidate,
+                published_root=published_root,
+                client=client,
+                recover=recover,
+                composed=True,
+            ) as mark_committed,
+        ):
+            yield mark_committed
+
+    @contextmanager
+    def _converted_commit_locked(
+        self, admission, candidate, *, published_root, client, recover=None, composed=False
+    ) -> Iterator[Callable[[], None]]:
+        """Hold the root lock through fixture writes and pre-commit recovery."""
+        first_error, committed = None, False
+
+        def mark_committed() -> None:
+            # The writer calls this immediately after the fourth replacement.
+            nonlocal committed
+            committed = True
+
+        try:
+            with contextlib.ExitStack() as descriptors:
+                on_exit = _converted_lock_teardown(
+                    descriptors, "root-lock", lambda: self._host_state_root, typed=lambda: composed
+                )
                 try:
                     import fcntl
 
@@ -1375,10 +1693,10 @@ class CapabilityManager:
                         if root is None:
                             raise OSError("state root is missing")
                         fd = os.open(root.anchor, flags)
-                        descriptors.callback(os.close, fd)
+                        on_exit(os.close, fd)
                         for part in root.parts[1:]:
                             fd = os.open(part, flags, dir_fd=fd)
-                            descriptors.callback(os.close, fd)
+                            on_exit(os.close, fd)
                         info = os.fstat(fd)
                         if not stat.S_ISDIR(info.st_mode):
                             raise OSError("state root is not a directory")
@@ -1396,7 +1714,7 @@ class CapabilityManager:
                         raise CapabilityError(
                             "cannot acquire root lock", reason="invalid", member="root-lock"
                         ) from exc
-                    descriptors.callback(fcntl.flock, fd, fcntl.LOCK_UN)
+                    on_exit(fcntl.flock, fd, fcntl.LOCK_UN)
 
                     device, inode = identity
                     try:
@@ -1417,14 +1735,18 @@ class CapabilityManager:
                         raise CapabilityError(
                             "approval ID changed", reason="mismatch", member="approval-id"
                         )
-                    yield
+                    yield mark_committed
                 except BaseException as exc:
-                    # Guard or descriptor teardown must not replace the first failure.
                     first_error = exc
+                    if recover is not None and not committed:
+                        try:
+                            recover()
+                        except BaseException as recovery_error:
+                            exc.add_note(f"recovery failed: {recovery_error}")
                     raise
         except BaseException as exc:
-            if first_error is not None and exc is not first_error:
-                raise first_error from None
+            if committed and first_error is None:
+                exc.add_note(f"post-commit lock teardown at {self._host_state_root}: {exc}")
             raise
 
     def _converted_registration_plan(
@@ -1529,11 +1851,57 @@ class CapabilityManager:
         export_lock: Path,
         export_proof: tuple[str, str],
     ) -> _ConvertedAdmission:
+        return self._converted_admit(
+            candidate,
+            profile,
+            selected_plugins,
+            plugin_hashes,
+            client=client,
+            capture=capture,
+            export_tree=export_tree,
+            export_lock=export_lock,
+            export_proof=export_proof,
+            guard=self._converted_apply_guard(),
+        )
+
+    def _converted_guarded_admission_with_lease(
+        self,
+        candidate,
+        profile,
+        selected_plugins,
+        plugin_hashes,
+        *,
+        lease: _ConvertedGuardLease,
+        **inputs,
+    ) -> _ConvertedAdmission:
+        return self._converted_admit(
+            candidate,
+            profile,
+            selected_plugins,
+            plugin_hashes,
+            guard=self._converted_guard_scope(lease),
+            **inputs,
+        )
+
+    def _converted_admit(
+        self,
+        candidate,
+        profile,
+        selected_plugins,
+        plugin_hashes,
+        *,
+        client,
+        capture,
+        export_tree,
+        export_lock,
+        export_proof,
+        guard,
+    ) -> _ConvertedAdmission:
         """Admit a fresh fixture capture through the injected client."""
         from .host_approval_client import HostApprovalRefusal
 
         actual_origin, fetched_commit = export_proof
-        with self._converted_apply_guard():
+        with guard:
             plan = self._converted_registration_plan(
                 candidate, fetched_commit, profile, selected_plugins, plugin_hashes, **capture()
             )
@@ -2860,7 +3228,24 @@ class CapabilityManager:
             if parent.is_relative_to(self.project_root)
             or parent.is_relative_to(self.capability_home)
         }
-        files = {path: _recovery_file(path) for path in dict.fromkeys(paths)}
+        files: dict[Path, tuple[bytes, int] | None] = {}
+        keys: set[Path] = set()
+        identities: set[tuple[int, int]] = set()
+        for path in {str(path): path for path in paths}.values():
+            key = _converted_path_key(path)
+            captured = _recovery_file(path)
+            identity = None
+            if captured is not None:
+                info = path.lstat()
+                identity = (info.st_dev, info.st_ino)
+            if key in keys or identity in identities:
+                raise CapabilityError(
+                    f"aliased recovery path: {path}", reason="invalid", member="recovery-path"
+                )
+            keys.add(key)
+            if identity is not None:
+                identities.add(identity)
+            files[path] = captured
         return _ConvertedState(
             files,
             parents,
@@ -2934,11 +3319,17 @@ class CapabilityManager:
     ) -> _ConvertedRecovery:
         """Recover recorded effects under the caller's guard, stopping at the first failure."""
         active, backup = self.active_path, self.capability_home / ".active.previous"
+        active_key, backup_key = _converted_path_key(active), _converted_path_key(backup)
         moved, published = state.moved, state.published
-        touched = tuple(dict.fromkeys(state.touched))
-        created = sorted(state.created, key=lambda path: len(path.parts), reverse=True)
+        protected = state.temps.keys() | state.uncertain.keys()
+        touched = tuple(dict.fromkeys(path for path in state.touched if path not in protected))
+        created = sorted(
+            (path for path in state.created if path not in protected),
+            key=lambda path: len(path.parts),
+            reverse=True,
+        )
         pending = ([active] if published is not None else []) + ([backup] if moved else [])
-        pending.extend((*touched, *created))
+        pending.extend((*touched, *created, *state.temps, *state.uncertain))
         prior = state.derivatives
         derivatives = list(prior or (self.project_root,)) if state.derivatives_attempted else []
         regenerated = None
@@ -2947,6 +3338,11 @@ class CapabilityManager:
             for parent, identity in state.parents.items():
                 if _recovery_directory(parent) != (identity or state.created.get(parent)):
                     raise CapabilityError(f"recovery parent changed: {parent}")
+            if (moved or published is not None) and any(
+                path.is_relative_to(active_key) or path.is_relative_to(backup_key)
+                for path in map(_converted_path_key, protected)
+            ):
+                raise CapabilityError("protected recovery entry in active or backup tree")
             if (moved or published is not None) and _recovery_directory(active) != published:
                 raise CapabilityError("active identity changed")
             if moved and (state.active is None or _recovery_directory(backup) != state.active):
@@ -2960,11 +3356,13 @@ class CapabilityManager:
             for path in touched:
                 previous = state.files[path]
                 if previous is None:
-                    path.unlink(missing_ok=True)
+                    with _converted_file_parent(state, path) as parent:
+                        with contextlib.suppress(FileNotFoundError):
+                            os.unlink(path.name, dir_fd=parent)
                 else:
                     _atomic_write_bytes(path, previous[0], mode=previous[1])
                 pending.remove(path)
-            if state.derivatives_attempted and prior is not None:
+            if state.derivatives_attempted and prior is not None and not protected:
                 try:
                     regenerated = self._regenerate_agent_derivatives(raise_on_error=False)
                 except Exception:
@@ -2980,14 +3378,15 @@ class CapabilityManager:
                 for path in created:
                     if path not in state.parents or state.parents[path] is not None:
                         continue
-                    if _recovery_directory(path) != state.created[path]:
-                        continue
-                    try:
-                        path.rmdir()
-                    except OSError as exc:
-                        if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                    with _converted_file_parent(state, path) as parent:
+                        if _converted_entry_identity(parent, path.name) != state.created[path]:
                             continue
-                        raise
+                        try:
+                            os.rmdir(path.name, dir_fd=parent)
+                        except OSError as exc:
+                            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                                continue
+                            raise
                     pending.remove(path)
         except (OSError, CapabilityError):
             pass
@@ -5379,6 +5778,21 @@ class CapabilityManager:
         except (OSError, ValueError, RuntimeError) as exc:
             raise CapabilityError(str(exc), reason="invalid", member="marketplaces") from exc
 
+    def _check_converted_stage_parents(self, stage_parent: Path, view_parent: Path) -> None:
+        if (home_identity := self._capability_home_identity) is None:
+            raise CapabilityError("unsafe home", reason="invalid", member="capability-home")
+        if (
+            "\0" in str(stage_parent)
+            or stage_parent.parent != self._capability_home_anchor
+            or stage_parent.name.startswith(".")
+            or stage_parent == self.active_path
+            or (parent := _directory_identity(stage_parent)) is None
+            or parent[0] != home_identity[0]
+            or parent == _directory_identity(self.active_path)
+        ):
+            raise CapabilityError("unsafe stage parent", reason="invalid", member="stage-parent")
+        self._check_stage_view_parent(view_parent)
+
     @contextmanager
     def _converted_stage(
         self,
@@ -5396,29 +5810,64 @@ class CapabilityManager:
         source_commit: str,
         probe: Run,
     ) -> Iterator[Path]:
+        with self._converted_stage_guarded(
+            admission,
+            candidate,
+            export_tree=export_tree,
+            stage_parent=stage_parent,
+            view_parent=view_parent,
+            client=client,
+            native_records=native_records,
+            target=target,
+            enabled=enabled,
+            reader=reader,
+            source_commit=source_commit,
+            probe=probe,
+            acquire_guard=self._converted_apply_guard,
+        ) as stage:
+            yield stage
+
+    @contextmanager
+    def _converted_stage_with_lease(
+        self, admission, candidate, *, lease: _ConvertedGuardLease, **inputs
+    ) -> Iterator[Path]:
+        with (
+            self._converted_guard_scope(lease),
+            self._converted_stage_guarded(
+                admission, candidate, acquire_guard=None, **inputs
+            ) as stage,
+        ):
+            yield stage
+
+    @contextmanager
+    def _converted_stage_guarded(
+        self,
+        admission,
+        candidate,
+        *,
+        export_tree,
+        stage_parent,
+        view_parent,
+        client,
+        native_records,
+        target,
+        enabled,
+        reader,
+        source_commit,
+        probe,
+        acquire_guard,
+    ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
         from .mcp import probe_native_start, write_native_declarations
         from .native import disposable_native_tree, place_artifacts_strict
 
-        if (home_identity := self._capability_home_identity) is None:
-            raise CapabilityError("unsafe home", reason="invalid", member="capability-home")
-        if (
-            "\0" in str(stage_parent)
-            or stage_parent.parent != self._capability_home_anchor
-            or stage_parent.name.startswith(".")
-            or stage_parent == self.active_path
-            or (parent := _directory_identity(stage_parent)) is None
-            or parent[0] != home_identity[0]
-            or parent == _directory_identity(self.active_path)
-        ):
-            raise CapabilityError("unsafe stage parent", reason="invalid", member="stage-parent")
         member = "stage-parent"
-        self._check_stage_view_parent(view_parent)
         body_error = None
+        self._check_converted_stage_parents(stage_parent, view_parent)
         try:
             with (
-                self._converted_apply_guard(),
+                acquire_guard() if acquire_guard is not None else contextlib.nullcontext(),
                 disposable_native_tree(
                     stage_parent, prefix="apply-", member=member, remove=_rmtree
                 ) as (stage, check_stage),
@@ -5494,11 +5943,19 @@ class CapabilityManager:
         except (HostApprovalRefusal, OSError, ValueError, RuntimeError) as exc:
             if exc is body_error:
                 raise
-            raise CapabilityError(
+            if body_error is not None and (
+                acquire_guard is None or isinstance(body_error, CapabilityError)
+            ):
+                body_error.add_note(str(exc))
+                raise body_error from None
+            error = CapabilityError(
                 str(exc),
                 reason=getattr(exc, "reason", None) or "invalid",
                 member=getattr(exc, "member", None) or member,
-            ) from exc
+            )
+            for note in getattr(exc, "__notes__", ()):
+                error.add_note(note)
+            raise error from exc
 
     def _converted_runtime_binding(self, runtimes, homes, executables, cwd, environment, runner):
         def refuse(reason: str, member: str) -> typing.NoReturn:
@@ -5555,14 +6012,39 @@ class CapabilityManager:
         for runtime in homes:
             check_runtime_paths(runtime)
 
-        def list_runtime(runtime, commands):
-            for command in [*commands, ["", "plugin", "list", "--json"]]:
-                check_runtime_paths(runtime)
-                argv = [str(executables[runtime]), *command[1:]]
-                completed = runner(argv, cwd=cwd, env=environment.copy())
-                completed.check_returncode()
-                check_runtime_paths(runtime, require_home=True)
+        def invoke(runtime, args):
+            check_runtime_paths(runtime)
+            completed = runner([str(executables[runtime]), *args], cwd=cwd, env=environment.copy())
+            check_runtime_paths(runtime, require_home=True)
+            return completed
+
+        def read_list(runtime, *args):
+            completed = invoke(runtime, args)
+            completed.check_returncode()
             return json.loads(completed.stdout)
+
+        def list_plugins(runtime, known_names):
+            entries = _restore_plugin_entries(read_list(runtime, "plugin", "list", "--json"))
+            return [
+                (name, entry)
+                for name, market, entry in entries
+                if market == "mir-yoke" or (not market and name in known_names)
+            ]
+
+        def list_runtime(runtime, commands, known_names):
+            for _, *args in commands:
+                completed = invoke(runtime, args)
+                if args[1] in ("uninstall", "remove"):
+                    removed = args[2].removesuffix("@mir-yoke")
+                    if any(name == removed for name, _ in list_plugins(runtime, known_names)):
+                        refuse("invalid", runtime)
+                elif args[1:3] == ["marketplace", "remove"]:
+                    payload = read_list(runtime, "plugin", "marketplace", "list", "--json")
+                    if "mir-yoke" in _converted_marketplace_names(runtime, payload):
+                        refuse("invalid", runtime)
+                else:
+                    completed.check_returncode()
+            return list_plugins(runtime, known_names)
 
         return operation, list_runtime, check_runtime_paths, refuse
 
@@ -5634,14 +6116,14 @@ class CapabilityManager:
             group = "claude_code" if runtime == claude else "codex_cli_desktop"
             commands = typing.cast(list[list[str]], registration[group])
             try:
-                entries = _plugin_entries(list_runtime(runtime, commands))
+                entries = list_runtime(runtime, commands, candidate.plugins.keys() | set(names))
                 if runtime == codex:
                     config, source = operation._converted_codex_source(home)
             except errors as exc:
                 refuse("missing" if isinstance(exc, FileNotFoundError) else "invalid", runtime)
             enabled = {
-                _plugin_name(entry)
-                for entry in entries
+                name
+                for name, entry in entries
                 if entry.get("enabled") is True or entry.get("status") == "enabled"
             }
             if (enabled & candidate.plugins.keys()) - set(names) or (
@@ -5650,7 +6132,7 @@ class CapabilityManager:
                 refuse("mismatch", runtime)
             copies = {}
             for name in names:
-                matches = [entry for entry in entries if _plugin_name(entry) == name]
+                matches = [entry for listed, entry in entries if listed == name]
                 if len(matches) != 1:
                     refuse("missing" if not matches else "invalid", name)
                 entry = matches[0]
@@ -5726,13 +6208,13 @@ class CapabilityManager:
                 removal = ["", "plugin", "marketplace", "remove", "mir-yoke", *commands[0][5:]]
                 commands = [*commands[1:], removal]
             with contextlib.suppress(*errors):
-                managed_names = set()
-                registered = []
-                for name, market, entry in _restore_plugin_entries(list_runtime(runtime, commands)):
-                    if market == "mir-yoke" or (not market and name in managed):
-                        managed_names.add(name)
-                        if entry.get("enabled") is True or entry.get("status") == "enabled":
-                            registered.append((name, entry))
+                entries = list_runtime(runtime, commands, managed)
+                managed_names = {name for name, _ in entries}
+                registered = [
+                    (name, entry)
+                    for name, entry in entries
+                    if entry.get("enabled") is True or entry.get("status") == "enabled"
+                ]
                 if runtime == codex and not prior:
                     contents = operation._read_preview_file(home / "config.toml", optional=True)
                     config = {} if contents is None else tomllib.loads(contents.decode())
@@ -5883,6 +6365,22 @@ class CapabilityManager:
             else "registration-failed"
         )
         return registration
+
+
+def _converted_marketplace_names(runtime: str, payload: object) -> set[str]:
+    if runtime == "codex-cli-desktop":
+        if not isinstance(payload, dict) or payload.keys() != {"marketplaces"}:
+            raise ValueError("expected a Codex marketplace list")
+        payload = payload["marketplaces"]
+    if not isinstance(payload, list):
+        raise ValueError("expected runtime marketplaces")
+    names = set()
+    for row in payload:
+        # Only the name decides absence; other source kinds carry other row metadata.
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str) or not row["name"]:
+            raise ValueError("invalid runtime marketplace row")
+        names.add(row["name"])
+    return names
 
 
 def _restore_plugin_entries(payload: object) -> Iterator[tuple[str, str | None, dict[str, object]]]:

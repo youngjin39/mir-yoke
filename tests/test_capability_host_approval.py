@@ -1293,14 +1293,19 @@ def admission_verdict(work):
     )
 
 
-def admit_captures(work, manager, client, candidate, hashes, captures):
+def admit_captures(work, manager, client, candidate, hashes, captures, **guard):
     lock = work.capability / ".apply.lock"
 
     def capture():
         assert lock.is_dir()
         return captures
 
-    return manager._converted_guarded_admission(
+    enter = (
+        manager._converted_guarded_admission_with_lease
+        if guard
+        else manager._converted_guarded_admission
+    )
+    return enter(
         candidate,
         "code_app",
         [CORE],
@@ -1310,6 +1315,7 @@ def admit_captures(work, manager, client, candidate, hashes, captures):
         export_tree=work.next_provider,
         export_lock=work.next_provider / LOCK,
         export_proof=(FETCH_ORIGIN, REMOTE),
+        **guard,
     )
 
 
@@ -1692,6 +1698,7 @@ def test_converted_guard_refuses_replaced_lock_at_cleanup(converted_guard):
     assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
     assert lock.is_dir()
     assert moved.is_dir()
+    assert f"last known name: {lock}" in "\n".join(error.value.__notes__)
 
 
 def test_converted_guard_refuses_lock_swapped_before_open(converted_guard, monkeypatch):
@@ -1713,6 +1720,10 @@ def test_converted_guard_refuses_lock_swapped_before_open(converted_guard, monke
     assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
     assert lock.is_dir()
     assert moved.is_dir()
+    notes = "\n".join(error.value.__notes__)
+    assert f"last known name: {lock}" in notes
+    assert f"inode {moved.stat().st_ino}" in notes
+    assert f"inode {lock.stat().st_ino})" not in notes
 
 
 def test_converted_guard_refuses_home_swapped_during_body(converted_guard):
@@ -1766,21 +1777,114 @@ def test_converted_guard_removes_its_lock_on_normal_exit(converted_guard):
     assert not (work.capability / ".apply.lock").exists()
 
 
-def test_converted_guard_keeps_lock_it_cannot_open(converted_guard, monkeypatch):
+def test_converted_standalone_guard_cleans_up_after_anchor_rebind(converted_guard):
     work, manager, _ = converted_guard
-    open_dir = os.open
+    moved = work.capability.with_name("moved")
+    with manager._converted_apply_guard():
+        work.capability.rename(moved)
+        manager._capability_home_anchor = moved
+    assert not (moved / ".apply.lock").exists()
 
-    def refuse(path, flags, *args, **kwargs):
+
+@pytest.mark.parametrize("step", ["stat", "open", "fstat"])
+def test_converted_guard_reports_lock_left_by_acquisition_failure(
+    converted_guard, monkeypatch, step
+):
+    work, manager, _ = converted_guard
+    operation = getattr(os, step)
+
+    failure = PermissionError(f"fixture {step} refusal")
+    open_dir = os.open
+    lock_fd = None
+
+    def track_open(path, *args, **kwargs):
+        nonlocal lock_fd
+        fd = open_dir(path, *args, **kwargs)
         if path == ".apply.lock":
-            raise PermissionError("fixture open refusal")
-        return open_dir(path, flags, *args, **kwargs)
+            lock_fd = fd
+        return fd
+
+    def refuse(target, *args, **kwargs):
+        if target in (".apply.lock", lock_fd):
+            raise failure
+        return operation(target, *args, **kwargs)
 
     with monkeypatch.context() as patch, pytest.raises(CapabilityError) as error:
-        patch.setattr(os, "open", refuse)
+        if step == "fstat":
+            patch.setattr(os, "open", track_open)
+        patch.setattr(os, step, refuse)
         with manager._converted_apply_guard():
             unexpected()
     assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
-    assert (work.capability / ".apply.lock").is_dir()
+    lock = work.capability / ".apply.lock"
+    assert lock.is_dir()
+    notes = "\n".join(error.value.__notes__)
+    assert f"last known name: {lock}" in notes
+    if step == "stat":
+        assert "possible survivor" in notes
+    else:
+        assert f"inode {lock.stat().st_ino}" in notes
+    assert error.value.__cause__ is failure
+
+
+def fail_lock_stat(patch, fault_index):
+    stat_path = os.stat
+    failure = OSError("fixture lock stat failure")
+    count = 0
+
+    def refuse(path, *args, **kwargs):
+        nonlocal count
+        if path == ".apply.lock":
+            count += 1
+            if count == fault_index:
+                raise failure
+        return stat_path(path, *args, **kwargs)
+
+    patch.setattr(os, "stat", refuse)
+    return failure
+
+
+@pytest.mark.parametrize("step", ["guard", "admission"])
+def test_converted_pre_yield_failure_survives_teardown(converted_plan, monkeypatch, step):
+    work, manager, candidate = converted_plan
+    rmdir = os.rmdir
+
+    def fail_rmdir(path, *args, **kwargs):
+        if path == ".apply.lock":
+            raise OSError("fixture lock teardown failure")
+        return rmdir(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(OSError) as error:
+        failure = fail_lock_stat(patch, 2)
+        patch.setattr(os, "rmdir", fail_rmdir)
+        if step == "guard":
+            with manager._converted_apply_guard():
+                unexpected()
+        else:
+            admit_captures(work, manager, None, candidate, {}, {})
+    assert error.value is failure
+    lock = work.capability / ".apply.lock"
+    assert lock.is_dir()
+    assert any(
+        "fixture lock teardown failure" in note and str(lock) in note for note in failure.__notes__
+    )
+
+
+@pytest.mark.parametrize("borrow", [False, True])
+def test_converted_guard_rebinds_to_different_home(converted_guard, monkeypatch, borrow):
+    work, manager, _ = converted_guard
+    replacement = work.root / "new-home"
+    replacement.mkdir()
+    with manager._converted_apply_guard() as lease:
+        monkeypatch.setattr(manager, "_capability_home_anchor", replacement)
+        monkeypatch.setattr(
+            manager, "_capability_home_identity", module._directory_identity(replacement)
+        )
+        if borrow:
+            with pytest.raises(CapabilityError) as error, manager._converted_guard_scope(lease):
+                unexpected()
+            assert (error.value.reason, error.value.member) == ("mismatch", "capability-home")
+    assert not (work.capability / ".apply.lock").exists()
 
 
 def test_converted_guard_cleanup_refusal_keeps_body_error(converted_guard):
@@ -1796,10 +1900,61 @@ def test_converted_guard_cleanup_refusal_keeps_body_error(converted_guard):
     assert lock.is_dir()
 
 
+def fixture_plugin_listing(runtime, rows, *, source):
+    if runtime == "claude-code":
+        builtin = {"id": f"{CORE}@builtin", "version": "1.0.0", "scope": "user", "enabled": True}
+        return [builtin, *rows]
+    return {
+        "installed": [
+            {
+                "pluginId": f"{row['name']}@{row['marketplaceName']}",
+                "installed": True,
+                "source": {"source": "local", "path": f"./plugins/{row['name']}"},
+                "marketplaceSource": {"sourceType": "local", "source": source},
+                **row,
+            }
+            for row in rows
+        ],
+        "available": [],
+    }
+
+
+def fixture_marketplace_listing(runtime, source, *, foreign_source=None):
+    markets = [
+        (name, path)
+        for name, path in (("mir-yoke", source), ("other", foreign_source))
+        if path is not None
+    ]
+    if runtime == "claude-code":
+        return [
+            {"name": name, "source": "local", "path": path, "installLocation": path}
+            for name, path in markets
+        ]
+    return {
+        "marketplaces": [
+            {
+                "name": name,
+                "root": path,
+                "marketplaceSource": {"sourceType": "local", "source": path},
+            }
+            for name, path in markets
+        ],
+    }
+
+
 @pytest.mark.parametrize(
     ("fault", "pair"),
     [
-        ("ok", None),
+        ("absent-remove", None),
+        ("recorded-shapes", None),
+        ("remove-still-listed", ("invalid", "claude-code")),
+        ("remove-disabled-leftover", ("invalid", "claude-code")),
+        ("remove-timeout", ("invalid", "claude-code")),
+        ("remove-list-json", ("invalid", "claude-code")),
+        ("claude-command", ("invalid", "claude-code")),
+        ("codex-command", ("invalid", "codex-cli-desktop")),
+        ("marketplace-add-error", ("invalid", "claude-code")),
+        ("list-ambiguous", ("invalid", "codex-cli-desktop")),
         ("tampered", ("mismatch", CORE)),
         ("verifier-refusal", ("invalid", "cache-tree")),
         ("list-error", ("invalid", "codex-cli-desktop")),
@@ -1911,33 +2066,12 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
         claude_path = homes[claude] / "absent"
     elif fault == "unencodable-cache":
         claude_path = homes[claude] / "\ud800"
-    entries = {
-        claude: {
-            "installed": [
-                {
-                    "id": f"{CORE}@mir-yoke",
-                    "status": "enabled",
-                    "installedPath": str(claude_path),
-                    "scope": "project" if fault == "wrong-scope" else "user",
-                }
-            ]
-        },
-        codex: {
-            "plugins": [
-                {
-                    "name": CORE,
-                    "enabled": fault != "disabled",
-                    "version": ".." if fault == "codex-version" else version,
-                    "path": str(work.outside),
-                }
-            ]
-        },
-    }
-    if fault == "missing-plugin":
-        entries[codex] = {"plugins": []}
-    if fault == "extra-enabled":
-        extra = {"id": f"{PEER}@mir-yoke", "status": "enabled", "scope": "user"}
-        entries[claude]["installed"].append({**extra, "installedPath": str(claude_path)})
+    installed = {runtime: {} for runtime in homes}
+    if fault == "recorded-shapes":
+        installed[claude][CORE] = True
+    if fault in {"remove-still-listed", "remove-disabled-leftover"}:
+        installed[claude][CORE] = fault == "remove-still-listed"
+    markets = {}
     executables = {claude: work.control / "fixture-c", codex: work.control / "fixture-x"}
     runtime_by_path = {str(path): runtime for runtime, path in executables.items()}
     if fault == "missing-cli":
@@ -1985,14 +2119,74 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
                 prefix.symlink_to(target, target_is_directory=True)
         if runtime == codex and fault == "missing-executable":
             raise FileNotFoundError(argv[0])
-        if argv[1:3] != ["plugin", "list"]:
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        status = int(runtime == codex and fault == "list-error")
-        output = "{" if runtime == codex and fault == "list-json" else json.dumps(entries[runtime])
-        if runtime == codex and fault == "list-recursion":
-            depth = sys.getrecursionlimit() + 1
-            output = "[" * depth + "0" + "]" * depth
-        return subprocess.CompletedProcess(argv, status, output, "")
+        assert argv[1] == "plugin"
+        action = argv[2]
+        if action == "marketplace":
+            verb = argv[3]
+            if verb == "add":
+                markets[runtime] = argv[4]
+                if fault == "marketplace-add-error":
+                    return subprocess.CompletedProcess(argv, 1, "", "fixture error")
+            elif verb == "remove":
+                if markets.pop(runtime, None) is None:
+                    return subprocess.CompletedProcess(argv, 1, "", "fixture error")
+                installed[runtime].clear()
+            else:
+                assert verb == "list" and argv[4:] == ["--json"]
+                output = fixture_marketplace_listing(runtime, markets.get(runtime))
+                return subprocess.CompletedProcess(argv, 0, json.dumps(output), "")
+        elif action in {"uninstall", "remove"}:
+            assert argv[3] == f"{CORE}@mir-yoke"
+            if runtime == claude and fault == "remove-timeout":
+                raise subprocess.TimeoutExpired(argv, 1)
+            if runtime == claude and fault in {"remove-still-listed", "remove-disabled-leftover"}:
+                return subprocess.CompletedProcess(argv, 1, "", "fixture error")
+            existed = installed[runtime].pop(CORE, None) is not None
+            return subprocess.CompletedProcess(argv, int(runtime == claude and not existed), "", "")
+        elif action in {"install", "add"}:
+            assert argv[3] == f"{CORE}@mir-yoke"
+            installed[runtime][CORE] = True
+            if fault == ("claude-command" if runtime == claude else "codex-command"):
+                return subprocess.CompletedProcess(argv, 1, "", "fixture error")
+            if runtime == claude and fault == "extra-enabled":
+                installed[runtime][PEER] = True
+        else:
+            assert action == "list" and argv[3:] == ["--json"]
+            after_install = commands[-2][0][2] in {"install", "add"}
+            rows = [
+                {
+                    "id": f"{name}@mir-yoke",
+                    "enabled": enabled,
+                    "installPath": str(claude_path),
+                    "scope": "project" if fault == "wrong-scope" else "user",
+                    "version": version,
+                }
+                if runtime == claude
+                else {
+                    "name": name,
+                    "marketplaceName": "mir-yoke",
+                    "enabled": enabled and fault != "disabled",
+                    "version": ".." if fault == "codex-version" else version,
+                }
+                for name, enabled in installed[runtime].items()
+                if not (runtime == codex and fault == "missing-plugin")
+            ]
+            payload = fixture_plugin_listing(runtime, rows, source=source)
+            status, output = 0, json.dumps(payload)
+            if runtime == codex and after_install:
+                if fault == "list-error":
+                    status = 1
+                elif fault == "list-json":
+                    output = "{"
+                elif fault == "list-recursion":
+                    depth = sys.getrecursionlimit() + 1
+                    output = "[" * depth + "0" + "]" * depth
+                elif fault == "list-ambiguous":
+                    output = json.dumps({**payload, "plugins": []})
+            if runtime == claude and fault == "remove-list-json" and not after_install:
+                output = "{"
+            return subprocess.CompletedProcess(argv, status, output, "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
 
     def verify(approval_id, copy, tree):
         assert approval_id == cid and copy == "cache"
@@ -2058,7 +2252,9 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
             if fault == "late-claude-rewrite":
                 assert trace == [("bytes", caches[claude])]
             if fault in {"linked-active", "list-recursion", "verifier-oserror"}:
-                assert len(commands) == 8
+                assert len(commands) == 10
+            if fault.startswith("remove-"):
+                assert all(argv[2] != "install" for argv, _, _ in commands)
             return
         result = register()
     finally:
@@ -2083,6 +2279,7 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
                 [
                     ["plugin", "marketplace", "add", str(manager.active_path), "--scope", "user"],
                     ["plugin", "uninstall", f"{CORE}@mir-yoke", "--scope", "user"],
+                    ["plugin", "list", "--json"],
                     ["plugin", "install", f"{CORE}@mir-yoke", "--scope", "user"],
                     ["plugin", "list", "--json"],
                 ],
@@ -2092,6 +2289,7 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
                 [
                     ["plugin", "marketplace", "add", str(manager.active_path), "--json"],
                     ["plugin", "remove", f"{CORE}@mir-yoke", "--json"],
+                    ["plugin", "list", "--json"],
                     ["plugin", "add", f"{CORE}@mir-yoke", "--json"],
                     ["plugin", "list", "--json"],
                 ],
@@ -2332,6 +2530,390 @@ def competing_root_lock(state):
         yield lambda: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         os.close(fd)
+
+
+def standalone_stage(work, manager, admission, candidate, client):
+    stage_parent = work.capability / "stage"
+    stage_parent.mkdir(exist_ok=True)
+    return manager._converted_stage(
+        admission,
+        candidate,
+        export_tree=work.next_provider,
+        stage_parent=stage_parent,
+        view_parent=work.export_root,
+        client=client,
+        native_records={},
+        target="aarch64-apple-darwin",
+        enabled=True,
+        reader=unexpected,
+        source_commit=REMOTE,
+        probe=unexpected,
+    )
+
+
+@pytest.mark.parametrize("fault", ["check-lock", "create-guard"])
+def test_converted_standalone_stage_maps_guard_acquisition(commit_checkpoint, monkeypatch, fault):
+    work, manager, candidate, admission, _, _, _ = commit_checkpoint
+
+    def fail_guard():
+        raise OSError("fixture guard construction failure")
+
+    with monkeypatch.context() as patch:
+        if fault == "check-lock":
+            fail_lock_stat(patch, 2)
+        else:
+            patch.setattr(manager, "_converted_apply_guard", fail_guard)
+        with pytest.raises(CapabilityError) as error:
+            with standalone_stage(work, manager, admission, candidate, None):
+                unexpected()
+    assert type(error.value) is CapabilityError
+    assert (error.value.reason, error.value.member) == ("invalid", "stage-parent")
+    assert not (work.capability / ".apply.lock").exists()
+
+
+@pytest.mark.parametrize("step", ["guard", "admission", "stage", "commit"])
+@pytest.mark.parametrize("fault", ["acquire-stat", "release-stat", "close"])
+def test_converted_standalone_single_guard_fault(commit_checkpoint, monkeypatch, step, fault):
+    work, manager, candidate, admission, _, _, commit = commit_checkpoint
+    client = SimpleNamespace(
+        admit=lambda _: admission_verdict(work),
+        verify_bytes=lambda *_: None,
+        commit=lambda **_: admission_verdict(work),
+    )
+    open_dir, close = os.open, os.close
+    lock_fd = None
+
+    def track_open(path, *args, **kwargs):
+        nonlocal lock_fd
+        fd = open_dir(path, *args, **kwargs)
+        if path == ".apply.lock":
+            lock_fd = fd
+        return fd
+
+    def fail_close(fd):
+        close(fd)
+        if fd == lock_fd:
+            raise OSError("fixture apply-lock close failure")
+
+    if fault == "acquire-stat":
+        expected = (OSError, None, None)
+    elif fault == "release-stat":
+        expected = (CapabilityError, "invalid", "apply-lock")
+    elif step == "stage":
+        expected = (CapabilityError, "invalid", "staged")
+    else:
+        expected = (OSError, None, None)
+    if step == "stage" and fault == "acquire-stat":
+        expected = (CapabilityError, "invalid", "stage-parent")
+
+    with monkeypatch.context() as patch:
+        if fault == "close":
+            patch.setattr(os, "open", track_open)
+            patch.setattr(os, "close", fail_close)
+        else:
+            fail_lock_stat(patch, 2 if fault == "acquire-stat" else 3)
+        with pytest.raises(Exception) as error:
+            if step == "admission":
+                admit_captures(
+                    work, manager, client, candidate, {CORE: "a" * 64}, planning_inputs(work)
+                )
+            else:
+                enter = {
+                    "guard": manager._converted_apply_guard,
+                    "stage": lambda: standalone_stage(work, manager, admission, candidate, client),
+                    "commit": lambda: commit(client),
+                }[step]
+                with enter():
+                    pass
+    exc = error.value
+    assert (type(exc), getattr(exc, "reason", None), getattr(exc, "member", None)) == expected
+    assert (work.capability / ".apply.lock").exists() == (fault == "release-stat")
+
+
+def test_converted_standalone_commit_preserves_root_unlock_error(commit_checkpoint, monkeypatch):
+    work, _, _, _, _, _, commit = commit_checkpoint
+    flock = fcntl.flock
+    failure = OSError("fixture root unlock failure")
+
+    def fail_unlock(fd, operation):
+        flock(fd, operation)
+        if operation == fcntl.LOCK_UN:
+            raise failure
+
+    monkeypatch.setattr(fcntl, "flock", fail_unlock)
+    client = SimpleNamespace(commit=lambda **_: admission_verdict(work))
+    with pytest.raises(OSError) as error, commit(client):
+        pass
+    assert error.value is failure
+
+
+def composed_stage(work, manager, candidate, admission, client, stage_parent, lease):
+    return manager._converted_stage_with_lease(
+        admission,
+        candidate,
+        export_tree=work.next_provider,
+        stage_parent=stage_parent,
+        view_parent=work.export_root,
+        client=client,
+        native_records={},
+        target="aarch64-apple-darwin",
+        enabled=True,
+        reader=unexpected,
+        source_commit=REMOTE,
+        probe=unexpected,
+        lease=lease,
+    )
+
+
+def test_converted_transaction_uses_one_apply_guard(converted_plan, converted_guard, monkeypatch):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    guard = work.capability / ".apply.lock"
+    stage_parent = work.capability / "stage"
+    stage_parent.mkdir()
+    assert not (work.state / ".apply.lock").exists()
+    acquisitions = []
+    mkdir = os.mkdir
+
+    def count_apply_lock(path, *args, **kwargs):
+        if path == guard.name:
+            acquisitions.append(os.fstat(kwargs["dir_fd"]).st_ino)
+        return mkdir(path, *args, **kwargs)
+
+    def approve(*args, **kwargs):
+        assert guard.is_dir()
+        return admission_verdict(work)
+
+    monkeypatch.setattr(os, "mkdir", count_apply_lock)
+    client.admit = client.verify_bytes = client.commit = approve
+    with manager._converted_apply_guard() as lease:
+        admission = admit_captures(
+            work, manager, client, candidate, {CORE: "a" * 64}, planning_inputs(work), lease=lease
+        )
+        with composed_stage(
+            work, manager, candidate, admission, client, stage_parent, lease
+        ) as stage:
+            with manager._converted_commit_with_lease(
+                admission, candidate, published_root=stage, client=client, lease=lease
+            ):
+                assert guard.is_dir()
+        assert guard.is_dir()
+        assert list(stage_parent.iterdir()) == []
+    assert acquisitions == [work.capability.stat().st_ino]
+    assert not guard.exists()
+
+
+def test_converted_borrow_checks_deferred_entry(converted_guard):
+    work, manager, _ = converted_guard
+    with manager._converted_apply_guard() as lease:
+        scope = manager._converted_guard_scope(lease)
+    with pytest.raises(CapabilityError) as error, scope:
+        unexpected()
+    assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
+    assert not (work.capability / ".apply.lock").exists()
+
+
+@pytest.mark.parametrize("step", ["admission", "stage", "commit"])
+def test_converted_composed_entry_requires_lease(commit_checkpoint, step):
+    work, manager, candidate, admission, _, published, _ = commit_checkpoint
+    stage_parent = work.capability / "stage"
+    stage_parent.mkdir()
+    before = snapshot(work.capability)
+    if step == "admission":
+        enter = manager._converted_guarded_admission_with_lease
+        with pytest.raises(TypeError, match="lease"):
+            enter(
+                candidate,
+                "code_app",
+                [CORE],
+                {},
+                client=None,
+                capture=unexpected,
+                export_tree=work.next_provider,
+                export_lock=work.next_provider / LOCK,
+                export_proof=(FETCH_ORIGIN, REMOTE),
+            )
+    elif step == "stage":
+        enter = manager._converted_stage_with_lease
+        with pytest.raises(TypeError, match="lease"):
+            enter(
+                admission,
+                candidate,
+                export_tree=work.next_provider,
+                stage_parent=stage_parent,
+                view_parent=work.export_root,
+                client=None,
+                native_records={},
+                target="aarch64-apple-darwin",
+                enabled=True,
+                reader=unexpected,
+                source_commit=REMOTE,
+                probe=unexpected,
+            )
+    else:
+        enter = manager._converted_commit_with_lease
+        with pytest.raises(TypeError, match="lease"):
+            enter(admission, candidate, published_root=published, client=None)
+    assert snapshot(work.capability) == before
+
+
+@pytest.mark.parametrize(
+    "condition", ["absent", "released", "foreign", "stale", "replaced-lock", "rebound-anchor"]
+)
+def test_converted_composition_rejects_stale_or_foreign_guard(
+    converted_plan, converted_guard, condition
+):
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    guard = work.capability / ".apply.lock"
+    stage_parent = work.capability / "stage"
+    stage_parent.mkdir()
+
+    def check(operation, lease, pair):
+        before = snapshot(work.root)
+        with pytest.raises(CapabilityError) as error:
+            operation._converted_guarded_admission_with_lease(
+                candidate,
+                "code_app",
+                [CORE],
+                {},
+                client=client,
+                capture=unexpected,
+                export_tree=work.next_provider,
+                export_lock=work.next_provider / LOCK,
+                export_proof=(FETCH_ORIGIN, REMOTE),
+                lease=lease,
+            )
+        assert (error.value.reason, error.value.member) == pair
+        with pytest.raises(CapabilityError) as error:
+            with composed_stage(work, operation, candidate, None, client, stage_parent, lease):
+                unexpected()
+        assert (error.value.reason, error.value.member) == pair
+        with pytest.raises(CapabilityError) as error:
+            with operation._converted_commit_with_lease(
+                None,
+                candidate,
+                published_root=work.next_provider,
+                client=client,
+                lease=lease,
+                recover=unexpected,
+            ):
+                unexpected()
+        assert (error.value.reason, error.value.member) == pair
+        assert snapshot(work.root) == before
+
+    pair = ("invalid", "apply-lock")
+    if condition == "absent":
+        check(manager, None, pair)
+        return
+    with manager._converted_apply_guard() as lease:
+        if condition == "foreign":
+            check(copy(manager), lease, pair)
+        if condition == "stale":
+            parked = work.capability.rename(work.root / "parked")
+            # The lock still points to the original inode through its held parent FD.
+            work.capability.mkdir()
+            try:
+                check(manager, lease, ("mismatch", "capability-home"))
+                assert (parked / guard.name).is_dir()
+            finally:
+                work.capability.rmdir()
+                parked.rename(work.capability)
+        if condition == "replaced-lock":
+            parked = guard.rename(guard.with_name("parked-lock"))
+            guard.mkdir()
+            try:
+                check(manager, lease, ("mismatch", "apply-lock"))
+            finally:
+                guard.rmdir()
+                parked.rename(guard)
+        if condition == "rebound-anchor":
+            parked = work.capability.rename(work.root / "parked")
+            manager._capability_home_anchor = parked
+            try:
+                check(manager, lease, ("mismatch", "capability-home"))
+            finally:
+                manager._capability_home_anchor = parked.rename(work.capability)
+    if condition == "released":
+        with manager._converted_apply_guard():
+            check(manager, lease, pair)
+
+
+@pytest.mark.parametrize("fault", ["refusal", "write", "open", "lock", "post-commit"])
+def test_converted_commit_refusal_recovers_before_root_unlock(
+    commit_checkpoint, monkeypatch, fault
+):
+    work, manager, candidate, admission, _, published, _ = commit_checkpoint
+    lock = work.capability / ".apply.lock"
+    calls = []
+    flock, open_dir = fcntl.flock, os.open
+
+    def refuse_lock(fd, operation):
+        if operation == fcntl.LOCK_SH | fcntl.LOCK_NB:
+            raise BlockingIOError("fixture lock refusal")
+        return flock(fd, operation)
+
+    def refuse_open(path, *args, **kwargs):
+        if path == work.state.name:
+            raise OSError("fixture root open refusal")
+        return open_dir(path, *args, **kwargs)
+
+    def commit(**kwargs):
+        calls.append("commit")
+        if fault == "refusal":
+            raise HostApprovalRefusal("mismatch", "selection")
+        assert fault in ("write", "post-commit")
+        return VerifiedHostApproval(approval_id=admission.approval_id)
+
+    def recover():
+        assert lock.is_dir()
+        if fault in ("open", "lock"):
+            try_exclusive()
+        else:
+            with pytest.raises(BlockingIOError):
+                try_exclusive()
+        calls.append("recover")
+
+    with competing_root_lock(work.state) as try_exclusive:
+        if fault == "open":
+            monkeypatch.setattr(os, "open", refuse_open)
+        if fault == "lock":
+            monkeypatch.setattr(fcntl, "flock", refuse_lock)
+        with manager._converted_apply_guard() as lease, pytest.raises(CapabilityError) as error:
+            with manager._converted_commit_with_lease(
+                admission,
+                candidate,
+                published_root=published,
+                client=SimpleNamespace(commit=commit),
+                lease=lease,
+                recover=recover,
+            ) as mark_committed:
+                assert fault in ("write", "post-commit")
+                if fault == "post-commit":
+                    for item in ("receipt", "registry", "ledger", "project-lock"):
+                        os.replace(put(work.outside, "pending", item), work.outside / item)
+                    mark_committed()
+                    raise CapabilityError(
+                        "cleanup pending: fixture-stage", reason="invalid", member="stage-parent"
+                    )
+                raise CapabilityError(
+                    "fixture write refusal", reason="invalid", member="project-lock"
+                )
+        assert (error.value.reason, error.value.member) == {
+            "open": ("invalid", "state-root"),
+            "lock": ("invalid", "root-lock"),
+            "refusal": ("mismatch", "selection"),
+            "write": ("invalid", "project-lock"),
+            "post-commit": ("invalid", "stage-parent"),
+        }[fault]
+        if fault == "post-commit":
+            assert calls == ["commit"]
+            assert (work.outside / "project-lock").read_text() == "project-lock"
+            assert "cleanup pending: fixture-stage" in str(error.value)
+        else:
+            assert calls == (["recover"] if fault in ("open", "lock") else ["commit", "recover"])
+        try_exclusive()
+    assert not lock.exists()
 
 
 def test_converted_commit_replays_snapshot_under_parent_lock(commit_checkpoint, monkeypatch):
@@ -2583,10 +3165,11 @@ def test_converted_commit_releases_root_on_body_error(commit_checkpoint):
 
 
 @pytest.mark.parametrize("fault", ["refusal", "body"])
+@pytest.mark.parametrize("composed", [False, True])
 def test_converted_commit_keeps_first_failure_over_guard_release(
-    commit_checkpoint, monkeypatch, fault
+    commit_checkpoint, monkeypatch, fault, composed
 ):
-    work, _, _, admission, _, _, enter = commit_checkpoint
+    work, manager, candidate, admission, _, published, enter = commit_checkpoint
     failure = OSError("fixture write failure")
     seen = []
     rmdir = os.rmdir
@@ -2602,9 +3185,22 @@ def test_converted_commit_keeps_first_failure_over_guard_release(
             raise HostApprovalRefusal("mismatch", "selection")
         return VerifiedHostApproval(approval_id=admission.approval_id)
 
+    @contextmanager
+    def composed_commit():
+        with manager._converted_apply_guard() as lease:
+            with manager._converted_commit_with_lease(
+                admission,
+                candidate,
+                published_root=published,
+                client=SimpleNamespace(commit=commit),
+                lease=lease,
+            ):
+                yield
+
     monkeypatch.setattr(os, "rmdir", failing_rmdir)
     with competing_root_lock(work.state) as try_exclusive:
-        with pytest.raises(Exception) as error, enter(SimpleNamespace(commit=commit)):
+        checkpoint = composed_commit() if composed else enter(SimpleNamespace(commit=commit))
+        with pytest.raises(Exception) as error, checkpoint:
             if fault == "refusal":
                 unexpected()
             raise failure
@@ -2620,7 +3216,68 @@ def test_converted_commit_keeps_first_failure_over_guard_release(
     monkeypatch.setattr(os, "rmdir", rmdir)
     guard = work.capability / ".apply.lock"
     assert guard.is_dir()
+    assert f"cleanup pending, last known name: {guard}" in "\n".join(error.value.__notes__)
     guard.rmdir()
+
+
+@pytest.mark.parametrize("primary", ["commit", "root-teardown", "guard-teardown"])
+def test_converted_commit_keeps_first_failure_over_descriptor_teardown(
+    commit_checkpoint, monkeypatch, primary
+):
+    work, manager, candidate, admission, _, published, _ = commit_checkpoint
+    open_dir, close, flock = os.open, os.close, fcntl.flock
+    tracked = []
+    closed = []
+    outer_fds = set()
+
+    def track_open(path, *args, **kwargs):
+        fd = open_dir(path, *args, **kwargs)
+        tracked.append((fd, path))
+        return fd
+
+    def fail_close(fd):
+        close(fd)
+        if fd in dict(tracked) and (primary != "guard-teardown" or fd in outer_fds):
+            closed.append(fd)
+            raise OSError(f"fixture close refusal {fd}")
+
+    def fail_unlock(fd, operation):
+        flock(fd, operation)
+        if operation == fcntl.LOCK_UN and primary != "guard-teardown":
+            raise OSError("fixture unlock refusal")
+
+    def commit(**kwargs):
+        if primary == "commit":
+            raise HostApprovalRefusal("mismatch", "selection")
+        return VerifiedHostApproval(approval_id=admission.approval_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", track_open)
+        patch.setattr(os, "close", fail_close)
+        patch.setattr(fcntl, "flock", fail_unlock)
+        with pytest.raises(CapabilityError) as error:
+            with manager._converted_apply_guard() as lease:
+                outer_fds.update(fd for fd, _ in tracked)
+                with manager._converted_commit_with_lease(
+                    admission,
+                    candidate,
+                    published_root=published,
+                    client=SimpleNamespace(commit=commit),
+                    lease=lease,
+                ):
+                    assert primary != "commit"
+    assert (error.value.reason, error.value.member) == {
+        "commit": ("mismatch", "selection"),
+        "root-teardown": ("invalid", "root-lock"),
+        "guard-teardown": ("invalid", "apply-lock"),
+    }[primary]
+    assert len(closed) == (len(outer_fds) if primary == "guard-teardown" else len(tracked))
+    notes = error.value.__notes__
+    assert sum("fixture close refusal" in note for note in notes) == len(closed)
+    assert sum("fixture unlock refusal" in note for note in notes) == (primary != "guard-teardown")
+    lock = work.capability / ".apply.lock"
+    assert not lock.exists()
+    assert f"last known name: {lock}" in "\n".join(notes)
 
 
 def _check_converted_stage(staged_checkpoint, monkeypatch, fault, pair):
@@ -4196,6 +4853,27 @@ def test_converted_capture_refuses_a_leaf_symlink(converted_guard, recovery_file
     assert error.value.errno == errno.ELOOP
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("config/fixture.json", "CONFIG/Fixture.json"),
+        ("fixture/caf\u00e9.json", "fixture/cafe\u0301.json"),
+        ("fixture/original.json", "fixture/hard-link.json"),
+    ],
+    ids=["case", "unicode", "inode"],
+)
+def test_converted_capture_refuses_aliases(converted_guard, first, second):
+    work, manager, _ = converted_guard
+    if second.endswith("hard-link.json"):
+        original = put(work.project, first, "fixture")
+        os.link(original, work.project / second)
+    before = recovery_tree(work.root)
+    with pytest.raises(CapabilityError, match="aliased recovery path") as error:
+        manager._capture_converted_state([first, second])
+    assert (error.value.reason, error.value.member) == ("invalid", "recovery-path")
+    assert recovery_tree(work.root) == before
+
+
 def test_converted_capture_fails_on_a_read_error_after_open(
     converted_guard, recovery_files, monkeypatch
 ):
@@ -4627,80 +5305,121 @@ def runtime_recovery(converted_guard, monkeypatch):
             assert argv[1] == "plugin"
             action = argv[2]
             if action == "marketplace":
-                if argv[3] == "remove":
+                verb = argv[3]
+                if verb == "remove":
                     assert argv[4] == "mir-yoke"
-                    del markets[runtime]
-                else:
-                    assert argv[3] == "add"
+                    failed = {
+                        "marketplace-still-listed": claude,
+                        "codex-marketplace-still-listed": codex,
+                    }.get(fault)
+                    if runtime == failed:
+                        return subprocess.CompletedProcess(argv, 1, "", "fixture failure")
+                    if markets.pop(runtime, None) is None:
+                        return subprocess.CompletedProcess(argv, 1, "", "fixture absent")
+                    enabled[runtime].intersection_update({foreign})
+                elif verb == "add":
                     markets[runtime] = argv[4]
+                else:
+                    assert verb == "list" and argv[4:] == ["--json"]
+                    payload = fixture_marketplace_listing(
+                        runtime, markets.get(runtime), foreign_source=str(work.outside)
+                    )
+                    if fault == "marketplace-list-shape" and runtime == codex:
+                        payload = []
+                    if fault == "marketplace-list-row" and runtime == claude:
+                        payload = [{"name": 7, "source": "github", "repo": "fixture/unnamed"}]
+                    if fault == "marketplace-other-source":
+                        other = {
+                            "name": "fixture-remote",
+                            "source": "github",
+                            "repo": "fixture/remote",
+                        }
+                        if runtime == codex:
+                            other = {
+                                "name": "fixture-remote",
+                                "marketplaceSource": {"sourceType": "git"},
+                            }
+                            payload["marketplaces"].append(other)
+                        else:
+                            payload.append(other)
+                    return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
             elif action in ("uninstall", "remove"):
-                if fault == "command" and runtime == claude:
-                    return subprocess.CompletedProcess(argv, 1, "", "fixture failure")
                 if fault == "oserror" and runtime == claude:
                     raise OSError("fixture failure")
-                enabled[runtime].discard(argv[3].removesuffix("@mir-yoke"))
+                name = argv[3].removesuffix("@mir-yoke")
+                existed = name in enabled[runtime]
+                enabled[runtime].discard(name)
+                if runtime == codex and cache(runtime, name).is_dir():
+                    shutil.rmtree(cache(runtime, name))
+                return subprocess.CompletedProcess(argv, int(runtime == claude and not existed))
             elif action in ("install", "add"):
+                failed_runtime = {"command": claude, "codex-command": codex}.get(fault)
                 name = argv[3].removesuffix("@mir-yoke")
                 enabled[runtime].add(name)
-                shutil.copytree(Path(markets[runtime]) / "plugins" / name, cache(runtime, name))
+                shutil.copytree(
+                    Path(markets[runtime]) / "plugins" / name,
+                    cache(runtime, name),
+                    dirs_exist_ok=True,
+                )
+                if runtime == failed_runtime:
+                    return subprocess.CompletedProcess(argv, 1, "", "fixture failure")
                 if runtime == claude and fault in {"cache", "legacy-cache"}:
                     put(cache(runtime, name), "fixture.txt", "changed")
             else:
-                assert action == "list"
-                if fault == "list-json" and runtime == claude:
+                assert action == "list" and argv[3:] == ["--json"]
+                # Existing registration faults target the final read, after the removal checks.
+                after_removal = trace[-2][0][2] in {"uninstall", "remove"}
+                list_fault = None if after_removal else fault
+                if list_fault == "list-json" and runtime == claude:
                     return subprocess.CompletedProcess(argv, 0, "{", "")
-                if fault == "list-shape" and runtime == claude:
+                if list_fault == "list-shape" and runtime == claude:
                     return subprocess.CompletedProcess(argv, 0, "{}", "")
                 actual = enabled[runtime].copy()
-                if runtime == claude and fault == "extra":
+                if runtime == claude and list_fault == "extra":
                     actual.add("fixture-extra")
                 if runtime == claude:
-                    entries = {
-                        "installed": [
-                            {
-                                "id": f"{name}@{'other' if name == foreign else 'mir-yoke'}",
-                                "status": "enabled",
-                                "scope": "project" if fault == "scope" else "user",
-                                "installedPath": str(cache(runtime, name)),
-                            }
-                            for name in sorted(actual)
-                        ]
-                    }
-                    if fault == "disabled-candidate":
-                        entries["installed"].append(
-                            {"id": f"{PEER}@mir-yoke", "status": "disabled", "scope": "user"}
-                        )
-                    if fault == "no-identity":
-                        entries["installed"].append({"status": "enabled", "scope": "user"})
-                    if fault == "second-list-no-identity":
-                        entries = {"installed": [], "plugins": [{"status": "enabled"}]}
-                    if fault == "second-list-candidate":
-                        entries = {
-                            "installed": [],
-                            "plugins": [{"id": f"{PEER}@mir-yoke", "status": "disabled"}],
+                    rows = [
+                        {
+                            "id": f"{name}@{'other' if name == foreign else 'mir-yoke'}",
+                            "version": version,
+                            "enabled": True,
+                            "scope": "project" if list_fault == "scope" else "user",
+                            "installPath": str(cache(runtime, name)),
                         }
-                    if fault == "name-id-conflict":
-                        entries["installed"].append(
+                        for name in sorted(actual)
+                    ]
+                    if list_fault == "disabled-candidate":
+                        rows.append({"id": f"{PEER}@mir-yoke", "enabled": False, "scope": "user"})
+                    if list_fault == "no-identity":
+                        rows.append({"enabled": True, "scope": "user"})
+                    if list_fault == "name-id-conflict":
+                        rows.append(
                             {
                                 "name": "fixture-alias",
                                 "id": f"{PEER}@mir-yoke",
-                                "status": "disabled",
+                                "enabled": False,
                             }
                         )
-                    if fault == "qualified-plugin-id":
-                        entries["installed"].append(
+                    if list_fault == "qualified-plugin-id":
+                        rows.append(
                             {
                                 "id": "fixture-extra",
                                 "pluginId": "fixture-extra@mir-yoke",
                                 "enabled": False,
                             }
                         )
-                    if fault == "marketplace-conflict":
-                        entries["installed"].append(
-                            {"id": f"{foreign}@other", "marketplaceName": "mir-yoke"}
-                        )
+                    if list_fault == "marketplace-conflict":
+                        rows.append({"id": f"{foreign}@other", "marketplaceName": "mir-yoke"})
+                    entries = fixture_plugin_listing(runtime, rows, source=markets.get(runtime))
+                    if list_fault == "second-list-no-identity":
+                        entries = {"installed": [], "plugins": [{"enabled": True}]}
+                    if list_fault == "second-list-candidate":
+                        entries = {
+                            "installed": [],
+                            "plugins": [{"id": f"{PEER}@mir-yoke", "enabled": False}],
+                        }
                 else:
-                    source = str(work.outside) if fault == "source" else markets.get(runtime)
+                    source = str(work.outside) if list_fault == "source" else markets.get(runtime)
                     config = (
                         f'[marketplaces.mir-yoke]\nsource_type = "local"\n'
                         f"source = {json.dumps(source)}\n"
@@ -4712,54 +5431,30 @@ def runtime_recovery(converted_guard, monkeypatch):
                         "enabled = true\n"
                         for name in sorted(actual)
                     )
-                    if fault == "codex-extra-enabled":
+                    if list_fault == "codex-extra-enabled":
                         config += '\n[plugins."fixture-extra@mir-yoke"]\nenabled = true\n'
-                    entries = {
-                        "plugins": [
-                            {"name": name, "version": version, "enabled": True}
-                            for name in sorted(actual)
-                        ]
-                    }
-                    if fault in {"codex-survivor-enabled", "codex-survivor-disabled"}:
-                        is_enabled = fault == "codex-survivor-enabled"
+                    rows = [
+                        {
+                            "name": name,
+                            "marketplaceName": "other" if name == foreign else "mir-yoke",
+                            "version": version,
+                            "enabled": True,
+                        }
+                        for name in sorted(actual)
+                    ]
+                    entries = fixture_plugin_listing(
+                        runtime, rows, source=source or str(work.outside)
+                    )
+                    if list_fault in {"codex-survivor-enabled", "codex-survivor-disabled"}:
+                        is_enabled = list_fault == "codex-survivor-enabled"
                         config += (
                             '\n[plugins."fixture-extra@mir-yoke"]\n'
                             f"enabled = {json.dumps(is_enabled)}\n"
                         )
-                        entries["plugins"].append(
+                        entries["installed"].append(
                             {"name": "fixture-extra", "version": version, "enabled": is_enabled}
                         )
                     put(homes[codex], "config.toml", config)
-                if fault == "real-shape" and runtime == claude:
-                    # The list shape Claude Code 2.1.335 printed in the recorded probe.
-                    builtin = {"id": "fixture-builtin@builtin", "scope": "user", "enabled": True}
-                    entries = [builtin] + [
-                        {
-                            "id": row["id"],
-                            "version": "1.0.0",
-                            "scope": row["scope"],
-                            "enabled": row["status"] == "enabled",
-                            "installPath": row["installedPath"],
-                        }
-                        for row in entries["installed"]
-                    ]
-                elif fault == "real-shape":
-                    # The list shape codex-cli 0.174.0 printed in the recorded probe.
-                    entries = {
-                        "installed": [
-                            {
-                                "pluginId": f"{row['name']}@{market}",
-                                "name": row["name"],
-                                "marketplaceName": market,
-                                "version": row["version"],
-                                "installed": True,
-                                "enabled": row["enabled"],
-                            }
-                            for row in entries["plugins"]
-                            for market in ["other" if row["name"] == foreign else "mir-yoke"]
-                        ],
-                        "available": [],
-                    }
                 return subprocess.CompletedProcess(argv, 0, json.dumps(entries), "")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
@@ -4810,6 +5505,7 @@ def test_converted_runtime_restores_approved_prior(runtime_recovery):
             "--scope",
             "user",
         ],
+        [str(state.executables[state.claude]), "plugin", "list", "--json"],
         [
             str(state.executables[state.claude]),
             "plugin",
@@ -4818,6 +5514,7 @@ def test_converted_runtime_restores_approved_prior(runtime_recovery):
             "--scope",
             "user",
         ],
+        [str(state.executables[state.claude]), "plugin", "list", "--json"],
         [
             str(state.executables[state.claude]),
             "plugin",
@@ -4829,7 +5526,9 @@ def test_converted_runtime_restores_approved_prior(runtime_recovery):
         [str(state.executables[state.claude]), "plugin", "list", "--json"],
         [str(state.executables[state.codex]), "plugin", "marketplace", "add", active, "--json"],
         [str(state.executables[state.codex]), "plugin", "remove", f"{PEER}@mir-yoke", "--json"],
+        [str(state.executables[state.codex]), "plugin", "list", "--json"],
         [str(state.executables[state.codex]), "plugin", "remove", f"{CORE}@mir-yoke", "--json"],
+        [str(state.executables[state.codex]), "plugin", "list", "--json"],
         [str(state.executables[state.codex]), "plugin", "add", f"{CORE}@mir-yoke", "--json"],
         [str(state.executables[state.codex]), "plugin", "list", "--json"],
     ]
@@ -4854,9 +5553,11 @@ def test_converted_runtime_restores_legacy_prior(runtime_recovery):
 
 def test_converted_runtime_restores_empty_prior(runtime_recovery):
     state = runtime_recovery
-    unrelated = "fixture-extra"
-    for enabled in state.enabled.values():
-        enabled.add(unrelated)
+    extra = "fixture-extra"
+    for runtime, enabled in state.enabled.items():
+        enabled.add(extra)
+        for name in (CORE, extra):
+            put(state.cache(runtime, name), "fixture.txt", "cached")
     assert state.restore(empty=True) == module._ConvertedRecovery(True, ())
     groups = (
         (state.claude, "uninstall", ["--scope", "user"]),
@@ -4867,27 +5568,79 @@ def test_converted_runtime_restores_empty_prior(runtime_recovery):
         for runtime, verb, options in groups
         for args in (
             ["plugin", verb, f"{PEER}@mir-yoke", *options],
+            ["plugin", "list", "--json"],
             ["plugin", verb, f"{CORE}@mir-yoke", *options],
+            ["plugin", "list", "--json"],
             ["plugin", "marketplace", "remove", "mir-yoke", *options],
+            ["plugin", "marketplace", "list", "--json"],
             ["plugin", "list", "--json"],
         )
     ]
     assert not state.markets and not state.checks
-    assert state.enabled == dict.fromkeys(state.homes, {state.foreign, unrelated})
-    assert (
-        f'[plugins."{unrelated}@mir-yoke"]'
-        in (state.homes[state.codex] / "config.toml").read_text()
-    )
+    assert state.enabled == dict.fromkeys(state.homes, {state.foreign})
+    config = (state.homes[state.codex] / "config.toml").read_text()
+    assert config == f'[plugins."{state.foreign}@other"]\nenabled = true\n'
+    assert state.cache(state.claude, CORE).is_dir()
+    assert not state.cache(state.codex, CORE).exists()
+    assert all(state.cache(runtime, extra).is_dir() for runtime in state.homes)
 
 
-@pytest.mark.parametrize("fault", ["command", "oserror"])
-def test_converted_runtime_continues_after_other_runtime_fails(runtime_recovery, fault):
+def test_converted_runtime_restores_nonempty_prior_after_absent_removals(runtime_recovery):
     state = runtime_recovery
+    for enabled in state.enabled.values():
+        enabled.difference_update({CORE, PEER})
+    assert state.restore() == module._ConvertedRecovery(True, ())
+    assert state.enabled == dict.fromkeys(state.homes, {CORE, state.foreign})
+
+
+def test_converted_runtime_restores_after_absent_marketplace_removals(runtime_recovery):
+    state = runtime_recovery
+    state.markets.clear()
+    for enabled in state.enabled.values():
+        enabled.intersection_update({state.foreign})
+    assert state.restore(empty=True) == module._ConvertedRecovery(True, ())
+    assert state.enabled == dict.fromkeys(state.homes, {state.foreign})
+
+
+def test_converted_runtime_accepts_other_marketplace_source_kinds(runtime_recovery):
+    result = runtime_recovery.restore(empty=True, fault="marketplace-other-source")
+    assert result == module._ConvertedRecovery(True, ())
+
+
+@pytest.mark.parametrize(
+    ("fault", "runtime_index"),
+    [
+        ("marketplace-still-listed", 0),
+        ("codex-marketplace-still-listed", 1),
+        ("marketplace-list-shape", 1),
+        ("marketplace-list-row", 0),
+    ],
+)
+def test_converted_runtime_requires_marketplace_absence(runtime_recovery, fault, runtime_index):
+    state = runtime_recovery
+    result = state.restore(empty=True, fault=fault)
+    assert result == module._ConvertedRecovery(False, (Path(module._RUNTIMES[runtime_index]),))
+
+
+@pytest.mark.parametrize(
+    ("fault", "runtime_index"), [("command", 0), ("codex-command", 1), ("oserror", 0)]
+)
+def test_converted_runtime_continues_after_other_runtime_fails(
+    runtime_recovery, fault, runtime_index
+):
+    state = runtime_recovery
+    failed, healthy = module._RUNTIMES[runtime_index], module._RUNTIMES[1 - runtime_index]
     result = state.restore(fault=fault)
-    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
-    assert sum(argv[0] == str(state.executables[state.claude]) for argv, _, _ in state.trace) == 2
-    assert state.enabled[state.codex] == {CORE, state.foreign}
-    assert [tree["root"] for _, _, tree in state.checks] == [state.cache(state.codex, CORE)]
+    assert result == module._ConvertedRecovery(False, (Path(failed),))
+    failed_commands = [
+        argv for argv, _, _ in state.trace if argv[0] == str(state.executables[failed])
+    ]
+    assert (
+        failed_commands[-1][2]
+        == {"command": "install", "codex-command": "add", "oserror": "uninstall"}[fault]
+    )
+    assert state.enabled[healthy] == {CORE, state.foreign}
+    assert [tree["root"] for _, _, tree in state.checks] == [state.cache(healthy, CORE)]
 
 
 @pytest.mark.parametrize(
@@ -4935,12 +5688,6 @@ def test_converted_runtime_reports_ambiguous_registration(runtime_recovery, faul
     assert result == module._ConvertedRecovery(False, (Path(state.claude),))
 
 
-@pytest.mark.parametrize("empty", [False, True], ids=["prior", "empty"])
-def test_converted_runtime_accepts_recorded_cli_list_shapes(runtime_recovery, empty):
-    result = runtime_recovery.restore(empty=empty, fault="real-shape")
-    assert result == module._ConvertedRecovery(True, ())
-
-
 def test_converted_runtime_reports_qualified_plugin_id_without_prior(runtime_recovery):
     state = runtime_recovery
     result = state.restore(prior_runtime=state.codex, fault="qualified-plugin-id")
@@ -4966,3 +5713,449 @@ def test_converted_runtime_rejects_invalid_bindings_before_commands(runtime_reco
         False, tuple(map(Path, state.homes))
     )
     assert not state.trace and not state.checks
+
+
+def test_converted_journals_owned_parent_before_failed_replace(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["new-command"]
+    state = capture_recovery(manager, recovery_files)
+
+    def fail_replace(*_args, **_kwargs):
+        assert state.created == {
+            parent: module._directory_identity(parent) for parent in target.parents[:2]
+        }
+        raise OSError("fixture replace failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_replace)
+        with pytest.raises(OSError, match="fixture replace failure"):
+            module._write_converted_file(state, target, b"candidate")
+    assert not state.touched and not state.temps
+    result = manager._restore_converted_state(state)
+    assert result.pending == tuple(target.parents[:2])
+    assert manager._restore_converted_state(state, remove_created=True).complete
+    assert all(not parent.exists() for parent in target.parents[:2])
+
+
+@pytest.mark.parametrize("cleanup_effect", [False, True], ids=["survives", "removed"])
+def test_converted_journals_replace_before_temp_cleanup_failure(
+    converted_guard, recovery_files, monkeypatch, cleanup_effect
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    replace_file = os.replace
+    unlink_file = os.unlink
+
+    def replace_then_fail(source, dest, **kwargs):
+        replace_file(source, dest, **kwargs)
+        parent = kwargs["dst_dir_fd"]
+        os.link(dest, source, src_dir_fd=parent, dst_dir_fd=parent)
+        raise CapabilityError("fixture replace failure", reason="mismatch", member="fixture")
+
+    def fail_unlink(*args, **kwargs):
+        if cleanup_effect:
+            unlink_file(*args, **kwargs)
+        raise OSError("fixture cleanup failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replace_then_fail)
+        patch.setattr(os, "unlink", fail_unlink)
+        with pytest.raises(CapabilityError) as error:
+            module._write_converted_file(state, target, b"candidate")
+    assert (error.value.reason, error.value.member) == ("mismatch", "fixture")
+    assert state.touched == [target]
+    assert target.read_bytes() == b"candidate"
+    temps = tuple(state.temps)
+    assert len(temps) == (0 if cleanup_effect else 1)
+    for temp in temps:
+        assert temp.parent == target.parent and temp.read_bytes() == b"candidate"
+        info = temp.stat()
+        assert state.temps[temp] == (info.st_dev, info.st_ino)
+    result = manager._restore_converted_state(state)
+    assert result.complete is cleanup_effect and result.pending == temps
+    for temp in temps:
+        assert temp.read_bytes() == b"candidate"
+
+
+def test_converted_journals_replace_before_parent_fsync_failure(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    fsync = os.fsync
+
+    def fail_directory_sync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("fixture parent fsync failure")
+        fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_directory_sync)
+        with pytest.raises(OSError, match="fixture parent fsync failure"):
+            module._write_converted_file(state, target, b"candidate")
+    assert state.touched == [target] and not state.temps
+    assert target.read_bytes() == b"candidate"
+    assert manager._restore_converted_state(state).complete
+    assert target.read_bytes() == state.files[target][0]
+
+
+def test_converted_checked_write_refuses_changed_capture(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    target.write_bytes(b"changed fixture")
+    monkeypatch.setattr(os, "replace", unexpected)
+    with pytest.raises(CapabilityError, match="captured file changed"):
+        module._write_converted_file(state, target, b"candidate")
+    assert target.read_bytes() == b"changed fixture"
+    assert not (state.touched or state.temps or state.created)
+
+
+def test_converted_restore_refuses_replaced_parent_without_unlink(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    target = recovery_files["command"]
+    state = capture_recovery(manager, recovery_files)
+    target.write_bytes(b"candidate")
+    state.touched.append(target)
+    open_file = os.open
+    parked = work.root / "parked-commands"
+
+    def swap_parent(path, flags, *args, **kwargs):
+        if path == target.parent.name and flags & os.O_DIRECTORY and not parked.exists():
+            target.parent.rename(parked)
+            put(target.parent, target.name, "foreign fixture")
+        return open_file(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_parent)
+    result = manager._restore_converted_state(state)
+    assert result.pending == (target,)
+    assert target.read_bytes() == b"foreign fixture"
+    assert (parked / target.name).read_bytes() == b"candidate"
+
+
+def test_converted_mkdir_effect_with_failed_identity_probe(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["new-command"]
+    state = capture_recovery(manager, recovery_files)
+    created = target.parents[1]
+    mkdir, stat_entry = os.mkdir, os.stat
+    journaled_before_mkdir = []
+
+    def record_mkdir(path, *args, **kwargs):
+        if path == created.name:
+            journaled_before_mkdir.append(created in getattr(state, "uncertain", ()))
+        return mkdir(path, *args, **kwargs)
+
+    def fail_stat(path, *args, **kwargs):
+        if path == created.name and kwargs.get("dir_fd") is not None:
+            raise OSError("fixture mkdir identity failure")
+        return stat_entry(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "mkdir", record_mkdir)
+        patch.setattr(os, "stat", fail_stat)
+        with pytest.raises(OSError, match="fixture mkdir identity failure"):
+            module._write_converted_file(state, target, b"candidate")
+    assert journaled_before_mkdir == [True]
+    assert state.uncertain == {created: None}
+    assert manager._restore_converted_state(state, remove_created=True) == (False, (created,))
+    assert created.is_dir() and not list(created.iterdir())
+
+
+def test_converted_mkdir_raising_after_its_effect_is_uncertain(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["new-command"]
+    state = capture_recovery(manager, recovery_files)
+    created = target.parents[1]
+    mkdir = os.mkdir
+
+    def mkdir_then_fail(path, *args, **kwargs):
+        mkdir(path, *args, **kwargs)
+        if path == created.name:
+            raise OSError("fixture mkdir failure after effect")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "mkdir", mkdir_then_fail)
+        with pytest.raises(OSError, match="fixture mkdir failure after effect"):
+            module._write_converted_file(state, target, b"candidate")
+    assert state.uncertain == {created: module._directory_identity(created)}
+    assert not state.created
+    assert manager._restore_converted_state(state, remove_created=True) == (False, (created,))
+    assert created.is_dir()
+
+
+def test_converted_exclusive_open_effect_with_failed_fstat(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    open_entry, fstat = os.open, os.fstat
+    opened = {}
+    journaled_before_fstat = []
+
+    def record_open(path, flags, *args, **kwargs):
+        fd = open_entry(path, flags, *args, **kwargs)
+        if flags & os.O_EXCL:
+            opened[fd] = target.with_name(path)
+        return fd
+
+    def fail_fstat(fd):
+        if fd in opened:
+            journaled_before_fstat.append(opened[fd] in getattr(state, "uncertain", ()))
+            raise OSError("fixture temp identity failure")
+        return fstat(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", record_open)
+        patch.setattr(os, "fstat", fail_fstat)
+        with pytest.raises(OSError, match="fixture temp identity failure"):
+            module._write_converted_file(state, target, b"candidate")
+    [(fd, temp)] = opened.items()
+    with pytest.raises(OSError):
+        fstat(fd)
+    assert journaled_before_fstat == [True]
+    assert state.uncertain == {temp: None} and not state.temps
+    assert manager._restore_converted_state(state, remove_created=True) == (False, (temp,))
+    assert temp.read_bytes() == b""
+
+
+def test_converted_replace_effect_with_failed_destination_probe(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    replace, identity = os.replace, module._converted_entry_identity
+
+    def replace_then_fail(source, dest, **kwargs):
+        replace(source, dest, **kwargs)
+        raise OSError("fixture replace failure")
+
+    def fail_probe(parent, name):
+        if name == target.name:
+            raise OSError("fixture destination probe failure")
+        return identity(parent, name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replace_then_fail)
+        patch.setattr(module, "_converted_entry_identity", fail_probe)
+        with pytest.raises(OSError, match="fixture replace failure") as error:
+            module._write_converted_file(state, target, b"candidate")
+    assert any("fixture destination probe failure" in note for note in error.value.__notes__)
+    assert state.uncertain == {target: None} and not (state.touched or state.temps)
+    # The same target may already be journaled from an earlier confirmed write.
+    state.touched.append(target)
+    assert manager._restore_converted_state(state) == (False, (target,))
+    assert target.read_bytes() == b"candidate"
+
+
+def test_converted_unlink_effect_with_failed_identity_probe(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    unlink, identity = os.unlink, module._converted_entry_identity
+    removed = {}
+    first = OSError("fixture file fsync failure")
+
+    def fail_fsync(fd):
+        raise first
+
+    def unlink_then_fail(name, *, dir_fd):
+        removed[target.with_name(name)] = identity(dir_fd, name)
+        unlink(name, dir_fd=dir_fd)
+        raise OSError("fixture unlink failure")
+
+    def fail_probe(parent, name):
+        if target.with_name(name) in removed:
+            raise OSError("fixture unlink probe failure")
+        return identity(parent, name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_fsync)
+        patch.setattr(os, "unlink", unlink_then_fail)
+        patch.setattr(module, "_converted_entry_identity", fail_probe)
+        with pytest.raises(OSError) as error:
+            module._write_converted_file(state, target, b"candidate")
+    assert error.value is first
+    assert first.__notes__ == [
+        "OSError('fixture unlink failure')",
+        "OSError('fixture unlink probe failure')",
+    ]
+    (temp,) = removed
+    assert removed[temp] is not None and not temp.exists()
+    assert state.uncertain == removed and not (state.temps or state.touched)
+    assert manager._restore_converted_state(state) == (False, (temp,))
+
+
+@pytest.mark.parametrize("tree", ["active", "backup"])
+def test_converted_restore_protects_tree_with_aliased_descendant(
+    converted_guard, recovery_files, monkeypatch, tree
+):
+    work, manager, _ = converted_guard
+    active = manager.active_path
+    backup = manager.capability_home / ".active.previous"
+    put(active, "fixture", "prior active")
+    state = capture_recovery(manager, recovery_files)
+    state.published = publish_recovery(manager, work)
+    state.moved = True
+    root = active if tree == "active" else backup
+    entry = root / "fixture"
+    protected = root.with_name(root.name.upper()) / entry.name
+    info = entry.stat()
+    state.uncertain[protected] = (info.st_dev, info.st_ino)
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "_rmtree", unexpected)
+        patch.setattr(os, "replace", unexpected)
+        assert manager._restore_converted_state(state) == (False, (active, backup, protected))
+    assert module._directory_identity(active) == state.published
+    assert module._directory_identity(backup) == state.active
+
+
+def test_converted_restore_skips_derivatives_with_protected_entry(
+    converted_guard, recovery_files, monkeypatch
+):
+    work, manager, _ = converted_guard
+    put(work.project, "scripts/generate_codex_derivatives.py", "fixture only")
+    put(work.project, "src/fixture/CLAUDE.md", "fixture source")
+    derivative = put(work.project, "src/fixture/AGENTS.md", "prior derivative")
+    state = manager._capture_converted_state([CONFIG], derivatives=True)
+    target = recovery_files["config"]
+    target.write_bytes(b"uncertain config")
+    state.uncertain[target] = None
+    state.derivatives_attempted = True
+    derivative.write_text("candidate derivative")
+    monkeypatch.setattr(manager, "command_runner", unexpected)
+
+    result = manager._restore_converted_state(state)
+    assert state.derivatives is not None and derivative in state.derivatives
+    assert result == (False, (target, *state.derivatives))
+    assert derivative.read_text() == "candidate derivative"
+
+
+def _keep_converted_temp(source, dest, *, src_dir_fd, dst_dir_fd):
+    os.link(source, dest, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+
+
+def test_converted_successful_temp_unlink_needs_no_probe(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["command"]
+    state = capture_recovery(manager, recovery_files)
+    unlink, identity = os.unlink, module._converted_entry_identity
+    removed = []
+
+    def record_unlink(name, *, dir_fd):
+        unlink(name, dir_fd=dir_fd)
+        removed.append(name)
+
+    def fail_probe(parent, name):
+        if name in removed:
+            raise OSError("fixture redundant probe failure")
+        return identity(parent, name)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", _keep_converted_temp)
+        patch.setattr(os, "unlink", record_unlink)
+        patch.setattr(module, "_converted_entry_identity", fail_probe)
+        module._write_converted_file(state, target, b"candidate")
+    assert len(removed) == 1
+    assert not (state.temps or state.uncertain)
+
+
+def test_converted_stream_close_failure_preserves_first_flush_failure(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    fdopen = os.fdopen
+    flush_error = OSError("fixture flush failure")
+
+    def fail_flush():
+        raise flush_error
+
+    def open_stream(fd, mode, **kwargs):
+        stream = fdopen(fd, mode, **kwargs)
+        if mode == "wb":
+            close, flush = stream.close, stream.flush
+
+            def fail_close():
+                stream.flush = flush
+                close()
+                raise OSError("fixture stream close failure")
+
+            stream.flush = fail_flush
+            stream.close = fail_close
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fdopen", open_stream)
+        with pytest.raises(OSError) as error:
+            module._write_converted_file(state, target, b"candidate")
+    assert error.value is flush_error
+    assert any("fixture stream close failure" in note for note in error.value.__notes__)
+
+
+def test_converted_descriptor_close_failure_raised_when_first(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["agent"]
+    state = capture_recovery(manager, recovery_files)
+    close = os.close
+    errors = []
+
+    def fail_close(fd):
+        is_directory = stat.S_ISDIR(os.fstat(fd).st_mode)
+        close(fd)
+        if is_directory:
+            error = OSError("fixture descriptor close failure")
+            errors.append(error)
+            raise error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "close", fail_close)
+        with pytest.raises(OSError) as error:
+            module._write_converted_file(state, target, b"candidate")
+    assert error.value is errors[0]
+    assert state.touched == [target]
+    assert len(error.value.__notes__) == len(errors) - 1
+
+
+def test_converted_cleanup_failure_raised_inside_caller_except(
+    converted_guard, recovery_files, monkeypatch
+):
+    _, manager, _ = converted_guard
+    target = recovery_files["command"]
+    state = capture_recovery(manager, recovery_files)
+    cleanup_error = OSError("fixture cleanup failure")
+
+    def fail_unlink(*args, **kwargs):
+        raise cleanup_error
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", _keep_converted_temp)
+        patch.setattr(os, "unlink", fail_unlink)
+        try:
+            raise ValueError("fixture caller failure")
+        except ValueError:
+            with pytest.raises(OSError) as error:
+                module._write_converted_file(state, target, b"candidate")
+    assert error.value is cleanup_error
+    assert state.touched == [target] and len(state.temps) == 1
