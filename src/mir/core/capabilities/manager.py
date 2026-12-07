@@ -954,6 +954,10 @@ class _ConvertedCaptures(typing.TypedDict):
 
 
 class _ConvertedPriorCaptures(_ConvertedCaptures):
+    host_mode: typing.Literal["legacy", "converted"]
+    legacy_marketplaces: typing.NotRequired[dict[str, str]]
+    legacy_native: typing.NotRequired[dict]
+    local_hook_acks: typing.NotRequired[dict[str, str]]
     active_exists: bool
     receipt: bytes | None
     active_config: bytes | None
@@ -966,6 +970,7 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     plugins: tuple[tuple[str, str], ...]
     registration: tuple[tuple[str, tuple[str, str, tuple[str, ...]]], ...]
     cache_evidence: None = None  # Deferred pending the runtime discovery contract.
+    acknowledgements: tuple[tuple[str, str], ...] = ()
 
 
 class _ConvertedAdmission(typing.NamedTuple):
@@ -1530,11 +1535,16 @@ class CapabilityManager:
                 raise refusal(member) from exc
 
         check_mapping("prior", captured, object)
-        optional = _ConvertedPriorCaptures.__optional_keys__
-        if captured.keys() - _ConvertedPriorCaptures.__required_keys__ - optional:
+        fields = typing.get_type_hints(_ConvertedPriorCaptures, include_extras=True)
+        if captured.keys() - fields.keys():
             raise refusal("prior")
-        if _ConvertedPriorCaptures.__required_keys__ - captured.keys() - {"verified_active_trees"}:
+        missing = fields.keys() - captured.keys()
+        if any(typing.get_origin(fields[key]) is not typing.NotRequired for key in missing):
             raise refusal("prior", "missing")
+        mode = captured["host_mode"]
+        if not isinstance(mode, str) or mode not in ("legacy", "converted"):
+            raise refusal("host-mode")
+        legacy_fields = {"legacy_marketplaces", "legacy_native", "local_hook_acks"}
         if type(captured["active_exists"]) is not bool:
             raise refusal("prior")
         data, config_bytes = captured["receipt"], captured["active_config"]
@@ -1552,7 +1562,9 @@ class CapabilityManager:
         for row in rows.values():
             check_mapping("registry", row, object)
             check_mapping("registry", row.get("plugins"), str)
-            if not all(isinstance(row.get(key), str) for key in ("commit", "profile", "binding")):
+            if not all(isinstance(row.get(key), str) for key in ("commit", "profile")) or (
+                "binding" in row and not isinstance(row["binding"], str)
+            ):
                 raise refusal("registry")
         check_mapping("materialized-plugins", hashes, str)
         if any(not _CONSUMER_BINDING.fullmatch(pin) for pin in hashes.values()):
@@ -1577,63 +1589,185 @@ class CapabilityManager:
         if commit is not None and not isinstance(commit, str):
             raise refusal("registry")
         if data is None and config_bytes is None and not captured["active_exists"]:
-            if commit is not None or any((rows, bindings, hashes, runtime, trees, active_plugins)):
+            if (
+                commit is not None
+                or legacy_fields & captured.keys()
+                or any((rows, bindings, hashes, runtime, trees, active_plugins))
+            ):
                 raise refusal("prior")
             return _ConvertedRollbackPlan(None, (), ())
         if data is None or config_bytes is None or not captured["active_exists"]:
             raise refusal("prior")
         receipt = parse(data, self.active_receipt_path, "active-receipt")
-        if type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 3:
+        version = receipt.get("schema_version")
+        if type(version) is not int or version not in (1, 2, 3):
             raise refusal("active-receipt", "unsupported")
+        legacy = version != 3
+        if legacy != (mode == "legacy") or (not legacy and legacy_fields & captured.keys()):
+            raise refusal("host-mode", "mismatch")
+        root = self.active_path
+        path = root / "config/capability-sources.json"
         if receipt.get("config_sha256") != hashlib.sha256(config_bytes).hexdigest():
             raise refusal("active-config", "mismatch")
         try:
-            path = self.active_path / "config/capability-sources.json"
-            text = config_bytes.decode("utf-8")
-            config = load_capability_config(path, skip_inline_acknowledgements=True, text=text)
+            config = load_capability_config(
+                path, skip_inline_acknowledgements=True, text=config_bytes.decode("utf-8")
+            )
         except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
             raise refusal("active-config") from exc
-        approval_id = receipt.get("approval_id")
-        if not isinstance(approval_id, str) or not _CONSUMER_BINDING.fullmatch(approval_id):
-            raise refusal("approval-id")
-        metadata = {key: receipt.get(key) for key in ApprovalReceipt.__annotations__}
-        if not metadata["provider"] == receipt.get("source_url") == config.source_url:
+        if (
+            receipt.get("materialized_root") != str(root)
+            or receipt.get("source_url") != config.source_url
+        ):
             raise refusal("active-receipt", "mismatch")
-        root = self.active_path
-        if receipt.get("materialized_root") != str(root):
-            raise refusal("active-receipt", "mismatch")
-        try:
-            client.active(approval_id, metadata, {"root": root, "plugin_paths": config.plugins})
-        except HostApprovalRefusal as exc:
-            raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
-        if hashes.keys() != config.plugins.keys() or receipt.get("materialized_plugins") != hashes:
+        if hashes.keys() != config.plugins.keys():
             raise refusal("materialized-plugins", "mismatch")
         prior = copy(self)
-        prior.config = config
-        try:
-            names = prior._registered_plugin_names(rows, bindings)
-        except CapabilityError as exc:
-            raise refusal("bindings") from exc
-        expected = {name: hashes[name] for name in names}
-        commit_matches = commit == receipt.get("commit") == metadata["export_commit"]
-        union_matches = receipt.get("plugins") == active_plugins == expected and names
-        if schema != 3 or not commit_matches or not union_matches or bindings.keys() != rows.keys():
-            raise refusal("registry", "mismatch")
-        for key, row in rows.items():
-            if row["commit"] != commit or row["plugins"].items() - expected.items():
+        prior.config = prior._enrollment_config = config
+        acknowledgements, approval_id = (), None
+        if legacy:
+            marketplaces = captured.get("legacy_marketplaces")
+            local = captured.get("local_hook_acks", {})
+            check_mapping("legacy-marketplaces", marketplaces, str)
+            check_mapping("legacy-acknowledgements", local, str)
+            if "legacy_native" not in captured:
+                raise refusal("legacy-native", "missing")
+            native = captured["legacy_native"]
+            check_mapping("legacy-native", native, dict)
+            if marketplaces.keys() != set(_MARKETPLACE_PATHS) or any(
+                not _CONSUMER_BINDING.fullmatch(pin)
+                for pin in (*marketplaces.values(), *local.values())
+            ):
+                raise refusal("legacy-evidence")
+            try:
+                pins_match = prior._native_records(receipt) == prior._native_records(
+                    {"native_artifacts": native}
+                )
+                materialized = prior._materialized_receipt_matches(
+                    receipt, hashes, marketplaces, schema1=version == 1
+                )
+                if materialized and pins_match:
+                    acknowledgements = prior._legacy_prior_acknowledgements(receipt, hashes, local)
+            except (CapabilityError, ValueError, TypeError, RecursionError) as exc:
+                raise refusal("materialized-plugins") from exc
+            if not pins_match or not materialized or acknowledgements is None:
+                raise refusal("materialized-plugins", "mismatch")
+        else:
+            approval_id = receipt.get("approval_id")
+            if not isinstance(approval_id, str) or not _CONSUMER_BINDING.fullmatch(approval_id):
+                raise refusal("approval-id")
+            metadata = {key: receipt.get(key) for key in ApprovalReceipt.__annotations__}
+            if metadata["provider"] != config.source_url:
+                raise refusal("active-receipt", "mismatch")
+            try:
+                client.active(approval_id, metadata, {"root": root, "plugin_paths": config.plugins})
+            except HostApprovalRefusal as exc:
+                raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+            if receipt.get("materialized_plugins") != hashes:
+                raise refusal("materialized-plugins", "mismatch")
+            if schema != 3 or commit != metadata["export_commit"]:
                 raise refusal("registry", "mismatch")
-            lock = parse(locks[key], self.lock_path, "project-lock")
-            if type(lock.get("schema_version")) is not int:
-                raise refusal("project-lock")
-            if lock.get("profile") != row["profile"] or not prior._consumer_lock_fields_match(
-                lock, row, row["commit"], bindings[key], None, lock
+        expected = receipt.get("plugins")
+        if (
+            not commit
+            or not _SHA.fullmatch(commit)
+            or commit != receipt.get("commit")
+            or bindings.keys() - rows.keys()
+            or any(row["commit"] != commit for row in rows.values())
+            or (legacy and (schema == 1) != (version == 1))
+            or (bindings and (schema == 1 or config.source_schema_version < 3))
+        ):
+            raise refusal("registry", "mismatch")
+        parsed = {key: parse(locks[key], self.lock_path, "project-lock") for key in rows}
+        lock_marketplaces = (
+            {path: {"sha256": digest} for path, digest in marketplaces.items()} if legacy else None
+        )
+        for key, lock in parsed.items():
+            lock_schema = lock.get("schema_version")
+            if (
+                type(lock_schema) is not int
+                or lock_schema not in (1, 2)
+                or lock.get("profile") != rows[key]["profile"]
+                or (legacy and not prior._legacy_rollback_lock_matches(lock, receipt))
             ):
                 raise refusal("project-lock")
-        registration = ("mir-yoke", str(root), tuple(sorted(names)))
+            if legacy:
+                registration = lock.get("registration")
+                if not isinstance(registration, dict) or not isinstance(
+                    registration.get("status"), str
+                ):
+                    raise refusal("project-lock")
+                if lock.get("marketplaces") != (lock_marketplaces if lock_schema == 2 else None):
+                    raise refusal("project-lock")
+                try:
+                    prior._native_records(lock)
+                except (CapabilityError, ValueError, TypeError, RecursionError) as exc:
+                    raise refusal("project-lock") from exc
+        for key, lock in list(parsed.items()):
+            source = lock.get("source")
+            if isinstance(source, dict) and isinstance(source.get("ref"), str) and source["ref"]:
+                # A sync writes the project's ref, which can differ from the receipt-bound
+                # export's ref at the same commit; the URL and the commit stay checked.
+                parsed[key] = {**lock, "source": {**source, "ref": config.source_ref}}
+        if legacy and schema != 3:
+            prior._converted_locks = parsed
+            prior._converted_verified_trees = {key for key in rows if trees.get(key) == locks[key]}
+            for key in rows.keys() - bindings.keys():
+                lock, row = parsed[key], rows[key]
+                if lock["schema_version"] == 1 or config.source_schema_version >= 3:
+                    valid = prior._is_genuine_legacy_consumer_entry(key, row)
+                else:
+                    valid = prior._unbound_schema2_lock_matches(lock, row, hashes)
+                if not valid:
+                    raise refusal("project-lock")
+            if prior._schema2_active_union(registry, receipt, hashes, bindings=bindings) is None:
+                raise refusal("registry", "mismatch")
+        else:
+            try:
+                names = prior._registered_plugin_names(rows, bindings)
+            except CapabilityError as exc:
+                raise refusal("bindings") from exc
+            union = {name: hashes[name] for name in names}
+            if not union or expected != union or active_plugins != union:
+                raise refusal("registry", "mismatch")
+            for key, row in rows.items():
+                if row["plugins"].items() - union.items():
+                    raise refusal("registry", "mismatch")
+                lock = parsed[key]
+                if not prior._consumer_lock_fields_match(
+                    lock, row, commit, bindings[key], None, lock
+                ):
+                    raise refusal("project-lock")
+        registration = ("mir-yoke", str(root), tuple(sorted(expected)))
         if runtime != dict.fromkeys(config.required_runtimes, registration):
             raise refusal("runtime-registration", "mismatch")
         return _ConvertedRollbackPlan(
-            approval_id, tuple(sorted(expected.items())), tuple(sorted(runtime.items()))
+            approval_id,
+            tuple(sorted(expected.items())),
+            tuple(sorted(runtime.items())),
+            acknowledgements=acknowledgements,
+        )
+
+    def _unbound_schema2_lock_matches(self, lock: dict, row: dict, hashes: dict) -> bool:
+        try:
+            self.config.resolve_profile(row["profile"])
+        except CapabilityConfigError:
+            return False
+        return (
+            "binding" not in row
+            and "consumer_binding" not in lock
+            and lock.get("source")
+            == {
+                "url": self.config.source_url,
+                "ref": self.config.source_ref,
+                "commit": row["commit"],
+            }
+            and lock["registration"]["status"] in ("restart-required", "active")
+            and row["plugins"].items() <= hashes.items()
+            and lock.get("plugins")
+            == {
+                name: self._plugin_metadata(name, digest) for name, digest in row["plugins"].items()
+            }
         )
 
     def _load_lock(self) -> dict[str, object] | None:
@@ -2265,6 +2399,42 @@ class CapabilityManager:
             == {path: {"sha256": digest} for path, digest in marketplaces.items()}
         )
 
+    def _materialized_receipt_matches(self, receipt, actual, marketplaces, *, schema1=False):
+        materialized, pins = receipt.get("materialized_plugins"), receipt.get("marketplaces")
+        plugins = receipt.get("plugins")
+        if schema1:
+            pins_match = materialized is None and pins is None and not self.config.plugin_mcp
+        else:
+            pins_match = materialized == actual and pins == {
+                path: {"sha256": digest} for path, digest in marketplaces.items()
+            }
+        return (
+            pins_match
+            and isinstance(plugins, dict)
+            and self._mcp_receipt_matches(receipt, actual)
+            and all(actual.get(plugin) == digest for plugin, digest in plugins.items())
+        )
+
+    def _legacy_prior_acknowledgements(self, receipt, hashes, local):
+        if any(self.config.plugin_kinds.get(name) != "skills-hooks" for name in local):
+            return None
+        full = "consumer_digest_acknowledgements" in receipt
+        approvals = self._receipt_acknowledgements(receipt, hooks={})
+        if approvals is None or any(
+            self.config.plugin_kinds.get(name) not in _CONSUMER_ACKNOWLEDGED_KINDS
+            or hashes.get(name) != pin
+            for name, pin in approvals.items()
+        ):
+            return None
+        names = receipt["plugins"].keys()
+        try:
+            self._assert_active_digest_acknowledgements(
+                hashes, tuple(names if full else names & self.config.plugin_mcp.keys()), approvals
+            )
+        except CapabilityError:
+            return None
+        return tuple(sorted((approvals if full else local | approvals).items()))
+
     def _active_config_path(self) -> Path | None:
         config_dir = self.active_path / "config"
         config_path = config_dir / "capability-sources.json"
@@ -2335,7 +2505,9 @@ class CapabilityManager:
         )
         return previous
 
-    def _receipt_acknowledgements(self, receipt: dict[str, object]) -> dict[str, str] | None:
+    def _receipt_acknowledgements(
+        self, receipt: dict[str, object], *, hooks: dict[str, str] | None = None
+    ) -> dict[str, str] | None:
         """Read a receipt's consumer approvals; pre-0.13.35 receipts recorded only MCP ones.
 
         A legacy receipt's hook approval comes from the current consumer, never a provider.
@@ -2346,8 +2518,10 @@ class CapabilityManager:
         legacy = receipt.get("mcp_digest_acknowledgements", {})
         if not isinstance(legacy, dict):
             return None
+        if hooks is None:
+            hooks = self._consumer_digest_acknowledgements()
         return {
-            **{name: digest for name, digest in self._consumer_digest_acknowledgements().items()
+            **{name: digest for name, digest in hooks.items()
                if self.config.plugin_kinds.get(name) != "mcp-stdio"},
             **{name: digest for name, digest in legacy.items()
                if self.config.plugin_kinds.get(name) == "mcp-stdio"},
@@ -2676,18 +2850,28 @@ class CapabilityManager:
         registry: dict[str, object] | None,
         receipt: dict[str, object] | None,
         actual_plugin_hashes: dict[str, str],
+        *,
+        bindings: dict[str, str] | None = None,
     ) -> dict[str, str] | None:
+        schema1 = (
+            bindings is not None
+            and registry is not None
+            and receipt is not None
+            and registry.get("schema_version") == receipt.get("schema_version") == 1
+        )
         if (
             registry is None
             or receipt is None
             or registry.get("schema_version") not in {2, 3}
             or receipt.get("schema_version") != 2
-        ):
+        ) and not schema1:
             return None
         receipt_commit = receipt.get("commit")
         receipt_plugins = receipt.get("plugins")
         active_commit = registry.get("active_commit")
         active_plugins = registry.get("active_plugins")
+        if schema1 and "active_plugins" not in registry:
+            active_plugins = receipt_plugins
         consumers = registry.get("consumers")
         if not (
             isinstance(receipt_commit, str)
@@ -2708,10 +2892,11 @@ class CapabilityManager:
                 or actual_plugin_hashes[plugin] != digest
             ):
                 return None
-        try:
-            bindings = self._load_consumer_bindings()
-        except CapabilityError:
-            return None
+        if bindings is None:
+            try:
+                bindings = self._load_consumer_bindings()
+            except CapabilityError:
+                return None
         if registry.get("schema_version") == 3:
             try:
                 registered_names = self._registered_plugin_names(consumers, bindings)
@@ -4670,6 +4855,17 @@ class CapabilityManager:
                 raise CapabilityError(f"agent derivative regeneration failed: {detail}")
             return False
         return True
+
+    def _legacy_rollback_lock_matches(self, lock, receipt):
+        schema = lock.get("schema_version") if lock else None
+        if schema not in (None, 1, 2) or (schema == 2 and receipt.get("schema_version") != 2):
+            return False
+        plugins = lock.get("plugins") if lock else None
+        return not isinstance(plugins, dict) or all(
+            schema == 2 and metadata == self._plugin_metadata(name, receipt["plugins"].get(name))
+            for name, metadata in plugins.items()
+            if name in self.config.plugin_mcp
+        )
 
     def _rollback_runtime_registration(
         self,

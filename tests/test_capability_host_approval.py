@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,8 +22,11 @@ from mir.core.capabilities import manager as module
 from mir.core.capabilities import native
 from mir.core.capabilities.config import (
     _COMMAND_DELIVERY,
+    _MCP_COMPONENT_POLICY,
     _PLUGIN_COMPONENT_POLICY,
     _PROJECT_INTEGRATIONS,
+    MCP_METADATA,
+    MCP_NAME,
     CapabilityConfigError,
     load_capability_config,
 )
@@ -3091,7 +3095,6 @@ def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
         "_converted_registration_plan",
         "_install_and_verify",
         "_rollback_runtime_registration",
-        "_receipt_acknowledgements",
         "_consumer_digest_acknowledgements",
         "_read_preview_file",
         "_active_config_path",
@@ -3107,6 +3110,7 @@ def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
         captures = planning_inputs(work, schema=3)
         prior = dict(
             captures,
+            host_mode="converted",
             active_exists=False,
             receipt=None,
             active_config=None,
@@ -3158,7 +3162,8 @@ def prior_checkpoint(converted_plan, converted_guard, monkeypatch):
 
     def verify(prior):
         old_config = manager.config
-        with manager._converted_apply_guard(), unchanged(work):
+        with manager._converted_apply_guard(), unchanged(work), monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", unexpected)
             try:
                 return manager._verify_converted_prior(prior, client=client)
             finally:
@@ -3446,3 +3451,478 @@ def test_converted_refuses_unverified_prior_state_before_mutation(prior_checkpoi
     assert (error.value.reason, error.value.member) == pair
     if fault == "wrong-materialized-root":
         assert state.calls == []
+
+
+def test_rollback_empty_expected_uses_removal_commands(preview, monkeypatch):
+    class TruthyEmptyPlugins(dict):
+        # Enter prior-receipt validation while producing an empty expected set.
+        def __bool__(self):
+            return True
+
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    manager = preview.manager(
+        capability_home=preview.capability,
+        command_runner=run,
+        which=lambda name: f"/fixture/{name}",
+    )
+    monkeypatch.setattr(module, "_validate_marketplaces", lambda *_: {})
+    monkeypatch.setattr(manager, "_materialized_plugin", lambda *_, **__: "a" * 64)
+    monkeypatch.setattr(manager, "_install_and_verify", unexpected)
+
+    receipt = {"schema_version": 1, "plugins": TruthyEmptyPlugins()}
+    assert manager._rollback_runtime_registration((CORE,), receipt)
+    assert commands == [
+        ["/fixture/claude", "plugin", "uninstall", f"{CORE}@mir-yoke", "--scope", "user"],
+        ["/fixture/claude", "plugin", "marketplace", "remove", "mir-yoke", "--scope", "user"],
+        ["/fixture/codex", "plugin", "remove", f"{CORE}@mir-yoke", "--json"],
+        ["/fixture/codex", "plugin", "marketplace", "remove", "mir-yoke", "--json"],
+    ]
+
+
+@pytest.fixture
+def legacy_prior(prior_checkpoint):
+    state = prior_checkpoint
+
+    def capture(receipt_schema=2, *, registry_schema=None, acks=None):
+        prior = state.capture()
+        path = state.manager.active_path / CONFIG
+        receipt = json.loads(prior["receipt"])
+        payload = json.loads(prior["active_config"])
+        materialized = prior["materialized_plugins"]
+        if receipt_schema == 1:
+            payload = json.loads(provider(state.work.provider).read_bytes())
+        if acks:
+            payload["schema_version"] = 5
+            payload["plugins"][PEER].update(
+                package_kind="skills-hooks",
+                hooks=["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"],
+            )
+            payload["plugins"][MCP_NAME] = MCP_METADATA
+            payload["plugin_component_policy"] = _MCP_COMPONENT_POLICY
+            materialized[MCP_NAME] = "c" * 64
+        contents = json.dumps(payload).encode()
+        config = load_capability_config(path, text=contents)
+        verifier = copy(state.manager)
+        verifier.config = config
+        key = str(state.work.project)
+        registry_schema = receipt_schema if registry_schema is None else registry_schema
+        plugins = {CORE: materialized[CORE]}
+        row = {"commit": ACTIVE, "profile": "code_app", "plugins": plugins}
+        if acks:
+            plugins.update({name: materialized[name] for name in (PEER, MCP_NAME)})
+        binding = "a" * 64 if registry_schema == 3 or acks else None
+        if binding:
+            row["binding"] = binding
+        lock = json.loads(captured_enrollment(config, row, binding=binding))
+        if acks:
+            lock["plugins"][MCP_NAME] = verifier._plugin_metadata(MCP_NAME, materialized[MCP_NAME])
+        marketplaces = dict.fromkeys(module._MARKETPLACE_PATHS, "b" * 64)
+        if lock["schema_version"] == 2:
+            lock["marketplaces"] = {
+                name: {"sha256": digest} for name, digest in marketplaces.items()
+            }
+        lock_bytes = json.dumps(lock).encode()
+        for name in ("approval_id", *state.metadata):
+            del receipt[name]
+        receipt.update(
+            schema_version=receipt_schema,
+            config_sha256=hashlib.sha256(contents).hexdigest(),
+            plugins=plugins,
+            materialized_plugins=materialized.copy(),
+            marketplaces={name: {"sha256": digest} for name, digest in marketplaces.items()},
+        )
+        if receipt_schema == 1:
+            del receipt["marketplaces"], receipt["materialized_plugins"]
+        local = {PEER: "f" * 64} if acks else {}
+        if acks:
+            receipt["mcp_packages"] = verifier._mcp_packages(materialized)
+            if acks == "mcp-only":
+                receipt["mcp_digest_acknowledgements"] = {MCP_NAME: materialized[MCP_NAME]}
+            else:
+                receipt["consumer_digest_acknowledgements"] = {
+                    name: materialized[name] for name in (PEER, MCP_NAME)
+                }
+        prior.update(
+            host_mode="legacy",
+            active_config=contents,
+            legacy_marketplaces=marketplaces,
+            legacy_native={},
+            local_hook_acks=local,
+            receipt=json.dumps(receipt).encode(),
+            registry={
+                "schema_version": registry_schema,
+                "active_commit": ACTIVE,
+                "consumers": {key: row},
+            },
+            bindings={key: binding} if binding else {},
+            project_locks={key: lock_bytes},
+            verified_project_paths={key: lock_bytes},
+            verified_active_trees={key: lock_bytes},
+            runtime_registration={
+                runtime: ("mir-yoke", str(state.manager.active_path), tuple(sorted(plugins)))
+                for runtime in config.required_runtimes
+            },
+        )
+        if registry_schema != 1:
+            prior["registry"]["active_plugins"] = plugins.copy()
+        return prior
+
+    return capture
+
+
+@pytest.fixture
+def published_unbound_schema2_prior(converted_guard, monkeypatch, request):
+    work, manager, client = converted_guard
+    project_ref = getattr(request, "param", "main")
+    if project_ref != "main":
+        document = json.loads((work.project / CONFIG).read_text())
+        document["source"]["ref"] = project_ref
+        put(work.project, CONFIG, json.dumps(document))
+    writer = work.manager(
+        capability_home=work.capability, user_home=work.account, account_home=work.account
+    )
+    config = writer.config
+    profile, pack = config.resolve_profile("code_app")
+    hashes = {
+        name: writer._materialized_plugin(work.provider / path, name, package_kind="skills")
+        for name, path in config.plugins.items()
+    }
+    marketplaces = module._validate_marketplaces(work.provider, config)
+    monkeypatch.setattr(writer, "_install_and_verify", lambda *_: {"status": "restart-required"})
+    monkeypatch.setattr(writer, "_regenerate_agent_derivatives", lambda: True)
+    writer._apply(
+        checkout=work.provider,
+        native_artifacts={},
+        commit=ACTIVE,
+        profile=profile,
+        selected_plugins=pack.plugins,
+        selected_agents=pack.agents,
+        selected_commands=(),
+        plugin_hashes=hashes,
+        marketplace_hashes=marketplaces,
+        agent_hashes={path: module._file_digest(work.provider / path) for path in pack.agents},
+        command_hashes={},
+    )
+    lock = writer.lock_path.read_bytes()
+    registry = json.loads(writer.registry_path.read_bytes())
+    receipt = writer.active_receipt_path.read_bytes()
+    key = str(work.project)
+    assert config.source_schema_version < 3
+    assert registry["schema_version"] == json.loads(lock)["schema_version"] == 2
+    assert json.loads(receipt)["schema_version"] == 2
+    assert "binding" not in registry["consumers"][key]
+    assert "consumer_binding" not in json.loads(lock)
+    assert json.loads(lock)["source"]["ref"] == project_ref
+    active_config = module.load_capability_config(
+        writer.active_path / CONFIG, skip_inline_acknowledgements=True
+    )
+    assert active_config.source_ref == "main"
+
+    prior = dict(
+        planning_inputs(work),
+        host_mode="legacy",
+        active_exists=True,
+        active_config=(writer.active_path / CONFIG).read_bytes(),
+        receipt=receipt,
+        registry=registry,
+        project_locks={key: lock},
+        verified_project_paths={key: lock},
+        materialized_plugins=hashes,
+        legacy_marketplaces=marketplaces,
+        legacy_native={},
+        runtime_registration={
+            runtime: ("mir-yoke", str(writer.active_path), tuple(sorted(pack.plugins)))
+            for runtime in config.required_runtimes
+        },
+    )
+    client.active = unexpected
+    for name in ("_converted_stage", "_install_and_verify", "_rollback_runtime_registration"):
+        monkeypatch.setattr(manager, name, unexpected)
+    for name in ("_atomic_write_json", "_atomic_write_bytes", "warm_artifacts"):
+        monkeypatch.setattr(module, name, unexpected)
+    monkeypatch.setattr(module.os, "replace", unexpected)
+
+    def verify():
+        with manager._converted_apply_guard(), unchanged(work):
+            return manager._verify_converted_prior(prior, client=client)
+
+    return prior, verify
+
+
+@pytest.mark.parametrize("published_unbound_schema2_prior", ["main", "release"], indirect=True)
+def test_converted_verifies_published_unbound_schema2_prior(published_unbound_schema2_prior):
+    prior, verify = published_unbound_schema2_prior
+    plan = verify()
+    assert plan.approval_id is None
+    assert plan.plugins == tuple(sorted(prior["registry"]["active_plugins"].items()))
+    assert plan.registration == tuple(sorted(prior["runtime_registration"].items()))
+
+
+@pytest.mark.parametrize(("receipt_schema", "registry_schema"), [(1, 1), (2, 3), (2, 2)])
+def test_converted_verifies_legacy_prior(
+    legacy_prior, prior_checkpoint, receipt_schema, registry_schema
+):
+    prior = legacy_prior(receipt_schema, registry_schema=registry_schema)
+    plan = prior_checkpoint.verify(prior)
+    assert plan.approval_id is None
+    assert plan.plugins == ((CORE, prior["materialized_plugins"][CORE]),)
+    assert plan.registration == tuple(sorted(prior["runtime_registration"].items()))
+    assert prior_checkpoint.calls == []
+
+
+@pytest.mark.parametrize(
+    "fault", ["marketplace", "native", "registration", "source-ref", "mcp-launcher"]
+)
+def test_converted_refuses_captured_legacy_lock(legacy_prior, prior_checkpoint, fault):
+    state = prior_checkpoint
+    schema = 1 if fault in {"registration", "source-ref"} else 2
+    prior = legacy_prior(schema, acks="mcp-only" if schema == 2 else None)
+    key = str(state.work.project)
+    lock = json.loads(prior["project_locks"][key])
+    if fault == "marketplace":
+        lock["marketplaces"][module._MARKETPLACE_PATHS[0]]["sha256"] = "a" * 64
+    elif fault == "native":
+        lock["native_artifacts"] = {"fixture-bin": []}
+    elif fault == "registration":
+        lock["registration"]["status"] = []
+    elif fault == "source-ref":
+        lock["source"]["ref"] = ""
+    else:
+        lock["plugins"][MCP_NAME]["mcp"]["launchers"]["claude"]["command"] = "fixture-launcher"
+    contents = json.dumps(lock).encode()
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][key] = contents
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize("kind", ["schema3", "legacy1", "legacy2", "transitional"])
+def test_converted_accepts_a_project_ref_that_differs_from_the_export(
+    legacy_prior, prior_checkpoint, kind
+):
+    state = prior_checkpoint
+    prior = {
+        "schema3": state.capture,
+        "legacy1": lambda: legacy_prior(1),
+        "legacy2": lambda: legacy_prior(2, registry_schema=2),
+        "transitional": lambda: legacy_prior(2, registry_schema=3),
+    }[kind]()
+    key = str(state.work.project)
+
+    def put_lock(**source):
+        lock = json.loads(prior["project_locks"][key])
+        lock["source"].update(source)
+        for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+            if key in prior.get(field, {}):
+                prior[field][key] = json.dumps(lock).encode()
+        return lock
+
+    assert put_lock()["source"]["ref"] == "main"
+    put_lock(ref="release")
+    assert state.verify(prior).plugins
+    put_lock(url=NEXT_ORIGIN)
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert error.value.reason == "invalid"
+
+
+@pytest.mark.parametrize("field", ["legacy_marketplaces", "legacy_native", "local_hook_acks"])
+def test_converted_refuses_legacy_only_fields_on_schema3(prior_checkpoint, field):
+    state = prior_checkpoint
+    prior = state.capture()
+    prior[field] = {}
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "host-mode")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "member"),
+    [
+        ("legacy_marketplaces", [], "legacy-marketplaces"),
+        ("legacy_marketplaces", {"fixture": []}, "legacy-marketplaces"),
+        ("legacy_native", None, "legacy-native"),
+        ("legacy_native", {"fixture-bin": []}, "legacy-native"),
+        ("local_hook_acks", [], "legacy-acknowledgements"),
+        ("local_hook_acks", {PEER: []}, "legacy-acknowledgements"),
+    ],
+    ids=["marketplace-map", "marketplace-pin", "native-map", "native-record", "ack-map", "ack-pin"],
+)
+def test_converted_refuses_malformed_legacy_evidence(
+    published_unbound_schema2_prior, field, value, member
+):
+    prior, verify = published_unbound_schema2_prior
+    assert verify().plugins
+    prior[field] = value
+    with pytest.raises(CapabilityError) as error:
+        verify()
+    assert (error.value.reason, error.value.member) == ("invalid", member)
+
+
+def test_converted_refuses_unbound_schema2_lock_with_wrong_package_kind(
+    published_unbound_schema2_prior,
+):
+    prior, verify = published_unbound_schema2_prior
+    assert verify().plugins
+    (key,) = prior["project_locks"]
+    lock = json.loads(prior["project_locks"][key])
+    assert lock["plugins"][CORE]["package_kind"] == "skills"
+    lock["plugins"][CORE]["package_kind"] = "skills-hooks"
+    prior["project_locks"][key] = prior["verified_project_paths"][key] = json.dumps(lock).encode()
+    with pytest.raises(CapabilityError) as error:
+        verify()
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        {"url": NEXT_ORIGIN, "ref": "main", "commit": ACTIVE},
+        {"url": ORIGIN, "ref": "main", "commit": "c" * 40},
+        {"url": ORIGIN, "ref": "", "commit": ACTIVE},
+        {"url": ORIGIN, "ref": None, "commit": ACTIVE},
+        {"url": ORIGIN, "commit": ACTIVE},
+        {"url": ORIGIN, "ref": "main", "commit": ACTIVE, "extra": "x"},
+        ["main"],
+    ],
+    ids=["url", "commit", "empty-ref", "null-ref", "no-ref", "extra-key", "not-a-map"],
+)
+def test_converted_refuses_unbound_schema2_lock_with_bad_source(
+    published_unbound_schema2_prior, source
+):
+    prior, verify = published_unbound_schema2_prior
+    assert verify().plugins
+    (key,) = prior["project_locks"]
+    lock = json.loads(prior["project_locks"][key])
+    assert lock["source"] == {"url": ORIGIN, "ref": "main", "commit": ACTIVE}
+    lock["source"] = source
+    prior["project_locks"][key] = prior["verified_project_paths"][key] = json.dumps(lock).encode()
+    with pytest.raises(CapabilityError) as error:
+        verify()
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+def test_converted_refuses_null_legacy_native_on_legacy_capture(legacy_prior, prior_checkpoint):
+    prior = legacy_prior(2, registry_schema=2)
+    assert prior_checkpoint.verify(prior).plugins
+    prior["legacy_native"] = None
+    with pytest.raises(CapabilityError) as error:
+        prior_checkpoint.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "legacy-native")
+    assert prior_checkpoint.calls == []
+
+
+@pytest.mark.parametrize("style", ["mcp-only", "full"])
+def test_converted_legacy_plan_uses_only_captured_acknowledgements(
+    legacy_prior, prior_checkpoint, style
+):
+    prior = legacy_prior(acks=style)
+    plan = prior_checkpoint.verify(prior)
+    receipt = json.loads(prior["receipt"])
+    expected = (
+        prior["local_hook_acks"] | receipt["mcp_digest_acknowledgements"]
+        if style == "mcp-only"
+        else receipt["consumer_digest_acknowledgements"]
+    )
+    assert plan.acknowledgements == tuple(sorted(expected.items()))
+    assert prior_checkpoint.calls == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("digest", ("mismatch", "active-config")),
+        ("plugin-pin", ("mismatch", "materialized-plugins")),
+        ("native-pin", ("mismatch", "materialized-plugins")),
+        ("marketplace-pin", ("mismatch", "materialized-plugins")),
+        ("union", ("mismatch", "registry")),
+        ("lock", ("invalid", "project-lock")),
+        ("legacy-on-converted", ("mismatch", "host-mode")),
+        ("converted-on-legacy", ("mismatch", "host-mode")),
+        ("invalid-mode", ("invalid", "host-mode")),
+        ("mcp-ack", ("mismatch", "materialized-plugins")),
+    ],
+)
+def test_converted_refuses_legacy_prior_before_mutation(
+    legacy_prior, prior_checkpoint, fault, pair
+):
+    state = prior_checkpoint
+    prior = (
+        state.capture()
+        if fault == "converted-on-legacy"
+        else legacy_prior(
+            acks="mcp-only" if fault == "mcp-ack" else None,
+        )
+    )
+    receipt = json.loads(prior["receipt"])
+    key = str(state.work.project)
+    if fault == "digest":
+        receipt["config_sha256"] = "a" * 64
+    elif fault == "plugin-pin":
+        receipt["materialized_plugins"][CORE] = "a" * 64
+    elif fault == "native-pin":
+        receipt["native_artifacts"] = {
+            "fixture-bin": {
+                "plugin": CORE,
+                "install_path": "bin/fixture",
+                "targets": {},
+            }
+        }
+    elif fault == "marketplace-pin":
+        prior["legacy_marketplaces"][module._MARKETPLACE_PATHS[0]] = "a" * 64
+    elif fault == "union":
+        prior["registry"]["active_plugins"][PEER] = prior["materialized_plugins"][PEER]
+    elif fault == "lock":
+        lock = json.loads(prior["project_locks"][key])
+        lock["profile"] = "wrong"
+        prior["project_locks"][key] = prior["verified_project_paths"][key] = json.dumps(
+            lock
+        ).encode()
+    elif fault == "legacy-on-converted":
+        prior["host_mode"] = "converted"
+    elif fault == "converted-on-legacy":
+        prior["host_mode"] = "legacy"
+    elif fault == "invalid-mode":
+        prior["host_mode"] = []
+    elif fault == "mcp-ack":
+        receipt["mcp_digest_acknowledgements"][MCP_NAME] = "a" * 64
+    prior["receipt"] = json.dumps(receipt).encode()
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == pair
+    assert state.calls == []
+
+
+def test_converted_legacy_prior_config_and_receipt_use_captured_bytes(
+    legacy_prior, prior_checkpoint
+):
+    prior = legacy_prior()
+    manager = prior_checkpoint.manager
+    (manager.active_path / CONFIG).write_bytes(b"changed after capture")
+    manager.active_receipt_path.write_bytes(b"changed after capture")
+    assert prior_checkpoint.verify(prior).plugins
+
+
+def test_converted_legacy_prior_refuses_older_peer_without_evidence(legacy_prior, prior_checkpoint):
+    prior = legacy_prior(registry_schema=3)
+    current = str(prior_checkpoint.work.project)
+    peer = str(prior_checkpoint.work.project.parent / "old-peer")
+    rows = prior["registry"]["consumers"]
+    binding = "0" * 64
+    rows[peer] = {**rows[current], "commit": LOCKED, "binding": binding}
+    prior["bindings"][peer] = binding
+    lock = json.loads(prior["project_locks"][current])
+    lock["source"]["commit"] = LOCKED
+    lock["consumer_binding"] = binding
+    prior["project_locks"][peer] = prior["verified_project_paths"][peer] = json.dumps(lock).encode()
+    with pytest.raises(CapabilityError) as error:
+        prior_checkpoint.verify(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "registry")
