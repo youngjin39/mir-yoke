@@ -22,6 +22,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
+from subprocess import SubprocessError
 from typing import TYPE_CHECKING
 
 from mir.core.adoption.runtime import _is_transient
@@ -1470,6 +1471,9 @@ class CapabilityManager:
         root, identity = self._host_state_root, self._host_state_identity
         if path.is_relative_to(self._capability_home_anchor):
             root, identity = self._capability_home_anchor, self._capability_home_identity
+        elif path == self._codex_home_anchor / "config.toml":
+            root = self._codex_home_anchor
+            identity = self._codex_home_identity or _directory_identity(root)
         if not path.is_relative_to(root) or path == root or ".." in path.parts:
             raise CapabilityError("invalid preview file path")
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -4613,6 +4617,167 @@ class CapabilityManager:
                 + "then run capability finalize --apply --after-restart"
             ),
         }
+
+    def _converted_install_and_verify(
+        self,
+        admission: _ConvertedAdmission,
+        candidate: CapabilityConfig,
+        *,
+        client: HostApprovalClient,
+        homes: dict[str, Path],
+        executables: dict[str, Path],
+        cwd: Path,
+        environment: dict[str, str],
+        runner: Run,
+        warmup: Callable[[Path, str, dict], None],
+        native_records: dict,
+    ) -> dict[str, object]:
+        """Register and check fixture copies using only the admitted plan and bound inputs."""
+        from .host_approval_client import HostApprovalRefusal
+
+        def refuse(reason: str, member: str) -> typing.NoReturn:
+            raise CapabilityError(reason, reason=reason, member=member)
+
+        claude, codex = "claude-code", "codex-cli-desktop"
+        expected_homes = {claude: self.user_home / ".claude", codex: self._codex_home_anchor}
+        if self._preview_verifier is None or homes != expected_homes or not cwd.is_absolute():
+            refuse("invalid", "runtime-binding")
+        operation, claude_home_identity = copy(self), None
+
+        def check_runtime_paths(runtime: str, *, require_home: bool = False) -> None:
+            nonlocal claude_home_identity
+            home = homes[runtime]
+            prefix = home / "plugins" / "cache"
+            if runtime == codex:
+                if require_home or _directory_identity(home) is not None:
+                    if not operation._codex_home_identity_current(adopt=True):
+                        refuse("invalid", runtime)
+                try:
+                    safe = operation._codex_path_safe(prefix)
+                except OSError:
+                    refuse("invalid", runtime)
+                if not safe:
+                    refuse("invalid", runtime)
+                return
+            identity = None
+            for path in (*reversed(prefix.parents), prefix):
+                try:
+                    path.lstat()
+                except FileNotFoundError:
+                    break
+                except OSError:
+                    refuse("invalid", runtime)
+                current = _directory_identity(path)
+                if current is None:
+                    refuse("invalid", runtime)
+                if path == home:
+                    identity = current
+            if claude_home_identity is not None or require_home:
+                if identity is None or claude_home_identity not in (None, identity):
+                    refuse("invalid", runtime)
+            claude_home_identity = identity
+
+        environment = environment | {
+            "HOME": str(self.user_home),
+            "CLAUDE_CONFIG_DIR": str(homes[claude]),
+            "CODEX_HOME": str(homes[codex]),
+        }
+        for runtime in candidate.required_runtimes:
+            executable = executables.get(runtime)
+            if executable is None or not executable.is_absolute():
+                refuse("missing" if executable is None else "invalid", runtime)
+        for runtime in homes:
+            check_runtime_paths(runtime)
+        names = admission.plan.registration_union
+        approved = json.loads(admission.plan.registry)["active_plugins"]
+        registration = self._registration_plan(names, remove_plugins=names)
+        errors = (OSError, ValueError, KeyError, TypeError, SubprocessError, CapabilityError)
+        errors += (RecursionError,)
+        evidence, verified_copies = {}, []
+        pending_copies = {}
+        for runtime in candidate.required_runtimes:
+            home = homes[runtime]
+            group = "claude_code" if runtime == claude else "codex_cli_desktop"
+            commands = typing.cast(list[list[str]], registration[group])
+            try:
+                for command in [*commands, ["", "plugin", "list", "--json"]]:
+                    check_runtime_paths(runtime)
+                    argv = [str(executables[runtime]), *command[1:]]
+                    completed = runner(argv, cwd=cwd, env=environment.copy())
+                    completed.check_returncode()
+                    check_runtime_paths(runtime, require_home=True)
+                entries = _plugin_entries(json.loads(completed.stdout))
+                if runtime == codex:
+                    data = operation._read_preview_file(home / "config.toml")
+                    config = tomllib.loads(data.decode())
+                    market = config["marketplaces"]["mir-yoke"]
+                    source = market["source_type"], market["source"]
+            except errors as exc:
+                refuse("missing" if isinstance(exc, FileNotFoundError) else "invalid", runtime)
+            enabled = {
+                _plugin_name(entry)
+                for entry in entries
+                if entry.get("enabled") is True or entry.get("status") == "enabled"
+            }
+            if (enabled & candidate.plugins.keys()) - set(names) or (
+                runtime == codex and self._codex_enabled_plugins(config) != set(names)
+            ):
+                refuse("mismatch", runtime)
+            copies = {}
+            for name in names:
+                matches = [entry for entry in entries if _plugin_name(entry) == name]
+                if len(matches) != 1:
+                    refuse("missing" if not matches else "invalid", name)
+                entry = matches[0]
+                if name not in enabled or (runtime == claude and entry.get("scope") != "user"):
+                    refuse("mismatch", name)
+                if runtime == codex:
+                    if source != ("local", str(self.active_path)):
+                        refuse("mismatch", name)
+                    source_path = Path(source[1])
+                    try:
+                        source_matches = (
+                            source_path.is_absolute()
+                            and source_path.resolve(strict=True) == self.active_path
+                        )
+                    except (OSError, RuntimeError):
+                        source_matches = False
+                    if not source_matches:
+                        refuse("mismatch", name)
+                    version = entry.get("version")
+                    if not isinstance(version, str) or not _PLUGIN_VERSION.fullmatch(version):
+                        refuse("invalid", name)
+                    path = home / "plugins" / "cache" / "mir-yoke" / name / version
+                else:
+                    path = Path(_installed_path(entry) or "")
+                copies[name] = path
+            pending_copies[runtime] = copies
+        for runtime, paths in pending_copies.items():
+            check_runtime_paths(runtime, require_home=True)
+            home = homes[runtime]
+            copies = {}
+            for name, path in paths.items():
+                if home not in path.parents or ".." in path.parts or "\0" in str(path):
+                    refuse("invalid", name)
+                try:
+                    walk = all(map(_directory_identity, [*reversed(path.parents), path]))
+                except UnicodeError:
+                    walk = False
+                if not walk:
+                    refuse("invalid", name)
+                try:
+                    tree = {"root": path, "plugin_paths": {name: ""}}
+                    client.verify_bytes(admission.approval_id, "cache", tree)
+                except HostApprovalRefusal as exc:
+                    raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+                except Exception:
+                    refuse("invalid", name)
+                verified_copies.append((path, name))
+                copies[name] = {"installed_path": str(path), "sha256": approved[name]}
+            evidence[runtime] = {"enabled": sorted(copies), "plugins": copies}
+        for path, name in verified_copies:
+            warmup(path, name, native_records)
+        return {"plugins": approved, "evidence": evidence}
 
     def _install_and_verify(
         self,

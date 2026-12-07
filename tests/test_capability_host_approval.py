@@ -1199,7 +1199,9 @@ def test_manager_assigns_runtime_homes_once(preview, mode):
 
 @pytest.fixture
 def converted_guard(tmp_path, monkeypatch):
-    work = Preview(tmp_path / "work", tmp_path)
+    export_root = tmp_path / "exports"
+    export_root.mkdir()
+    work = Preview(tmp_path / "work", export_root)
     monkeypatch.setenv("HOME", str(work.account))
     for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "MIR_CAPABILITY_HOME"):
         monkeypatch.delenv(variable, raising=False)
@@ -1216,6 +1218,11 @@ def converted_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", unexpected)
     manager = work.manager(client)
     return work, manager, client
+
+
+def test_converted_guard_snapshot_contains_protected_state(converted_guard):
+    work, _, _ = converted_guard
+    assert work.sentinel.relative_to(work.root.parent) in work.snapshot()
 
 
 @pytest.fixture
@@ -1761,3 +1768,314 @@ def test_converted_guard_cleanup_refusal_keeps_body_error(converted_guard):
     assert (error.value.reason, error.value.member) == ("mismatch", "apply-lock")
     assert isinstance(error.value.__context__, RuntimeError)
     assert lock.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("ok", None),
+        ("tampered", ("mismatch", CORE)),
+        ("verifier-refusal", ("invalid", "cache-tree")),
+        ("list-error", ("invalid", "codex-cli-desktop")),
+        ("list-json", ("invalid", "codex-cli-desktop")),
+        ("disabled", ("mismatch", CORE)),
+        ("missing-plugin", ("missing", CORE)),
+        ("missing-cli", ("missing", "codex-cli-desktop")),
+        ("relative-cli", ("invalid", "codex-cli-desktop")),
+        ("missing-executable", ("missing", "codex-cli-desktop")),
+        ("wrong-scope", ("mismatch", CORE)),
+        ("relative-cache", ("invalid", CORE)),
+        ("foreign-cache", ("invalid", CORE)),
+        ("linked-cache", ("invalid", CORE)),
+        ("parent-cache", ("invalid", CORE)),
+        ("missing-cache", ("invalid", CORE)),
+        ("codex-version", ("invalid", CORE)),
+        ("codex-source", ("mismatch", CORE)),
+        ("codex-enabled-set", ("mismatch", "codex-cli-desktop")),
+        ("linked-config", ("invalid", "codex-cli-desktop")),
+        ("extra-enabled", ("mismatch", "claude-code")),
+        ("foreign-home", ("invalid", "runtime-binding")),
+        ("linked-claude-home", ("invalid", "claude-code")),
+        ("linked-codex-home", ("invalid", "codex-cli-desktop")),
+        ("linked-cache-prefix", ("invalid", "codex-cli-desktop")),
+        ("late-linked-prefix", ("invalid", "codex-cli-desktop")),
+        ("fresh-codex-home", None),
+        ("replaced-claude-home", ("invalid", "claude-code")),
+        ("replaced-codex-home", ("invalid", "codex-cli-desktop")),
+        ("linked-active", ("mismatch", CORE)),
+        ("late-claude-rewrite", ("mismatch", CORE)),
+        ("verifier-oserror", ("invalid", CORE)),
+        ("list-recursion", ("invalid", "codex-cli-desktop")),
+        ("foreign-child-env", None),
+        ("optional-linked-claude", ("invalid", "claude-code")),
+        ("unencodable-cache", ("invalid", CORE)),
+    ],
+)
+def test_converted_staging_and_cache_bytes_precede_warmup(
+    converted_guard, monkeypatch, fault, pair
+):
+    work, manager, client = converted_guard
+    candidate = load_capability_config(schema4(work.next_provider))
+    claude, codex = candidate.required_runtimes
+    homes = {claude: work.account / ".claude", codex: work.account / ".codex"}
+    version = "1.0.0"
+    caches = {
+        claude: homes[claude] / "plugins" / "cache" / CORE / version,
+        codex: homes[codex] / "plugins" / "cache" / "mir-yoke" / CORE / version,
+    }
+    for cache in caches.values():
+        cache.parent.mkdir(parents=True)
+        shutil.copytree(work.provider / f"plugins/{CORE}", cache)
+    digest = module._tree_digest(caches[claude])
+    cid = admission_verdict(work).approval_id
+    client.admit = lambda _: admission_verdict(work)
+    admission = admit_captures(
+        work, manager, client, candidate, {CORE: digest}, planning_inputs(work)
+    )
+    if fault == "linked-active":
+        manager.active_path.symlink_to(work.outside, target_is_directory=True)
+    else:
+        manager.active_path.mkdir()
+    source = "~/foreign" if fault == "codex-source" else str(manager.active_path)
+    config = (
+        f'[marketplaces.mir-yoke]\nsource_type = "local"\nsource = {json.dumps(source)}\n'
+        f'[plugins."{CORE}@mir-yoke"]\nenabled = true\n'
+    )
+    if fault == "codex-enabled-set":
+        config += '[plugins."fixture-extra@mir-yoke"]\nenabled = true\n'
+    config_path = homes[codex] / "config.toml"
+    if fault == "linked-config":
+        config_path.symlink_to(put(work.outside, "fixture.toml", config))
+    else:
+        config_path.write_text(config)
+    if fault == "tampered":
+        put(caches[codex], f"skills/{CORE}/SKILL.md", "changed\n")
+    blocked_runtime = {
+        "linked-claude-home": claude,
+        "optional-linked-claude": claude,
+        "linked-codex-home": codex,
+        "linked-cache-prefix": codex,
+    }.get(fault)
+    if blocked_runtime is not None:
+        linked = homes[blocked_runtime]
+        if fault == "linked-cache-prefix":
+            linked /= "plugins/cache"
+        target = linked.rename(work.outside / "linked-target")
+        linked.symlink_to(target, target_is_directory=True)
+    if fault == "optional-linked-claude":
+        candidate = replace(candidate, required_runtimes=(codex,))
+    provision_runtime = {
+        "fresh-codex-home": codex,
+        "replaced-claude-home": claude,
+        "replaced-codex-home": codex,
+    }.get(fault)
+    if provision_runtime is not None:
+        fixture_home = homes[provision_runtime].rename(work.outside / "unprovisioned")
+    claude_path = caches[claude]
+    if fault == "relative-cache":
+        claude_path = claude_path.relative_to(homes[claude])
+    elif fault == "foreign-cache":
+        claude_path = work.outside
+    elif fault == "parent-cache":
+        claude_path = homes[claude] / ".." / ".claude" / claude_path.relative_to(homes[claude])
+    elif fault == "linked-cache":
+        claude_path = homes[claude] / "redirect"
+        claude_path.symlink_to(caches[claude], target_is_directory=True)
+    elif fault == "missing-cache":
+        claude_path = homes[claude] / "absent"
+    elif fault == "unencodable-cache":
+        claude_path = homes[claude] / "\ud800"
+    entries = {
+        claude: {
+            "installed": [
+                {
+                    "id": f"{CORE}@mir-yoke",
+                    "status": "enabled",
+                    "installedPath": str(claude_path),
+                    "scope": "project" if fault == "wrong-scope" else "user",
+                }
+            ]
+        },
+        codex: {
+            "plugins": [
+                {
+                    "name": CORE,
+                    "enabled": fault != "disabled",
+                    "version": ".." if fault == "codex-version" else version,
+                    "path": str(work.outside),
+                }
+            ]
+        },
+    }
+    if fault == "missing-plugin":
+        entries[codex] = {"plugins": []}
+    if fault == "extra-enabled":
+        extra = {"id": f"{PEER}@mir-yoke", "status": "enabled", "scope": "user"}
+        entries[claude]["installed"].append({**extra, "installedPath": str(claude_path)})
+    executables = {claude: work.control / "fixture-c", codex: work.control / "fixture-x"}
+    runtime_by_path = {str(path): runtime for runtime, path in executables.items()}
+    if fault == "missing-cli":
+        del executables[codex]
+    elif fault == "relative-cli":
+        executables[codex] = Path("fixture-x")
+    bound_environment = {
+        "HOME": str(work.account),
+        "CLAUDE_CONFIG_DIR": str(homes[claude]),
+        "CODEX_HOME": str(homes[codex]),
+        "LC_ALL": "C",
+    }
+    environment = bound_environment.copy()
+    if fault == "foreign-child-env":
+        for key in ("HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"):
+            environment[key] = str(work.outside / key.lower())
+    trace = []
+    commands = []
+    monkeypatch.setattr(manager, "which", unexpected)
+    for name in environment:
+        monkeypatch.setenv(name, str(work.outside))
+    if fault == "list-recursion":
+        monkeypatch.setattr(json.scanner, "make_scanner", json.scanner.py_make_scanner)
+        monkeypatch.setattr(json, "_default_decoder", json.JSONDecoder())
+    records = {"fixture-native": {"plugin": CORE}}
+
+    def run(argv, *, cwd, env):
+        commands.append((argv, cwd, env))
+        runtime = runtime_by_path[argv[0]]
+        call = sum(args[0] == argv[0] for args, _, _ in commands)
+        if runtime == provision_runtime and call == 1:
+            shutil.copytree(fixture_home, homes[runtime])
+        if runtime == provision_runtime and call == 2:
+            if fault == "fresh-codex-home":
+                assert manager._codex_home_identity == caller_identity
+            else:
+                homes[runtime].rename(work.account / "initial-home")
+                shutil.copytree(fixture_home, homes[runtime])
+        if runtime == codex and call == 1:
+            if fault == "late-claude-rewrite":
+                put(caches[claude], f"skills/{CORE}/SKILL.md", "changed\n")
+            if fault == "late-linked-prefix":
+                prefix = homes[codex] / "plugins/cache"
+                target = prefix.rename(homes[codex] / "original-cache")
+                prefix.symlink_to(target, target_is_directory=True)
+        if runtime == codex and fault == "missing-executable":
+            raise FileNotFoundError(argv[0])
+        if argv[1:3] != ["plugin", "list"]:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        status = int(runtime == codex and fault == "list-error")
+        output = "{" if runtime == codex and fault == "list-json" else json.dumps(entries[runtime])
+        if runtime == codex and fault == "list-recursion":
+            depth = sys.getrecursionlimit() + 1
+            output = "[" * depth + "0" + "]" * depth
+        return subprocess.CompletedProcess(argv, status, output, "")
+
+    def verify(approval_id, copy, tree):
+        assert approval_id == cid and copy == "cache"
+        assert tree["plugin_paths"] == {CORE: ""}
+        root = tree["root"]
+        trace.append(("bytes", root))
+        if fault == "verifier-refusal" and root == caches[codex]:
+            raise HostApprovalRefusal("invalid", "cache-tree")
+        if fault == "verifier-oserror" and root == caches[codex]:
+            raise OSError("fixture transport failure")
+        if module._tree_digest(root) != digest:
+            raise HostApprovalRefusal("mismatch", CORE)
+        return VerifiedHostApproval(approval_id=cid)
+
+    def warm(root, name, native_records):
+        assert name == CORE and native_records is records
+        trace.append(("warm", root))
+
+    client.verify_bytes = verify
+    if fault == "foreign-home":
+        homes = {**homes, codex: work.outside}
+
+    def register():
+        return manager._converted_install_and_verify(
+            admission,
+            candidate,
+            client=client,
+            homes=homes,
+            executables=executables,
+            cwd=work.control,
+            environment=environment,
+            runner=run,
+            warmup=warm,
+            native_records=records,
+        )
+
+    def protected_snapshot():
+        if provision_runtime is not None or fault in {"late-claude-rewrite", "late-linked-prefix"}:
+            return [snapshot(root) for root in (work.project, work.state, work.capability)]
+        return work.snapshot()
+
+    caller_identity = manager._codex_home_identity
+    before = protected_snapshot()
+    try:
+        if pair:
+            with pytest.raises(CapabilityError) as error:
+                register()
+            assert (error.value.reason, error.value.member) == pair
+            assert all(operation == "bytes" for operation, _ in trace)
+            if fault in {"tampered", "verifier-refusal"}:
+                assert trace == [("bytes", caches[claude]), ("bytes", caches[codex])]
+            if fault in {"missing-cli", "relative-cli", "optional-linked-claude"}:
+                assert not commands
+            if fault == "unencodable-cache":
+                assert not trace
+            if blocked_runtime is not None:
+                assert all(args[0] != str(executables[blocked_runtime]) for args, _, _ in commands)
+            if fault == "late-linked-prefix":
+                assert sum(args[0] == str(executables[codex]) for args, _, _ in commands) == 1
+            if fault in {"replaced-claude-home", "replaced-codex-home"}:
+                executable = str(executables[provision_runtime])
+                assert sum(args[0] == executable for args, _, _ in commands) == 2
+            if fault == "late-claude-rewrite":
+                assert trace == [("bytes", caches[claude])]
+            if fault in {"linked-active", "list-recursion", "verifier-oserror"}:
+                assert len(commands) == 8
+            return
+        result = register()
+    finally:
+        assert protected_snapshot() == before, "protected snapshot changed"
+
+    assert manager._codex_home_identity == caller_identity
+    if fault == "foreign-child-env":
+        assert all(
+            environment[key] != bound_environment[key]
+            for key in ("HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME")
+        )
+    assert trace == [
+        (operation, caches[runtime])
+        for operation in ("bytes", "warm")
+        for runtime in (claude, codex)
+    ]
+    assert commands == [
+        ([str(executables[runtime]), *args], work.control, bound_environment)
+        for runtime, group in (
+            (
+                claude,
+                [
+                    ["plugin", "marketplace", "add", str(manager.active_path), "--scope", "user"],
+                    ["plugin", "uninstall", f"{CORE}@mir-yoke", "--scope", "user"],
+                    ["plugin", "install", f"{CORE}@mir-yoke", "--scope", "user"],
+                    ["plugin", "list", "--json"],
+                ],
+            ),
+            (
+                codex,
+                [
+                    ["plugin", "marketplace", "add", str(manager.active_path), "--json"],
+                    ["plugin", "remove", f"{CORE}@mir-yoke", "--json"],
+                    ["plugin", "add", f"{CORE}@mir-yoke", "--json"],
+                    ["plugin", "list", "--json"],
+                ],
+            ),
+        )
+        for args in group
+    ]
+    assert result["plugins"] == {CORE: digest}
+    for runtime in (claude, codex):
+        assert result["evidence"][runtime] == {
+            "enabled": [CORE],
+            "plugins": {CORE: {"installed_path": str(caches[runtime]), "sha256": digest}},
+        }
