@@ -86,6 +86,7 @@ class VerifiedHostApproval:
     _state_root: bytes | None = None
     _capability_home: bytes | None = None
     root_identity: RootIdentity | None = None
+    exact_tags: dict[str, ExactTagProof] | None = None
 
     @property
     def account_home(self) -> bytes | None:
@@ -387,6 +388,43 @@ def _reject_constant(value: str) -> None:
     raise ValueError(f"invalid JSON constant {value}")
 
 
+def _decode_exact_tags(value: object) -> dict[str, ExactTagProof]:
+    invalid = HostApprovalRefusal("unexpected_reply", "reply")
+    if not isinstance(value, dict) or not value:
+        raise invalid
+    tags = {}
+    for ref, proof in value.items():
+        if not isinstance(proof, dict) or set(proof) != ExactTagProof.__required_keys__:
+            raise invalid
+        tag = proof["tag"]
+        commit = proof["peeled_commit"]
+        target = proof["lightweight_target_type"]
+        if (
+            not isinstance(tag, str)
+            or ref != f"refs/tags/{tag}"
+            or ".." in tag
+            or "@{" in tag
+            or tag.endswith(".")
+            or re.search(r"[\x00-\x20\x7f~^:?*\[\\\ud800-\udfff]", tag)
+            or any(
+                not part or part.startswith(".") or part.endswith(".lock")
+                for part in tag.split("/")
+            )
+            or type(proof["annotated"]) is not bool
+            or (
+                commit is not None
+                and (not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None)
+            )
+            or (
+                target is not None
+                and (not isinstance(target, str) or re.search(r"[\ud800-\udfff]", target))
+            )
+        ):
+            raise invalid
+        tags[ref] = proof.copy()
+    return tags
+
+
 def _result(reply: object, operation: str, expected_id: str | None) -> VerifiedHostApproval:
     invalid = HostApprovalRefusal("unexpected_reply", "reply")
     if not isinstance(reply, dict) or set(reply) != {"result"}:
@@ -408,7 +446,7 @@ def _result(reply: object, operation: str, expected_id: str | None) -> VerifiedH
             mode="converted", _account_home=home, _state_root=state, _capability_home=capability
         )
     keys = (
-        {"approval_id", "capability_home", "root_identity"}
+        {"approval_id", "capability_home", "root_identity", "exact_tags"}
         if operation == "admit"
         else {"approval_id"}
     )
@@ -431,6 +469,7 @@ def _result(reply: object, operation: str, expected_id: str | None) -> VerifiedH
             approval_id=approval_id,
             _capability_home=_decode_path(body["capability_home"]),
             root_identity=RootIdentity(device=identity["device"], inode=identity["inode"]),
+            exact_tags=_decode_exact_tags(body["exact_tags"]),
         )
     return VerifiedHostApproval(approval_id=approval_id)
 

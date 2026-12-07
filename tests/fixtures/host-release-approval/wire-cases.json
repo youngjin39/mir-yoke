@@ -813,6 +813,32 @@
           "root_identity": {
             "device": "@dev",
             "inode": "@ino"
+          },
+          "exact_tags": {
+            "refs/tags/native-aaaaaaaaaaaa": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "tag": "native-aaaaaaaaaaaa"
+            },
+            "refs/tags/native-bbbbbbbbbbbb": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "tag": "native-bbbbbbbbbbbb"
+            },
+            "refs/tags/v4.2-fixture": {
+              "annotated": true,
+              "lightweight_target_type": null,
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.2-fixture"
+            },
+            "refs/tags/v4.3-fixture": {
+              "annotated": false,
+              "lightweight_target_type": "commit",
+              "peeled_commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "tag": "v4.3-fixture"
+            }
           }
         }
       },
@@ -889,7 +915,7 @@
     "setup": "legacy"
   },
   {
-    "name": "live git unavailable",
+    "name": "tag transport unavailable",
     "group": "scratch",
     "send": [
       {
@@ -960,7 +986,7 @@
       }
     ],
     "exit": 0,
-    "setup": "live_git"
+    "setup": "tag_transport_unavailable"
   },
   {
     "name": "active ignores selection",
@@ -1380,7 +1406,8 @@
         }
       }
     ],
-    "exit": 0
+    "exit": 0,
+    "tag_calls": 0
   },
   {
     "name": "commit validates admitted identity",

@@ -1274,6 +1274,14 @@ def admission_verdict(work):
         approval_id="f" * 64,
         _capability_home=os.fsencode(work.capability),
         root_identity={"device": root.st_dev, "inode": root.st_ino},
+        exact_tags={
+            "refs/tags/fixture": {
+                "tag": "fixture",
+                "annotated": True,
+                "peeled_commit": REMOTE,
+                "lightweight_target_type": None,
+            }
+        },
     )
 
 
@@ -1401,6 +1409,12 @@ def test_converted_apply_recomputes_registry_union_under_guard(
         }
     ]
     assert result.approval_id == verdict.approval_id
+    proof_key = "refs/tags/fixture"
+    expected_proofs = {proof_key: verdict.exact_tags[proof_key].copy()}
+    assert result.exact_tags == expected_proofs
+    verdict.exact_tags[proof_key]["peeled_commit"] = None
+    verdict.exact_tags.clear()
+    assert result.exact_tags == expected_proofs
     with pytest.raises(AttributeError):
         result.approval_id = "0" * 64
     assert result.plan.registration_union == tuple(case["guarded_plugins"])
@@ -1427,6 +1441,8 @@ def test_converted_apply_recomputes_registry_union_under_guard(
         ("home-inode", "capability-home"),
         ("relative-home", "reply"),
         ("empty-id", "approval-id"),
+        ("missing-tags", "exact_tags"),
+        ("empty-tags", "exact_tags"),
         ("exception", None),
     ],
 )
@@ -1454,6 +1470,8 @@ def test_converted_guarded_admission_cleans_lock(
             return replace(verdict, _capability_home=b"relative")
         if fault == "empty-id":
             return replace(verdict, approval_id="")
+        if fault in ("missing-tags", "empty-tags"):
+            return replace(verdict, exact_tags=None if fault == "missing-tags" else {})
         if fault == "root-identity":
             root = verdict.root_identity
             return replace(verdict, root_identity={**root, "inode": root["inode"] + 1})
@@ -1463,7 +1481,7 @@ def test_converted_guarded_admission_cleans_lock(
     client.admit = admit
     with pytest.raises(CapabilityError if member else RuntimeError) as error:
         admit_captures(work, manager, client, candidate, {CORE: "a" * 64}, planning_inputs(work))
-    reasons = {"reply": "unexpected_reply", "approval-id": "missing"}
+    reasons = {"reply": "unexpected_reply", "approval-id": "missing", "exact_tags": "missing"}
     if member:
         assert (error.value.reason, error.value.member) == (reasons.get(member, "mismatch"), member)
     else:

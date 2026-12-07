@@ -34,7 +34,7 @@ FIXTURE_HASHES = {
     "registry-change.json": "46bf711ff0c9ecafc3501c1686de14c48a43ee0f4db423d9ccfd525e8b603804",
     "stand-in.py": "70868a5af2ef631468a3add0aaea734cd2abd270e800084d85e18b02b26a66cd",
     "windows-approved.json": "9f9da19538d34b038a107fc7b89f9ce3e38c0fa465842248ec44f74b9e8b882a",
-    "wire-cases.json": "bd4468da8c1711198172091efc37f50b3d87e5410f9e4202faeec17c1ed0292b",
+    "wire-cases.json": "11cefc74509900516293df732477c87b87fcd3f5411fe37692faec283e753504",
 }
 CASES = json.loads((FIXTURES / "cases.json").read_bytes())
 RECORDS = {record["file"]: record for record in CASES["records"]}

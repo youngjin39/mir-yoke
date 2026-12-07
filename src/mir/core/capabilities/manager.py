@@ -45,6 +45,7 @@ from .native import host_target, place_artifacts, source_tree, validate_artifact
 from .private_file import is_private, make_private, make_tree_inherit_parent
 
 if TYPE_CHECKING:
+    from . import host_approval_client
     from .host_approval_client import HostApprovalClient, ProvenHostAbsence
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -955,6 +956,7 @@ class _ConvertedCaptures(typing.TypedDict):
 class _ConvertedAdmission(typing.NamedTuple):
     approval_id: str
     plan: _ConvertedRegistrationPlan
+    exact_tags: dict[str, host_approval_client.ExactTagProof]
 
 
 def _verify_converted_published_tree(
@@ -1407,7 +1409,12 @@ class CapabilityManager:
                 raise CapabilityError("root changed", reason="mismatch", member="root-identity")
             if not approval_id:
                 raise CapabilityError("approval ID missing", reason="missing", member="approval-id")
-            return _ConvertedAdmission(approval_id, plan)
+            tags = getattr(verdict, "exact_tags", None)
+            if not tags:
+                raise CapabilityError("tag proofs missing", reason="missing", member="exact_tags")
+            return _ConvertedAdmission(
+                approval_id, plan, {ref: proof.copy() for ref, proof in tags.items()}
+            )
 
     def _load_lock(self) -> dict[str, object] | None:
         self._assert_project_lock_path_safe()

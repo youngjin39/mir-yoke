@@ -10589,13 +10589,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/host_approval_client.py",
-      "sha256": "3cb82d70630ac61e891fdc60be0f4597b298f65b2e80d67e7f4e3f8c49de171d"
+      "sha256": "e81546e69974f5145417cf7b573f558d5fce30eea7c74316cd10a029de6444a9"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "f095652f613387b2daffd19d19a1805a07669c41960d6f03295ab837f9ba51c7"
+      "sha256": "f895bed007a37553fb9a10992d42017a7013fbf859704b53320463d7b2e89c1f"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11357,7 +11357,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/host-release-approval/wire-cases.json",
-      "sha256": "bd4468da8c1711198172091efc37f50b3d87e5410f9e4202faeec17c1ed0292b"
+      "sha256": "11cefc74509900516293df732477c87b87fcd3f5411fe37692faec283e753504"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11735,7 +11735,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_host_approval.py",
-      "sha256": "505986abb58d7f65bb5f53646d37f3f63db9da1a01988fdc4eeb106dbe2f8986"
+      "sha256": "55f90bd39215289972a46bb69fcd839731241f088784d361fcaf76fd1b45d3b8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12083,13 +12083,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_approval_client.py",
-      "sha256": "d2b41b8fd23a1b314ddc34527f4f1c1e35cebd8f6d7868bdf3f43be93217aa14"
+      "sha256": "9c69878ea175ebe6692620bd9a70d9443325a2760f1414a113622112e3fca941"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_release_approval.py",
-      "sha256": "6c4bd11755c338bcc877df58b4bf6125486cc93a959b72aea946297c71189732"
+      "sha256": "e3e5e2f9e2fe2baaa702af9d1a0c5b24715883d9a3943125edc30475415ad5dd"
     },
     {
       "classification": "template-maintainer-tool",

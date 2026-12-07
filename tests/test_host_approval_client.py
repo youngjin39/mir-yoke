@@ -24,7 +24,7 @@ from mir.core.capabilities import host_approval_client as client
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "host-release-approval"
 STAND_IN = FIXTURES / "stand-in.py"
 WIRE = FIXTURES / "wire-cases.json"
-WIRE_SHA256 = "bd4468da8c1711198172091efc37f50b3d87e5410f9e4202faeec17c1ed0292b"
+WIRE_SHA256 = "11cefc74509900516293df732477c87b87fcd3f5411fe37692faec283e753504"
 CASES = json.loads(WIRE.read_bytes())
 RAW_ONLY = {
     "malformed JSON": "invalid JSON syntax",
@@ -757,6 +757,7 @@ def _assert_result(result: client.VerifiedHostApproval, expected: dict[str, Any]
         "state_root",
         "capability_home",
         "root_identity",
+        "exact_tags",
     ):
         value = expected.get(key)
         if value is not None and key.endswith(("_home", "_root")):
@@ -834,38 +835,50 @@ def test_wire_case(case: dict[str, Any], scenario: Path) -> None:
         os.close(root_fd)
 
 
-def test_commit_descriptor_inheritance(scenario: Path) -> None:
+def test_commit_inherits_only_root_and_replays_admitted_proofs(scenario: Path) -> None:
     root_fd = os.open(scenario, os.O_RDONLY | os.O_DIRECTORY)
     spare_fd = os.open(WIRE, os.O_RDONLY)
     try:
         os.set_inheritable(root_fd, True)
         os.set_inheritable(spare_fd, True)
-        request = next(c for c in CASES if c["name"] == "commit rechecks approved bytes")["send"][0]
+        commit_case = next(c for c in CASES if c["name"] == "commit rechecks approved bytes")
+        workflow = next(c for c in CASES if c["name"] == "all persistent operations")
         info = os.fstat(root_fd)
-        bound = _bound(
-            request,
-            {
-                "@fd": root_fd,
-                "@dev": info.st_dev,
-                "@ino": info.st_ino,
-                "@id": APPROVAL_ID,
-                **dict.fromkeys(("@capability", "@export", "@lock", "@materialized"), "2f"),
-            },
-        )
+        bindings = {
+            "@fd": root_fd,
+            "@dev": info.st_dev,
+            "@ino": info.st_ino,
+            "@id": APPROVAL_ID,
+            **dict.fromkeys(("@capability", "@export", "@lock", "@materialized"), "2f"),
+        }
+        admit_request = _bound(workflow["send"][2], bindings)
+        reply = _bound(workflow["replies"][2], bindings)
+        expected = reply["result"]["exact_tags"]
+        expected["refs/tags/unused/nullable"] = {
+            "tag": "unused/nullable",
+            "annotated": True,
+            "peeled_commit": None,
+            "lightweight_target_type": None,
+        }
+        _scenario(scenario, _line(admit_request), _line(reply), structured=True)
+        verifier = _verifier(scenario)
+        admitted = _invoke(verifier, admit_request["request"])
+        admit = json.loads((scenario / "witness.json").read_bytes())
+        assert admit["fds"] == [0, 1, 2]
+        assert admitted.exact_tags == expected
+
+        bound = _bound(commit_case["send"][0], bindings)
+        bound["request"]["exact_tags"] = expected
         _scenario(
             scenario, _line(bound), _line({"result": {"approval_id": APPROVAL_ID}}), structured=True
         )
-        verifier = _verifier(scenario)
-        _assert_result(_invoke(verifier, bound["request"]), {"approval_id": APPROVAL_ID})
+        request = {**bound["request"], "exact_tags": admitted.exact_tags}
+        _assert_result(_invoke(verifier, request), {"approval_id": APPROVAL_ID})
         commit = json.loads((scenario / "witness.json").read_bytes())
         assert commit["fds"] == [0, 1, 2, root_fd]
+        assert commit["pid"] != admit["pid"]
         os.fstat(root_fd)
         assert os.get_inheritable(root_fd)
-        _scenario(scenario, MODE_REQUEST, _line(LEGACY))
-        assert verifier.mode().mode == "legacy"
-        mode = json.loads((scenario / "witness.json").read_bytes())
-        assert mode["fds"] == [0, 1, 2]
-        assert mode["pid"] != commit["pid"]
     finally:
         os.close(spare_fd)
         os.close(root_fd)
@@ -897,16 +910,125 @@ def test_reply_id_must_match_request(operation: str) -> None:
     _assert_refusal(error.value, "unexpected_reply", "reply")
 
 
-def test_admit_identity_members_are_u64() -> None:
-    def admit(inode: int) -> client.VerifiedHostApproval:
-        identity = {"device": 1, "inode": inode}
-        result = {"approval_id": APPROVAL_ID, "capability_home": "2f", "root_identity": identity}
-        return client._reply(_line({"result": result}), 0, "admit", None)
+def _admit_result() -> dict[str, Any]:
+    return {
+        "approval_id": APPROVAL_ID,
+        "capability_home": "2f",
+        "root_identity": {"device": 1, "inode": 2**64 - 1},
+        "exact_tags": {
+            "refs/tags/fixture": {
+                "tag": "fixture",
+                "annotated": True,
+                "peeled_commit": "a" * 40,
+                "lightweight_target_type": None,
+            }
+        },
+    }
 
-    assert admit(2**64 - 1).root_identity == {"device": 1, "inode": 2**64 - 1}
+
+def test_admit_identity_members_are_u64() -> None:
+    result = _admit_result()
+    admitted = client._reply(_line({"result": result}), 0, "admit", None)
+    assert admitted.root_identity == {"device": 1, "inode": 2**64 - 1}
+    result["root_identity"]["inode"] = 2**64
     with pytest.raises(client.HostApprovalRefusal) as error:
-        admit(2**64)
+        client._reply(_line({"result": result}), 0, "admit", None)
     _assert_refusal(error.value, "unexpected_reply", "reply")
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "value"),
+    [
+        ("result", "exact_tags", ...),
+        ("result", "exact_tags", None),
+        ("result", "exact_tags", []),
+        ("result", "exact_tags", {}),
+        ("result", "extra", True),
+        ("proof", "extra", True),
+        ("proof", "lightweight_target_type", ...),
+        ("proof", "peeled_commit", ...),
+        ("proof", "tag", "other"),
+        ("proof", "tag", None),
+        ("proof", "annotated", 1),
+        ("proof", "lightweight_target_type", False),
+        ("proof", "lightweight_target_type", "\ud800"),
+        ("proof", "peeled_commit", "A" * 40),
+        ("proof", "peeled_commit", "a" * 39),
+    ],
+)
+def test_admit_refuses_invalid_result(section: str, key: str, value: Any) -> None:
+    result = _admit_result()
+    target = result if section == "result" else result["exact_tags"]["refs/tags/fixture"]
+    if value is ...:
+        del target[key]
+    else:
+        target[key] = value
+    with pytest.raises(client.HostApprovalRefusal) as error:
+        client._reply(_line({"result": result}), 0, "admit", None)
+    _assert_refusal(error.value, "unexpected_reply", "reply")
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "",
+        "bad..ref",
+        "bad@{ref",
+        "bad.",
+        "bad ref",
+        "bad\x7fref",
+        "bad?ref",
+        "/bad",
+        ".bad",
+        "bad.lock",
+    ],
+)
+def test_admit_refuses_invalid_exact_ref_spelling(tag: str) -> None:
+    result = _admit_result()
+    proof = result["exact_tags"].pop("refs/tags/fixture")
+    result["exact_tags"][f"refs/tags/{tag}"] = {**proof, "tag": tag}
+    with pytest.raises(client.HostApprovalRefusal) as error:
+        client._reply(_line({"result": result}), 0, "admit", None)
+    _assert_refusal(error.value, "unexpected_reply", "reply")
+
+
+def test_admit_refuses_a_branch_key_with_matching_name() -> None:
+    result = _admit_result()
+    result["exact_tags"]["refs/heads/fixture"] = result["exact_tags"].pop("refs/tags/fixture")
+    with pytest.raises(client.HostApprovalRefusal) as error:
+        client._reply(_line({"result": result}), 0, "admit", None)
+    _assert_refusal(error.value, "unexpected_reply", "reply")
+
+
+@pytest.mark.parametrize("needle", [b'"annotated":', b'"refs/tags/fixture":'])
+def test_admit_refuses_duplicate_nested_keys(needle: bytes) -> None:
+    text = _line({"result": _admit_result()}).decode()
+    start = text.index(needle.decode()) + len(needle)
+    while text[start] == " ":
+        start += 1
+    end = json.JSONDecoder().raw_decode(text, start)[1]
+    value = text[start:end]
+    duplicate = (text[:start] + value + "," + needle.decode() + text[start:]).encode()
+    assert json.loads(duplicate) == json.loads(text)
+    with pytest.raises(client.HostApprovalRefusal) as error:
+        client._reply(duplicate, 0, "admit", None)
+    _assert_refusal(error.value, "malformed_frame", "reply")
+
+
+def test_admit_accepts_a_unicode_target_type() -> None:
+    result = _admit_result()
+    result["exact_tags"]["refs/tags/fixture"]["lightweight_target_type"] = "commit\u00e9"
+    admitted = client._result({"result": result}, "admit", None)
+    assert admitted.exact_tags["refs/tags/fixture"]["lightweight_target_type"] == "commit\u00e9"
+
+
+def test_admit_result_copies_the_proofs() -> None:
+    result = _admit_result()
+    admitted = client._result({"result": result}, "admit", None)
+    key = "refs/tags/fixture"
+    result["exact_tags"][key]["peeled_commit"] = "b" * 40
+    result["exact_tags"].clear()
+    assert admitted.exact_tags == _admit_result()["exact_tags"]
 
 
 def test_domain_refusal_requires_exit_zero() -> None:
