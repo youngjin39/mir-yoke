@@ -4559,3 +4559,410 @@ def test_converted_recovery_reread_is_bounded(tmp_path):
     path = put(tmp_path, "fixture", "x" * 64)
     body, _ = module._recovery_file(path, limit=3)
     assert body == b"xxxx"
+
+
+@pytest.fixture
+def runtime_recovery(converted_guard, monkeypatch):
+    work, manager, client = converted_guard
+    claude, codex = module._RUNTIMES
+    homes = {claude: work.account / ".claude", codex: work.account / ".codex"}
+    executables = {claude: work.control / "fixture-c", codex: work.control / "fixture-x"}
+    for home in homes.values():
+        home.mkdir()
+    manager = work.manager(client)
+    for name in ("which", "command_runner", "_regenerate_agent_derivatives"):
+        monkeypatch.setattr(manager, name, unexpected)
+    monkeypatch.setattr(module, "warm_artifacts", unexpected)
+    environment = {"LC_ALL": "C"}
+    bound = {
+        **environment,
+        "HOME": str(work.account),
+        "CLAUDE_CONFIG_DIR": str(homes[claude]),
+        "CODEX_HOME": str(homes[codex]),
+    }
+    trace, checks = [], []
+    foreign = "fixture-unrelated"
+    enabled = {runtime: {CORE, PEER, foreign} for runtime in homes}
+    markets = dict.fromkeys(homes, str(work.outside))
+    version = "1.0.0"
+    packages = (CORE, PEER)
+    digest = module._tree_digest(work.provider / f"plugins/{CORE}")
+    approval_id = "d" * 64
+
+    def cache(runtime, name):
+        prefix = homes[runtime] / "plugins/cache"
+        if runtime == codex:
+            prefix /= "mir-yoke"
+        return prefix / name / version
+
+    def restore(*, empty=False, legacy=False, prior_runtime=None, fault=None):
+        names = () if empty else (PEER if legacy else CORE,)
+        if not empty:
+            shutil.copytree(work.provider, manager.active_path)
+        if legacy:
+            candidate = json.loads((work.project / CONFIG).read_bytes())
+            del candidate["plugins"][PEER]
+            manager.config = load_capability_config(put(work.project, CONFIG, candidate))
+            monkeypatch.setattr(client, "verify_bytes", unexpected, raising=False)
+            monkeypatch.setattr(
+                manager,
+                "_pending_native_artifacts",
+                {"fixture-native": {"plugin": CORE}},
+                raising=False,
+            )
+        plan = module._ConvertedRollbackPlan(
+            None if legacy or empty else approval_id,
+            tuple((name, module._tree_digest(work.provider / f"plugins/{name}")) for name in names),
+            tuple(
+                (runtime, ("mir-yoke", str(manager.active_path), names))
+                for runtime in ((prior_runtime,) if prior_runtime else homes)
+                if names
+            ),
+        )
+
+        def run(argv, *, cwd, env):
+            trace.append((argv, cwd, env))
+            assert cwd == work.control and env == bound
+            runtime = next(key for key, path in executables.items() if str(path) == argv[0])
+            assert argv[1] == "plugin"
+            action = argv[2]
+            if action == "marketplace":
+                if argv[3] == "remove":
+                    assert argv[4] == "mir-yoke"
+                    del markets[runtime]
+                else:
+                    assert argv[3] == "add"
+                    markets[runtime] = argv[4]
+            elif action in ("uninstall", "remove"):
+                if fault == "command" and runtime == claude:
+                    return subprocess.CompletedProcess(argv, 1, "", "fixture failure")
+                if fault == "oserror" and runtime == claude:
+                    raise OSError("fixture failure")
+                enabled[runtime].discard(argv[3].removesuffix("@mir-yoke"))
+            elif action in ("install", "add"):
+                name = argv[3].removesuffix("@mir-yoke")
+                enabled[runtime].add(name)
+                shutil.copytree(Path(markets[runtime]) / "plugins" / name, cache(runtime, name))
+                if runtime == claude and fault in {"cache", "legacy-cache"}:
+                    put(cache(runtime, name), "fixture.txt", "changed")
+            else:
+                assert action == "list"
+                if fault == "list-json" and runtime == claude:
+                    return subprocess.CompletedProcess(argv, 0, "{", "")
+                if fault == "list-shape" and runtime == claude:
+                    return subprocess.CompletedProcess(argv, 0, "{}", "")
+                actual = enabled[runtime].copy()
+                if runtime == claude and fault == "extra":
+                    actual.add("fixture-extra")
+                if runtime == claude:
+                    entries = {
+                        "installed": [
+                            {
+                                "id": f"{name}@{'other' if name == foreign else 'mir-yoke'}",
+                                "status": "enabled",
+                                "scope": "project" if fault == "scope" else "user",
+                                "installedPath": str(cache(runtime, name)),
+                            }
+                            for name in sorted(actual)
+                        ]
+                    }
+                    if fault == "disabled-candidate":
+                        entries["installed"].append(
+                            {"id": f"{PEER}@mir-yoke", "status": "disabled", "scope": "user"}
+                        )
+                    if fault == "no-identity":
+                        entries["installed"].append({"status": "enabled", "scope": "user"})
+                    if fault == "second-list-no-identity":
+                        entries = {"installed": [], "plugins": [{"status": "enabled"}]}
+                    if fault == "second-list-candidate":
+                        entries = {
+                            "installed": [],
+                            "plugins": [{"id": f"{PEER}@mir-yoke", "status": "disabled"}],
+                        }
+                    if fault == "name-id-conflict":
+                        entries["installed"].append(
+                            {
+                                "name": "fixture-alias",
+                                "id": f"{PEER}@mir-yoke",
+                                "status": "disabled",
+                            }
+                        )
+                    if fault == "qualified-plugin-id":
+                        entries["installed"].append(
+                            {
+                                "id": "fixture-extra",
+                                "pluginId": "fixture-extra@mir-yoke",
+                                "enabled": False,
+                            }
+                        )
+                    if fault == "marketplace-conflict":
+                        entries["installed"].append(
+                            {"id": f"{foreign}@other", "marketplaceName": "mir-yoke"}
+                        )
+                else:
+                    source = str(work.outside) if fault == "source" else markets.get(runtime)
+                    config = (
+                        f'[marketplaces.mir-yoke]\nsource_type = "local"\n'
+                        f"source = {json.dumps(source)}\n"
+                        if source
+                        else ""
+                    )
+                    config += "".join(
+                        f'[plugins."{name}@{"other" if name == foreign else "mir-yoke"}"]\n'
+                        "enabled = true\n"
+                        for name in sorted(actual)
+                    )
+                    if fault == "codex-extra-enabled":
+                        config += '\n[plugins."fixture-extra@mir-yoke"]\nenabled = true\n'
+                    entries = {
+                        "plugins": [
+                            {"name": name, "version": version, "enabled": True}
+                            for name in sorted(actual)
+                        ]
+                    }
+                    if fault in {"codex-survivor-enabled", "codex-survivor-disabled"}:
+                        is_enabled = fault == "codex-survivor-enabled"
+                        config += (
+                            '\n[plugins."fixture-extra@mir-yoke"]\n'
+                            f"enabled = {json.dumps(is_enabled)}\n"
+                        )
+                        entries["plugins"].append(
+                            {"name": "fixture-extra", "version": version, "enabled": is_enabled}
+                        )
+                    put(homes[codex], "config.toml", config)
+                if fault == "real-shape" and runtime == claude:
+                    # The list shape Claude Code 2.1.335 printed in the recorded probe.
+                    builtin = {"id": "fixture-builtin@builtin", "scope": "user", "enabled": True}
+                    entries = [builtin] + [
+                        {
+                            "id": row["id"],
+                            "version": "1.0.0",
+                            "scope": row["scope"],
+                            "enabled": row["status"] == "enabled",
+                            "installPath": row["installedPath"],
+                        }
+                        for row in entries["installed"]
+                    ]
+                elif fault == "real-shape":
+                    # The list shape codex-cli 0.174.0 printed in the recorded probe.
+                    entries = {
+                        "installed": [
+                            {
+                                "pluginId": f"{row['name']}@{market}",
+                                "name": row["name"],
+                                "marketplaceName": market,
+                                "version": row["version"],
+                                "installed": True,
+                                "enabled": row["enabled"],
+                            }
+                            for row in entries["plugins"]
+                            for market in ["other" if row["name"] == foreign else "mir-yoke"]
+                        ],
+                        "available": [],
+                    }
+                return subprocess.CompletedProcess(argv, 0, json.dumps(entries), "")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        def verify(identifier, kind, tree):
+            checks.append((identifier, kind, tree))
+            assert identifier == approval_id and kind == "cache"
+            if module._tree_digest(tree["root"]) != digest:
+                raise HostApprovalRefusal("mismatch", CORE)
+            return VerifiedHostApproval(approval_id=identifier)
+
+        if not legacy:
+            monkeypatch.setattr(client, "verify_bytes", verify, raising=False)
+        return manager._restore_converted_runtime_registration(
+            plan,
+            (CORE,) if legacy else packages,
+            client=client,
+            homes={**homes, codex: work.outside} if fault == "home" else homes,
+            executables={**executables, codex: Path("fixture-x")}
+            if fault == "cli"
+            else executables,
+            cwd=work.control,
+            environment=environment,
+            runner=run,
+        )
+
+    return SimpleNamespace(**locals())
+
+
+def test_converted_runtime_restores_approved_prior(runtime_recovery):
+    state = runtime_recovery
+    assert state.restore() == module._ConvertedRecovery(True, ())
+    active = str(state.manager.active_path)
+    assert [argv for argv, _, _ in state.trace] == [
+        [
+            str(state.executables[state.claude]),
+            "plugin",
+            "marketplace",
+            "add",
+            active,
+            "--scope",
+            "user",
+        ],
+        [
+            str(state.executables[state.claude]),
+            "plugin",
+            "uninstall",
+            f"{PEER}@mir-yoke",
+            "--scope",
+            "user",
+        ],
+        [
+            str(state.executables[state.claude]),
+            "plugin",
+            "uninstall",
+            f"{CORE}@mir-yoke",
+            "--scope",
+            "user",
+        ],
+        [
+            str(state.executables[state.claude]),
+            "plugin",
+            "install",
+            f"{CORE}@mir-yoke",
+            "--scope",
+            "user",
+        ],
+        [str(state.executables[state.claude]), "plugin", "list", "--json"],
+        [str(state.executables[state.codex]), "plugin", "marketplace", "add", active, "--json"],
+        [str(state.executables[state.codex]), "plugin", "remove", f"{PEER}@mir-yoke", "--json"],
+        [str(state.executables[state.codex]), "plugin", "remove", f"{CORE}@mir-yoke", "--json"],
+        [str(state.executables[state.codex]), "plugin", "add", f"{CORE}@mir-yoke", "--json"],
+        [str(state.executables[state.codex]), "plugin", "list", "--json"],
+    ]
+    assert state.enabled == dict.fromkeys(state.homes, {CORE, state.foreign})
+    assert state.markets == dict.fromkeys(state.homes, active)
+    assert state.checks == [
+        (
+            state.approval_id,
+            "cache",
+            {"root": state.cache(runtime, CORE), "plugin_paths": {CORE: ""}},
+        )
+        for runtime in state.homes
+    ]
+
+
+def test_converted_runtime_restores_legacy_prior(runtime_recovery):
+    state = runtime_recovery
+    assert state.restore(legacy=True) == module._ConvertedRecovery(True, ())
+    assert state.enabled == dict.fromkeys(state.homes, {PEER, state.foreign})
+    assert not state.checks
+
+
+def test_converted_runtime_restores_empty_prior(runtime_recovery):
+    state = runtime_recovery
+    unrelated = "fixture-extra"
+    for enabled in state.enabled.values():
+        enabled.add(unrelated)
+    assert state.restore(empty=True) == module._ConvertedRecovery(True, ())
+    groups = (
+        (state.claude, "uninstall", ["--scope", "user"]),
+        (state.codex, "remove", ["--json"]),
+    )
+    assert [argv for argv, _, _ in state.trace] == [
+        [str(state.executables[runtime]), *args]
+        for runtime, verb, options in groups
+        for args in (
+            ["plugin", verb, f"{PEER}@mir-yoke", *options],
+            ["plugin", verb, f"{CORE}@mir-yoke", *options],
+            ["plugin", "marketplace", "remove", "mir-yoke", *options],
+            ["plugin", "list", "--json"],
+        )
+    ]
+    assert not state.markets and not state.checks
+    assert state.enabled == dict.fromkeys(state.homes, {state.foreign, unrelated})
+    assert (
+        f'[plugins."{unrelated}@mir-yoke"]'
+        in (state.homes[state.codex] / "config.toml").read_text()
+    )
+
+
+@pytest.mark.parametrize("fault", ["command", "oserror"])
+def test_converted_runtime_continues_after_other_runtime_fails(runtime_recovery, fault):
+    state = runtime_recovery
+    result = state.restore(fault=fault)
+    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
+    assert sum(argv[0] == str(state.executables[state.claude]) for argv, _, _ in state.trace) == 2
+    assert state.enabled[state.codex] == {CORE, state.foreign}
+    assert [tree["root"] for _, _, tree in state.checks] == [state.cache(state.codex, CORE)]
+
+
+@pytest.mark.parametrize(
+    ("fault", "runtime_index"),
+    [
+        ("extra", 0),
+        ("scope", 0),
+        ("source", 1),
+        ("list-json", 0),
+        ("list-shape", 0),
+        ("cache", 0),
+        ("disabled-candidate", 0),
+        ("codex-extra-enabled", 1),
+    ],
+)
+def test_converted_runtime_reports_unverified_registration(runtime_recovery, fault, runtime_index):
+    result = runtime_recovery.restore(fault=fault)
+    assert result == module._ConvertedRecovery(False, (Path(module._RUNTIMES[runtime_index]),))
+
+
+def test_converted_runtime_reports_extra_registration_without_runtime_prior(runtime_recovery):
+    state = runtime_recovery
+    result = state.restore(prior_runtime=state.codex, fault="extra")
+    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
+
+
+def test_converted_runtime_reports_unidentified_registration_with_empty_prior(runtime_recovery):
+    state = runtime_recovery
+    result = state.restore(empty=True, fault="no-identity")
+    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "second-list-no-identity",
+        "second-list-candidate",
+        "name-id-conflict",
+        "marketplace-conflict",
+    ],
+)
+def test_converted_runtime_reports_ambiguous_registration(runtime_recovery, fault):
+    state = runtime_recovery
+    result = state.restore(empty=True, fault=fault)
+    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
+
+
+@pytest.mark.parametrize("empty", [False, True], ids=["prior", "empty"])
+def test_converted_runtime_accepts_recorded_cli_list_shapes(runtime_recovery, empty):
+    result = runtime_recovery.restore(empty=empty, fault="real-shape")
+    assert result == module._ConvertedRecovery(True, ())
+
+
+def test_converted_runtime_reports_qualified_plugin_id_without_prior(runtime_recovery):
+    state = runtime_recovery
+    result = state.restore(prior_runtime=state.codex, fault="qualified-plugin-id")
+    assert result == module._ConvertedRecovery(False, (Path(state.claude),))
+
+
+@pytest.mark.parametrize("fault", ["codex-survivor-enabled", "codex-survivor-disabled"])
+def test_converted_runtime_reports_persistent_codex_survivor_without_prior(runtime_recovery, fault):
+    state = runtime_recovery
+    result = state.restore(prior_runtime=state.claude, fault=fault)
+    assert result == module._ConvertedRecovery(False, (Path(state.codex),))
+
+
+def test_converted_runtime_reports_legacy_digest_mismatch(runtime_recovery):
+    result = runtime_recovery.restore(legacy=True, fault="legacy-cache")
+    assert result == module._ConvertedRecovery(False, (Path(runtime_recovery.claude),))
+
+
+@pytest.mark.parametrize("fault", ["cli", "home"])
+def test_converted_runtime_rejects_invalid_bindings_before_commands(runtime_recovery, fault):
+    state = runtime_recovery
+    assert state.restore(fault=fault) == module._ConvertedRecovery(
+        False, tuple(map(Path, state.homes))
+    )
+    assert not state.trace and not state.checks

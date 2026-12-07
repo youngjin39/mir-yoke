@@ -5500,23 +5500,7 @@ class CapabilityManager:
                 member=getattr(exc, "member", None) or member,
             ) from exc
 
-    def _converted_install_and_verify(
-        self,
-        admission: _ConvertedAdmission,
-        candidate: CapabilityConfig,
-        *,
-        client: HostApprovalClient,
-        homes: dict[str, Path],
-        executables: dict[str, Path],
-        cwd: Path,
-        environment: dict[str, str],
-        runner: Run,
-        warmup: Callable[[Path, str, dict], None],
-        native_records: dict,
-    ) -> dict[str, object]:
-        """Register and check fixture copies using only the admitted plan and bound inputs."""
-        from .host_approval_client import HostApprovalRefusal
-
+    def _converted_runtime_binding(self, runtimes, homes, executables, cwd, environment, runner):
         def refuse(reason: str, member: str) -> typing.NoReturn:
             raise CapabilityError(reason, reason=reason, member=member)
 
@@ -5564,12 +5548,80 @@ class CapabilityManager:
             "CLAUDE_CONFIG_DIR": str(homes[claude]),
             "CODEX_HOME": str(homes[codex]),
         }
-        for runtime in candidate.required_runtimes:
+        for runtime in runtimes:
             executable = executables.get(runtime)
             if executable is None or not executable.is_absolute():
                 refuse("missing" if executable is None else "invalid", runtime)
         for runtime in homes:
             check_runtime_paths(runtime)
+
+        def list_runtime(runtime, commands):
+            for command in [*commands, ["", "plugin", "list", "--json"]]:
+                check_runtime_paths(runtime)
+                argv = [str(executables[runtime]), *command[1:]]
+                completed = runner(argv, cwd=cwd, env=environment.copy())
+                completed.check_returncode()
+                check_runtime_paths(runtime, require_home=True)
+            return json.loads(completed.stdout)
+
+        return operation, list_runtime, check_runtime_paths, refuse
+
+    def _converted_codex_source(self, home):
+        config = tomllib.loads(self._read_preview_file(home / "config.toml").decode())
+        market = config["marketplaces"]["mir-yoke"]
+        return config, (market["source_type"], market["source"])
+
+    @staticmethod
+    def _converted_cache_path(runtime, home, name, entry, refuse):
+        if runtime == "claude-code":
+            return Path(_installed_path(entry) or "")
+        version = entry.get("version")
+        if not isinstance(version, str) or not _PLUGIN_VERSION.fullmatch(version):
+            refuse("invalid", name)
+        return home / "plugins" / "cache" / "mir-yoke" / name / version
+
+    def _check_converted_runtime_source(self, source, name, refuse):
+        if source == ("local", str(self.active_path)):
+            try:
+                path = Path(source[1])
+                if path.is_absolute() and path.resolve(strict=True) == self.active_path:
+                    return
+            except (OSError, RuntimeError):
+                pass
+        refuse("mismatch", name)
+
+    @staticmethod
+    def _check_converted_cache_path(home, path, name, refuse):
+        if home not in path.parents or ".." in path.parts or "\0" in str(path):
+            refuse("invalid", name)
+        try:
+            walk = all(map(_directory_identity, [*reversed(path.parents), path]))
+        except UnicodeError:
+            walk = False
+        if not walk:
+            refuse("invalid", name)
+
+    def _converted_install_and_verify(
+        self,
+        admission: _ConvertedAdmission,
+        candidate: CapabilityConfig,
+        *,
+        client: HostApprovalClient,
+        homes: dict[str, Path],
+        executables: dict[str, Path],
+        cwd: Path,
+        environment: dict[str, str],
+        runner: Run,
+        warmup: Callable[[Path, str, dict], None],
+        native_records: dict,
+    ) -> dict[str, object]:
+        """Register and check fixture copies using only the admitted plan and bound inputs."""
+        from .host_approval_client import HostApprovalRefusal
+
+        claude, codex = _RUNTIMES
+        operation, list_runtime, check_runtime_paths, refuse = self._converted_runtime_binding(
+            candidate.required_runtimes, homes, executables, cwd, environment, runner
+        )
         names = admission.plan.registration_union
         approved = json.loads(admission.plan.registry)["active_plugins"]
         registration = self._registration_plan(names, remove_plugins=names)
@@ -5582,18 +5634,9 @@ class CapabilityManager:
             group = "claude_code" if runtime == claude else "codex_cli_desktop"
             commands = typing.cast(list[list[str]], registration[group])
             try:
-                for command in [*commands, ["", "plugin", "list", "--json"]]:
-                    check_runtime_paths(runtime)
-                    argv = [str(executables[runtime]), *command[1:]]
-                    completed = runner(argv, cwd=cwd, env=environment.copy())
-                    completed.check_returncode()
-                    check_runtime_paths(runtime, require_home=True)
-                entries = _plugin_entries(json.loads(completed.stdout))
+                entries = _plugin_entries(list_runtime(runtime, commands))
                 if runtime == codex:
-                    data = operation._read_preview_file(home / "config.toml")
-                    config = tomllib.loads(data.decode())
-                    market = config["marketplaces"]["mir-yoke"]
-                    source = market["source_type"], market["source"]
+                    config, source = operation._converted_codex_source(home)
             except errors as exc:
                 refuse("missing" if isinstance(exc, FileNotFoundError) else "invalid", runtime)
             enabled = {
@@ -5614,39 +5657,15 @@ class CapabilityManager:
                 if name not in enabled or (runtime == claude and entry.get("scope") != "user"):
                     refuse("mismatch", name)
                 if runtime == codex:
-                    if source != ("local", str(self.active_path)):
-                        refuse("mismatch", name)
-                    source_path = Path(source[1])
-                    try:
-                        source_matches = (
-                            source_path.is_absolute()
-                            and source_path.resolve(strict=True) == self.active_path
-                        )
-                    except (OSError, RuntimeError):
-                        source_matches = False
-                    if not source_matches:
-                        refuse("mismatch", name)
-                    version = entry.get("version")
-                    if not isinstance(version, str) or not _PLUGIN_VERSION.fullmatch(version):
-                        refuse("invalid", name)
-                    path = home / "plugins" / "cache" / "mir-yoke" / name / version
-                else:
-                    path = Path(_installed_path(entry) or "")
-                copies[name] = path
+                    self._check_converted_runtime_source(source, name, refuse)
+                copies[name] = self._converted_cache_path(runtime, home, name, entry, refuse)
             pending_copies[runtime] = copies
         for runtime, paths in pending_copies.items():
             check_runtime_paths(runtime, require_home=True)
             home = homes[runtime]
             copies = {}
             for name, path in paths.items():
-                if home not in path.parents or ".." in path.parts or "\0" in str(path):
-                    refuse("invalid", name)
-                try:
-                    walk = all(map(_directory_identity, [*reversed(path.parents), path]))
-                except UnicodeError:
-                    walk = False
-                if not walk:
-                    refuse("invalid", name)
+                self._check_converted_cache_path(home, path, name, refuse)
                 try:
                     tree = {"root": path, "plugin_paths": {name: ""}}
                     client.verify_bytes(admission.approval_id, "cache", tree)
@@ -5660,6 +5679,104 @@ class CapabilityManager:
         for path, name in verified_copies:
             warmup(path, name, native_records)
         return {"plugins": approved, "evidence": evidence}
+
+    def _restore_converted_runtime_registration(
+        self,
+        plan: _ConvertedRollbackPlan,
+        candidate_plugins: Sequence[str],
+        *,
+        client: HostApprovalClient,
+        homes: dict[str, Path],
+        executables: dict[str, Path],
+        cwd: Path,
+        environment: dict[str, str],
+        runner: Run,
+    ) -> _ConvertedRecovery:
+        """Restore the validated registration after the prior active tree is back."""
+        from .host_approval_client import HostApprovalRefusal
+
+        errors = (OSError, ValueError, KeyError, TypeError, RuntimeError, SubprocessError)
+        errors += (HostApprovalRefusal,)
+        claude, codex = _RUNTIMES
+        expected, digests = dict(plan.registration), dict(plan.plugins)
+        pending = list(map(Path, _RUNTIMES))
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+            operation, list_runtime, check_paths, refuse = self._converted_runtime_binding(
+                _RUNTIMES, homes, executables, cwd, environment, runner
+            )
+            if expected and _directory_identity(self.active_path) is None:
+                refuse("invalid", "active")
+            if digests and plan.approval_id is None:
+                config_path = self.active_path / "config/capability-sources.json"
+                operation.config = self._load_source_config(config_path)
+                operation._pending_native_artifacts = None
+        except errors:
+            return _ConvertedRecovery(False, tuple(pending))
+
+        managed = self.config.plugins.keys() | set(candidate_plugins) | digests.keys()
+        for runtime in _RUNTIMES:
+            home = homes[runtime]
+            group = "claude_code" if runtime == claude else "codex_cli_desktop"
+            prior = expected.get(runtime)
+            names = prior[2] if prior else ()
+            remove = set(candidate_plugins) | set(names)
+            commands = self._registration_plan(names, remove_plugins=sorted(remove))[group]
+            if not prior:
+                removal = ["", "plugin", "marketplace", "remove", "mir-yoke", *commands[0][5:]]
+                commands = [*commands[1:], removal]
+            with contextlib.suppress(*errors):
+                managed_names = set()
+                registered = []
+                for name, market, entry in _restore_plugin_entries(list_runtime(runtime, commands)):
+                    if market == "mir-yoke" or (not market and name in managed):
+                        managed_names.add(name)
+                        if entry.get("enabled") is True or entry.get("status") == "enabled":
+                            registered.append((name, entry))
+                if runtime == codex and not prior:
+                    contents = operation._read_preview_file(home / "config.toml", optional=True)
+                    config = {} if contents is None else tomllib.loads(contents.decode())
+                    plugins = config.get("plugins")
+                    if isinstance(plugins, dict):
+                        managed_names.update(
+                            key.removesuffix("@mir-yoke")
+                            for key in plugins
+                            if key.endswith("@mir-yoke")
+                        )
+                if managed_names.intersection(set(candidate_plugins) - set(names)):
+                    refuse("mismatch", runtime)
+                if expected and not prior and managed_names:
+                    refuse("mismatch", runtime)
+                listed = tuple(sorted(name for name, _ in registered))
+                observed = ("mir-yoke", str(self.active_path), listed)
+                if prior and observed != prior:
+                    refuse("mismatch", runtime)
+                if runtime == codex and prior:
+                    config, source = operation._converted_codex_source(homes[codex])
+                    self._check_converted_runtime_source(source, runtime, refuse)
+                    if self._codex_enabled_plugins(config) != set(names):
+                        refuse("mismatch", runtime)
+                check_paths(runtime, require_home=True)
+                by_name = dict(registered)
+                for name in names:
+                    entry = by_name[name]
+                    if runtime == claude and entry.get("scope") != "user":
+                        refuse("mismatch", name)
+                    path = self._converted_cache_path(runtime, home, name, entry, refuse)
+                    self._check_converted_cache_path(home, path, name, refuse)
+                    if plan.approval_id is not None:
+                        tree = {"root": path, "plugin_paths": {name: ""}}
+                        client.verify_bytes(plan.approval_id, "cache", tree)
+                    else:
+                        kind = operation.config.plugin_kinds[name]
+                        digest_only = name not in operation.config.plugin_mcp
+                        actual = operation._materialized_plugin(
+                            path, name, package_kind=kind, digest_only=digest_only
+                        )
+                        if actual != digests[name]:
+                            refuse("mismatch", name)
+                pending.remove(Path(runtime))
+        return _ConvertedRecovery(not pending, tuple(pending))
 
     def _install_and_verify(
         self,
@@ -5766,6 +5883,39 @@ class CapabilityManager:
             else "registration-failed"
         )
         return registration
+
+
+def _restore_plugin_entries(payload: object) -> Iterator[tuple[str, str | None, dict[str, object]]]:
+    if isinstance(payload, dict):
+        fields = [field for field in ("installed", "plugins") if field in payload]
+        if len(fields) != 1:
+            raise ValueError("expected one runtime plugin list")
+        payload = payload[fields[0]]
+    if not isinstance(payload, list):
+        raise ValueError("expected a runtime plugin list")
+    for entry in payload:
+        if not isinstance(entry, dict):
+            raise ValueError("expected a runtime plugin row")
+        names, markets = set(), set()
+        for field in ("id", "pluginId", "name", "marketplaceName"):
+            if field not in entry:
+                continue
+            value = entry[field]
+            if not isinstance(value, str):
+                raise ValueError("expected a string in the runtime plugin identity")
+            if field == "marketplaceName":
+                markets.add(value)
+            elif field == "name" or "@" not in value:
+                names.add(value)
+            else:
+                name, market = value.split("@", 1)
+                if not market:
+                    raise ValueError("empty market in the runtime plugin identifier")
+                names.add(name)
+                markets.add(market)
+        if len(names) != 1 or "" in names or len(markets) > 1:
+            raise ValueError("inconsistent runtime plugin identity")
+        yield next(iter(names)), next(iter(markets), None), entry
 
 
 def _plugin_entries(payload: object) -> list[dict[str, object]]:
