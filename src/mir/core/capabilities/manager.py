@@ -51,6 +51,7 @@ from .private_file import is_private, make_private, make_tree_inherit_parent
 
 if TYPE_CHECKING:
     from . import host_approval_client
+    from .host_approval import Approval
     from .host_approval_client import HostApprovalClient, ProvenHostAbsence
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -1318,6 +1319,15 @@ class _ConvertedAdmission(typing.NamedTuple):
     inputs: host_approval_client.ApprovalInputs
 
 
+class _ConvertedProvenance(typing.NamedTuple):
+    approval_id: str
+    approval: Approval
+
+
+def _converted_json(payload: dict[str, object]) -> bytes:
+    return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
 def _verify_converted_published_tree(
     admission: _ConvertedAdmission,
     candidate: CapabilityConfig,
@@ -2079,6 +2089,121 @@ class CapabilityManager:
             json.dumps(bindings).encode(),
             dropped,
         )
+
+    def _converted_apply_documents(
+        self,
+        *,
+        candidate: CapabilityConfig,
+        admission: _ConvertedAdmission,
+        provenance: _ConvertedProvenance,
+        checkpoint: dict,
+        native_records: dict,
+        previous_receipt: dict | None,
+        timestamp: datetime,
+        sessions: Mapping[str, str | None],
+    ) -> dict[str, bytes]:
+        """Project verified facts for the admitted approval before the state writes."""
+        if provenance.approval_id != admission.approval_id:
+            raise CapabilityError("approval changed", reason="mismatch", member="approval_id")
+        approval = provenance.approval
+        provider, commit = admission.inputs["actual_origin"], admission.inputs["fetched_commit"]
+        if provider != approval.provider or provider != candidate.source_url:
+            raise CapabilityError("provider changed", reason="mismatch", member="provider")
+        if commit != approval.export_commit:
+            raise CapabilityError("export changed", reason="mismatch", member="export_commit")
+        assets = {asset["name"]: asset for asset in approval.assets}
+        emitted = {}
+        for name, record in native_records.items():
+            member = f"native_artifacts.{name}"
+            asset = assets.get(name)
+            targets = record["targets"]
+            pin = targets.get(approval.target)
+            if asset is None or pin is None:
+                raise CapabilityError("approval pin missing", reason="missing", member=member)
+            if (
+                record["plugin"] != asset["plugin"]
+                or record["install_path"] != asset["install_path"]
+                or pin["sha256"] != asset["sha256"]
+                or pin["size"] != asset["size"]
+            ):
+                raise CapabilityError("approval pin changed", reason="mismatch", member=member)
+            # Only the approved host target is verified, so only it is recorded.
+            emitted[name] = {**record, "targets": {approval.target: pin}}
+        plan = admission.plan
+        registry = json.loads(plan.registry)
+        if registry["schema_version"] != 3:
+            raise CapabilityError("registry needs migration", reason="mismatch", member="registry")
+        current = os.path.normcase(str(self.project_root))
+        operation = copy(self)
+        operation.config = candidate
+        hashes = checkpoint["plugins"]
+        discovery, installed = {}, {}
+        if previous_receipt and previous_receipt.get("commit") == commit:
+            if isinstance(saved := previous_receipt.get("discovery"), dict):
+                discovery = saved.copy()
+            if isinstance(saved := previous_receipt.get("installation_sessions"), dict):
+                installed = saved.copy()
+        discovery.pop(current, None)
+        installed[current] = {name: sessions[name] for name in _RUNTIMES if sessions.get(name)}
+        receipt = {
+            "schema_version": 3,
+            "approval_id": admission.approval_id,
+            "provider": provider,
+            "export_commit": commit,
+            "source_commit": approval.source_commit,
+            "release_kind": approval.release_kind,
+            "release_tag": approval.release_tag,
+            "native_build_commits": {name: assets[name]["build_commit"] for name in emitted},
+            "commit": commit,
+            "source_url": provider,
+            "plugins": registry["active_plugins"],
+            "materialized_plugins": hashes,
+            **({"mcp_packages": operation._mcp_packages(hashes)} if candidate.plugin_mcp else {}),
+            "marketplaces": {
+                path: {"sha256": digest} for path, digest in checkpoint["marketplaces"].items()
+            },
+            "materialized_root": str(self.active_path),
+            "config_sha256": hashlib.sha256(checkpoint["config"]).hexdigest(),
+            "discovery": discovery,
+            "installation_sessions": installed,
+            "updated_at": timestamp.isoformat(),
+            **({"native_artifacts": emitted} if emitted else {}),
+        }
+        lock = operation._converted_project_lock(
+            row=registry["consumers"][current], checkpoint=checkpoint, receipt=receipt
+        )
+        ledger = {"schema_version": 1, "consumers": json.loads(plan.bindings)}
+        return {
+            "receipt": _converted_json(receipt),
+            "registry": plan.registry,
+            "ledger": _converted_json(ledger),
+            "project_lock": lock,
+        }
+
+    def _converted_project_lock(self, *, row: dict, checkpoint: dict, receipt: dict) -> bytes:
+        agents, commands, pack, _, _ = checkpoint["managed"]
+        native = receipt.get("native_artifacts")
+        ref = self.config.source_ref
+        skills = self.config.commands
+        lock = {
+            "schema_version": 2,
+            "source": {"url": receipt["provider"], "ref": ref, "commit": receipt["commit"]},
+            "profile": row["profile"],
+            "plugins": {
+                name: self._plugin_metadata(name, digest) for name, digest in row["plugins"].items()
+            },
+            "marketplaces": receipt["marketplaces"],
+            "agents": {path: dict(sha256=agents[path], project_path=path) for path in pack.agents},
+            "commands": {
+                path: dict(sha256=commands[path], project_path=path, codex_skill=skills[path])
+                for path in pack.commands
+            },
+            "registration": {"status": "restart-required"},
+            "consumer_binding": row["binding"],
+            "synced_at": receipt["updated_at"],
+            **({"native_artifacts": native} if native else {}),
+        }
+        return _converted_json(lock)
 
     def _converted_guarded_admission(
         self,

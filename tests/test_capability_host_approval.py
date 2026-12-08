@@ -11471,3 +11471,450 @@ def test_converted_reverse_reports_removed_orphan_derivative(managed_publication
     _, _, error = fixture.exercise()
     assert error is not None and fixture.calls == ["forward", "reverse"]
     assert any(str(orphan) in note for note in error.__notes__)
+
+
+@pytest.fixture
+def converted_documents(converted_guard, monkeypatch):
+    from mir.core.capabilities.host_approval import (
+        AccountContext,
+        Candidate,
+        approval_id,
+        validate_bytes,
+    )
+
+    work, manager, client = converted_guard
+    export = work.next_provider
+    raw = json.loads(schema4(export).read_bytes())
+    raw["source"]["ref"] = "fixture-release"
+    raw["profiles"]["packs"]["code_app"]["plugins"] = [CORE]
+    candidate = add_fixture_mcp(export, raw)
+    candidate = replace(candidate, active_digest_acknowledgements={PEER: "9" * 64})
+    profile, pack = candidate.resolve_profile("code_app")
+    pack = replace(pack, plugins=(*pack.plugins, MCP_NAME))
+    hashes = {
+        name: module._validate_plugin(
+            export / path, name, package_kind=candidate.plugin_kinds[name]
+        )
+        for name, path in candidate.plugins.items()
+    }
+    checkpoint = {
+        "config": (export / CONFIG).read_bytes(),
+        "plugins": hashes,
+        "marketplaces": module._validate_marketplaces(export, candidate),
+        "managed": (
+            {path: module._file_digest(export / path) for path in pack.agents},
+            {path: module._file_digest(export / path) for path in pack.commands},
+            pack,
+            True,
+            REMOTE,
+        ),
+    }
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = LOCKED
+    peer = str(work.root / "lagging-peer")
+    lagging_row(captures, peer, {PEER: "0" * 64, "retired": "1" * 64})
+    record = json.loads((FIXTURES / "mac-approved.json").read_bytes())
+    target = record["target"]
+    assets = [
+        {
+            "name": name,
+            "asset_name": f"{name}-{target}",
+            "build_commit": commit,
+            "native_tag": f"native-{commit[:12]}",
+            "plugin": plugin,
+            "install_path": f"bin/{name}",
+            "sha256": digest,
+            "size": 123,
+        }
+        for name, plugin, commit, digest in (
+            (MCP_NAME, MCP_NAME, ACTIVE, "4" * 64),
+            ("project-hooks", CORE, LOCKED, "5" * 64),
+        )
+    ]
+    metadata = {
+        "provider": candidate.source_url,
+        "export_commit": REMOTE,
+        "source_commit": LOCKED,
+        "release_kind": "native-prerelease",
+        "release_tag": f"native-{LOCKED[:12]}",
+    }
+    facts = Candidate(
+        assets=assets, plugin_trees=hashes, registration_union=sorted(hashes), **metadata
+    )
+    record.update(metadata, assets=assets, plugin_trees=hashes, registration_union=sorted(hashes))
+    data = (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    approved_id = approval_id(data)
+    account = AccountContext(str(work.state), record["host_id"], record["account_id"], target)
+    provenance = module._ConvertedProvenance(
+        approved_id, validate_bytes(data, approved_id, account, facts)
+    )
+    client.admit = lambda _: replace(admission_verdict(work), approval_id=approved_id)
+
+    def admit(captured):
+        return manager._converted_guarded_admission(
+            candidate,
+            profile,
+            pack.plugins,
+            hashes,
+            client=client,
+            capture=lambda: captured,
+            export_tree=export,
+            export_lock=export / LOCK,
+            export_proof=(candidate.source_url, REMOTE),
+        )
+
+    admission = admit(captures)
+    timestamp = module.datetime(2026, 2, 3, 4, 5, 6, tzinfo=module.UTC)
+    claude, codex = module._RUNTIMES
+    inputs = fixture_operation_inputs(
+        work,
+        manager,
+        clock=lambda tz: timestamp,
+        environment={module._SESSION_ENV[claude][0]: "fixture-session-current"},
+    )
+    current = str(work.project)
+    previous = {
+        "commit": REMOTE,
+        "discovery": {current: {codex: "stale"}, peer: {codex: {"status": "verified"}}},
+        "installation_sessions": {
+            current: {codex: "stale"},
+            peer: {claude: "fixture-session-peer"},
+        },
+    }
+    native_records = {
+        asset["name"]: {
+            "plugin": asset["plugin"],
+            "install_path": asset["install_path"],
+            "targets": {
+                target: {
+                    "url": f"https://example.invalid/{asset['native_tag']}/{asset['asset_name']}",
+                    "sha256": asset["sha256"],
+                    "size": asset["size"],
+                }
+            },
+        }
+        for asset in assets
+    }
+
+    def build(**overrides):
+        with unchanged(work), monkeypatch.context() as patch:
+            patch.setattr(module, "datetime", SimpleNamespace(now=unexpected))
+            patch.setattr(module, "_consumer_key", unexpected)
+            patch.setattr(Path, "open", unexpected)
+            patch.setattr(Path, "resolve", unexpected)
+            patch.setattr(os, "open", unexpected)
+            patch.setattr(os, "getenv", unexpected)
+            patch.setattr(type(os.environ), "__getitem__", unexpected)
+            return manager._converted_apply_documents(
+                **(
+                    dict(
+                        candidate=candidate,
+                        admission=admission,
+                        provenance=provenance,
+                        checkpoint=checkpoint,
+                        native_records=native_records,
+                        previous_receipt=previous,
+                        timestamp=inputs.clock(module.UTC),
+                        sessions=inputs.sessions,
+                    )
+                    | overrides
+                )
+            )
+
+    return SimpleNamespace(
+        admit=admit,
+        build=build,
+        work=work,
+        manager=manager,
+        candidate=candidate,
+        admission=admission,
+        provenance=provenance,
+        checkpoint=checkpoint,
+        metadata=metadata,
+        native_records=native_records,
+        previous=previous,
+        timestamp=timestamp.isoformat(),
+        current=current,
+        peer=peer,
+        peer_row=deepcopy(captures["registry"]["consumers"][peer]),
+    )
+
+
+def test_converted_schema3_receipt_projects_verified_release_and_full_build_pins(
+    converted_documents,
+):
+    case = converted_documents
+    receipt = json.loads(case.build()["receipt"])
+    assert type(receipt["schema_version"]) is int and receipt["schema_version"] == 3
+    assert {key: receipt[key] for key in case.metadata} == case.metadata
+    assert receipt["approval_id"] == case.admission.approval_id
+    assert receipt["source_url"] == case.metadata["provider"]
+    assert receipt["commit"] == REMOTE
+    assert receipt["native_artifacts"] == case.native_records
+    assert receipt["native_build_commits"] == {MCP_NAME: ACTIVE, "project-hooks": LOCKED}
+    assert receipt["materialized_root"] == str(case.manager.active_path)
+    assert receipt["config_sha256"] == hashlib.sha256(case.checkpoint["config"]).hexdigest()
+    assert receipt["materialized_plugins"] == case.checkpoint["plugins"]
+    assert receipt["plugins"] == json.loads(case.admission.plan.registry)["active_plugins"]
+    assert receipt["marketplaces"] == {
+        path: {"sha256": digest} for path, digest in case.checkpoint["marketplaces"].items()
+    }
+    mcp = receipt["mcp_packages"][MCP_NAME]
+    assert mcp["sha256"] == receipt["materialized_plugins"][MCP_NAME]
+    assert mcp["launchers"] == module.MCP_LAUNCHERS
+    assert receipt["updated_at"] == case.timestamp
+    assert all("acknowledgement" not in key for key in receipt)
+
+
+@pytest.mark.parametrize("same_commit", [True, False])
+def test_converted_receipt_keeps_peer_discovery_and_invalidates_current_consumer(
+    converted_documents, same_commit
+):
+    case = converted_documents
+    claude, _ = module._RUNTIMES
+    previous = {**case.previous, "commit": REMOTE if same_commit else LOCKED}
+    before = deepcopy(previous)
+    receipt = json.loads(case.build(previous_receipt=previous)["receipt"])
+    assert receipt["discovery"] == (
+        {case.peer: before["discovery"][case.peer]} if same_commit else {}
+    )
+    sessions = {case.current: {claude: "fixture-session-current"}}
+    if same_commit:
+        sessions[case.peer] = before["installation_sessions"][case.peer]
+    assert receipt["installation_sessions"] == sessions
+    assert previous == before
+
+
+def test_converted_apply_documents_preserve_lock_and_ledger_schemas(converted_documents):
+    case = converted_documents
+    docs = case.build()
+    lock, ledger = json.loads(docs["project_lock"]), json.loads(docs["ledger"])
+    receipt = json.loads(docs["receipt"])
+    assert docs["registry"] == case.admission.plan.registry
+    assert type(lock["schema_version"]) is int and lock["schema_version"] == 2
+    assert lock["source"] == {
+        "url": case.candidate.source_url,
+        "ref": "fixture-release",
+        "commit": REMOTE,
+    }
+    assert lock["profile"] == "code_app"
+    assert lock["marketplaces"] == receipt["marketplaces"]
+    assert lock["registration"] == {"status": "restart-required"}
+    assert lock["synced_at"] == case.timestamp
+    assert lock["native_artifacts"] == case.native_records
+    hashes = case.checkpoint["plugins"]
+    assert lock["plugins"] == {
+        CORE: {
+            "path": case.candidate.plugins[CORE],
+            "package_kind": "skills",
+            "sha256": hashes[CORE],
+        },
+        MCP_NAME: {
+            "path": MCP_METADATA["path"],
+            "package_kind": "mcp-stdio",
+            "sha256": hashes[MCP_NAME],
+            "mcp": {
+                **MCP_METADATA,
+                "runtimes": list(case.candidate.required_runtimes),
+                "launchers": module.MCP_LAUNCHERS,
+                "schema_source": "mir_mcp.py",
+            },
+        },
+    }
+    agents, commands, pack, _, _ = case.checkpoint["managed"]
+    assert lock["agents"] == {
+        path: {"sha256": agents[path], "project_path": path} for path in pack.agents
+    }
+    assert lock["commands"] == {
+        path: {
+            "sha256": commands[path],
+            "project_path": path,
+            "codex_skill": case.candidate.commands[path],
+        }
+        for path in pack.commands
+    }
+    assert ledger == {"schema_version": 1, "consumers": json.loads(case.admission.plan.bindings)}
+    assert lock["consumer_binding"] == ledger["consumers"][case.current]
+    assert ledger["consumers"][case.peer] == case.peer_row["binding"]
+
+    registry = json.loads(docs["registry"])
+    registry["schema_version"] = 2
+    unmigrated = case.admission.plan._replace(registry=json.dumps(registry).encode())
+    with pytest.raises(CapabilityError) as error:
+        case.build(admission=case.admission._replace(plan=unmigrated))
+    assert (error.value.reason, error.value.member) == ("mismatch", "registry")
+
+
+@pytest.mark.parametrize("document", ["receipt", "project_lock", "ledger"])
+def test_converted_documents_match_legacy_json_bytes(converted_documents, tmp_path, document):
+    data = converted_documents.build()[document]
+    path = tmp_path / "legacy.json"
+    module._atomic_write_json(path, json.loads(data))
+    assert data == path.read_bytes()
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+def test_converted_documents_follow_admitted_legacy_registry_migration(converted_documents, schema):
+    case = converted_documents
+    captured = planning_inputs(case.work, schema=schema)
+    old_row = {"commit": LOCKED, "profile": "code_app", "plugins": {CORE: "a" * 64}}
+    captured["registry"].update(active_commit=LOCKED, consumers={case.current: old_row})
+    old_lock = captured_enrollment(case.candidate, old_row)
+    captured["project_locks"][case.current] = old_lock
+    captured["verified_project_paths"][case.current] = old_lock
+
+    admission = case.admit(captured)
+    docs = case.build(admission=admission)
+    assert docs["registry"] == admission.plan.registry
+    registry = json.loads(docs["registry"])
+    binding = registry["consumers"][case.current]["binding"]
+    assert registry["schema_version"] == 3
+    assert registry["consumers"] == {
+        case.current: {
+            "commit": REMOTE,
+            "profile": "code_app",
+            "plugins": {name: case.checkpoint["plugins"][name] for name in (CORE, MCP_NAME)},
+            "binding": binding,
+        }
+    }
+    assert json.loads(docs["ledger"]) == {"schema_version": 1, "consumers": {case.current: binding}}
+    assert json.loads(docs["project_lock"])["consumer_binding"] == binding
+    assert captured["registry"]["consumers"] == {case.current: old_row}
+    assert captured["bindings"] == {}
+
+
+@pytest.mark.parametrize(
+    ("member", "change"),
+    [
+        ("provider", {"provider": FETCH_ORIGIN}),
+        ("export_commit", {"export_commit": LOCKED}),
+    ],
+)
+def test_converted_receipt_refuses_provenance_mismatch(converted_documents, member, change):
+    case = converted_documents
+    with pytest.raises(CapabilityError) as error:
+        case.build(
+            provenance=case.provenance._replace(
+                approval=replace(case.provenance.approval, **change)
+            )
+        )
+    assert (error.value.reason, error.value.member) == ("mismatch", member)
+
+
+def test_converted_receipt_refuses_different_admitted_approval_id(converted_documents):
+    case = converted_documents
+    other_id = "0" * 64
+    assert other_id != case.admission.approval_id
+    with pytest.raises(CapabilityError) as error:
+        case.build(admission=case.admission._replace(approval_id=other_id))
+    assert (error.value.reason, error.value.member) == ("mismatch", "approval_id")
+
+
+def test_converted_receipt_refuses_missing_native_build_pin(converted_documents):
+    case = converted_documents
+    records = case.native_records | {
+        "unapproved": {**case.native_records[MCP_NAME], "install_path": "bin/unapproved"}
+    }
+    with pytest.raises(CapabilityError) as error:
+        case.build(native_records=records)
+    assert (error.value.reason, error.value.member) == ("missing", "native_artifacts.unapproved")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("plugin", CORE),
+        ("install_path", "bin/another"),
+        ("sha256", "9" * 64),
+        ("size", 124),
+    ],
+)
+def test_converted_receipt_refuses_disagreeing_native_record(converted_documents, field, value):
+    case = converted_documents
+    records = deepcopy(case.native_records)
+    record = records[MCP_NAME]
+    target = case.provenance.approval.target
+    if field in {"sha256", "size"}:
+        record["targets"][target][field] = value
+    else:
+        record[field] = value
+    with pytest.raises(CapabilityError) as error:
+        case.build(native_records=records)
+    assert (error.value.reason, error.value.member) == ("mismatch", f"native_artifacts.{MCP_NAME}")
+
+
+def test_converted_receipt_records_only_the_approved_native_target(converted_documents):
+    case = converted_documents
+    records = deepcopy(case.native_records)
+    target = case.provenance.approval.target
+    record = records[MCP_NAME]
+    record["targets"]["x86_64-pc-windows-msvc"] = {**record["targets"][target], "size": 7}
+    docs = case.build(native_records=records)
+    for document in (docs["receipt"], docs["project_lock"]):
+        emitted = json.loads(document)["native_artifacts"][MCP_NAME]
+        assert emitted == {
+            **case.native_records[MCP_NAME],
+            "targets": {target: record["targets"][target]},
+        }
+
+
+def test_converted_receipt_refuses_missing_native_target_pin(converted_documents):
+    case = converted_documents
+    records = deepcopy(case.native_records)
+    targets = records[MCP_NAME]["targets"]
+    pin = targets.pop(case.provenance.approval.target)
+    targets["x86_64-pc-windows-msvc"] = pin
+    with pytest.raises(CapabilityError) as error:
+        case.build(native_records=records)
+    assert (error.value.reason, error.value.member) == ("missing", f"native_artifacts.{MCP_NAME}")
+
+
+def test_converted_apply_documents_round_trip_with_lagging_peer(converted_documents):
+    case = converted_documents
+    manager = case.manager
+    docs = case.build()
+    shutil.copytree(case.work.next_provider, manager.active_path)
+    manager.lock_path.parent.mkdir(exist_ok=True)
+    for path, data in (
+        (manager.active_receipt_path, docs["receipt"]),
+        (manager.registry_path, docs["registry"]),
+        (manager.consumer_bindings_path, docs["ledger"]),
+        (manager.lock_path, docs["project_lock"]),
+    ):
+        path.write_bytes(data)
+    manager.consumer_bindings_path.chmod(0o600)
+    registry = json.loads(manager.registry_path.read_bytes())
+    assert registry["consumers"][case.peer] == case.peer_row
+    assert not (Path(case.peer) / LOCK).exists()
+    registration = ("mir-yoke", str(manager.active_path), case.admission.plan.registration_union)
+    locks = {case.current: manager.lock_path.read_bytes()}
+    captured = dict(
+        host_mode="converted",
+        active_exists=True,
+        receipt=manager.active_receipt_path.read_bytes(),
+        active_config=(manager.active_path / CONFIG).read_bytes(),
+        registry=registry,
+        bindings=manager._load_consumer_bindings(),
+        project_locks=locks,
+        verified_project_paths=locks.copy(),
+        materialized_plugins=case.checkpoint["plugins"],
+        runtime_registration=dict.fromkeys(case.candidate.required_runtimes, registration),
+    )
+    calls = []
+
+    def active(approval, metadata, tree):
+        assert approval == case.admission.approval_id
+        assert metadata == case.metadata
+        assert tree == {"root": manager.active_path, "plugin_paths": case.candidate.plugins}
+        calls.append(approval)
+
+    rollback = manager._verify_converted_prior(captured, client=SimpleNamespace(active=active))
+    assert calls == [case.admission.approval_id]
+    assert dict(rollback.plugins) == case.checkpoint["plugins"]
+
+
+def test_converted_receipt_lists_build_commits_only_for_emitted_records(converted_documents):
+    case = converted_documents
+    docs = case.build(native_records={})
+    receipt = json.loads(docs["receipt"])
+    assert receipt["native_build_commits"] == {} and "native_artifacts" not in receipt
