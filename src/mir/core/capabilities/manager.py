@@ -1012,6 +1012,7 @@ class _ConvertedState:
     file_identities: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
     runtime_attempted: set[str] = dataclass_field(default_factory=set)
     derivative_runner: Callable[[], bool] | None = dataclass_field(default=None, kw_only=True)
+    managed: dict[Path, str | None] = dataclass_field(default_factory=dict)
 
     def parent_identity(self, path: Path) -> tuple[int, int] | None:
         return self.parents.get(path) or (None if path in self.restored else self.created.get(path))
@@ -1021,6 +1022,39 @@ class _ConvertedRecovery(typing.NamedTuple):
     complete: bool
     pending: tuple[Path, ...]
     active_restored: bool = False
+
+
+@contextmanager
+def _converted_scratch(parent, *, prefix, pending, remove):
+    from tempfile import mkdtemp
+
+    parent_id = _recovery_directory(parent)
+    path = Path(mkdtemp(prefix=prefix, dir=parent))
+    pending[path] = None
+    pending[path] = identity = _recovery_directory(path)
+
+    def check():
+        if identity is None or _recovery_directory(parent) != parent_id:
+            raise CapabilityError(f"scratch parent changed: {parent}")
+        if _recovery_directory(path) != identity:
+            raise CapabilityError(f"scratch identity changed: {path}")
+
+    failure = None
+    try:
+        check()
+        yield path, check
+    except BaseException as exc:
+        failure = exc
+        raise
+    finally:
+        try:
+            check()
+            remove(path)
+            del pending[path]
+        except (OSError, CapabilityError) as exc:
+            if failure is None:
+                raise
+            failure.add_note(f"scratch cleanup pending: {path}: {exc}")
 
 
 def _recovery_directory(path: Path) -> tuple[int, int] | None:
@@ -1594,6 +1628,7 @@ class CapabilityManager:
         wait_bound: float = 0,
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        pending: dict[Path, tuple[int, int] | None] | None = None,
     ) -> Iterator[_ConvertedGuardLease]:
         """Acquire the fixture-only guard on the existing home within an optional wait."""
         path = self._capability_home_anchor
@@ -1660,10 +1695,15 @@ class CapabilityManager:
                             member="apply-lock",
                         ) from exc
                     break
-                label = f"last known name: {path / name}"
+                guard_path = path / name
+                if pending is not None:
+                    pending[guard_path] = None
+                label = f"last known name: {guard_path}"
                 last_known = f"{label} (possible survivor)"
                 created = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 last_known = f"{label} (device {created.st_dev}, inode {created.st_ino})"
+                if pending is not None:
+                    pending[guard_path] = created.st_dev, created.st_ino
                 lock = os.open(name, flags, dir_fd=parent)
                 on_exit(os.close, lock)
                 owned = os.fstat(lock)
@@ -1713,10 +1753,12 @@ class CapabilityManager:
                 try:
                     check_lock()
                     os.rmdir(name, dir_fd=parent)
+                    if pending is not None:
+                        del pending[guard_path]
                 except BaseException as exc:
-                    pending = f"cleanup pending, {last_known}"
+                    cleanup_note = f"cleanup pending, {last_known}"
                     if failure is not None and preserve(failure):
-                        failure.add_note(f"apply lock teardown failed: {exc}; {pending}")
+                        failure.add_note(f"apply lock teardown failed: {exc}; {cleanup_note}")
                     else:
                         if isinstance(exc, OSError) or (
                             borrowed and not isinstance(exc, CapabilityError)
@@ -1724,9 +1766,9 @@ class CapabilityManager:
                             error = CapabilityError(
                                 "cannot release apply lock", reason="invalid", member="apply-lock"
                             )
-                            error.add_note(pending)
+                            error.add_note(cleanup_note)
                             raise error from exc
-                        exc.add_note(pending)
+                        exc.add_note(cleanup_note)
                         raise
 
     @contextmanager
@@ -1778,6 +1820,7 @@ class CapabilityManager:
         client: HostApprovalClient,
         lease: _ConvertedGuardLease,
         recover: Callable[[], object] | None = None,
+        outcome: dict | None = None,
     ) -> Iterator[Callable[[], None]]:
         with (
             self._converted_guard_scope(lease),
@@ -1788,21 +1831,30 @@ class CapabilityManager:
                 client=client,
                 recover=recover,
                 composed=True,
+                outcome=outcome,
             ) as mark_committed,
         ):
             yield mark_committed
 
     @contextmanager
     def _converted_commit_locked(
-        self, admission, candidate, *, published_root, client, recover=None, composed=False
+        self,
+        admission,
+        candidate,
+        *,
+        published_root,
+        client,
+        recover=None,
+        composed=False,
+        outcome=None,
     ) -> Iterator[Callable[[], None]]:
         """Hold the root lock through fixture writes and pre-commit recovery."""
-        first_error, committed = None, False
+        first_error = None
+        if outcome is None:
+            outcome = {"applied": False}
 
         def mark_committed() -> None:
-            # The writer calls this immediately after the fourth replacement.
-            nonlocal committed
-            committed = True
+            outcome["applied"] = True
 
         try:
             with contextlib.ExitStack() as descriptors:
@@ -1866,14 +1918,14 @@ class CapabilityManager:
                     yield mark_committed
                 except BaseException as exc:
                     first_error = exc
-                    if recover is not None and not committed:
+                    if recover is not None and not outcome["applied"]:
                         try:
                             recover()
                         except BaseException as recovery_error:
                             exc.add_note(f"recovery failed: {recovery_error}")
                     raise
         except BaseException as exc:
-            if committed and first_error is None:
+            if outcome["applied"] and first_error is None:
                 exc.add_note(f"post-commit lock teardown at {self._host_state_root}: {exc}")
             raise
 
@@ -3693,13 +3745,21 @@ class CapabilityManager:
                     contents = _recovery_file(Path(path.name), parent=fd, stream_for=stream_for)
                     return contents, leaves[path][:2] if contents is not None else None
 
-            def recheck():
+            def recheck(*, published=None):
                 try:
                     lease.check()
-                    for parent, identity in parents.items():
-                        if _recovery_directory(parent) != identity:
+                    if published and _recovery_directory(root) != state.published:
+                        raise mismatch
+                    for parent, identity in (state.parents | parents).items():
+                        if published and parent.is_relative_to(root):
+                            continue
+                        if _recovery_directory(parent) != state.created.get(parent, identity):
                             raise mismatch
                     for path, saved in leaves.items():
+                        if published and path.is_relative_to(root):
+                            continue
+                        if published and path in state.managed:
+                            continue
                         try:
                             if anchored is not None and path.is_relative_to(root):
                                 with _converted_file_parent(state, path, anchor=anchored) as fd:
@@ -3709,6 +3769,15 @@ class CapabilityManager:
                         except FileNotFoundError:
                             named = None
                         if named != saved:
+                            raise mismatch
+                    for path, digest in state.managed.items():
+                        with _converted_file_parent(state, path) as fd:
+                            saved = _recovery_file(Path(path.name), parent=fd)
+                        expected = None if digest is None else (digest, 0o600)
+                        observed = (
+                            (hashlib.sha256(saved[0]).hexdigest(), saved[1]) if saved else None
+                        )
+                        if observed != expected:
                             raise mismatch
                 except OSError as exc:
                     raise CapabilityError(str(exc), reason="invalid", member="prior-state") from exc
@@ -5269,7 +5338,121 @@ class CapabilityManager:
                     }
         return {"verified": verified, "plugins": evidence}
 
-    def _converted_prepare_candidate(self, operation, *, captured, inputs, continuation, **guard):
+    def _converted_transaction(self, operation, *, captured, inputs, provenance, **guard):
+        """Apply a fully injected candidate through the private guarded transaction."""
+        result = dict(
+            operation=operation,
+            dry_run=False,
+            applied=False,
+            account_pointer={"status": "unchanged"},
+        )
+        tracked: dict[Path, tuple[int, int] | None] = {}
+        prepared = []
+
+        def publish(verified, admission, export, *, prior, **bound):
+            lease = bound["lease"]
+            owner, (state, rollback) = lease.owner, verified
+            candidate, records, _ = bound["evidence"]
+            if provenance.approval.source_commit != bound["source_commit"]:
+                raise CapabilityError("source changed", reason="mismatch", member="source_commit")
+            paths = dict(
+                receipt=owner.active_receipt_path,
+                registry=owner.registry_path,
+                ledger=owner.consumer_bindings_path,
+                project_lock=owner.lock_path,
+            )
+
+            def commit(checkpoint, recover):
+                with owner._converted_commit_with_lease(
+                    admission,
+                    candidate,
+                    published_root=owner.active_path,
+                    client=owner._preview_verifier,
+                    lease=lease,
+                    recover=recover,
+                    outcome=result,
+                ) as mark_committed:
+                    bound["recheck"](published=checkpoint)
+                    documents = owner._converted_apply_documents(
+                        candidate=candidate,
+                        admission=admission,
+                        provenance=provenance,
+                        checkpoint=checkpoint,
+                        native_records=records,
+                        previous_receipt=json.loads(prior["receipt"]) if prior["receipt"] else None,
+                        timestamp=timestamp,
+                        sessions=inputs.sessions,
+                    )
+                    for member, path in paths.items():
+                        try:
+                            _write_converted_file(state, path, documents[member])
+                        except (OSError, CapabilityError) as exc:
+                            reason = getattr(exc, "reason", None) or "invalid"
+                            raise CapabilityError(
+                                str(exc),
+                                reason=reason,
+                                member=getattr(exc, "member", None) or member,
+                            ) from exc
+                    result.update(
+                        materialized_root=str(owner.active_path),
+                        registration_status="restart-required",
+                        registration=checkpoint["registration"],
+                    )
+                    mark_committed()
+
+            owner._converted_publish_candidate(
+                state,
+                admission,
+                export,
+                prior=rollback,
+                finalize=commit,
+                outcome=result,
+                tracked=tracked,
+                state_paths=paths.values(),
+                **bound,
+            )
+
+        try:
+            if inputs.generator is None or inputs.clock is None or inputs.sessions is None:
+                raise CapabilityError("incomplete inputs", reason="missing", member="inputs")
+            timestamp = inputs.clock(UTC)
+            self._converted_prepare_candidate(
+                operation,
+                captured=captured,
+                inputs=inputs,
+                continuation=publish,
+                tracked=tracked,
+                output=prepared,
+                **guard,
+            )
+        except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+            chain = []
+            while exc is not None:
+                chain.append(exc)
+                exc = exc.__cause__ or exc.__context__
+            result.update(
+                reason=next(
+                    (value for error in chain if (value := getattr(error, "reason", None))),
+                    "invalid",
+                ),
+                member=next(
+                    (value for error in chain if (value := getattr(error, "member", None))),
+                    "operation",
+                ),
+            )
+            diagnostics = []
+            for error in chain:
+                diagnostics.extend((str(error), *getattr(error, "__notes__", ())))
+            result["diagnostics"] = tuple(dict.fromkeys(diagnostics))
+        status = "cleanup" if result["applied"] else "recovery"
+        report = result.get(status, _ConvertedRecovery(True, ()))
+        pending = tuple(dict.fromkeys((*report.pending, *tracked)))
+        result[status] = report._replace(complete=report.complete and not pending, pending=pending)
+        return (prepared[0] if prepared else {}) | result
+
+    def _converted_prepare_candidate(
+        self, operation, *, captured, inputs, continuation, tracked=None, output=None, **guard
+    ):
         """Pass freshly admitted fixture evidence to a continuation under one lease."""
         if self._preview_verifier is None or operation not in {"sync", "update"}:
             raise CapabilityError("invalid operation", reason="invalid", member="operation")
@@ -5279,7 +5462,25 @@ class CapabilityManager:
         project = self.project_root
         paths = [str(source.relative_to(project))] if source.is_relative_to(project) else []
         active_config = self.active_path / "config/capability-sources.json"
-        with self._converted_apply_guard(**guard) as lease:
+        with (
+            self._converted_apply_guard(pending=tracked, **guard) as lease,
+            contextlib.ExitStack() as scope,
+        ):
+            if tracked is not None:
+
+                def remove_view(path):
+                    # Leave unidentified child directories in the owned namespace.
+                    for child in path.iterdir():
+                        tracked[child] = None
+                    path.rmdir()
+
+                parent = inputs.checked_parent(inputs.view_parent, "view-parent")
+                scratch = _converted_scratch(
+                    parent, prefix="views-", pending=tracked, remove=remove_view
+                )
+                view, _ = scope.enter_context(scratch)
+                identities = {**inputs.parent_identities, "view-parent": tracked[view]}
+                inputs = inputs._replace(view_parent=view, parent_identities=identities)
 
             def select(verified, prior, recheck, *, read_selected_peers):
                 data, _ = verified[0].files.get(source) or (None, None)
@@ -5294,7 +5495,9 @@ class CapabilityManager:
                 key = str(self.project_root)
                 enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(key))
 
-                def prepare(selection, checkout, proof, *, exported, source_commit):
+                def prepare(selection, checkout, proof, *, exported, source_commit, result):
+                    if output is not None:
+                        output.append(result)
                     read_selected_peers(proof[1], captures=captures)
                     recheck()
                     admission = self._converted_guarded_admission(
@@ -5307,20 +5510,19 @@ class CapabilityManager:
                         export_proof=proof,
                         verified_prior_enrollment=enrollment,
                     )
-                    evidence = (selection[0], *exported)
-                    continuation(
-                        verified,
-                        admission,
-                        checkout,
-                        lease=lease,
-                        evidence=evidence,
-                        source_commit=source_commit,
+                    bound = dict(
+                        lease=lease, evidence=(selection[0], *exported), source_commit=source_commit
                     )
+                    if tracked is not None:
+                        bound.update(prior=prior, recheck=recheck, inputs=inputs)
+                    continuation(verified, admission, checkout, **bound)
 
                 result = self._execute(
                     operation, profile=None, apply=False, inputs=inputs, prepared=(prior, prepare)
                 )
                 if "reason" in result:
+                    if output is not None and not output:
+                        output.append(result)
                     reason, member = result["reason"], result["member"]
                     raise CapabilityError("candidate blocked", reason=reason, member=member)
 
@@ -5627,6 +5829,7 @@ class CapabilityManager:
                     export_proof,
                     exported=(native_artifacts, checkpoint),
                     source_commit=source_commit,
+                    result=result,
                 )
             if operation == "check" or not apply:
                 enrollment_valid = "reason" not in result
@@ -6874,6 +7077,7 @@ class CapabilityManager:
                 if entry is None or hashlib.sha256(entry[0]).hexdigest() != digest:
                     raise CapabilityError("export file changed", reason="mismatch", member=relative)
                 _write_converted_file(state, path, entry[0])
+                state.managed[path] = digest
             elif (previous_file := state.files[path]) is not None:
                 with _converted_file_parent(state, path) as parent:
                     if _recovery_file(Path(path.name), parent=parent) != previous_file:
@@ -6893,6 +7097,7 @@ class CapabilityManager:
                         raise
                     state.touched.append(path)
                     del state.uncertain[path]
+                    state.managed[path] = None
 
     def _converted_derivative_footprint(self, managed, registry, *, effects):
         def within(path, root):
@@ -6925,13 +7130,120 @@ class CapabilityManager:
         return found
 
     def _converted_publish_candidate(
-        self, state, admission, export, *, lease, inputs, evidence, source_commit, prior=None
+        self,
+        state,
+        admission,
+        export,
+        *,
+        lease,
+        inputs,
+        evidence,
+        source_commit,
+        prior=None,
+        recheck=None,
+        finalize=None,
+        outcome=None,
+        tracked=None,
+        state_paths=(),
     ):
         """Publish an admitted fixture tree and retain the backup for the transaction owner."""
         candidate, records, checkpoint = evidence
         active, backup = self.active_path, self.capability_home / ".active.previous"
         member, attempted = "active-backup", None
         runtime_inputs = dict(client=self._preview_verifier, inputs=inputs)
+        check = recheck or (lambda **_: lease.check())
+        report, partial, runtime_pending = None, None, ()
+
+        def compensate():
+            nonlocal partial, runtime_pending
+            restored = _ConvertedRecovery(True, ())
+            if attempted is not None:
+                path, expected = attempted
+                for _ in range(2):
+                    try:
+                        observed = _recovery_directory(path)
+                    except (OSError, CapabilityError):
+                        continue
+                    if observed == expected == state.active and path == backup:
+                        state.moved = True
+                    elif observed == expected and path == active:
+                        state.published = expected
+                    if observed in (None, expected):
+                        break
+                else:
+                    state.uncertain[path] = expected
+            if state.moved or state.published is not None or state.uncertain:
+                if state_paths:
+                    state.touched.sort(key=lambda path: path not in state_paths)
+                restored = self._restore_converted_state(state)
+                # A rename that becomes observable during recovery joins the journal.
+                promoted = False
+                for path in (backup, active) if restored.pending else ():
+                    expected = state.uncertain.get(path)
+                    with contextlib.suppress(OSError, CapabilityError):
+                        if expected is not None and _recovery_directory(path) == expected:
+                            del state.uncertain[path]
+                            promoted = True
+                            state.moved |= path == backup
+                            if path == active:
+                                state.published = expected
+                if promoted:
+                    restored = self._restore_converted_state(state)
+                partial = restored
+                if state.runtime_attempted:
+                    runtimes = tuple(r for r in _RUNTIMES if r in state.runtime_attempted)
+                    pending = tuple(map(Path, runtimes))
+                    if restored.active_restored:
+                        pending = self._restore_converted_runtime_registration(
+                            prior,
+                            admission.plan.registration_union,
+                            attempted=runtimes,
+                            **runtime_inputs,
+                        ).pending
+                    state.runtime_attempted.intersection_update(map(str, pending))
+                    runtime_pending = pending
+            return restored
+
+        def recover():
+            nonlocal report
+            if report is None:
+                try:
+                    report = compensate()
+                finally:
+                    if report is None:
+                        runtime_paths = tuple(map(Path, sorted(state.runtime_attempted)))
+                        if partial is not None:
+                            report = partial._replace(
+                                complete=False, pending=partial.pending + runtime_paths
+                            )
+                        else:
+                            pending = (
+                                *state.touched,
+                                *state.created,
+                                *state.uncertain,
+                                *state.temps,
+                            )
+                            if state.moved:
+                                pending += (backup,)
+                            if state.published is not None or attempted:
+                                pending += (active,)
+                            if state.derivatives_attempted:
+                                pending += tuple(
+                                    state.derivative_pending
+                                    if state.derivative_pending is not None
+                                    else (state.derivatives or (self.project_root,))
+                                )
+                            remaining = tuple(
+                                path for path in pending if path not in state.restored
+                            )
+                            report = _ConvertedRecovery(False, remaining + runtime_paths)
+                    if outcome is not None:
+                        outcome["recovery"] = report._replace(
+                            complete=report.complete and not runtime_pending,
+                            pending=report.pending + runtime_pending,
+                        )
+            return report
+
         with self._converted_guard_scope(lease), contextlib.ExitStack() as scope:
             try:
                 regenerate = None
@@ -6965,30 +7277,30 @@ class CapabilityManager:
                     inputs=inputs,
                     expected_plugins=checkpoint["plugins"],
                     lease=lease if prior is not None else None,
+                    owned_stages=tracked,
                 )
                 staged = scope.enter_context(stage)
                 staged_id = _directory_identity(staged)
                 self._assert_converted_backup_absent()
-                lease.check()
+                check()
                 if staged_id is None or _directory_identity(staged) != staged_id:
                     raise CapabilityError("stage changed", reason="mismatch", member="staged")
                 if _recovery_directory(active) != state.active:
                     raise CapabilityError("active changed", reason="mismatch", member="published")
-                identity = staged_id
                 if state.active is not None:
                     attempted = (backup, state.active)
                     os.replace(active, backup)
                     state.moved = True
                 member = "published"
-                attempted = (active, identity)
+                attempted = (active, staged_id)
                 os.replace(staged, active)
-                state.published = identity
+                state.published = staged_id
                 attempted = None
                 make_tree_inherit_parent(active)
                 _verify_converted_published_tree(
                     admission, candidate, published_root=active, client=self._preview_verifier
                 )
-                if _directory_identity(active) != identity:
+                if _directory_identity(active) != staged_id:
                     raise CapabilityError("active changed", reason="mismatch", member=member)
                 member = "marketplaces"
                 hashes = _validate_marketplaces(active, candidate)
@@ -7000,7 +7312,7 @@ class CapabilityManager:
                 for member, expected in expected_files.items():
                     if hashes[member] != expected:
                         raise CapabilityError("file drift", reason="mismatch", member=member)
-                lease.check()
+                check(published=checkpoint)
                 if prior is not None:
                     member = "registration"
                     binding = self._converted_runtime_binding(
@@ -7017,7 +7329,7 @@ class CapabilityManager:
                         prior=prior,
                         **runtime_inputs,
                     )
-                    lease.check()
+                    check(published=checkpoint)
                     checkpoint = dict(checkpoint, registration=registration)
                     if regenerate is not None:
                         member = "managed"
@@ -7028,56 +7340,27 @@ class CapabilityManager:
                         state.derivatives_attempted = True
                         if not regenerate():
                             raise CapabilityError("agent derivative regeneration failed")
+                if finalize is not None:
+                    try:
+                        finalize(checkpoint, recover)
+                    finally:
+                        if outcome["applied"] and state.moved:
+                            outcome["cleanup"] = self._dispose_converted_backup(state)
                 scope.close()
             except BaseException as exc:
-                if attempted is not None:
-                    path, expected = attempted
-                    for _ in range(2):
-                        try:
-                            observed = _recovery_directory(path)
-                        except (OSError, CapabilityError):
-                            continue
-                        if observed == expected:
-                            if path == backup:
-                                state.moved = True
-                            else:
-                                state.published = expected
-                            break
-                        if observed is None:
-                            break
-                    else:
-                        state.uncertain[path] = expected
-                if state.moved or state.published is not None or state.uncertain:
-                    recovery = self._restore_converted_state(state)
-                    # A rename that becomes observable during recovery joins the journal.
-                    promoted = False
-                    for path in (backup, active) if recovery.pending else ():
-                        expected = state.uncertain.get(path)
-                        with contextlib.suppress(OSError, CapabilityError):
-                            if expected is not None and _recovery_directory(path) == expected:
-                                del state.uncertain[path]
-                                promoted = True
-                                if path == backup:
-                                    state.moved = True
-                                else:
-                                    state.published = expected
-                    if promoted:
-                        recovery = self._restore_converted_state(state)
-                    if recovery.pending:
-                        exc.add_note(f"publication recovery incomplete: {recovery.pending}")
-                    if state.runtime_attempted:
-                        runtimes = tuple(r for r in _RUNTIMES if r in state.runtime_attempted)
-                        pending = tuple(map(Path, runtimes))
-                        if recovery.active_restored:
-                            pending = self._restore_converted_runtime_registration(
-                                prior,
-                                admission.plan.registration_union,
-                                attempted=runtimes,
-                                **runtime_inputs,
-                            ).pending
-                        state.runtime_attempted.intersection_update(map(str, pending))
-                        if pending:
-                            exc.add_note(f"runtime recovery pending: {pending}")
+                if outcome is None or not outcome["applied"]:
+                    try:
+                        recover()
+                    except BaseException as recovery_error:
+                        if outcome is None:
+                            if partial is not None and partial.pending:
+                                exc.add_note(f"publication recovery incomplete: {partial.pending}")
+                            raise
+                        exc.add_note(f"recovery failed: {recovery_error}")
+                    if report.pending:
+                        exc.add_note(f"publication recovery incomplete: {report.pending}")
+                    if runtime_pending:
+                        exc.add_note(f"runtime recovery pending: {runtime_pending}")
                 errors = (OSError, ValueError, RuntimeError)
                 if isinstance(exc, errors) and not getattr(exc, "reason", None):
                     error = CapabilityError(str(exc), reason="invalid", member=member)
@@ -7107,6 +7390,7 @@ class CapabilityManager:
         inputs=None,
         expected_plugins=None,
         lease=None,
+        owned_stages=None,
     ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
@@ -7131,13 +7415,17 @@ class CapabilityManager:
         try:
             with (
                 acquire_guard() if acquire_guard is not None else contextlib.nullcontext(),
-                disposable_native_tree(
-                    inputs.checked_parent(stage_parent, member) if inputs else stage_parent,
-                    prefix="apply-",
-                    member=member,
-                    remove=_rmtree,
-                ) as (stage, check_stage),
+                contextlib.ExitStack() as scope,
             ):
+                parent = inputs.checked_parent(stage_parent, member) if inputs else stage_parent
+                scratch = (
+                    disposable_native_tree(parent, prefix="apply-", member=member, remove=_rmtree)
+                    if owned_stages is None
+                    else _converted_scratch(
+                        parent, prefix="apply-", pending=owned_stages, remove=_rmtree
+                    )
+                )
+                stage, check_stage = scope.enter_context(scratch)
                 if not isinstance(native_records, dict):
                     raise CapabilityError("invalid native records", member="native-artifacts")
                 prefix = {}

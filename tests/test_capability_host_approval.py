@@ -11918,3 +11918,949 @@ def test_converted_receipt_lists_build_commits_only_for_emitted_records(converte
     docs = case.build(native_records={})
     receipt = json.loads(docs["receipt"])
     assert receipt["native_build_commits"] == {} and "native_artifacts" not in receipt
+
+
+@pytest.fixture
+def private_transaction(prepared_candidate, monkeypatch):
+    from mir.core.capabilities.host_approval import (
+        AccountContext,
+        Candidate,
+        approval_id,
+        validate_bytes,
+    )
+
+    fixture = prepared_candidate
+    state = fixture.state
+    work, manager, client = state.work, state.manager, state.client
+    monkeypatch.setattr(os, "replace", state.recovery_writers[1])
+    monkeypatch.delattr(manager, "_read_preview_file")
+    monkeypatch.setattr(module, "make_tree_inherit_parent", lambda _: None)
+    target = "aarch64-apple-darwin"
+    monkeypatch.setattr(module, "host_target", lambda: target)
+    paths = (
+        manager.active_receipt_path,
+        manager.registry_path,
+        manager.consumer_bindings_path,
+        manager.lock_path,
+    )
+    backup = work.capability / ".active.previous"
+    events = []
+    now = module.datetime(2026, 2, 3, tzinfo=module.UTC)
+
+    def configure(prior, *, native=False, drift=None):
+        config = json.loads((work.next_provider / CONFIG).read_bytes())
+        config.pop("active_package_digest_acknowledgements", None)
+        put(work.next_provider, CONFIG, config)
+        if drift == "removed-command":
+            replacement = ".claude/commands/replacement.md"
+            config["profiles"]["packs"]["code_app"]["commands"] = [replacement]
+            config["commands"]["allowlist"][replacement] = f"{CORE}:{CORE}"
+            put(work.next_provider, replacement, "fixture replacement command")
+            shutil.copyfile(work.next_provider / COMMAND, work.project / COMMAND)
+        command = work.project / COMMAND
+        if drift in {"created-parent", "new-parent"}:
+            command.unlink()
+            command.parent.rmdir()
+        put(work.next_provider, CONFIG, config)
+        candidate = load_capability_config(work.next_provider / CONFIG)
+        legacy = prior["host_mode"] == "legacy"
+        if legacy:
+            candidate = add_fixture_mcp(work.next_provider, config)
+        data = b"fixture host payload"
+        digest = hashlib.sha256(data).hexdigest()
+        pin = {"url": "https://example.invalid/host", "sha256": digest, "size": len(data)}
+        pins = {target: pin}
+        if native:
+            pins["x86_64-pc-windows-msvc"] = {**pin, "sha256": "9" * 64}
+        record = {"plugin": CORE, "install_path": "bin/project-hooks", "targets": pins}
+        records = {"project-hooks": record}
+        assets = [
+            {
+                "name": "project-hooks",
+                "plugin": CORE,
+                "install_path": record["install_path"],
+                "asset_name": f"project-hooks-{target}",
+                "native_tag": f"native-{LOCKED[:12]}",
+                "build_commit": LOCKED,
+                "sha256": digest,
+                "size": len(data),
+            }
+        ]
+        if legacy:
+            install_path = "bin/mir-mcp"
+            records[MCP_NAME] = {
+                "plugin": MCP_NAME,
+                "install_path": install_path,
+                "targets": {
+                    target: {
+                        **pin,
+                        "url": f"https://example.invalid/download/native-{LOCKED[:12]}/mir-mcp",
+                    }
+                },
+            }
+            assets.insert(
+                0,
+                {
+                    **assets[0],
+                    "name": MCP_NAME,
+                    "plugin": MCP_NAME,
+                    "asset_name": f"{MCP_NAME}-{target}",
+                    "install_path": install_path,
+                },
+            )
+        put(work.next_provider, LOCK, {"source": {"commit": LOCKED}, "native_artifacts": records})
+        bits = json.loads((FIXTURES / "mac-approved.json").read_bytes())
+        metadata = {
+            "provider": ORIGIN,
+            "export_commit": REMOTE,
+            "source_commit": LOCKED,
+            "release_kind": "native-prerelease" if native else "stable",
+            "release_tag": f"native-{LOCKED[:12]}" if native else "fixture-release",
+        }
+        hashes = {
+            name: module._tree_digest(work.next_provider / relative)
+            for name, relative in candidate.plugins.items()
+        }
+        union = sorted(set(candidate.packs["code_app"].plugins) | ({MCP_NAME} if legacy else set()))
+        facts = Candidate(assets=assets, plugin_trees=hashes, registration_union=union, **metadata)
+        bits.update(metadata, assets=assets, plugin_trees=hashes, registration_union=union)
+        raw = (json.dumps(bits, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+        approved = approval_id(raw)
+        account = AccountContext(str(work.state), bits["host_id"], bits["account_id"], target)
+        provenance = module._ConvertedProvenance(
+            approved, validate_bytes(raw, approved, account, facts)
+        )
+        verdict = replace(admission_verdict(work), approval_id=approved)
+        state.selection.write_text(approved)
+        names = next(iter(prior["runtime_registration"].values()), (None, None, ()))[2]
+        runtime = published_runtime_fixture(work, manager, run_prior=names)
+        if names:
+            installed_prior_runtime_inputs(state, prior)
+        script = put(work.project, "scripts/generate_codex_derivatives.py", "fixture generator")
+        interpreter = put(work.control, "fixture-python", "fixture interpreter")
+        agent = work.project / candidate.packs["code_app"].agents[0]
+        put(work.next_provider, agent.relative_to(work.project).as_posix(), "candidate agent")
+
+        def run(argv, **kwargs):
+            assert fixture.guard.is_dir()
+            if argv[0] == "/usr/bin/git":
+                result = work.run(argv, **kwargs)
+                if argv[1:3] == ["remote", "get-url"]:
+                    result.stdout = ORIGIN + "\n"
+                return result
+            if argv == [str(interpreter), str(script)]:
+                events.append(("derivatives", agent.read_text()))
+                if sum(event == "derivatives" for event, _ in events) == 1:
+                    if drift == "agent":
+                        agent.write_text("fixture changed agent")
+                    if drift == "agent-mode":
+                        agent.chmod(0o644)
+                    if drift == "removed-command":
+                        assert not (work.project / COMMAND).exists()
+                        put(work.project, COMMAND, "fixture restored command")
+                    if drift == "created-parent":
+                        command.parent.rename(command.parent.with_name("parked"))
+                        put(
+                            command.parent, command.name, (work.next_provider / COMMAND).read_text()
+                        )
+                        command.chmod(0o600)
+                return subprocess.CompletedProcess(argv, 0)
+            return runtime.run(argv, **kwargs)
+
+        def admit(supplied):
+            assert tuple(supplied["registration_union"]) == tuple(union)
+            assert supplied["fetched_commit"] == REMOTE
+            assert state.selection.read_text() == approved
+            events.append(("admit", deepcopy(supplied)))
+            return verdict
+
+        def verify(identifier, copy_kind, tree):
+            if copy_kind == "cache":
+                assert identifier in {approved, state.approval_id}
+                return
+            assert identifier == approved
+            for name, relative in tree["plugin_paths"].items():
+                if hashes[name] != manager._materialized_plugin(
+                    tree["root"] / relative,
+                    name,
+                    package_kind=candidate.plugin_kinds[name],
+                    native_artifacts=records,
+                    bound_view=(target, work.export_root),
+                ):
+                    raise HostApprovalRefusal("mismatch", name)
+            events.append((copy_kind, tree["root"]))
+
+        def commit(**evidence):
+            events.append(("commit", evidence["tree"]["root"]))
+            assert fixture.guard.is_dir()
+            with competing_root_lock(work.state) as exclusive, pytest.raises(BlockingIOError):
+                exclusive()
+            assert evidence["approval_id"] == approved
+            assert evidence["inputs"] == next(value for event, value in events if event == "admit")
+            assert evidence["exact_tags"] == verdict.exact_tags
+            assert evidence["tree"]["root"] == manager.active_path
+            if state.selection.read_text() != approved:
+                raise HostApprovalRefusal("mismatch", "selection")
+            verify(approved, "published", evidence["tree"])
+            return verdict
+
+        client.admit, client.verify_bytes, client.commit = admit, verify, commit
+
+        def read(url, size):
+            assert size == len(data)
+            assert url in {record["targets"][target]["url"] for record in records.values()}
+            return data
+
+        def probe(argv, **kwargs):
+            assert legacy and argv[-1] == "--mir-warmup"
+            assert fixture.guard.is_dir() and Path(argv[0]).read_bytes() == data
+            return subprocess.CompletedProcess(argv, 0)
+
+        inputs = fixture_operation_inputs(
+            work,
+            manager,
+            target=target,
+            runner=run,
+            reader=read,
+            probe=probe,
+            clock=lambda _: now,
+            generator=(interpreter, script),
+            view_parent=work.export_root,
+            environment={module._SESSION_ENV[module._RUNTIMES[0]][0]: "fixture-session"},
+        )
+
+        def apply(approval=provenance.approval, **changes):
+            supplied = provenance._replace(approval=approval)
+            return manager._converted_transaction(
+                "update", captured=prior, inputs=inputs._replace(**changes), provenance=supplied
+            )
+
+        return SimpleNamespace(
+            apply=apply,
+            approval=provenance.approval,
+            inputs=inputs,
+            runtime=runtime,
+            approved=approved,
+            metadata=metadata,
+            agent=agent,
+        )
+
+    return SimpleNamespace(
+        configure=configure, state=state, fixture=fixture, paths=paths, backup=backup, events=events
+    )
+
+
+@pytest.mark.parametrize(
+    "fault, index",
+    [(None, None), ("restore", 3), ("unlock", None)]
+    + [(when, index) for when in ("before", "after") for index in range(4)],
+)
+def test_converted_root_lock_covers_all_four_writes_and_rollback(
+    private_transaction, monkeypatch, fault, index
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    manager = case.state.manager
+    failed = case.paths[index] if index is not None else None
+    writes, restored = [], []
+    write, replace_path, flock = module._write_converted_file, os.replace, fcntl.flock
+    bind = CapabilityManager._bind_converted_derivatives
+    restore_runtime = CapabilityManager._restore_converted_runtime_registration
+    prior_active = recovery_tree(manager.active_path)
+
+    with competing_root_lock(case.state.work.state) as exclusive:
+
+        def locked():
+            with pytest.raises(BlockingIOError):
+                exclusive()
+            assert case.fixture.guard.is_dir()
+
+        def check(state, path, payload, **options):
+            if options.get("restore"):
+                locked()
+                restored.append(("state" if path in case.paths else "managed", path))
+            elif path in case.paths:
+                locked()
+                assert case.backup.is_dir()
+                writes.append(path)
+            return write(state, path, payload, **options)
+
+        def replace_then_fail(source, target, **options):
+            if source == case.backup and target == manager.active_path:
+                locked()
+                restored.append(("active", target))
+            if failed is not None and target == failed.name:
+                if restored and fault == "restore":
+                    raise OSError("fixture restore refused")
+                if not restored and fault == "before":
+                    raise OSError("fixture state replacement refused")
+                if not restored and fault in {"after", "restore"}:
+                    replace_path(source, target, **options)
+                    raise OSError("fixture replace reported failure")
+            replace_path(source, target, **options)
+
+        def bind_generator(owner, *args, **kwargs):
+            regenerate = bind(owner, *args, **kwargs)
+
+            def run():
+                if restored:
+                    locked()
+                    restored.append(("derivatives", None))
+                return regenerate()
+
+            return run
+
+        def restore(owner, *args, **kwargs):
+            locked()
+            assert recovery_tree(manager.active_path) == prior_active
+            restored.append(("runtime", None))
+            return restore_runtime(owner, *args, **kwargs)
+
+        def unlock(fd, operation):
+            flock(fd, operation)
+            if fault == "unlock" and operation == fcntl.LOCK_UN:
+                raise OSError("fixture post-commit unlock refused")
+
+        monkeypatch.setattr(module, "_write_converted_file", check)
+        monkeypatch.setattr(os, "replace", replace_then_fail)
+        monkeypatch.setattr(CapabilityManager, "_bind_converted_derivatives", bind_generator)
+        monkeypatch.setattr(CapabilityManager, "_restore_converted_runtime_registration", restore)
+        monkeypatch.setattr(fcntl, "flock", unlock)
+        previous = [module._recovery_file(path) for path in case.paths]
+        result = bound.apply()
+        exclusive()
+
+    assert writes == list(case.paths[: index + 1] if index is not None else case.paths)
+    if index is not None:
+        members = ("receipt", "registry", "ledger", "project_lock")
+        assert (result["applied"], result["reason"], result["member"]) == (
+            False,
+            "invalid",
+            members[index],
+        )
+        count = index + (fault != "before")
+        expected = [("state", path) for path in case.paths[:count]]
+        if fault != "restore":
+            expected.extend(
+                [
+                    ("managed", bound.agent),
+                    ("managed", manager.project_root / COMMAND),
+                    ("derivatives", None),
+                ]
+            )
+        assert restored == [*expected, ("active", manager.active_path), ("runtime", None)]
+        assert result["recovery"].complete == (fault != "restore")
+        if fault == "restore":
+            assert failed in result["recovery"].pending
+        else:
+            assert [module._recovery_file(path) for path in case.paths] == previous
+    else:
+        assert not restored and result["applied"] and result["cleanup"].complete
+        assert not case.backup.exists()
+        assert all(
+            module._recovery_file(path) != before
+            for path, before in zip(case.paths, previous, strict=True)
+        )
+        if fault == "unlock":
+            assert result["member"] == "root-lock"
+            assert any(
+                "fixture post-commit unlock refused" in note for note in result["diagnostics"]
+            )
+
+
+def test_converted_selection_change_restores_previous_state_private_transaction(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    manager = case.state.manager
+    before = recovery_tree(manager.active_path), recovery_tree(manager.project_root)
+    prior_state = [module._recovery_file(path) for path in case.paths]
+    install = CapabilityManager._converted_install_and_verify
+    write = module._write_converted_file
+
+    def no_state_write(state, path, *args, **kwargs):
+        assert path not in case.paths
+        return write(state, path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "_write_converted_file", no_state_write)
+    with competing_root_lock(case.state.work.state) as exclusive:
+        restore = CapabilityManager._restore_converted_runtime_registration
+
+        def change(owner, *args, **kwargs):
+            result = install(owner, *args, **kwargs)
+            case.state.selection.write_text("fixture replacement selection")
+            return result
+
+        def recover(owner, *args, **kwargs):
+            assert case.fixture.guard.is_dir()
+            with pytest.raises(BlockingIOError):
+                exclusive()
+            assert recovery_tree(manager.active_path) == before[0]
+            return restore(owner, *args, **kwargs)
+
+        monkeypatch.setattr(CapabilityManager, "_converted_install_and_verify", change)
+        monkeypatch.setattr(CapabilityManager, "_restore_converted_runtime_registration", recover)
+        result = bound.apply()
+        exclusive()
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "selection",
+    )
+    assert result["recovery"].complete
+    assert case.state.selection.read_text() == "fixture replacement selection"
+    assert before == (recovery_tree(manager.active_path), recovery_tree(manager.project_root))
+    assert [module._recovery_file(path) for path in case.paths] == prior_state
+    assert all(names == {CORE} for names in bound.runtime.names.values())
+    assert [event for event, _ in case.events if event == "derivatives"] == ["derivatives"] * 2
+
+
+def test_converted_success_never_opens_pointer_for_write(private_transaction, monkeypatch):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    monkeypatch.setattr(module, "_account_pointer_parent", unexpected)
+    monkeypatch.setattr(CapabilityManager, "_publish_account_pointer", unexpected)
+    result = bound.apply()
+    assert result["account_pointer"] == {"status": "unchanged"}
+    assert result["registration_status"] == "restart-required" and result["applied"]
+
+
+@pytest.mark.parametrize("failure", ["backup", "stage", "guard", None])
+def test_converted_success_names_owned_cleanup_survivor(private_transaction, monkeypatch, failure):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    guard, stage = case.fixture.guard, bound.inputs.stage_parent
+    foreign = put(stage, "apply-foreign/keep", "fixture")
+    remove, rmdir = module._rmtree, os.rmdir
+    survivors = []
+
+    def stop(path, **kwargs):
+        path = Path(path)
+        assert not path.is_relative_to(foreign.parent)
+        if (path == case.backup and failure == "backup") or (
+            path.parent == stage and failure == "stage"
+        ):
+            assert case.fixture.guard.is_dir()
+            assert json.loads(case.paths[-1].read_bytes())["source"]["commit"] == REMOTE
+            survivors.append(path)
+            raise OSError("fixture cleanup failure")
+        return remove(path, **kwargs)
+
+    def stop_guard(path, **kwargs):
+        if path == guard.name and failure == "guard":
+            survivors.append(guard)
+            raise OSError("fixture guard teardown failure")
+        return rmdir(path, **kwargs)
+
+    monkeypatch.setattr(module, "_rmtree", stop)
+    monkeypatch.setattr(os, "rmdir", stop_guard)
+    result = bound.apply()
+    assert result["applied"] and foreign.read_text() == "fixture"
+    assert result["cleanup"].pending == tuple(survivors)
+    assert result["cleanup"].complete == (failure is None)
+    assert all(path.exists() for path in survivors)
+
+
+def test_converted_first_upgrade_restores_verified_legacy_mcp_only_receipt_transaction(
+    private_transaction, legacy_prior, guarded_prior, monkeypatch
+):
+    from tempfile import mkstemp
+
+    case = private_transaction
+    prior = legacy_prior(registry_schema=3, acks="mcp-only")
+    state, install, _ = guarded_prior
+    manager = state.manager
+    active = manager.active_path
+    hook = active / "plugins" / PEER
+    old_hooks = prior["materialized_plugins"][PEER]
+    put(hook, "hooks/hooks.json", module._HOOKS_SCHEMA)
+    launcher = Path(__file__).resolve().parents[1] / (
+        "plugins/mir-lifecycle-hooks/hooks/windows_hook.py"
+    )
+    shutil.copyfile(launcher, hook / "hooks/windows_hook.py")
+    candidate = add_fixture_mcp(active, json.loads(prior["active_config"]))
+    put(state.work.project, CONFIG, (active / CONFIG).read_text())
+    pins = {
+        name: module._tree_digest(active / candidate.plugins[name]) for name in (PEER, MCP_NAME)
+    }
+
+    def fix(body):
+        return body.replace("c" * 64, pins[MCP_NAME]).replace(old_hooks, pins[PEER])
+
+    prior["materialized_plugins"].update(pins)
+    prior["registry"] = json.loads(fix(json.dumps(prior["registry"])))
+    key = str(state.work.project)
+    prior["project_locks"][key] = fix(prior["project_locks"][key].decode()).encode()
+    receipt = json.loads(fix(prior["receipt"].decode()))
+    receipt["marketplaces"] = {
+        path: {"sha256": digest}
+        for path, digest in module._validate_marketplaces(manager.active_path, candidate).items()
+    }
+    prior["receipt"] = module._converted_json(receipt)
+    install(prior)
+    lock = json.loads(manager.lock_path.read_bytes())
+    lock["marketplaces"] = receipt["marketplaces"]
+    for relative, record in lock["agents"].items():
+        target = put(state.work.project, relative, (active / relative).read_text())
+        record["sha256"] = module._file_digest(target)
+    manager.lock_path.write_bytes(module._converted_json(lock))
+    put(
+        state.work.project,
+        "config/capability-acknowledgements.local.json",
+        {
+            "active_package_digest_acknowledgements": {PEER: pins[PEER]},
+        },
+    )
+    bound = case.configure(prior)
+    monkeypatch.setattr(module.tempfile, "mkstemp", mkstemp, raising=False)
+    monkeypatch.setattr(module, "_atomic_write_bytes", state.recovery_writers[0])
+
+    write = module._write_converted_file
+
+    def refuse(state, path, data, **options):
+        if path == manager.lock_path and not options.get("restore"):
+            assert json.loads(manager.active_receipt_path.read_bytes())["schema_version"] == 3
+            raise OSError("fixture project lock refused")
+        return write(state, path, data, **options)
+
+    monkeypatch.setattr(module, "_write_converted_file", refuse)
+    result = bound.apply()
+    assert (result["reason"], result["member"]) == ("invalid", "project_lock"), result
+    assert result["recovery"].complete
+    assert manager.active_receipt_path.read_bytes() == prior["receipt"]
+    assert all(MCP_NAME in names for names in bound.runtime.names.values())
+
+
+def test_converted_multi_target_transaction_with_lagging_caller(private_transaction):
+    case = private_transaction
+    prior = case.state.capture()
+    peer = case.state.work.root / "fixture-lagging"
+    row = lagging_row(prior, str(peer), prior["registry"]["active_plugins"].copy())
+    row["profile"] = "code_app"
+    config_bytes = (case.state.work.project / CONFIG).read_bytes()
+    put(peer, CONFIG, config_bytes.decode())
+    config = load_capability_config(peer / CONFIG)
+    peer_lock = captured_enrollment(config, row, binding=row["binding"])
+    peer_lock_path = put(peer, LOCK, peer_lock.decode())
+    bound = case.configure(case.fixture.enroll(prior), native=True)
+    result = bound.apply()
+    assert result["applied"], result
+    receipt, registry, ledger, lock = (json.loads(path.read_bytes()) for path in case.paths)
+    assert registry["consumers"][str(peer)] == row
+    assert ledger["consumers"][str(peer)] == row["binding"]
+    assert peer_lock_path.read_bytes() == peer_lock
+    assert receipt["native_artifacts"] == lock["native_artifacts"]
+    assert list(receipt["native_artifacts"]["project-hooks"]["targets"]) == ["aarch64-apple-darwin"]
+    assert receipt["updated_at"] == "2026-02-03T00:00:00+00:00"
+    manager, client = case.state.manager, case.state.client
+    calls = []
+
+    def active(approval_id, metadata, tree):
+        calls.append(approval_id)
+        assert approval_id == bound.approved and metadata == bound.metadata
+        return VerifiedHostApproval(approval_id=approval_id)
+
+    client.active = active
+    peer_manager = CapabilityManager(peer, host_approval_client=client)
+    for caller in (manager, peer_manager):
+        with caller._converted_apply_guard() as lease:
+            _, plan = caller._capture_and_verify_converted_prior(
+                prior,
+                client=client,
+                inputs=bound.inputs,
+                lease=lease,
+                continuation=lambda *a, **k: None,
+            )
+        assert plan.approval_id == bound.approved
+    assert calls == [bound.approved] * 2
+
+
+def test_converted_transaction_keeps_commit_when_real_marker_raises(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    enter = CapabilityManager._converted_commit_with_lease
+
+    @contextmanager
+    def fail_after_mark(owner, *args, **kwargs):
+        with enter(owner, *args, **kwargs) as mark:
+
+            def mark_then_fail():
+                mark()
+                raise OSError("fixture fault after marker")
+
+            yield mark_then_fail
+
+    monkeypatch.setattr(CapabilityManager, "_converted_commit_with_lease", fail_after_mark)
+    previous = [path.read_bytes() for path in case.paths]
+    result = bound.apply()
+    assert result["applied"], result
+    assert result["cleanup"].complete and not case.backup.exists()
+    assert all(
+        path.read_bytes() != before for path, before in zip(case.paths, previous, strict=True)
+    )
+    assert bound.agent.read_text() == "candidate agent"
+    assert case.state.manager.active_path.is_dir()
+    assert not case.fixture.guard.exists() and not list(bound.inputs.stage_parent.iterdir())
+
+
+@pytest.mark.parametrize("drift", ["agent", "agent-mode", "removed-command", "created-parent"])
+def test_converted_transaction_refuses_derivative_managed_drift(
+    private_transaction, monkeypatch, drift
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()), drift=drift)
+    writes = []
+    write = module._write_converted_file
+
+    def record(state, path, data, **options):
+        if path in case.paths:
+            writes.append(path)
+        return write(state, path, data, **options)
+
+    monkeypatch.setattr(module, "_write_converted_file", record)
+    previous = [path.read_bytes() for path in case.paths]
+    result = bound.apply()
+    assert not result["applied"] and result["reason"] == "mismatch", result
+    assert not writes
+    assert [path.read_bytes() for path in case.paths] == previous
+    if drift == "created-parent":
+        assert (case.state.work.project / COMMAND).parent in result["recovery"].pending
+
+
+@pytest.mark.parametrize("prefix", ["apply-", "native-check-"])
+def test_converted_transaction_reports_unidentified_allocation(
+    private_transaction, monkeypatch, prefix
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    allocated = []
+    mkdtemp, lstat = native.tempfile.mkdtemp, Path.lstat
+
+    def allocate(*args, **kwargs):
+        path = mkdtemp(*args, **kwargs)
+        if kwargs["prefix"] == prefix and not allocated:
+            allocated.append(Path(path))
+        return path
+
+    def observe(path):
+        if allocated == [path]:
+            raise OSError("fixture allocation identity unavailable")
+        return lstat(path)
+
+    monkeypatch.setattr(native.tempfile, "mkdtemp", allocate)
+    monkeypatch.setattr(Path, "lstat", observe)
+    result = bound.apply()
+    assert not result["applied"], result
+    assert allocated and allocated[0] in result["recovery"].pending
+    assert not result["recovery"].complete
+
+
+def test_converted_transaction_reports_unobservable_guard(private_transaction, monkeypatch):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    guard = case.fixture.guard
+    rmdir, lstat = os.rmdir, os.lstat
+
+    def remove(path, **options):
+        if path == guard.name:
+            raise OSError("fixture guard teardown failed")
+        return rmdir(path, **options)
+
+    def observe(path, **options):
+        if path == guard:
+            raise OSError("fixture guard observation failed")
+        return lstat(path, **options)
+
+    monkeypatch.setattr(os, "rmdir", remove)
+    monkeypatch.setattr(os, "lstat", observe)
+    result = bound.apply()
+    assert result["applied"]
+    assert result["cleanup"].pending == (guard,)
+
+
+def test_converted_transaction_retains_prepared_output(private_transaction):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    result = bound.apply()
+    assert result["applied"] and not result["dry_run"], result
+    assert result["profile"] == "code_app"
+    assert result["plugins"] == [CORE, PEER]
+    assert (result["locked_commit"], result["remote_commit"], result["required_commit"]) == (
+        ACTIVE,
+        REMOTE,
+        REMOTE,
+    )
+    assert (
+        result["agent_changes"][bound.agent.relative_to(case.state.work.project).as_posix()]
+        == "update"
+    )
+    assert "command_changes" in result and "supported" in result["runtime_support"]
+
+
+def test_converted_transaction_keeps_first_cause_and_backup_when_compensation_raises(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    write = module._write_converted_file
+    calls = []
+
+    def fail(state, path, data, **options):
+        if path == case.paths[-1]:
+            error = CapabilityError(
+                "fixture write refused", reason="mismatch", member="fixture-member"
+            )
+            error.add_note("fixture write diagnosis")
+            raise error
+        return write(state, path, data, **options)
+
+    def refuse(owner, state):
+        calls.append(state)
+        assert case.fixture.guard.is_dir()
+        raise OSError("fixture compensation interrupted")
+
+    monkeypatch.setattr(module, "_write_converted_file", fail)
+    monkeypatch.setattr(CapabilityManager, "_restore_converted_state", refuse)
+    result = bound.apply()
+    assert len(calls) == 1
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "fixture-member",
+    )
+    assert "fixture write diagnosis" in result["diagnostics"]
+    assert any("fixture compensation interrupted" in note for note in result["diagnostics"])
+    assert not result["recovery"].complete
+    assert case.backup.is_dir() and case.backup in result["recovery"].pending
+    assert set(case.paths[:-1]) <= set(result["recovery"].pending)
+
+
+def test_converted_scratch_normal_exit_reports_cleanup_inside_caller_except(tmp_path):
+    pending = {}
+
+    def refuse(_path):
+        raise OSError("fixture scratch removal refused")
+
+    try:
+        raise ValueError("fixture caller error")
+    except ValueError as caller:
+        with pytest.raises(OSError, match="fixture scratch removal refused"):
+            with module._converted_scratch(
+                tmp_path, prefix="fixture-", pending=pending, remove=refuse
+            ) as (path, _):
+                assert path.is_dir()
+        assert tuple(pending) == (path,)
+        assert not getattr(caller, "__notes__", ())
+
+
+def test_converted_transaction_keeps_partial_report_when_runtime_restore_raises(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    write = module._write_converted_file
+    bind = CapabilityManager._bind_converted_derivatives
+    state_written = False
+
+    def write_then_refuse(state, path, data, **options):
+        nonlocal state_written
+        write(state, path, data, **options)
+        if path == case.paths[0] and not options.get("restore"):
+            state_written = True
+            raise OSError("fixture first state write reported failure")
+
+    def bind_generator(owner, *args, **kwargs):
+        regenerate = bind(owner, *args, **kwargs)
+
+        def run():
+            regenerated = regenerate()
+            if state_written:
+                bound.agent.write_text("fixture reverse generator changed managed agent")
+            return regenerated
+
+        return run
+
+    def refuse_runtime(owner, *args, attempted, **kwargs):
+        assert attempted == module._RUNTIMES
+        raise OSError("fixture runtime compensation refused")
+
+    monkeypatch.setattr(module, "_write_converted_file", write_then_refuse)
+    monkeypatch.setattr(CapabilityManager, "_bind_converted_derivatives", bind_generator)
+    monkeypatch.setattr(
+        CapabilityManager, "_restore_converted_runtime_registration", refuse_runtime
+    )
+    result = bound.apply()
+
+    assert state_written and not result["applied"]
+    assert result["member"] == "receipt"
+    assert any("fixture runtime compensation refused" in note for note in result["diagnostics"])
+    recovery = result["recovery"]
+    assert set(recovery.pending) == {bound.agent, *map(Path, module._RUNTIMES)}
+    assert not recovery.complete and recovery.active_restored
+
+
+def test_converted_direct_publication_raises_runtime_restore_error_with_pending_note(
+    managed_publication, monkeypatch
+):
+    fixture = managed_publication
+
+    def drift(forward):
+        if not forward:
+            fixture.agent.write_text("fixture reverse generator changed managed agent")
+
+    def refuse_runtime(*_args, **_kwargs):
+        raise OSError("fixture runtime compensation refused")
+
+    fixture.generator_effect = drift
+    monkeypatch.setattr(
+        CapabilityManager, "_restore_converted_runtime_registration", refuse_runtime
+    )
+    with pytest.raises(OSError, match="fixture runtime compensation refused") as caught:
+        fixture.exercise()
+
+    publication = caught.value.__context__
+    assert "derivative regeneration failed" in str(publication)
+    assert any(
+        note.startswith("publication recovery incomplete: ") and repr(fixture.agent) in note
+        for note in publication.__notes__
+    )
+
+
+def test_converted_transaction_keeps_prepare_refusal_after_export_cleanup_failure(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    remove = shutil.rmtree
+
+    def refuse_admission(_proof):
+        raise HostApprovalRefusal("mismatch", "fixture-selection")
+
+    def remove_then_refuse(path, *args, **kwargs):
+        remove(path, *args, **kwargs)
+        if path == case.state.work.scratch:
+            raise OSError("fixture export cleanup refused")
+
+    monkeypatch.setattr(case.state.client, "admit", refuse_admission)
+    monkeypatch.setattr(shutil, "rmtree", remove_then_refuse)
+    result = bound.apply()
+
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "fixture-selection",
+    )
+    assert "fixture export cleanup refused" in result["diagnostics"]
+    assert str(HostApprovalRefusal("mismatch", "fixture-selection")) in result["diagnostics"]
+
+
+def test_converted_transaction_retains_prepared_output_on_preflight_refusal(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    (case.state.work.project / "AGENTS.md").unlink()
+    monkeypatch.setattr(case.state.client, "admit", unexpected)
+    result = bound.apply()
+
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "missing",
+        "AGENTS.md",
+    )
+    assert result["profile"] == "code_app" and result["plugins"] == [CORE, PEER]
+    assert (result["locked_commit"], result["remote_commit"], result["required_commit"]) == (
+        ACTIVE,
+        REMOTE,
+        REMOTE,
+    )
+    assert result["missing_project_paths"] == ["AGENTS.md"]
+    assert result["agent_changes"][bound.agent.relative_to(case.state.work.project).as_posix()] == (
+        "update"
+    )
+    assert COMMAND in result["command_changes"]
+
+
+def _no_state_writes(case, monkeypatch):
+    writes, write = [], module._write_converted_file
+
+    def record(state, path, data, **options):
+        if path in case.paths:
+            writes.append(path)
+        return write(state, path, data, **options)
+
+    monkeypatch.setattr(module, "_write_converted_file", record)
+    return writes
+
+
+@pytest.mark.parametrize("field", ["generator", "clock", "sessions"])
+def test_converted_transaction_refuses_incomplete_inputs(private_transaction, monkeypatch, field):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    monkeypatch.setattr(case.state.client, "admit", unexpected)
+    result = bound.apply(**{field: None})
+    assert (result["applied"], result["reason"], result["member"]) == (False, "missing", "inputs")
+    assert not case.fixture.guard.exists()
+
+
+def test_converted_transaction_refuses_changed_source_commit(private_transaction, monkeypatch):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    writes = _no_state_writes(case, monkeypatch)
+    previous = [path.read_bytes() for path in case.paths]
+    result = bound.apply(approval=replace(bound.approval, source_commit="f" * 40))
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "source_commit",
+    )
+    assert not writes and [path.read_bytes() for path in case.paths] == previous
+
+
+def test_converted_transaction_refuses_replaced_published_root(private_transaction, monkeypatch):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    active = case.state.manager.active_path
+    commit = case.state.client.commit
+
+    def replace_published(**evidence):
+        verdict = commit(**evidence)
+        parked = active.with_name("fixture-parked")
+        active.rename(parked)
+        shutil.copytree(parked, active, symlinks=True)
+        return verdict
+
+    monkeypatch.setattr(case.state.client, "commit", replace_published)
+    writes = _no_state_writes(case, monkeypatch)
+    result = bound.apply()
+    assert not result["applied"] and result["reason"] == "mismatch", result
+    assert not writes
+
+
+def test_converted_transaction_applies_with_created_managed_parent(private_transaction):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()), drift="new-parent")
+    result = bound.apply()
+    assert result["applied"], result
+    assert (case.state.work.project / COMMAND).is_file()
+
+
+def test_converted_transaction_reports_guard_unobservable_after_creation(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    guard, stat = case.fixture.guard, os.stat
+
+    def observe(path, *args, **kwargs):
+        if path == guard.name and kwargs.get("dir_fd") is not None:
+            raise OSError("fixture guard identity unavailable")
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", observe)
+    result = bound.apply()
+    assert not result["applied"], result
+    assert guard in result["recovery"].pending and not result["recovery"].complete
