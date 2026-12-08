@@ -1010,6 +1010,7 @@ class _ConvertedState:
     derivative_pending: list[Path] | None = None
     file_identities: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
     runtime_attempted: set[str] = dataclass_field(default_factory=set)
+    derivative_runner: Callable[[], bool] | None = dataclass_field(default=None, kw_only=True)
 
     def parent_identity(self, path: Path) -> tuple[int, int] | None:
         return self.parents.get(path) or (None if path in self.restored else self.created.get(path))
@@ -1089,6 +1090,7 @@ class _ConvertedOperationInputs(typing.NamedTuple):
     clock: Callable[..., datetime] | None = None
     probe_environment: typing.Mapping[str, str] | None = None
     parent_identities: typing.Mapping[str, tuple[int, int]] | None = None
+    generator: tuple[Path, Path] | None = None
 
     def checked_parent(self, path: Path, member: str) -> Path:
         expected = (self.parent_identities or {}).get(member)
@@ -4010,11 +4012,10 @@ class CapabilityManager:
         if state.derivatives_attempted and state.derivative_pending is None:
             state.derivative_pending = list(prior or (self.project_root,))
         regenerated = recheck = None
-        try:
-            self._assert_capability_home_safe(allow_missing=False)
-            for parent in state.parents:
-                if _recovery_directory(parent) != state.parent_identity(parent):
-                    raise CapabilityError(f"recovery parent changed: {parent}")
+        bound = state.derivative_runner
+        dispatch_errors = Exception if bound is None else BaseException
+
+        def restore_active():
             if (moved or published is not None) and any(
                 path.is_relative_to(active_key) or path.is_relative_to(backup_key)
                 for path in map(_converted_path_key, protected)
@@ -4032,6 +4033,14 @@ class CapabilityManager:
                     if moved:
                         with _converted_restore_effect(state, backup, parent, target=active.name):
                             os.replace(backup, active)
+
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+            for parent in state.parents:
+                if _recovery_directory(parent) != state.parent_identity(parent):
+                    raise CapabilityError(f"recovery parent changed: {parent}")
+            if bound is None:
+                restore_active()
             for path in (*state.touched, *state.temps):
                 if path in state.restored or path in state.uncertain:
                     continue
@@ -4047,14 +4056,17 @@ class CapabilityManager:
             if state.derivative_pending and prior is not None and not state.uncertain:
                 completed = [path for path in state.touched if path in state.restored]
                 recheck = self._recheck_converted_restore(state, completed)
-                if recheck or self._recheck_converted_restore(state):
+                if recheck or (bound is None and self._recheck_converted_restore(state)):
                     raise CapabilityError("restoration changed before derivative regeneration")
                 try:
-                    regenerated = self._regenerate_agent_derivatives(raise_on_error=False)
-                except Exception:
+                    options = {} if bound else {"raise_on_error": False}
+                    regenerated = (bound or self._regenerate_agent_derivatives)(**options)
+                except dispatch_errors:
                     regenerated = False
                 recheck = self._recheck_converted_restore(state, completed)
-            if remove_created and not recheck and not self._recheck_converted_restore(state):
+            if (bound or remove_created) and not (
+                recheck or (not bound and self._recheck_converted_restore(state))
+            ):
                 for path in created:
                     if path in state.restored or state.parents.get(path, True) is not None:
                         continue
@@ -4073,7 +4085,11 @@ class CapabilityManager:
         if regenerated is not None and prior is not None:
             paths: set[str] = set()
             try:
-                self._assert_derivative_paths_safe(paths_out=paths)
+                if bound is None:
+                    self._assert_derivative_paths_safe(paths_out=paths)
+                else:
+                    # A bound generator may add AGENTS.md beside sources the capture did not name.
+                    paths.update(self._converted_source_root_agents())
             except Exception:
                 regenerated = False
                 if not paths:
@@ -4094,6 +4110,9 @@ class CapabilityManager:
                         for path in state.derivative_pending
                         if path not in fresh or fresh[path] != prior.get(path)
                     ]
+        if bound:
+            with contextlib.suppress(OSError, CapabilityError):
+                restore_active()
         active_pending = [path for path in pending if path not in state.restored]
         active_pending = active_pending or self._recheck_converted_restore(state)
         if recheck is None and state.derivatives_attempted and state.restored:
@@ -5475,6 +5494,8 @@ class CapabilityManager:
                 checkpoint = dict(
                     config=config_bytes, plugins=plugin_hashes, marketplaces=marketplace_hashes
                 )
+                update = operation == "update" and source_schema == 1
+                checkpoint["managed"] = agent_hashes, command_hashes, pack, update, desired_commit
                 prepare(
                     selection,
                     checkout,
@@ -6662,6 +6683,122 @@ class CapabilityManager:
         ):
             yield stage
 
+    def _bind_converted_derivatives(self, inputs, *, lease, footprint):
+        paths, runner, environment = inputs.generator, inputs.runner, dict(inputs.environment)
+
+        def pins():
+            if any(path.resolve(strict=True) != path for path in paths):
+                raise CapabilityError("unsafe path", reason="invalid", member="derivatives")
+            return tuple(
+                (self._converted_executable_identity(path, "derivatives"), _file_digest(path))
+                for path in paths
+            )
+
+        expected = pins()
+
+        def regenerate():
+            lease.check()
+            for relative in (*footprint, *_DERIVATIVE_SOURCE_ROOTS):
+                if self._project_target(relative).is_symlink():
+                    raise CapabilityError(f"project derivative path is a symlink: {relative}")
+            if pins() != expected:
+                raise CapabilityError("generator changed", reason="mismatch", member="derivatives")
+            options = dict(cwd=self.project_root, env=dict(environment), stdin=subprocess.DEVNULL)
+            result = runner(list(map(str, paths)), capture_output=True, **options)
+            lease.check()
+            return result.returncode == 0
+
+        return regenerate
+
+    def _converted_managed_plan(self, state, *, plan):
+        agents, commands, pack, update, _ = plan["managed"]
+        saved = state.files[self.lock_path]
+        lock = _read_json(self.lock_path, contents=saved[0]) if saved else None
+        removals = agents.keys() - set(pack.agents) - set(self.config.provider_local_agents)
+        if update and lock:
+            removals.update(set(self.config.provider_local_agents) & lock["agents"].keys())
+        effects = {path: agents[path] for path in pack.agents}
+        effects.update(dict.fromkeys(sorted(removals)))
+        effects.update((path, commands[path]) for path in pack.commands)
+        effects.update(dict.fromkeys(sorted(commands.keys() - set(pack.commands))))
+        if update:
+            effects["config/capability-sources.json"] = hashlib.sha256(plan["config"]).hexdigest()
+        return lock, effects
+
+    def _converted_managed_effects(self, state, export, *, plan, lease, effect_plan):
+        agents, commands, pack, update, commit = plan["managed"]
+        lock, effects = effect_plan
+        previous = lock.get("source", {}) if lock else {}
+        self._assert_agents_unchanged(lock)
+        self._assert_commands_unchanged(lock, allow_mapping_update=previous.get("commit") != commit)
+        changes = self._agent_changes(lock, agents, pack.agents)
+        changes.update(self._command_changes(lock, commands, pack.commands))
+        if relative := next((path for path in changes if changes[path] == "diverged"), None):
+            raise CapabilityError("managed file diverged", reason="diverged", member=relative)
+        captured = self._capture_converted_state(tuple(effects))
+        if update and captured.files[self.project_root / "config/capability-sources.json"] is None:
+            raise CapabilityError("no canonical config", reason="missing", member="source-config")
+        state.files = captured.files | state.files
+        state.parents = captured.parents | state.parents
+        for relative, digest in effects.items():
+            lease.check()
+            path = self._project_target(relative)
+            if digest is not None:
+                source = export / relative
+                entry = _recovery_file(source) if source.resolve(strict=True) == source else None
+                if entry is None or hashlib.sha256(entry[0]).hexdigest() != digest:
+                    raise CapabilityError("export file changed", reason="mismatch", member=relative)
+                _write_converted_file(state, path, entry[0])
+            elif (previous_file := state.files[path]) is not None:
+                with _converted_file_parent(state, path) as parent:
+                    if _recovery_file(Path(path.name), parent=parent) != previous_file:
+                        raise CapabilityError("captured removal changed")
+                    state.uncertain[path] = before = _converted_entry_identity(parent, path.name)
+                    try:
+                        os.unlink(path.name, dir_fd=parent)
+                    except BaseException as error:
+                        try:
+                            observed = _converted_entry_identity(parent, path.name)
+                            if observed is None:
+                                state.touched.append(path)
+                            if observed is None or observed == before:
+                                del state.uncertain[path]
+                        except BaseException as probe:
+                            error.add_note(repr(probe))
+                        raise
+                    state.touched.append(path)
+                    del state.uncertain[path]
+
+    def _converted_derivative_footprint(self, managed, registry, *, effects):
+        def within(path, root):
+            if _converted_path_key(path).is_relative_to(_converted_path_key(root)):
+                return True
+            identity = _directory_identity(root)
+            return identity is not None and any(
+                _directory_identity(parent) == identity for parent in (path, *path.parents)
+            )
+
+        paths = set(self.config.required_project_paths) | set(managed.config.required_project_paths)
+        roots = paths.union(_DERIVATIVE_STATIC_PATHS, _DERIVATIVE_SOURCE_ROOTS, effects)
+        targets = [self.project_root / relative for relative in roots]
+        for key in json.loads(registry)["consumers"]:
+            peer = Path(os.path.abspath(key))
+            if peer != self.project_root and within(peer, self.project_root):
+                if any(within(target, peer) or within(peer, target) for target in targets):
+                    raise CapabilityError("nested consumer overlaps", reason="invalid", member=key)
+        managed._assert_derivative_paths_safe(paths_out=paths)
+        return tuple(sorted(paths | self._converted_source_root_agents()))
+
+    def _converted_source_root_agents(self) -> set[str]:
+        """Name every AGENTS.md under the derivative source roots, generated or not."""
+        found = set()
+        for source_root in _DERIVATIVE_SOURCE_ROOTS:
+            root = self._project_target(source_root)
+            if root.is_dir() and not root.is_symlink():
+                for path in root.rglob("AGENTS.md"):
+                    found.add(path.relative_to(self.project_root).as_posix())
+        return found
+
     def _converted_publish_candidate(
         self, state, admission, export, *, lease, inputs, evidence, source_commit, prior=None
     ):
@@ -6672,6 +6809,25 @@ class CapabilityManager:
         runtime_inputs = dict(client=self._preview_verifier, inputs=inputs)
         with self._converted_guard_scope(lease), contextlib.ExitStack() as scope:
             try:
+                regenerate = None
+                if prior is not None and inputs.generator is not None:
+                    managed = copy(self)
+                    managed.config = candidate
+                    lock, effects = managed._converted_managed_plan(state, plan=checkpoint)
+                    footprint = self._converted_derivative_footprint(
+                        managed, admission.plan.registry, effects=effects
+                    )
+                    config = "config/capability-sources.json"
+                    if config in effects and self._project_target(config).is_symlink():
+                        raise CapabilityError("link", reason="invalid", member="source-config")
+                    if config in effects and not self._project_target(config).is_file():
+                        raise CapabilityError("no config", reason="missing", member="source-config")
+                    state.derivatives = self._converted_derivative_manifest(
+                        paths=(self.project_root / relative for relative in footprint)
+                    )
+                    regenerate = self._bind_converted_derivatives(
+                        inputs, lease=lease, footprint=footprint
+                    )
                 stage = self._converted_stage_guarded(
                     admission,
                     candidate,
@@ -6738,6 +6894,15 @@ class CapabilityManager:
                     )
                     lease.check()
                     checkpoint = dict(checkpoint, registration=registration)
+                    if regenerate is not None:
+                        member = "managed"
+                        state.derivative_runner = regenerate
+                        managed._converted_managed_effects(
+                            state, export, plan=checkpoint, lease=lease, effect_plan=(lock, effects)
+                        )
+                        state.derivatives_attempted = True
+                        if not regenerate():
+                            raise CapabilityError("agent derivative regeneration failed")
                 scope.close()
             except BaseException as exc:
                 if attempted is not None:

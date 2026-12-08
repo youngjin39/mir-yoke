@@ -10896,3 +10896,578 @@ def test_converted_runtime_lease_loss_fences_next_read_and_keeps_recovered_peer(
         assert ("cache", runtime.cache(claude, CORE), True) in runtime.events
         pending = (codex,)
     assert f"runtime recovery pending: {tuple(map(Path, pending))}" in error.__notes__
+
+
+@pytest.fixture
+def managed_publication(published_runtime, monkeypatch):
+    route, exercise = published_runtime
+    work = route.work
+    agent, removed, local, kept = load_capability_config(work.provider / CONFIG).agents
+    source = provider(work.root / "legacy-source")
+    put(work.project, CONFIG, source.read_text()).chmod(0o640)
+    candidate = json.loads((work.next_provider / CONFIG).read_bytes())
+    candidate["source"]["url"] = ORIGIN
+    candidate["agents"]["provider_local"] = [local, kept]
+    for pack in candidate["profiles"]["packs"].values():
+        if pack["agents"][0] in (local, kept):
+            extra = pack["agents"][0].replace(".md", "-new.md")
+            candidate["agents"]["allowlist"].append(extra)
+            pack["agents"] = [extra]
+            put(work.next_provider, extra, "candidate inventory")
+    put(work.next_provider, CONFIG, candidate)
+    put(work.next_provider, agent, "candidate agent")
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    removed_path = put(work.project, removed, (work.next_provider / removed).read_text())
+    local_path = put(work.project, local, "previously managed agent")
+    kept_path = put(work.project, kept, "provider-local agent")
+    lock = json.loads(route.manager.lock_path.read_bytes())
+    lock["agents"][local] = {"project_path": local, "sha256": module._file_digest(local_path)}
+    lock_bytes = json.dumps(lock).encode()
+    route.manager.lock_path.write_bytes(lock_bytes)
+    key = str(work.project)
+    for field in ("project_locks", "verified_project_paths"):
+        prior[field][key] = lock_bytes
+    agent_path = work.project / agent
+    for path in (agent_path, removed_path, local_path):
+        path.chmod(0o641)
+    command = work.project / COMMAND
+    command.unlink()
+    command.parent.rmdir()
+    derivative = put(work.project, ".codex/agents/fixture.toml", "prior derivative")
+    interpreter = put(work.control, "fixture-python", "fixture interpreter")
+    script = put(work.control, "fixture-generator.py", "fixture generator")
+    calls = []
+    publish = CapabilityManager._converted_publish_candidate
+    install = CapabilityManager._converted_install_and_verify
+    old_identity = module._directory_identity(route.manager.active_path)
+    before = recovery_tree(work.project)
+    fixture = SimpleNamespace(
+        route=route,
+        prior=prior,
+        calls=calls,
+        runtime_calls=[],
+        before=before,
+        agent=agent_path,
+        removed=removed_path,
+        local=local_path,
+        kept=kept_path,
+        command=command,
+        derivative=derivative,
+        after_warmup=lambda _export: None,
+        generator_effect=lambda _forward: None,
+        update_config=True,
+        fault="forward",
+        interpreter=interpreter,
+        script=script,
+    )
+
+    def apply(owner, state, admission, export, *, inputs, lease, **kwargs):
+        run = inputs.runner
+        monkeypatch.setattr(owner, "_regenerate_agent_derivatives", unexpected)
+        monkeypatch.setattr(owner, "which", unexpected)
+        env = dict(inputs.environment)
+
+        def registered(*args, **options):
+            registered_result = install(owner, *args, **options)
+            assert not calls and recovery_tree(work.project) == fixture.before
+            fixture.after_warmup(export)
+            return registered_result
+
+        def dispatch(argv, **options):
+            if argv[0] in {str(path) for path in inputs.executables.values()}:
+                fixture.runtime_calls.append(tuple(argv))
+                return run(argv, **options)
+            assert route.fixture.guard.is_dir()
+            assert argv == [str(interpreter), str(script)]
+            assert options["cwd"] == work.project and options["env"] == env
+            assert options.get("shell", False) is False
+            assert options["stdin"] == subprocess.DEVNULL
+            options["env"]["FIXTURE_LEAK"] = "refuse"
+            assert state.derivatives_attempted
+            identity = module._directory_identity(owner.active_path)
+            assert identity != old_identity
+            forward = not calls
+            calls.append("forward" if forward else "reverse")
+            if forward:
+                assert agent_path.read_text() == "candidate agent"
+                assert command.read_bytes() == (work.next_provider / COMMAND).read_bytes()
+                assert all(
+                    stat.S_IMODE(path.stat().st_mode) == 0o600 for path in (agent_path, command)
+                )
+                assert not removed_path.exists()
+                if fixture.update_config:
+                    assert not local_path.exists()
+                    assert module._recovery_file(work.project / CONFIG) == (
+                        (work.next_provider / CONFIG).read_bytes(),
+                        0o600,
+                    )
+                else:
+                    for path in (local_path, work.project / CONFIG):
+                        assert (
+                            recovery_tree(work.project)[path.relative_to(work.project)]
+                            == (fixture.before[path.relative_to(work.project)])
+                        )
+                assert kept_path.read_text() == "provider-local agent"
+                derivative.write_text("candidate derivative")
+            else:
+                for path in (agent_path, removed_path, local_path, work.project / CONFIG):
+                    assert module._recovery_file(path) == (
+                        fixture.before[path.relative_to(work.project)][1],
+                        stat.S_IMODE(fixture.before[path.relative_to(work.project)][0]),
+                    )
+                assert not command.exists()
+                if fixture.fault not in {"manifest", "forward-manifest"}:
+                    derivative.write_text("prior derivative")
+            fixture.generator_effect(forward)
+            return subprocess.CompletedProcess(
+                argv, int(forward and fixture.fault in {"forward", "forward-manifest"})
+            )
+
+        monkeypatch.setattr(owner, "_converted_install_and_verify", registered)
+        result = publish(
+            owner,
+            state,
+            admission,
+            export,
+            inputs=inputs._replace(runner=dispatch, generator=(interpreter, script)),
+            lease=lease,
+            **kwargs,
+        )
+        if fixture.fault == "manifest":
+            result = owner._restore_converted_state(state, remove_created=True)
+            assert not result.complete and result.active_restored
+            assert result.pending == (derivative.parent,)
+        return result
+
+    monkeypatch.setattr(CapabilityManager, "_converted_publish_candidate", apply)
+    fixture.exercise = lambda **options: exercise(prior, **options)
+    return fixture
+
+
+@pytest.mark.parametrize("fault", ["unlink", "capture", "replace"])
+def test_converted_managed_writes_restore_modes_and_remove_owned_parents(
+    managed_publication, monkeypatch, fault
+):
+    fixture = managed_publication
+    write = module._write_converted_file
+    unlink, replace_file = os.unlink, os.replace
+
+    def checked_write(state, path, payload, **kwargs):
+        if not kwargs.get("restore"):
+            assert {
+                fixture.agent,
+                fixture.removed,
+                fixture.local,
+                fixture.command,
+            } <= state.files.keys()
+            assert fixture.route.work.project / CONFIG in state.files
+        return write(state, path, payload, **kwargs)
+
+    def fail_capture(path, **kwargs):
+        if path == fixture.command:
+            raise OSError("fixture capture fault")
+        return recover_file(path, **kwargs)
+
+    def fail_unlink(path, **kwargs):
+        result = unlink(path, **kwargs)
+        if path == fixture.local.name and same_parent(kwargs["dir_fd"], fixture.local):
+            raise OSError("fixture unlink fault after effect")
+        return result
+
+    def fail_replace(src, dst, **kwargs):
+        result = replace_file(src, dst, **kwargs)
+        if dst == fixture.command.name and same_parent(kwargs["dst_dir_fd"], fixture.command):
+            raise OSError("fixture replace fault after effect")
+        return result
+
+    def same_parent(fd, path):
+        info = os.fstat(fd)
+        return (info.st_dev, info.st_ino) == module._directory_identity(path.parent)
+
+    recover_file = module._recovery_file
+    monkeypatch.setattr(module, "_write_converted_file", checked_write)
+    if fault == "capture":
+        monkeypatch.setattr(module, "_recovery_file", fail_capture)
+    elif fault == "unlink":
+        monkeypatch.setattr(os, "unlink", fail_unlink)
+    else:
+        monkeypatch.setattr(os, "replace", fail_replace)
+    _, old_identity, error = fixture.exercise()
+    assert f"fixture {fault} fault" in str(error)
+    assert not fixture.calls and not fixture.command.parent.exists()
+    assert recovery_tree(fixture.route.work.project) == fixture.before
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+
+
+def test_converted_derivative_dispatch_is_bound_in_apply_and_recovery(managed_publication):
+    fixture = managed_publication
+    _, old_identity, error = fixture.exercise()
+    assert "derivative regeneration failed" in str(error)
+    assert fixture.calls == ["forward", "reverse"]
+    assert not getattr(error, "__notes__", ())
+    assert recovery_tree(fixture.route.work.project) == fixture.before
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+
+
+@pytest.mark.parametrize(
+    "fault", ["forward-manifest", "manifest"], ids=["forward-failure", "transaction"]
+)
+def test_converted_restore_verifies_derivative_manifest_for_managed_publication(
+    managed_publication, fault
+):
+    fixture = managed_publication
+    fixture.fault = fault
+    _, old_identity, error = fixture.exercise()
+    assert fixture.calls == ["forward", "reverse"]
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+    if fault == "forward-manifest":
+        assert error is not None
+        assert any(str(fixture.derivative.parent) in note for note in error.__notes__)
+        assert len(error.__notes__) == 1
+    else:
+        assert error is None and fixture.derivative.read_text() == "candidate derivative"
+
+
+def test_converted_managed_divergent_agent_refused_before_write(managed_publication, monkeypatch):
+    fixture = managed_publication
+    fixture.after_warmup = lambda _export: fixture.local.write_text("local edit")
+    monkeypatch.setattr(module, "_write_converted_file", unexpected)
+    _, old_identity, error = fixture.exercise()
+    assert "project-local agent diverged" in str(error)
+    assert fixture.local.read_text() == "local edit" and not fixture.calls
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+
+
+@pytest.mark.parametrize(
+    "layout", ["sibling", "disjoint", "crossing", "case-variant", "identity", "managed"]
+)
+def test_converted_managed_publication_leaves_peer_files_untouched(
+    managed_publication, monkeypatch, layout
+):
+    fixture = managed_publication
+    work = fixture.route.work
+    crossing = layout in {"crossing", "case-variant", "identity"}
+    parent = (
+        work.project / "src"
+        if crossing
+        else (work.project / "projects" if layout == "disjoint" else work.root)
+    )
+    peer = parent / "lagging-fixture"
+    if layout == "managed":
+        peer = fixture.agent.parent
+        crossing = True
+    for path in (
+        fixture.agent,
+        fixture.removed,
+        fixture.local,
+        fixture.command,
+        work.project / CONFIG,
+    ):
+        put(peer, path.relative_to(work.project), "peer data")
+    put(peer, "CLAUDE.md", "peer source")
+    put(peer, "AGENTS.md", "peer derivative")
+    key = peer
+    if layout == "case-variant":
+        key = work.project / "SRC" / peer.name
+        monkeypatch.setattr(module, "_converted_path_key", lambda path: Path(str(path).casefold()))
+    elif layout == "identity":
+        alias = work.project / "fixture-alias"
+        key = alias / peer.name
+        identity = module._directory_identity
+        monkeypatch.setattr(
+            module,
+            "_directory_identity",
+            lambda path: identity(parent if path == alias else path),
+        )
+    lagging_row(fixture.prior, str(key), {CORE: "0" * 64})
+    put(work.capability, "consumers.json", fixture.prior["registry"])
+    fixture.route.manager.consumer_bindings_path.write_text(
+        json.dumps({"schema_version": 1, "consumers": fixture.prior["bindings"]})
+    )
+    before = snapshot(peer)
+    fixture.before = recovery_tree(work.project)
+    recover_file = module._recovery_file
+
+    def read(path, **kwargs):
+        assert not path.is_relative_to(peer)
+        return recover_file(path, **kwargs)
+
+    monkeypatch.setattr(module, "_recovery_file", read)
+    if crossing:
+        monkeypatch.setattr(CapabilityManager, "_assert_derivative_paths_safe", unexpected)
+    fixture.fault = None
+    runtime, _, error = fixture.exercise()
+    if crossing:
+        assert (error.reason, error.member) == ("invalid", str(key))
+        assert not fixture.calls and not runtime.events and not fixture.route.trace
+    else:
+        assert error is None and fixture.calls == ["forward"]
+    assert snapshot(peer) == before
+
+
+@pytest.mark.parametrize("restore_old", [True, False], ids=["restored", "still-missing"])
+def test_converted_update_binds_both_required_path_sets(managed_publication, restore_old):
+    fixture = managed_publication
+    work = fixture.route.work
+    old = put(work.project, "fixture-old/output", "prior output")
+    new = put(work.project, "fixture-new/output", "earlier candidate output")
+    for config_path, required in ((work.project / CONFIG, old), (work.next_provider / CONFIG, new)):
+        config = json.loads(config_path.read_bytes())
+        config["required_project_paths"].append(required.relative_to(work.project).as_posix())
+        put(config_path.parent.parent, CONFIG, config)
+    fixture.before = recovery_tree(work.project)
+
+    def generate(forward):
+        if forward:
+            old.unlink()
+            new.write_text("candidate output")
+        else:
+            if restore_old:
+                old.write_text("prior output")
+            new.write_text("earlier candidate output")
+
+    fixture.generator_effect = generate
+    _, _, error = fixture.exercise()
+    assert "derivative regeneration failed" in str(error)
+    assert fixture.calls == ["forward", "reverse"]
+    notes = getattr(error, "__notes__", ())
+    if restore_old:
+        assert not notes and recovery_tree(work.project) == fixture.before
+    else:
+        assert any(str(old) in note for note in notes)
+        assert all(str(new) not in note for note in notes)
+
+
+def test_converted_before_effect_unlink_is_not_pending(managed_publication, monkeypatch):
+    fixture = managed_publication
+    unlink, write = os.unlink, module._write_converted_file
+    rejected = []
+
+    def reject_unlink(name, **kwargs):
+        if name == fixture.local.name and (fd := kwargs.get("dir_fd")) is not None:
+            info = os.fstat(fd)
+            if (info.st_dev, info.st_ino) == module._directory_identity(fixture.local.parent):
+                raise PermissionError("fixture unlink denied before effect")
+        return unlink(name, **kwargs)
+
+    def reject_restore(state, path, payload, **kwargs):
+        if path == fixture.local and kwargs.get("restore"):
+            rejected.append(path)
+            raise PermissionError("fixture replacement denied")
+        return write(state, path, payload, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", reject_unlink)
+    monkeypatch.setattr(module, "_write_converted_file", reject_restore)
+    _, _, error = fixture.exercise()
+    assert "fixture unlink denied before effect" in str(error)
+    assert not rejected and not getattr(error, "__notes__", ())
+    assert recovery_tree(fixture.route.work.project) == fixture.before
+
+
+@pytest.mark.parametrize("leaf", ["absent", "symlink"])
+def test_converted_update_requires_canonical_source_config(managed_publication, monkeypatch, leaf):
+    fixture = managed_publication
+    work = fixture.route.work
+    canonical = work.project / CONFIG
+    alternate = canonical.rename(canonical.with_name("fixture-alternate.json"))
+    if leaf == "symlink":
+        canonical.symlink_to(alternate)
+    monkeypatch.setattr(fixture.route.manager, "config_path", alternate)
+    fixture.before = recovery_tree(work.project)
+    fixture.fault = None
+    runtime, _, error = fixture.exercise()
+    reason = "invalid" if leaf == "symlink" else "missing"
+    assert (error.reason, error.member) == (reason, "source-config")
+    assert not runtime.events and not fixture.route.trace and not fixture.calls
+    assert recovery_tree(work.project) == fixture.before
+
+
+def test_converted_reverse_interrupt_preserves_first_failure(managed_publication):
+    fixture = managed_publication
+
+    def interrupt(forward):
+        if not forward:
+            raise KeyboardInterrupt("fixture reverse interruption")
+
+    fixture.generator_effect = interrupt
+    try:
+        runtime, old_identity, error = fixture.exercise()
+    except KeyboardInterrupt:
+        pytest.fail("reverse interruption displaced the forward failure")
+    assert "derivative regeneration failed" in str(error)
+    assert any(str(fixture.derivative.parent) in note for note in error.__notes__)
+    assert fixture.calls == ["forward", "reverse"]
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+    assert any(event[:1] == ("mutate",) and event[2] for event in runtime.events)
+
+
+@pytest.mark.parametrize("member", ["interpreter", "script"])
+def test_converted_generator_content_pin_after_warmup(managed_publication, member):
+    fixture = managed_publication
+    path = getattr(fixture, member)
+
+    def drift(_export):
+        info = path.stat()
+        path.write_bytes(path.read_bytes().upper())
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        after = path.stat()
+        assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+        )
+
+    fixture.after_warmup = drift
+    _, _, error = fixture.exercise()
+    assert (error.reason, error.member) == ("mismatch", "derivatives")
+    assert not fixture.calls
+    assert recovery_tree(fixture.route.work.project) == fixture.before
+
+
+def test_converted_managed_export_drift_after_warmup(managed_publication):
+    fixture = managed_publication
+    relative = fixture.agent.relative_to(fixture.route.work.project)
+    fixture.after_warmup = lambda export: (export / relative).write_text("changed export")
+    _, _, error = fixture.exercise()
+    assert (error.reason, error.member) == ("mismatch", str(relative))
+    assert not fixture.calls and recovery_tree(fixture.route.work.project) == fixture.before
+
+
+def test_converted_refuses_changed_captured_removal(managed_publication, monkeypatch):
+    fixture = managed_publication
+    write = module._write_converted_file
+
+    def drift(state, path, payload, **kwargs):
+        if path == fixture.agent and not kwargs.get("restore"):
+            fixture.removed.write_text("changed captured removal")
+        return write(state, path, payload, **kwargs)
+
+    monkeypatch.setattr(module, "_write_converted_file", drift)
+    _, _, error = fixture.exercise()
+    assert "captured removal changed" in str(error)
+    assert fixture.removed.read_text() == "changed captured removal" and not fixture.calls
+
+
+def test_converted_bound_restore_failure_leaves_runtimes_pending(managed_publication, monkeypatch):
+    fixture = managed_publication
+    active = fixture.route.manager.active_path
+    calls = []
+
+    def obstruct(forward):
+        if forward:
+            return
+        calls.extend(fixture.runtime_calls)
+        remove = module._rmtree
+
+        def reject(path, **kwargs):
+            if path == active:
+                raise OSError("fixture active restore denied")
+            return remove(path, **kwargs)
+
+        monkeypatch.setattr(module, "_rmtree", reject)
+
+    fixture.generator_effect = obstruct
+    _, old_identity, error = fixture.exercise()
+    assert "derivative regeneration failed" in str(error)
+    assert fixture.calls == ["forward", "reverse"]
+    assert module._directory_identity(active) != old_identity
+    assert calls and fixture.runtime_calls == calls
+    assert any("runtime recovery pending" in note for note in error.__notes__)
+
+
+def test_converted_schema_two_update_preserves_config_and_local_agent(managed_publication):
+    fixture = managed_publication
+    work = fixture.route.work
+    config = json.loads((work.project / CONFIG).read_bytes())
+    config["schema_version"] = 2
+    for metadata in config["plugins"].values():
+        metadata["package_kind"] = "skills"
+    put(work.project, CONFIG, config)
+    fixture.before = recovery_tree(work.project)
+    fixture.update_config = False
+    fixture.fault = None
+    _, _, error = fixture.exercise()
+    assert error is None and fixture.calls == ["forward"]
+
+
+def test_converted_reverse_reports_new_source_root_derivative(managed_publication):
+    fixture = managed_publication
+    generated = fixture.route.work.project / "src" / "fixture-new" / "AGENTS.md"
+
+    def effect(forward):
+        if forward:
+            generated.parent.mkdir(parents=True)
+            generated.write_text("generated derivative")
+
+    fixture.generator_effect = effect
+    _, old_identity, error = fixture.exercise()
+    assert error is not None and fixture.calls == ["forward", "reverse"]
+    assert any(str(generated) in note for note in error.__notes__)
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+
+
+def test_converted_managed_untracked_target_diverges_before_write(managed_publication, monkeypatch):
+    fixture = managed_publication
+    work = fixture.route.work
+    extra = next(work.next_provider.rglob("*-new.md")).relative_to(work.next_provider)
+    fixture.after_warmup = lambda _export: put(work.project, extra.as_posix(), "local untracked")
+    monkeypatch.setattr(module, "_write_converted_file", unexpected)
+    _, old_identity, error = fixture.exercise()
+    assert (error.reason, error.member) == ("diverged", extra.as_posix())
+    assert not fixture.calls
+    assert module._directory_identity(fixture.route.manager.active_path) == old_identity
+
+
+def test_converted_managed_lease_lost_before_generator(managed_publication, monkeypatch):
+    fixture = managed_publication
+    config = fixture.route.work.project / CONFIG
+    write = module._write_converted_file
+
+    def write_then_lose(state, path, payload, **kwargs):
+        result = write(state, path, payload, **kwargs)
+        if path == config and not kwargs.get("restore"):
+            replace_fixture_lease(fixture.route.fixture.guard)
+        return result
+
+    monkeypatch.setattr(module, "_write_converted_file", write_then_lose)
+    _, _, error = fixture.exercise()
+    assert error is not None and "forward" not in fixture.calls
+
+
+def test_converted_managed_config_removed_after_warmup(managed_publication, monkeypatch):
+    fixture = managed_publication
+    fixture.after_warmup = lambda _export: (fixture.route.work.project / CONFIG).unlink()
+    monkeypatch.setattr(module, "_write_converted_file", unexpected)
+    _, _, error = fixture.exercise()
+    assert (error.reason, error.member) == ("missing", "source-config")
+    assert not fixture.calls
+
+
+def test_converted_generator_refuses_linked_footprint_target(managed_publication):
+    fixture = managed_publication
+    work = fixture.route.work
+
+    def link(_export):
+        target = work.project / "AGENTS.md"
+        target.unlink(missing_ok=True)
+        target.symlink_to(work.root / "fixture-link-target")
+
+    fixture.after_warmup = link
+    _, _, error = fixture.exercise()
+    assert error is not None and "forward" not in fixture.calls
+
+
+def test_converted_reverse_reports_removed_orphan_derivative(managed_publication):
+    fixture = managed_publication
+    work = fixture.route.work
+    orphan = put(work.project, "src/fixture-orphan/AGENTS.md", "orphan derivative")
+    fixture.before = recovery_tree(work.project)
+
+    def effect(forward):
+        if forward:
+            orphan.unlink()
+
+    fixture.generator_effect = effect
+    _, _, error = fixture.exercise()
+    assert error is not None and fixture.calls == ["forward", "reverse"]
+    assert any(str(orphan) in note for note in error.__notes__)
