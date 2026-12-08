@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 from contextlib import contextmanager
-from copy import copy
+from copy import copy, deepcopy
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8740,3 +8740,389 @@ def test_converted_guard_rechecks_home_identity_between_attempts(converted_guard
     assert len(clock.sleeps) == 1
     assert not (parked / lock.name).exists()
     assert lock.read_bytes() == b"fixture replacement guard"
+
+
+@pytest.fixture
+def prepared_candidate(guarded_prior, monkeypatch):
+    state, install, _ = guarded_prior
+    work, manager, client = state.work, state.manager, state.client
+    trace, continuations = [], []
+    guard_path = work.capability / ".apply.lock"
+    schema4(work.project)
+    # Reloading the enrollment under the guard must see this configuration.
+    next_config = json.loads((work.next_provider / CONFIG).read_bytes())
+    next_config["source"]["url"] = ORIGIN
+    next_config["active_package_digest_acknowledgements"] = {PEER: "bad"}
+    put(work.next_provider, CONFIG, next_config)
+    monkeypatch.setattr(manager, "git", GitClient(work.run, env={}))
+    monkeypatch.delattr(manager, "_converted_registration_plan")
+    monkeypatch.setattr(
+        module,
+        "tempfile",
+        SimpleNamespace(TemporaryDirectory=work.tempdir, gettempdir=lambda: str(work.export_root)),
+    )
+
+    def enroll(prior, *, lagging=False, peers=()):
+        if prior["receipt"] is not None:
+            key = str(work.project)
+            row = prior["registry"]["consumers"][key]
+            config = load_capability_config(work.project / CONFIG)
+            if lagging:
+                row["commit"] = LOCKED
+                config = replace(config, source_url=NEXT_ORIGIN, source_ref="fixture-old")
+            lock = json.loads(captured_enrollment(config, row, binding=row["binding"]))
+            for agent, record in lock["agents"].items():
+                target = put(work.project, agent, (work.provider / agent).read_text())
+                record["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+            lock = json.dumps(lock).encode()
+            prior["project_locks"][key] = prior["verified_project_paths"][key] = lock
+            for peer in peers:
+                lagging_row(prior, str(work.root / f"lagging-{peer}"), {CORE: "0" * 64})
+        install(prior)
+        return prior
+
+    def prepare(prior, operation, *, git=work.run, refuse=False, **guard):
+        inputs = installed_prior_runtime_inputs(state, prior)
+        runtime_run = inputs.runner
+
+        def run(argv, **options):
+            assert guard_path.is_dir()
+            if argv[0] == "/usr/bin/git":
+                trace.append(("git", argv[1]))
+                return git(argv, **options)
+            trace.append(("prior", argv[1]))
+            return runtime_run(argv, **options)
+
+        def admit(proof):
+            assert guard_path.is_dir()
+            assert proof["export_tree"].is_dir()
+            assert proof["lock_path"].is_file()
+            assert proof["actual_origin"] == FETCH_ORIGIN
+            trace.append(("admit", proof["fetched_commit"]))
+            if refuse:
+                raise HostApprovalRefusal("mismatch", "fixture-selection")
+            return admission_verdict(work)
+
+        def continued(verified, admission, export):
+            assert guard_path.is_dir()
+            assert export == admission.inputs["export_tree"]
+            assert export.is_dir() and not (export / ".git").exists()
+            trace.append(("continue", admission.inputs["fetched_commit"]))
+            continuations.append((verified, admission, export))
+
+        monkeypatch.setattr(client, "admit", admit)
+        monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
+        monkeypatch.setattr(manager, "_apply", unexpected)
+        manager._converted_prepare_candidate(
+            operation,
+            captured=prior,
+            inputs=inputs._replace(runner=run),
+            continuation=continued,
+            **guard,
+        )
+
+    return SimpleNamespace(
+        state=state,
+        enroll=enroll,
+        prepare=prepare,
+        trace=trace,
+        continued=continuations,
+        guard=guard_path,
+    )
+
+
+def assert_prepared(fixture, commit, fetches, *, union=(CORE,)):
+    [(verified, admission, export)] = fixture.continued
+    capture, plan = verified
+    assert plan.approval_id == fixture.state.approval_id
+    assert capture.active is not None
+    assert admission.inputs["fetched_commit"] == commit
+    assert admission.plan.registration_union == tuple(sorted(union))
+    assert fixture.state.work.fetches == fetches
+    assert fixture.trace[0][0] == "prior"
+    assert fixture.trace[-2:] == [("admit", commit), ("continue", commit)]
+    assert not export.exists() and not fixture.guard.exists()
+    return json.loads(admission.plan.registry)
+
+
+def test_converted_locked_sync_apply_preflight(prepared_candidate):
+    fixture = prepared_candidate
+    work = fixture.state.work
+    prior = fixture.enroll(fixture.state.capture())
+    config = json.loads((work.project / CONFIG).read_bytes())
+    config["source"] = {"url": NEXT_ORIGIN, "ref": "fixture-other"}
+    put(work.project, CONFIG, config)
+    git_calls = []
+
+    def git(argv, **kwargs):
+        git_calls.append(argv)
+        return work.run(argv, **kwargs)
+
+    fixture.prepare(prior, "sync", git=git)
+    assert_prepared(fixture, ACTIVE, [ACTIVE])
+    assert work.resolutions == [ORIGIN]
+    assert git_calls[0][4:6] == ["refs/heads/main", "refs/tags/main"]
+    assert [argv[-1] for argv in git_calls if argv[1:3] == ["remote", "add"]] == [ORIGIN]
+    assert fixture.state.manager.config.source_schema_version == 1
+
+
+def test_converted_provider_update_apply_preflight(prepared_candidate):
+    fixture = prepared_candidate
+    prior = fixture.enroll(fixture.state.capture())
+    fixture.prepare(prior, "update")
+    assert_prepared(fixture, REMOTE, [REMOTE, REMOTE], union=(CORE, PEER))
+
+
+@pytest.mark.parametrize("prepared", [True, False], ids=["prepared", "standalone"])
+def test_converted_candidate_ref_change_uses_only_guarded_enrollment(prepared_candidate, prepared):
+    fixture = prepared_candidate
+    state, work = fixture.state, fixture.state.work
+    prior = fixture.enroll(state.capture())
+    config = json.loads((work.next_provider / CONFIG).read_bytes())
+    config["source"]["ref"] = "fixture-next"
+    path = put(work.next_provider, CONFIG, config)
+    key = str(work.project)
+    if prepared:
+        fixture.prepare(prior, "update")
+        registry = assert_prepared(fixture, REMOTE, [REMOTE, REMOTE], union=(CORE, PEER))
+        assert registry["consumers"][key]["binding"] == prior["bindings"][key]
+        return
+
+    candidate = load_capability_config(path, skip_inline_acknowledgements=True)
+    captures = {key: prior[key] for key in module._ConvertedCaptures.__annotations__}
+    captures["verified_active_trees"] = {key: prior["project_locks"][key]}
+    matching = replace(candidate, source_ref="main")
+    args = (REMOTE, "code_app", [CORE, PEER], prior["materialized_plugins"])
+    plan = state.manager._converted_registration_plan(matching, *args, **captures)
+    assert plan.registration_union == (PEER, CORE)
+    with pytest.raises(CapabilityError) as error:
+        state.manager._converted_registration_plan(candidate, *args, **captures)
+    assert (error.value.reason, error.value.member) == ("invalid", "current-enrollment")
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("collision", ("collision", "standalone-skills")),
+        ("missing-path", ("missing", "AGENTS.md")),
+        ("agent", ("diverged", ".claude/agents/fixture-0.md")),
+        ("command", ("diverged", COMMAND)),
+    ],
+)
+def test_converted_prepared_preflight_refuses_project_conflicts(
+    prepared_candidate, monkeypatch, fault, pair
+):
+    fixture = prepared_candidate
+    work = fixture.state.work
+    prior = fixture.enroll(fixture.state.capture(empty=True))
+    if fault == "collision":
+        put(work.project, f".claude/skills/{CORE}/SKILL.md", "# Collision\n")
+    elif fault == "missing-path":
+        (work.project / pair[1]).unlink()
+    else:
+        put(work.project, pair[1], "# Changed locally\n")
+
+    monkeypatch.setattr(CapabilityManager, "_converted_guarded_admission", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "update")
+    assert (error.value.reason, error.value.member) == pair
+    assert work.fetches == [REMOTE, REMOTE]
+    assert not fixture.continued and not any(event == "admit" for event, _ in fixture.trace)
+
+
+def test_converted_prepared_locked_sync_propagates_missing_plugin(prepared_candidate, monkeypatch):
+    fixture = prepared_candidate
+    prior = fixture.state.capture()
+    config = json.loads(prior["active_config"])
+    config["profiles"]["packs"]["code_app"]["plugins"].append(PEER)
+    data = json.dumps(config).encode()
+    receipt = json.loads(prior["receipt"])
+    receipt["config_sha256"] = hashlib.sha256(data).hexdigest()
+    prior.update(active_config=data, receipt=json.dumps(receipt).encode())
+    fixture.enroll(prior)
+
+    monkeypatch.setattr(CapabilityManager, "_converted_guarded_admission", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "sync")
+    assert (error.value.reason, error.value.member) == ("missing", PEER)
+    assert not fixture.state.work.fetches
+    assert not fixture.continued and not any(event == "admit" for event, _ in fixture.trace)
+
+
+@pytest.mark.parametrize("operation", ["update", "sync"])
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_converted_active_commit_peer_catch_up_apply_preflight(
+    prepared_candidate, operation, order
+):
+    fixture = prepared_candidate
+    prior = fixture.enroll(fixture.state.capture(), lagging=True, peers=order)
+    fixture.prepare(prior, operation)
+    registry = assert_prepared(fixture, ACTIVE, [ACTIVE])
+    key = str(fixture.state.work.project)
+    assert registry["consumers"][key]["commit"] == ACTIVE
+    assert {k: v for k, v in registry["consumers"].items() if k != key} == {
+        k: v for k, v in prior["registry"]["consumers"].items() if k != key
+    }
+
+
+def test_converted_current_caller_applies_with_two_lagging_peers(prepared_candidate, monkeypatch):
+    fixture = prepared_candidate
+    prior = fixture.enroll(fixture.state.capture(), peers=(0, 1))
+    open_file = os.open
+
+    def reject_lagging_peer(path, *args, **kwargs):
+        assert not any(part in {"lagging-0", "lagging-1"} for part in Path(path).parts)
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", reject_lagging_peer)
+    fixture.prepare(prior, "update")
+    registry = assert_prepared(fixture, REMOTE, [REMOTE, REMOTE], union=(CORE, PEER))
+    assert registry["consumers"][str(fixture.state.work.project)]["commit"] == REMOTE
+
+
+@pytest.mark.parametrize("fault", ["fetch-head", "native-record"])
+def test_converted_apply_refuses_bad_candidate_before_verifier(prepared_candidate, fault):
+    fixture = prepared_candidate
+    work = fixture.state.work
+    prior = fixture.enroll(fixture.state.capture(empty=True))
+    if fault == "native-record":
+        put(work.next_provider, LOCK, {"native_artifacts": {"broken": []}})
+
+    def git(argv, **kwargs):
+        if fault == "fetch-head" and "fetch" in argv and argv[-1] == REMOTE:
+            work.fetches.append(REMOTE)
+            return subprocess.CompletedProcess(argv, 1, "", "fixture fetch refused")
+        return work.run(argv, **kwargs)
+
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "sync", git=git)
+    if fault == "fetch-head":
+        assert "does not match required commit" in str(error.value)
+        assert work.fetches == [REMOTE, "main"]
+        assert fixture.trace[-1] == ("git", "rev-parse")
+    else:
+        assert (error.value.reason, error.value.member) == ("invalid", "native-artifacts")
+    assert fixture.state.calls == [] and not fixture.continued
+    assert not any(event == "admit" for event, _ in fixture.trace)
+    assert not work.scratch.exists() and not fixture.guard.exists()
+
+
+@pytest.mark.parametrize(
+    "member", ["registry_path", "active_receipt_path", "active-config", "lock_path"]
+)
+def test_converted_apply_refuses_changed_selector_snapshot(prepared_candidate, member):
+    fixture = prepared_candidate
+    manager, work = fixture.state.manager, fixture.state.work
+    prior = fixture.enroll(fixture.state.capture(), lagging=True)
+    path = manager.active_path / CONFIG if member == "active-config" else getattr(manager, member)
+
+    def git(argv, **kwargs):
+        if "checkout" in argv:
+            path.write_bytes(path.read_bytes() + b"\n")
+        return work.run(argv, **kwargs)
+
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "sync", git=git)
+    assert (error.value.reason, error.value.member) == ("mismatch", "prior-state")
+    assert not fixture.continued and not any(event == "admit" for event, _ in fixture.trace)
+    assert not work.scratch.exists() and not fixture.guard.exists()
+
+
+def test_converted_waiting_apply_reselects_after_peer_commit(prepared_candidate):
+    fixture = prepared_candidate
+    state = fixture.state
+    work, manager = state.work, state.manager
+    prior = state.capture()
+    current = str(work.project)
+    peer = str(work.root / "advancing-peer")
+    registry = prior["registry"]
+    row = {**registry["consumers"][current], "binding": "b" * 64}
+    registry["consumers"][peer] = row
+    prior["bindings"][peer] = row["binding"]
+    config = load_capability_config(manager.active_path / CONFIG)
+    lock = captured_enrollment(config, row, binding=row["binding"])
+    prior["project_locks"][peer] = prior["verified_project_paths"][peer] = lock
+    peer_lock = put(Path(peer), LOCK, lock.decode())
+    fixture.enroll(prior)
+    state.client.preview = lambda proof: fixture.trace.append(("preview", proof["fetched_commit"]))
+    preview_manager = work.manager(state.client, git=GitClient(work.run))
+    result = preview_manager.update()
+    assert result["ready_to_apply"] and result["required_commit"] == REMOTE
+    assert work.fetches == [REMOTE, REMOTE]
+    work.fetches.clear()
+    before = deepcopy(prior)
+    clock = ConvertedGuardClock()
+    landed = "d" * 40
+    state.metadata["export_commit"] = landed
+    fixture.guard.mkdir()
+
+    def peer_lands(delay):
+        clock.sleep(delay)
+        registry = json.loads(manager.registry_path.read_bytes())
+        row = registry["consumers"][peer]
+        row["commit"] = landed
+        registry["active_commit"] = landed
+        peer_lock.write_bytes(captured_enrollment(config, row, binding=row["binding"]))
+        receipt = json.loads(manager.active_receipt_path.read_bytes())
+        receipt.update(commit=landed, export_commit=landed)
+        put(work.capability, manager.active_receipt_path.name, receipt)
+        put(work.capability, manager.registry_path.name, registry)
+        put(
+            work.capability,
+            manager.consumer_bindings_path.name,
+            {"schema_version": 1, "consumers": prior["bindings"]},
+        )
+        fixture.guard.rmdir()
+
+    fixture.prepare(prior, "update", wait_bound=1, monotonic=clock.monotonic, sleep=peer_lands)
+    assert len(clock.sleeps) == 1 and prior == before
+    assert fixture.trace.pop(0) == ("preview", REMOTE)
+    assert_prepared(fixture, landed, [landed])
+
+
+def test_converted_preview_does_not_authorize_prepared_apply(prepared_candidate):
+    fixture = prepared_candidate
+    state, work = fixture.state, fixture.state.work
+    prior = fixture.enroll(state.capture(empty=True))
+    state.client.preview = lambda proof: fixture.trace.append(("preview", proof["fetched_commit"]))
+    preview_manager = work.manager(state.client, git=GitClient(work.run))
+    result = preview_manager.sync()
+    assert result["ready_to_apply"] and "approval_id" not in result
+    with pytest.raises(CapabilityError, match="converted apply"):
+        preview_manager.sync(apply=True)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "sync", refuse=True)
+    assert (error.value.reason, error.value.member) == ("mismatch", "fixture-selection")
+    assert fixture.trace[0] == ("preview", REMOTE)
+    assert fixture.trace[1][0] == "prior"
+    assert fixture.trace[-1] == ("admit", REMOTE)
+    assert work.fetches == [REMOTE, REMOTE]
+    assert not fixture.continued and not work.scratch.exists() and not fixture.guard.exists()
+
+
+def test_converted_prepared_refuses_peer_lock_aliasing_caller_lock(prepared_candidate):
+    fixture = prepared_candidate
+    work = fixture.state.work
+    prior = fixture.state.capture()
+    current = str(work.project)
+    peer = str(work.root / "linked-peer")
+    row = prior["registry"]["consumers"][current]
+    prior["registry"]["consumers"][peer] = dict(row)
+    prior["bindings"][peer] = row["binding"]
+    fixture.enroll(prior)
+    (Path(peer) / LOCK).parent.mkdir(parents=True)
+    os.link(work.project / LOCK, Path(peer) / LOCK)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "update")
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+    assert not any(step[0] == "admit" for step in fixture.trace)
+    assert not fixture.continued
+
+
+def test_converted_prepared_ignores_supplied_lock_maps(prepared_candidate):
+    fixture = prepared_candidate
+    prior = fixture.enroll(fixture.state.capture())
+    stray = str(fixture.state.work.root / "unregistered-root")
+    prior["project_locks"][stray] = prior["verified_project_paths"][stray] = b"{}"
+    fixture.prepare(prior, "update")
+    assert fixture.continued

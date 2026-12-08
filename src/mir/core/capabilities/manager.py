@@ -977,6 +977,10 @@ class _ConvertedPriorCaptures(_ConvertedCaptures):
     runtime_registration: dict[str, tuple[str, str, tuple[str, ...]]]
 
 
+class _ConvertedPriorEnrollment(typing.NamedTuple):
+    binding: str | None
+
+
 class _ConvertedRollbackPlan(typing.NamedTuple):
     approval_id: str | None
     plugins: tuple[tuple[str, str], ...]
@@ -1469,6 +1473,7 @@ class CapabilityManager:
         if converted:
             if not Path("/").is_dir() or os.path.lexists("/.git"):
                 raise CapabilityError("converted Git working directory is unsafe")
+            self._converted_git_environment = environment.copy()
             if git is None:
                 self.git = GitClient(env=environment)
             else:
@@ -1935,6 +1940,7 @@ class CapabilityManager:
         project_locks: dict[str, bytes | None] | None = None,
         verified_project_paths: dict[str, bytes | None] | None = None,
         verified_active_trees: dict[str, bytes] | None = None,
+        verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
     ) -> _ConvertedRegistrationPlan:
         """Plan from captures. Verification maps attest paths and receipt/trees for those bytes."""
         current = os.path.normcase(str(self.project_root))
@@ -2002,7 +2008,9 @@ class CapabilityManager:
         caller_lags = current in rows and rows[current].get("commit") != pin
         try:
             lock = pending._converted_locks[current]
-            if schema == 3 and candidate.source_schema_version >= 3 and caller_lags:
+            if verified_prior_enrollment is not None:
+                binding = verified_prior_enrollment.binding
+            elif schema == 3 and candidate.source_schema_version >= 3 and caller_lags:
                 if current not in pending._converted_verified_trees:
                     raise CapabilityError("unattested caller lock")
                 binding = self._converted_caller_binding(lock, rows[current], bindings.get(current))
@@ -2080,6 +2088,8 @@ class CapabilityManager:
         export_tree: Path,
         export_lock: Path,
         export_proof: tuple[str, str],
+        guard=None,
+        verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
     ) -> _ConvertedAdmission:
         return self._converted_admit(
             candidate,
@@ -2091,7 +2101,8 @@ class CapabilityManager:
             export_tree=export_tree,
             export_lock=export_lock,
             export_proof=export_proof,
-            guard=self._converted_apply_guard(),
+            guard=self._converted_apply_guard() if guard is None else guard,
+            verified_prior_enrollment=verified_prior_enrollment,
         )
 
     def _converted_guarded_admission_with_lease(
@@ -2104,13 +2115,9 @@ class CapabilityManager:
         lease: _ConvertedGuardLease,
         **inputs,
     ) -> _ConvertedAdmission:
-        return self._converted_admit(
-            candidate,
-            profile,
-            selected_plugins,
-            plugin_hashes,
-            guard=self._converted_guard_scope(lease),
-            **inputs,
+        inputs["guard"] = self._converted_guard_scope(lease)
+        return self._converted_guarded_admission(
+            candidate, profile, selected_plugins, plugin_hashes, **inputs
         )
 
     def _converted_admit(
@@ -2126,6 +2133,7 @@ class CapabilityManager:
         export_lock,
         export_proof,
         guard,
+        verified_prior_enrollment=None,
     ) -> _ConvertedAdmission:
         """Admit a fresh fixture capture through the injected client."""
         from .host_approval_client import HostApprovalRefusal
@@ -2133,7 +2141,13 @@ class CapabilityManager:
         actual_origin, fetched_commit = export_proof
         with guard:
             plan = self._converted_registration_plan(
-                candidate, fetched_commit, profile, selected_plugins, plugin_hashes, **capture()
+                candidate,
+                fetched_commit,
+                profile,
+                selected_plugins,
+                plugin_hashes,
+                verified_prior_enrollment=verified_prior_enrollment,
+                **capture(),
             )
             inputs: host_approval_client.ApprovalInputs = {
                 "export_tree": export_tree,
@@ -3514,6 +3528,7 @@ class CapabilityManager:
         inputs: _ConvertedOperationInputs,
         lease: _ConvertedGuardLease | None = None,
         changed_project_paths: Sequence[str] = (),
+        continuation=None,
     ) -> tuple[_ConvertedState, _ConvertedRollbackPlan]:
         """Verify managed bytes and derive the prior package evidence under the lease."""
         mismatch = CapabilityError("changed prior state", reason="mismatch", member="prior-state")
@@ -3614,10 +3629,12 @@ class CapabilityManager:
             current_path_key = _converted_path_key(self.project_root)
             current_identity = parents[self.project_root]
             rows = registry.get("consumers")
+            lock_fields = ("project_locks", "verified_project_paths")
+            lock_source = captured if continuation is None else {}
             locks = {
-                field: captured[field]
-                for field in ("project_locks", "verified_project_paths")
-                if field in captured and isinstance(captured[field], Mapping)
+                field: lock_source[field]
+                for field in lock_fields
+                if field in lock_source and isinstance(lock_source[field], Mapping)
             }
             for member, keys in (
                 ("registry", rows.keys() if isinstance(rows, dict) else ()),
@@ -3644,7 +3661,35 @@ class CapabilityManager:
                             "aliased current project", reason="invalid", member=member
                         )
 
-            current = {current_key: body(self.lock_path)}
+            project_locks = {current_key: body(self.lock_path)}
+            if continuation is not None and isinstance(rows, dict):
+                for key, row in rows.items():
+                    if key == current_key or not isinstance(row, dict):
+                        continue
+                    if (
+                        captured["host_mode"] == "converted"
+                        and registry.get("schema_version") == 3
+                        and row.get("commit") != registry.get("active_commit")
+                    ):
+                        continue
+                    try:
+                        peer = self._registry_consumer_root(key)
+                        if peer is None:
+                            raise CapabilityError("invalid peer root")
+                        path = peer / ".mir/capability-lock.json"
+                        for parent in (peer, path.parent):
+                            if parent not in parents:
+                                parents[parent] = _recovery_directory(parent)
+                        saved, identity = read(path, parents)
+                        if identity is not None and identity in {
+                            leaf[:2] for other, leaf in leaves.items() if other != path and leaf
+                        }:
+                            raise CapabilityError("aliased peer lock")
+                    except (CapabilityError, OSError, ValueError) as exc:
+                        raise CapabilityError(
+                            "invalid peer lock path", reason="invalid", member="project-lock"
+                        ) from exc
+                    project_locks[key] = saved[0] if saved is not None else None
             prior = dict(
                 captured,
                 registry=registry,
@@ -3655,7 +3700,13 @@ class CapabilityManager:
                 runtime_registration={},
                 materialized_plugins={},
             )
-            prior.update({field: {**lock_map, **current} for field, lock_map in locks.items()})
+            prior.update(
+                {
+                    field: {**locks.get(field, {}), **project_locks}
+                    for field in lock_fields
+                    if continuation is not None or field in locks
+                }
+            )
             markets = {}
 
             def derive(operation, receipt, *, current_records):
@@ -3792,6 +3843,8 @@ class CapabilityManager:
             state.file_identities = {
                 path: leaves[path][:2] if leaves.get(path) else None for path in state.files
             }
+            if continuation is not None:
+                continuation((state, plan), prior, recheck)
             return state, plan
 
     def _capture_converted_state(
@@ -5031,10 +5084,67 @@ class CapabilityManager:
                     }
         return {"verified": verified, "plugins": evidence}
 
+    def _converted_prepare_candidate(self, operation, *, captured, inputs, continuation, **guard):
+        """Pass freshly admitted fixture evidence to a continuation under one lease."""
+        if self._preview_verifier is None or operation not in {"sync", "update"}:
+            raise CapabilityError("invalid operation", reason="invalid", member="operation")
+        self = copy(self)
+        client = self._preview_verifier
+        source = self.config_path.absolute()
+        project = self.project_root
+        paths = [str(source.relative_to(project))] if source.is_relative_to(project) else []
+        active_config = self.active_path / "config/capability-sources.json"
+        with self._converted_apply_guard(**guard) as lease:
+
+            def select(verified, prior, recheck):
+                data, _ = verified[0].files.get(source) or (None, None)
+                if source == active_config:
+                    data = prior["active_config"]
+                if (paths or source == active_config) and data is None:
+                    raise CapabilityError("no config", reason="missing", member="source-config")
+                self.config = self._enrollment_config = self._load_source_config(source, data=data)
+                self.git = GitClient(inputs.runner, env=self._converted_git_environment.copy())
+                fields = _ConvertedCaptures.__annotations__
+                captures = {key: prior[key] for key in fields if key in prior}
+                key = str(self.project_root)
+                enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(key))
+
+                def prepare(selection, checkout, proof):
+                    recheck()
+                    admission = self._converted_guarded_admission(
+                        *selection,
+                        client=client,
+                        guard=self._converted_guard_scope(lease),
+                        capture=lambda: captures,
+                        export_tree=checkout,
+                        export_lock=checkout / ".mir/capability-lock.json",
+                        export_proof=proof,
+                        verified_prior_enrollment=enrollment,
+                    )
+                    continuation(verified, admission, checkout)
+
+                result = self._execute(
+                    operation, profile=None, apply=False, inputs=inputs, prepared=(prior, prepare)
+                )
+                if "reason" in result:
+                    reason, member = result["reason"], result["member"]
+                    raise CapabilityError("candidate blocked", reason=reason, member=member)
+
+            self._capture_and_verify_converted_prior(
+                captured,
+                client=client,
+                inputs=inputs,
+                lease=lease,
+                changed_project_paths=paths,
+                continuation=select,
+            )
+
     def _execute(
         self, operation: str, *, profile: str | None, apply: bool, mcp: bool | None = None,
         inputs: _ConvertedOperationInputs | None = None,
+        prepared=None,
     ) -> dict[str, object]:
+        captured, prepare = prepared or (None, None)
         verifier = self._preview_verifier
         source_schema = self.config.source_schema_version
         temp_options = {}
@@ -5069,14 +5179,22 @@ class CapabilityManager:
                     temp_options["dir"] = parent
             except (OSError, ValueError, RuntimeError):
                 return {**refusal, "member": "scratch-parent"}
-        lock = self._load_lock()
-        resolved_profile, pack = self._profile(profile, lock, mcp)
-        remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
+        if captured is None:
+            lock = self._load_lock()
+            resolved_profile, pack = self._profile(profile, lock, mcp)
+            remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
+        else:
+            current_key = str(self.project_root)
+            data = captured["project_locks"][current_key]
+            lock = _read_json(self.lock_path, contents=data) if data is not None else None
         locked_commit = None
         if lock and isinstance(lock.get("source"), dict):
             locked_commit = lock["source"].get("commit")
-        current_key = _consumer_key(self.project_root)
-        if verifier is None:
+        if captured is None:
+            current_key = _consumer_key(self.project_root)
+        if captured is not None:
+            registry = captured["registry"]
+        elif verifier is None:
             registry = self._load_registry()
         else:
             try:
@@ -5094,24 +5212,31 @@ class CapabilityManager:
         current_consumer = consumers.get(current_key) if isinstance(consumers, dict) else None
         active_commit = registry.get("active_commit")
         pending_local_update = (
-            operation == "update"
+            (operation == "update" or (captured is not None and operation == "sync"))
             and registry.get("schema_version") == 3
             and isinstance(current_consumer, dict)
             and isinstance(active_commit, str)
             and _SHA.fullmatch(active_commit) is not None
             and current_consumer.get("commit") != active_commit
         )
-        if pending_local_update:
+        if captured is not None:
+            if pending_local_update or (operation == "sync" and locked_commit == active_commit):
+                if data := captured["active_config"]:
+                    self.config_path = self.active_path / "config/capability-sources.json"
+                    self.config = self._load_source_config(self.config_path, data=data)
+        elif pending_local_update:
             try:
                 self._use_receipt_bound_active_config()
             except (CapabilityError, OSError, ValueError):
                 if verifier is not None:
                     return {**refusal, "member": "active-config"}
                 raise
+        if pending_local_update or captured is not None:
             resolved_profile, pack = self._profile(profile, lock, mcp)
             remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
         if (
             operation == "sync"
+            and not pending_local_update
             and self.config.source_schema_version >= 4
             and isinstance(locked_commit, str)
             and _SHA.fullmatch(locked_commit)
@@ -5177,7 +5302,11 @@ class CapabilityManager:
                     if verifier is not None
                     else load_consumer_acknowledgements(self._acknowledgements_path),
                 )
-                if verifier is not None and source_schema < 3 <= self.config.source_schema_version:
+                if (
+                    captured is None
+                    and verifier is not None
+                    and source_schema < 3 <= self.config.source_schema_version
+                ):
                     try:
                         self._current_binding_for_apply(
                             lock, registry, preview_bindings, current_key, preview=True
@@ -5185,7 +5314,18 @@ class CapabilityManager:
                     except (CapabilityError, OSError, ValueError):
                         return {**refusal, "member": "current-enrollment"}
                 resolved_profile, pack = self._profile(profile, lock, mcp)
-            native_artifacts = self._provider_native_records(checkout)
+            if prepare is None:
+                native_artifacts = self._provider_native_records(checkout)
+            else:
+                try:
+                    document = _read_json(checkout / ".mir/capability-lock.json") or {}
+                    native_artifacts = validate_artifacts(
+                        document.get("native_artifacts", {}), self.config.plugins, portable=True
+                    )
+                except (CapabilityError, ValueError, OSError, RecursionError) as exc:
+                    raise CapabilityError(
+                        str(exc), reason="invalid", member="native-artifacts"
+                    ) from exc
             plugin_hashes = {
                 name: _validate_plugin(
                     checkout / path,
@@ -5236,7 +5376,7 @@ class CapabilityManager:
                 "managed_surfaces": self._managed_surfaces(pack),
                 "runtime_support": self.config.runtime_support,
             }
-            if verifier is not None:
+            if verifier is not None and prepare is None:
                 from .host_approval_client import HostApprovalRefusal
 
                 try:
@@ -5267,16 +5407,19 @@ class CapabilityManager:
                     result.update(reason=exc.reason, member=exc.member)
                 except CapabilityError:
                     result.update(reason="invalid", member="consumers")
-                if "reason" not in result:
-                    changes = agent_changes | command_changes
-                    if collisions:
-                        result.update(reason="collision", member="standalone-skills")
-                    elif missing_project_paths:
-                        result.update(reason="missing", member=missing_project_paths[0])
-                    elif divergent := next(
-                        (path for path, state in changes.items() if state == "diverged"), None
-                    ):
-                        result.update(reason="diverged", member=divergent)
+            if verifier is not None and "reason" not in result:
+                changes = agent_changes | command_changes
+                if collisions:
+                    result.update(reason="collision", member="standalone-skills")
+                elif missing_project_paths:
+                    result.update(reason="missing", member=missing_project_paths[0])
+                elif divergent := next(
+                    (path for path, state in changes.items() if state == "diverged"), None
+                ):
+                    result.update(reason="diverged", member=divergent)
+            if prepare is not None and "reason" not in result:
+                selection = self.config, resolved_profile, pack.plugins, plugin_hashes
+                prepare(selection, checkout, export_proof)
             if operation == "check" or not apply:
                 enrollment_valid = "reason" not in result
                 if verifier is None:
