@@ -2313,14 +2313,8 @@ def test_converted_staging_and_cache_bytes_precede_warmup(
         }
 
 
-@pytest.fixture
-def staged_checkpoint(converted_guard):
-    from mir.core.capabilities.config import _MCP_COMPONENT_POLICY, MCP_METADATA
-
-    work, manager, client = converted_guard
-    export = work.next_provider
-    server = module.MCP_NAME
-    config = json.loads(schema4(export).read_bytes())
+def add_fixture_mcp(export, config):
+    server = MCP_NAME
     config.update(schema_version=5, plugin_component_policy=_MCP_COMPONENT_POLICY)
     config["plugins"][server] = MCP_METADATA
     put(export, CONFIG, config)
@@ -2360,6 +2354,15 @@ def staged_checkpoint(converted_guard):
         market = json.loads((export / marketplace).read_bytes())
         market["plugins"].append(entry)
         put(export, marketplace, market)
+    return candidate
+
+
+@pytest.fixture
+def staged_checkpoint(converted_guard):
+    work, manager, client = converted_guard
+    export = work.next_provider
+    server = MCP_NAME
+    candidate = add_fixture_mcp(export, json.loads(schema4(export).read_bytes()))
     hashes = {
         name: module._validate_plugin(
             export / relative, name, package_kind=candidate.plugin_kinds[name]
@@ -8781,8 +8784,12 @@ def prepared_candidate(guarded_prior, monkeypatch):
         install(prior)
         return prior
 
-    def prepare(prior, operation, *, git=work.run, refuse=False, **guard):
+    def prepare(prior, operation, *, git=work.run, refuse=False, publication=None, **guard):
         inputs = installed_prior_runtime_inputs(state, prior)
+        if publication is not None:
+            inputs = inputs._replace(
+                target="aarch64-apple-darwin", reader=publication.reader, probe=publication.probe
+            )
         runtime_run = inputs.runner
 
         def run(argv, **options):
@@ -8803,12 +8810,14 @@ def prepared_candidate(guarded_prior, monkeypatch):
                 raise HostApprovalRefusal("mismatch", "fixture-selection")
             return admission_verdict(work)
 
-        def continued(verified, admission, export):
+        def continued(verified, admission, export, **publication_inputs):
             assert guard_path.is_dir()
             assert export == admission.inputs["export_tree"]
             assert export.is_dir() and not (export / ".git").exists()
             trace.append(("continue", admission.inputs["fetched_commit"]))
             continuations.append((verified, admission, export))
+            if publication is not None:
+                publication.run(verified, admission, export, inputs=inputs, **publication_inputs)
 
         monkeypatch.setattr(client, "admit", admit)
         monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
@@ -9126,3 +9135,471 @@ def test_converted_prepared_ignores_supplied_lock_maps(prepared_candidate):
     prior["project_locks"][stray] = prior["verified_project_paths"][stray] = b"{}"
     fixture.prepare(prior, "update")
     assert fixture.continued
+
+
+@pytest.fixture
+def prepared_publication(prepared_candidate, monkeypatch):
+    fixture = prepared_candidate
+    work, manager, client = fixture.state.work, fixture.state.manager, fixture.state.client
+    trace, published, captured = [], [], []
+    backup = work.capability / ".active.previous"
+    stage_parent = work.capability / "stage"
+    guard = CapabilityManager._converted_apply_guard
+    calls = []
+    exported_tree = None
+
+    def acquire(owner, **kwargs):
+        calls.append(owner)
+        assert not fixture.guard.exists()
+        return guard(owner, **kwargs)
+
+    def verify(approval_id, copy, tree):
+        assert fixture.guard.is_dir() and approval_id == "f" * 64
+        assert tree["plugin_paths"] == {name: f"plugins/{name}" for name in (CORE, PEER)}
+        trace.append(copy)
+        assert (tree["root"] == manager.active_path) == (copy == "published")
+        if copy == "published":
+            for name, relative in tree["plugin_paths"].items():
+                if module._tree_digest(tree["root"] / relative) != module._tree_digest(
+                    exported_tree / relative
+                ):
+                    raise HostApprovalRefusal("mismatch", name)
+
+    def inherit(path):
+        assert path == manager.active_path and fixture.guard.is_dir()
+        assert captured[0].published == module._directory_identity(path)
+        trace.append("acl")
+
+    publication = SimpleNamespace(reader=unexpected, probe=unexpected)
+
+    def run(verified, admission, export, *, inputs, lease=None, **evidence):
+        nonlocal exported_tree
+        exported_tree = export
+        captured.append(verified[0])
+        owner = lease.owner if lease is not None else manager
+        published.append(
+            owner._converted_publish_candidate(
+                verified[0], admission, export, inputs=inputs, lease=lease, **evidence
+            )
+        )
+
+    publication.run = run
+    monkeypatch.setattr(CapabilityManager, "_converted_apply_guard", acquire)
+    monkeypatch.setattr(client, "verify_bytes", verify, raising=False)
+    monkeypatch.setattr(module, "make_tree_inherit_parent", inherit)
+    monkeypatch.setattr(os, "replace", fixture.state.recovery_writers[1])
+    return SimpleNamespace(
+        fixture=fixture,
+        run=lambda prior, operation="update": fixture.prepare(
+            prior, operation, publication=publication
+        ),
+        publication=publication,
+        work=work,
+        manager=manager,
+        client=client,
+        stage_parent=stage_parent,
+        backup=backup,
+        trace=trace,
+        published=published,
+        captured=captured,
+        calls=calls,
+    )
+
+
+def test_converted_prepared_publication_borrows_lease(prepared_publication):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture(empty=True))
+    route.run(prior)
+    assert len(route.calls) == 1 and route.calls[0] is not route.manager
+    assert route.trace == ["staged", "acl", "published"]
+    assert not route.fixture.guard.exists() and not route.backup.exists()
+    assert not list(route.stage_parent.iterdir())
+    assert route.captured[0].published == module._directory_identity(route.manager.active_path)
+
+
+@pytest.mark.parametrize("shape", ["directory", "file", "dangling"])
+def test_converted_prepared_publication_refuses_backup(prepared_publication, monkeypatch, shape):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    if shape == "directory":
+        put(route.backup, "survivor", "fixture")
+    elif shape == "file":
+        route.backup.write_text("fixture")
+    else:
+        route.backup.symlink_to(route.work.root / "missing")
+    before = recovery_tree(route.backup)
+    active = snapshot(route.manager.active_path)
+    monkeypatch.setattr(os, "replace", unexpected)
+    with pytest.raises(CapabilityError, match=r"\.active\.previous") as error:
+        route.run(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "active-backup")
+    assert recovery_tree(route.backup) == before
+    assert snapshot(route.manager.active_path) == active
+    assert not list(route.stage_parent.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("move", ("invalid", "active-backup")),
+        ("move-after", ("invalid", "active-backup")),
+        ("publish", ("invalid", "published")),
+        ("publish-after", ("invalid", "published")),
+        ("acl", ("invalid", "published")),
+        ("verifier", ("mismatch", PEER)),
+        ("config", ("mismatch", CONFIG)),
+        ("plugins", ("mismatch", PEER)),
+        ("marketplace", ("mismatch", module._MARKETPLACE_PATHS[0])),
+    ],
+)
+def test_converted_prepared_publication_restores_checkpoint(
+    prepared_publication, monkeypatch, fault, pair
+):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    active, backup = route.manager.active_path, route.backup
+    before, identity = recovery_tree(active), module._directory_identity(active)
+    rename, inherit, verify = os.replace, module.make_tree_inherit_parent, route.client.verify_bytes
+    events = []
+
+    def replace_tree(source, target):
+        if target == backup:
+            events.append("move")
+            assert not route.captured[0].moved
+            step = "move"
+        elif source != backup and target == active:
+            events.append("publish")
+            assert route.captured[0].moved
+            assert route.captured[0].published is None
+            step = "publish"
+        else:
+            assert source == backup and target == active
+            assert route.fixture.guard.is_dir() and list(route.stage_parent.iterdir())
+            events.append("restore")
+            step = "restore"
+        if fault == step:
+            raise OSError("fixture rename refusal")
+        rename(source, target)
+        if fault == step + "-after":
+            raise OSError("fixture rename applied before error")
+
+    def acl(path):
+        inherit(path)
+        if fault == "acl":
+            raise OSError("fixture ACL refusal")
+
+    def verdict(approval_id, copy, tree):
+        if copy == "published" and fault == "plugins":
+            put(active, f"plugins/{PEER}/skills/{PEER}/SKILL.md", "fixture changed")
+        verify(approval_id, copy, tree)
+        if copy == "published":
+            if fault == "verifier":
+                raise HostApprovalRefusal(*pair)
+            if fault in {"config", "marketplace"}:
+                path = active / pair[1]
+                path.write_bytes(path.read_bytes() + b"\n")
+
+    monkeypatch.setattr(os, "replace", replace_tree)
+    monkeypatch.setattr(module, "make_tree_inherit_parent", acl)
+    monkeypatch.setattr(route.client, "verify_bytes", verdict)
+    with pytest.raises(CapabilityError) as error:
+        route.run(prior)
+    assert (error.value.reason, error.value.member) == pair
+    assert events == {
+        "move": ["move"],
+        "move-after": ["move", "restore"],
+    }.get(fault, ["move", "publish", "restore"])
+    assert recovery_tree(active) == before and module._directory_identity(active) == identity
+    assert not backup.exists() and not list(route.stage_parent.iterdir())
+    assert not route.fixture.guard.exists() and not route.published
+
+
+def test_converted_stage_refusal_removes_owned_view_only(prepared_publication, monkeypatch):
+    from mir.core.capabilities import native
+
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    data = b"fixture artifact"
+    url = "https://example.invalid/fixture"
+    record = {
+        "plugin": CORE,
+        "install_path": "bin/fixture",
+        "targets": {
+            "aarch64-apple-darwin": {
+                "url": url,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data),
+            }
+        },
+    }
+    put(route.work.next_provider, LOCK, {"native_artifacts": {"fixture": record}})
+    foreign_stage = put(route.stage_parent, "apply-foreign/keep", "fixture stage")
+    foreign_view = put(route.work.export_root, "native-check-foreign/keep", "fixture view")
+    allocated, reads = [], []
+    allocate = native.tempfile.mkdtemp
+
+    def allocate_owned(*args, **kwargs):
+        path = allocate(*args, **kwargs)
+        if kwargs.get("prefix", "").startswith(("apply-", "native-check-")):
+            allocated.append(Path(path))
+        return path
+
+    def read(location, size):
+        reads.append((location, size))
+        return data
+
+    def refuse(_approval, copy, tree):
+        assert copy == "staged" and tree["root"].parent == allocated[-2]
+        assert (tree["root"] / f"plugins/{CORE}/bin/fixture").read_bytes() == data
+        raise HostApprovalRefusal("mismatch", CORE)
+
+    route.publication.reader = read
+    monkeypatch.setattr(native.tempfile, "mkdtemp", allocate_owned)
+    monkeypatch.setattr(route.client, "verify_bytes", refuse)
+    active = snapshot(route.manager.active_path)
+    with pytest.raises(CapabilityError) as error:
+        route.run(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", CORE)
+    assert reads == [(url, len(data))]
+    assert len(allocated) == 2 and all(not path.exists() for path in allocated)
+    assert foreign_stage.read_text() == "fixture stage"
+    assert foreign_view.read_text() == "fixture view"
+    assert snapshot(route.manager.active_path) == active and not route.backup.exists()
+
+
+def test_converted_published_inventory_verifies_on_next_prior(
+    prepared_publication, guarded_prior, monkeypatch
+):
+    route = prepared_publication
+    state, _, verify = guarded_prior
+    prior = route.fixture.enroll(state.capture())
+    peer = str(route.work.root / "lagging-peer")
+    row = lagging_row(prior, peer, {"retired": "0" * 64})
+    put(route.work.capability, "consumers.json", prior["registry"])
+    route.manager.consumer_bindings_path.write_text(
+        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
+    )
+    state_paths = (
+        route.manager.active_receipt_path,
+        route.manager.registry_path,
+        route.manager.consumer_bindings_path,
+        route.manager.lock_path,
+    )
+    before = [path.read_bytes() for path in state_paths]
+    route.run(prior, "sync")
+    assert before == [path.read_bytes() for path in state_paths]
+    ((_, admission, _),) = route.fixture.continued
+    (checkpoint,) = route.published
+    assert admission.plan.registration_union == (CORE,)
+    assert checkpoint["config"] == (route.work.provider / CONFIG).read_bytes()
+    assert checkpoint["plugins"].keys() == {CORE, PEER}
+    assert checkpoint["marketplaces"] == {
+        path: module._file_digest(route.work.provider / path) for path in module._MARKETPLACE_PATHS
+    }
+    registry = json.loads(admission.plan.registry)
+    assert registry["consumers"][peer] == row
+    put(route.work.capability, "consumers.json", registry)
+    receipt = json.loads(prior["receipt"])
+    receipt.update(
+        config_sha256=hashlib.sha256(checkpoint["config"]).hexdigest(),
+        materialized_plugins=checkpoint["plugins"],
+        plugins=registry["active_plugins"],
+    )
+    put(route.work.capability, "active.json", receipt)
+    assert route.manager.active_path.is_dir() and route.backup.is_dir()
+    # The test projects the later state writes. The snapshot keeps the published catalogs.
+    _, rollback = verify(prior)
+    assert dict(rollback.plugins) == receipt["plugins"]
+
+
+def test_converted_prepared_publication_uses_mcp_source_pin(prepared_publication, monkeypatch):
+    from tempfile import mkstemp
+
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture(empty=True))
+    export = route.work.next_provider
+    config = json.loads((export / CONFIG).read_bytes())
+    config.pop("active_package_digest_acknowledgements")
+    candidate = add_fixture_mcp(export, config)
+    target = "aarch64-apple-darwin"
+    data = b"fixture MCP artifact"
+    url = f"https://example.invalid/fixture/download/native-{LOCKED[:12]}/fixture"
+    pin = {"url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    record = {"plugin": MCP_NAME, "install_path": "bin/mir-mcp", "targets": {target: pin}}
+    put(export, LOCK, {"source": {"commit": LOCKED}, "native_artifacts": {MCP_NAME: record}})
+    events = []
+
+    def read(location, size):
+        assert (location, size) == (url, len(data))
+        return data
+
+    def verify(approval_id, copy, tree):
+        assert approval_id == "f" * 64 and route.fixture.guard.is_dir()
+        assert tree["plugin_paths"] == candidate.plugins
+        plugin = tree["root"] / candidate.plugins[MCP_NAME]
+        assert (plugin / "bin/mir-mcp").read_bytes() == data
+        for runtime in ("claude", "codex"):
+            declaration = json.loads((plugin / f".mcp.{runtime}.json").read_bytes())
+            assert declaration["mcpServers"][MCP_NAME]["command"].endswith("/bin/mir-mcp")
+        events.append(copy)
+
+    def probe(argv, *, cwd, env, **kwargs):
+        assert route.fixture.guard.is_dir() and env == {}
+        assert cwd.is_relative_to(route.stage_parent)
+        assert argv == [str(cwd / "bin/mir-mcp"), "--mir-warmup"]
+        events.append("probe")
+        return subprocess.CompletedProcess(argv, 0)
+
+    route.publication.reader, route.publication.probe = read, probe
+    monkeypatch.setattr(module.tempfile, "mkstemp", mkstemp, raising=False)
+    monkeypatch.setattr(module, "_atomic_write_bytes", route.fixture.state.recovery_writers[0])
+    monkeypatch.setattr(route.client, "verify_bytes", verify)
+    route.run(prior)
+    ((_, admission, _),) = route.fixture.continued
+    assert admission.inputs["fetched_commit"] == REMOTE != LOCKED
+    assert events == ["staged", "probe", "staged", "published"]
+    assert route.published and not list(route.stage_parent.iterdir())
+
+
+@pytest.mark.parametrize("step", ["move", "publish"])
+@pytest.mark.parametrize("failures", [1, 2, None], ids=["retry", "late", "pending"])
+def test_converted_prepared_publication_recovers_unobservable_rename(
+    prepared_publication, monkeypatch, step, failures
+):
+    persistent = failures is None
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    active, backup = route.manager.active_path, route.backup
+    destination = backup if step == "move" else active
+    before, identity = recovery_tree(active), module._directory_identity(active)
+    replace_tree, lstat = os.replace, Path.lstat
+    attempts, faults = [], []
+    renamed = False
+
+    def replace(source, target):
+        nonlocal renamed
+        assert route.fixture.guard.is_dir() and list(route.stage_parent.iterdir())
+        attempts.append((source, target))
+        replace_tree(source, target)
+        if not renamed and target == destination:
+            renamed = True
+            raise OSError("fixture rename applied before error")
+
+    def observe(path):
+        if renamed and path == destination and (persistent or len(faults) < failures):
+            faults.append(path)
+            raise PermissionError("fixture destination unobservable")
+        return lstat(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", replace)
+        patch.setattr(Path, "lstat", observe)
+        with pytest.raises(CapabilityError, match="fixture rename applied") as error:
+            route.run(prior)
+    member = "active-backup" if step == "move" else "published"
+    assert (error.value.reason, error.value.member) == ("invalid", member)
+    assert faults and not route.published
+    assert not list(route.stage_parent.iterdir()) and not route.fixture.guard.exists()
+    if persistent:
+        assert destination in route.captured[0].uncertain
+        assert any(
+            "publication recovery incomplete" in note and str(destination) in note
+            for note in error.value.__notes__
+        )
+        assert (backup, active) not in attempts
+        assert recovery_tree(backup) == before
+    else:
+        assert not route.captured[0].uncertain
+        assert attempts[-1] == (backup, active)
+        assert recovery_tree(active) == before and module._directory_identity(active) == identity
+        assert not backup.exists()
+
+
+@pytest.mark.parametrize("surface", ["active", "staged"])
+def test_converted_prepared_publication_refuses_changed_identity_before_rename(
+    prepared_publication, monkeypatch, surface
+):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    active = route.manager.active_path
+    before = snapshot(active)
+    staged = None
+    staged_reads = []
+    verify = route.client.verify_bytes
+    directory, recovery_directory = module._directory_identity, module._recovery_directory
+
+    def verdict(approval_id, copy, tree):
+        nonlocal staged
+        verify(approval_id, copy, tree)
+        if copy == "staged":
+            staged = tree["root"]
+
+    def stage_identity(path):
+        if surface == "staged" and path == staged:
+            staged_reads.append(path)
+            if len(staged_reads) == 2:
+                return (-1, -1)
+        return directory(path)
+
+    def active_identity(path):
+        if surface == "active" and staged is not None and path == active:
+            return (-1, -1)
+        return recovery_directory(path)
+
+    monkeypatch.setattr(route.client, "verify_bytes", verdict)
+    monkeypatch.setattr(module, "_directory_identity", stage_identity)
+    monkeypatch.setattr(module, "_recovery_directory", active_identity)
+    monkeypatch.setattr(os, "replace", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        route.run(prior)
+    member = "published" if surface == "active" else "staged"
+    assert (error.value.reason, error.value.member) == ("mismatch", member)
+    assert snapshot(active) == before and not route.backup.exists()
+    assert not route.published and not list(route.stage_parent.iterdir())
+
+
+def test_converted_prepared_publication_refuses_drift_from_captured_digest(
+    prepared_publication, monkeypatch
+):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    publish = CapabilityManager._converted_publish_candidate
+
+    def changed_export(owner, state, admission, export, **kwargs):
+        put(export, f"plugins/{PEER}/skills/{PEER}/SKILL.md", "changed after checkpoint")
+        return publish(owner, state, admission, export, **kwargs)
+
+    monkeypatch.setattr(CapabilityManager, "_converted_publish_candidate", changed_export)
+    monkeypatch.setattr(os, "replace", unexpected)
+    with pytest.raises(CapabilityError, match="plugin drift") as error:
+        route.run(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", PEER)
+    assert not route.trace and not route.published and not list(route.stage_parent.iterdir())
+
+
+def test_converted_prepared_publication_refuses_changed_identity_after_verifier(
+    prepared_publication, monkeypatch
+):
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    active = route.manager.active_path
+    before, identity = recovery_tree(active), module._directory_identity(active)
+    verify, directory = route.client.verify_bytes, module._directory_identity
+    verified = False
+
+    def verdict(approval_id, copy, tree):
+        nonlocal verified
+        verify(approval_id, copy, tree)
+        verified = copy == "published"
+
+    def published_identity(path):
+        return (-1, -1) if verified and path == active else directory(path)
+
+    monkeypatch.setattr(module, "_directory_identity", published_identity)
+    monkeypatch.setattr(route.client, "verify_bytes", verdict)
+    with pytest.raises(CapabilityError, match="active changed") as error:
+        route.run(prior)
+    assert (error.value.reason, error.value.member) == ("mismatch", "published")
+    assert route.trace == ["staged", "acl", "published"]
+    assert recovery_tree(active) == before and directory(active) == identity
+    assert not route.backup.exists() and not route.published

@@ -5109,7 +5109,7 @@ class CapabilityManager:
                 key = str(self.project_root)
                 enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(key))
 
-                def prepare(selection, checkout, proof):
+                def prepare(selection, checkout, proof, *, exported, source_commit):
                     recheck()
                     admission = self._converted_guarded_admission(
                         *selection,
@@ -5121,7 +5121,15 @@ class CapabilityManager:
                         export_proof=proof,
                         verified_prior_enrollment=enrollment,
                     )
-                    continuation(verified, admission, checkout)
+                    evidence = (selection[0], *exported)
+                    continuation(
+                        verified,
+                        admission,
+                        checkout,
+                        lease=lease,
+                        evidence=evidence,
+                        source_commit=source_commit,
+                    )
 
                 result = self._execute(
                     operation, profile=None, apply=False, inputs=inputs, prepared=(prior, prepare)
@@ -5319,6 +5327,8 @@ class CapabilityManager:
             else:
                 try:
                     document = _read_json(checkout / ".mir/capability-lock.json") or {}
+                    source = document.get("source")
+                    source_commit = source.get("commit") if isinstance(source, dict) else None
                     native_artifacts = validate_artifacts(
                         document.get("native_artifacts", {}), self.config.plugins, portable=True
                     )
@@ -5419,7 +5429,17 @@ class CapabilityManager:
                     result.update(reason="diverged", member=divergent)
             if prepare is not None and "reason" not in result:
                 selection = self.config, resolved_profile, pack.plugins, plugin_hashes
-                prepare(selection, checkout, export_proof)
+                config_bytes = (checkout / "config/capability-sources.json").read_bytes()
+                checkpoint = dict(
+                    config=config_bytes, plugins=plugin_hashes, marketplaces=marketplace_hashes
+                )
+                prepare(
+                    selection,
+                    checkout,
+                    export_proof,
+                    exported=(native_artifacts, checkpoint),
+                    source_commit=source_commit,
+                )
             if operation == "check" or not apply:
                 enrollment_valid = "reason" not in result
                 if verifier is None:
@@ -6600,6 +6620,108 @@ class CapabilityManager:
         ):
             yield stage
 
+    def _converted_publish_candidate(
+        self, state, admission, export, *, lease, inputs, evidence, source_commit
+    ):
+        """Publish an admitted fixture tree and retain the backup for the transaction owner."""
+        candidate, records, checkpoint = evidence
+        active, backup = self.active_path, self.capability_home / ".active.previous"
+        member, attempted = "active-backup", None
+        with self._converted_guard_scope(lease), contextlib.ExitStack() as scope:
+            try:
+                stage = self._converted_stage_guarded(
+                    admission,
+                    candidate,
+                    export_tree=export,
+                    acquire_guard=None,
+                    client=self._preview_verifier,
+                    native_records=records,
+                    source_commit=source_commit,
+                    enabled=True,
+                    inputs=inputs,
+                    expected_plugins=checkpoint["plugins"],
+                )
+                staged = scope.enter_context(stage)
+                staged_id = _directory_identity(staged)
+                self._assert_converted_backup_absent()
+                lease.check()
+                if staged_id is None or _directory_identity(staged) != staged_id:
+                    raise CapabilityError("stage changed", reason="mismatch", member="staged")
+                if _recovery_directory(active) != state.active:
+                    raise CapabilityError("active changed", reason="mismatch", member="published")
+                identity = staged_id
+                if state.active is not None:
+                    attempted = (backup, state.active)
+                    os.replace(active, backup)
+                    state.moved = True
+                member = "published"
+                attempted = (active, identity)
+                os.replace(staged, active)
+                state.published = identity
+                attempted = None
+                make_tree_inherit_parent(active)
+                _verify_converted_published_tree(
+                    admission, candidate, published_root=active, client=self._preview_verifier
+                )
+                if _directory_identity(active) != identity:
+                    raise CapabilityError("active changed", reason="mismatch", member=member)
+                member = "marketplaces"
+                hashes = _validate_marketplaces(active, candidate)
+                member = "config/capability-sources.json"
+                hashes[member] = _file_digest(active / member)
+                expected_files = checkpoint["marketplaces"] | {
+                    member: hashlib.sha256(checkpoint["config"]).hexdigest()
+                }
+                for member, expected in expected_files.items():
+                    if hashes[member] != expected:
+                        raise CapabilityError("file drift", reason="mismatch", member=member)
+                lease.check()
+                scope.close()
+            except BaseException as exc:
+                if attempted is not None:
+                    path, expected = attempted
+                    for _ in range(2):
+                        try:
+                            observed = _recovery_directory(path)
+                        except (OSError, CapabilityError):
+                            continue
+                        if observed == expected:
+                            if path == backup:
+                                state.moved = True
+                            else:
+                                state.published = expected
+                            break
+                        if observed is None:
+                            break
+                    else:
+                        state.uncertain[path] = expected
+                if state.moved or state.published is not None or state.uncertain:
+                    recovery = self._restore_converted_state(state)
+                    # A rename that becomes observable during recovery joins the journal.
+                    promoted = False
+                    for path in (backup, active) if recovery.pending else ():
+                        expected = state.uncertain.get(path)
+                        with contextlib.suppress(OSError, CapabilityError):
+                            if expected is not None and _recovery_directory(path) == expected:
+                                del state.uncertain[path]
+                                promoted = True
+                                if path == backup:
+                                    state.moved = True
+                                else:
+                                    state.published = expected
+                    if promoted:
+                        recovery = self._restore_converted_state(state)
+                    if recovery.pending:
+                        exc.add_note(f"publication recovery incomplete: {recovery.pending}")
+                errors = (OSError, ValueError, RuntimeError)
+                if isinstance(exc, errors) and not getattr(exc, "reason", None):
+                    error = CapabilityError(str(exc), reason="invalid", member=member)
+                    for note in getattr(exc, "__notes__", ()):
+                        error.add_note(note)
+                    raise error from exc
+                raise
+        return checkpoint
+
     @contextmanager
     def _converted_stage_guarded(
         self,
@@ -6618,6 +6740,7 @@ class CapabilityManager:
         probe=None,
         acquire_guard,
         inputs=None,
+        expected_plugins=None,
     ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
@@ -6689,7 +6812,8 @@ class CapabilityManager:
                         native_artifacts=native_records,
                         bound_view=(target, view_parent),
                     )
-                    if digest != _tree_digest(export_tree / relative):
+                    expected = (expected_plugins or {}).get(member)
+                    if digest != (expected or _tree_digest(export_tree / relative)):
                         raise CapabilityError("plugin drift", reason="mismatch", member=member)
                 for member in files:
                     if _file_digest(active / member) != _file_digest(export_tree / member):
