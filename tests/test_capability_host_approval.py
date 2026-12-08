@@ -1376,11 +1376,15 @@ def test_converted_apply_recomputes_registry_union_under_guard(
         return admit_captures(work, manager, client, candidate, hashes, captures)
 
     before = snapshot(work.root)
-    mixed = {**fresh, "project_locks": exported["project_locks"]}
-    with pytest.raises(CapabilityError) as error:
-        admit(mixed)
-    assert (error.value.reason, error.value.member) == ("missing", "peer-project-lock")
-    assert not lock.exists()
+    if case["schema_version"] == 2:
+        mixed = {**fresh, "project_locks": exported["project_locks"]}
+        with pytest.raises(CapabilityError) as error:
+            admit(mixed)
+        assert (error.value.reason, error.value.member) == ("missing", "peer-project-lock")
+        assert not lock.exists()
+    else:
+        del fresh["project_locks"][peer]
+        del fresh["verified_project_paths"][peer]
 
     verdict = admission_verdict(work)
     requests = []
@@ -2436,7 +2440,7 @@ def test_converted_stage_cleanup_preserves_replacement(staged_checkpoint, monkey
 
 
 def test_converted_stage_refuses_held_apply_guard(staged_checkpoint, monkeypatch):
-    _check_converted_stage(staged_checkpoint, monkeypatch, "held-lock", ("invalid", "apply-lock"))
+    _check_converted_stage(staged_checkpoint, monkeypatch, "held-lock", ("busy", "apply-lock"))
 
 
 def test_converted_stage_refuses_outside_parent(staged_checkpoint, monkeypatch):
@@ -3099,7 +3103,7 @@ def test_converted_commit_refuses_held_apply_guard_first(commit_checkpoint, monk
             patch.setattr(os, "open", no_root_walk)
             with pytest.raises(CapabilityError) as error, enter(SimpleNamespace(commit=unexpected)):
                 unexpected()
-        assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
+        assert (error.value.reason, error.value.member) == ("busy", "apply-lock")
         assert (work.capability / ".apply.lock").is_dir()
 
 
@@ -4034,7 +4038,7 @@ def test_converted_refuses_prior_json_decoder_failures(prior_checkpoint, field, 
         pytest.param("non-string-absent-lock-key", ("invalid", "project-lock")),
         pytest.param("extra-absent-lock", ("invalid", "project-lock")),
         pytest.param("malformed-unregistered-peer-digest", ("invalid", "materialized-plugins")),
-        pytest.param("off-commit-row-and-lock", ("mismatch", "registry")),
+        pytest.param("off-commit-row-and-lock", None),
         pytest.param("unattested-lock-bytes", ("invalid", "project-lock")),
         pytest.param("orphan-active-tree", ("invalid", "prior")),
     ],
@@ -4110,6 +4114,9 @@ def test_converted_refuses_unverified_prior_state_before_mutation(prior_checkpoi
         state.client.active = refuse
     if receipt and fault != "invalid-receipt":
         prior["receipt"] = json.dumps(receipt).encode()
+    if pair is None:
+        assert dict(state.verify(prior).plugins) == receipt["plugins"]
+        return
     with pytest.raises(CapabilityError) as error:
         state.verify(prior)
     assert (error.value.reason, error.value.member) == pair
@@ -8068,7 +8075,7 @@ def test_converted_guarded_prior_refuses_malformed_legacy_native_lock(
 
 @pytest.mark.parametrize("invalid_id", [False, True])
 @pytest.mark.parametrize("malformed_lock", [False, True], ids=["valid-lock", "invalid-native-map"])
-def test_converted_guarded_prior_older_peer_refusal_order(
+def test_converted_guarded_prior_older_peer_and_current_refusal_order(
     guarded_prior, invalid_id, malformed_lock
 ):
     state, install, verify = guarded_prior
@@ -8093,9 +8100,13 @@ def test_converted_guarded_prior_older_peer_refusal_order(
         receipt["approval_id"] = "invalid"
         prior["receipt"] = json.dumps(receipt).encode()
     install(prior)
+    if not invalid_id and not malformed_lock:
+        _, plan = verify(prior)
+        assert plan.approval_id == state.approval_id
+        return
     with pytest.raises(CapabilityError) as error:
         verify(prior)
-    expected = ("invalid", "approval-id") if invalid_id else ("mismatch", "registry")
+    expected = ("invalid", "approval-id") if invalid_id else ("invalid", "project-lock")
     assert (error.value.reason, error.value.member) == expected
     assert state.calls == []
 
@@ -8233,3 +8244,499 @@ def test_converted_prior_refuses_unparsable_registry_typed(guarded_prior):
     with pytest.raises(CapabilityError) as error:
         verify(prior)
     assert (error.value.reason, error.value.member) == ("invalid", "registry")
+
+
+def lagging_row(prior, key, plugins, *, binding="b" * 64, commit=LOCKED):
+    row = {"commit": commit, "profile": "retired-profile", "plugins": plugins, "binding": binding}
+    prior["registry"]["consumers"][key] = row
+    prior["bindings"][key] = binding
+    return row
+
+
+@pytest.mark.parametrize("unreadable", [False, True], ids=["absent", "unreadable"])
+def test_converted_prior_accepts_lagging_peer_row_without_its_lock(
+    guarded_prior, monkeypatch, unreadable
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    peer = state.work.root / "lagging-peer"
+    lagging_row(prior, str(peer), {CORE: "0" * 64})
+    if unreadable:
+        put(peer, LOCK, "unreadable lock").chmod(0)
+        prior["project_locks"][str(peer)] = b"unreadable lock"
+    install(prior)
+    open_file = os.open
+
+    def reject_peer_read(path, *args, **kwargs):
+        if Path(path).name == "lagging-peer" or Path(path) == peer / LOCK:
+            pytest.fail("opened a lagging peer lock or its directory")
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", reject_peer_read)
+    _, plan = verify(prior)
+    assert dict(plan.plugins) == {CORE: prior["materialized_plugins"][CORE]}
+
+
+def test_converted_prior_refuses_participating_peer_drift(prior_checkpoint):
+    state = prior_checkpoint
+    prior = state.capture()
+    current = str(state.work.project)
+    rows = prior["registry"]["consumers"]
+    peer, stale = (str(state.work.root / name) for name in ("current-peer", "lagging-peer"))
+    row = rows[peer] = {**rows[current], "binding": "c" * 64}
+    prior["bindings"][peer] = row["binding"]
+    lagging_row(prior, stale, {CORE: "0" * 64})
+    lock = json.loads(prior["project_locks"][current])
+    lock.update(consumer_binding=row["binding"], profile="infra_runtime")
+    for field in ("project_locks", "verified_project_paths"):
+        prior[field].update({peer: json.dumps(lock).encode(), stale: b"{}"})
+    with pytest.raises(CapabilityError) as error:
+        state.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+def test_converted_plan_keeps_lagging_names_present_in_inventory(converted_plan):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = ACTIVE
+    peer = str(work.root / "lagging-peer")
+    row = lagging_row(captures, peer, {PEER: "old digest"})
+    hashes = {CORE: "a" * 64, PEER: "d" * 64}
+    plan = manager._converted_registration_plan(
+        candidate, REMOTE, "code_app", [CORE], hashes, **captures
+    )
+    registry = json.loads(plan.registry)
+    assert registry["active_plugins"] == hashes
+    assert plan.registration_union == (PEER, CORE)
+    assert plan.lagging_dropped == ()
+    assert json.dumps(registry["consumers"][peer]) == json.dumps(row)
+    assert json.loads(plan.bindings)[peer] == row["binding"]
+
+
+def test_converted_plan_drops_and_names_absent_lagging_plugin(converted_plan):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = ACTIVE
+    peer = str(work.root / "lagging-peer")
+    row = lagging_row(captures, peer, {"retired-z": "old", "retired-a": "old"})
+    plan = manager._converted_registration_plan(
+        candidate, REMOTE, "code_app", [CORE], {CORE: "a" * 64}, **captures
+    )
+    assert plan.registration_union == (CORE,)
+    assert plan.lagging_dropped == ("retired-a", "retired-z")
+    assert json.dumps(json.loads(plan.registry)["consumers"][peer]) == json.dumps(row)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_converted_caller_catch_up_uses_own_lock_with_lagging_peers(prior_checkpoint, order):
+    state = prior_checkpoint
+    prior = state.capture()
+    current = str(state.work.project)
+    keys = [str(state.work.root / f"lagging-peer-{index}") for index in range(3)]
+    old_locks = {}
+    config = load_capability_config(state.manager.active_path / CONFIG)
+    old_config = replace(config, source_url=NEXT_ORIGIN, source_ref="fixture-old")
+    hashes = prior["materialized_plugins"]
+    for index, key in enumerate(keys):
+        row = lagging_row(prior, key, {CORE: "0" * 64}, binding=str(index + 1) * 64)
+        row["profile"] = "code_app"
+        old_locks[key] = captured_enrollment(old_config, row, binding=row["binding"])
+    current_lock = prior["project_locks"][current]
+    for index in order:
+        key = keys[index]
+        manager = copy(state.manager)
+        manager.project_root = Path(key)
+        captures = {field: prior[field] for field in ("registry", "bindings")}
+        captured_locks = {current: current_lock, key: old_locks[key]}
+        captures.update(
+            project_locks=captured_locks,
+            verified_project_paths=captured_locks.copy(),
+            verified_active_trees=captured_locks.copy(),
+        )
+        for peer in keys:
+            if prior["registry"]["consumers"][peer]["commit"] == ACTIVE:
+                captured_locks[peer] = captured_enrollment(
+                    config, prior["registry"]["consumers"][peer], binding=prior["bindings"][peer]
+                )
+                captures["verified_project_paths"][peer] = captured_locks[peer]
+        assert manager._verify_converted_prior(prior | captures, client=state.client).plugins
+        with pytest.raises(CapabilityError) as error:
+            absent_locks = {**captured_locks, key: None}
+            absent = captures | {
+                "project_locks": absent_locks,
+                "verified_project_paths": absent_locks,
+            }
+            CapabilityManager._converted_registration_plan(
+                manager, config, ACTIVE, "code_app", [CORE], hashes, **absent
+            )
+        assert (error.value.reason, error.value.member) == ("invalid", "current-enrollment")
+        plan = CapabilityManager._converted_registration_plan(
+            manager, config, ACTIVE, "code_app", [CORE], hashes, **captures
+        )
+        prior["registry"] = json.loads(plan.registry)
+        assert prior["registry"]["consumers"][key]["commit"] == ACTIVE
+        assert json.loads(plan.bindings) == prior["bindings"]
+    assert prior["registry"]["consumers"][keys[2]]["commit"] == LOCKED
+
+
+def test_converted_planned_registry_verifies_on_next_prior(guarded_prior):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    current = str(state.work.project)
+    peer = str(state.work.root / "lagging-peer")
+    captures = planning_inputs(state.work, schema=3)
+    captures["registry"]["active_commit"] = LOCKED
+    lagging_row(captures, peer, {PEER: "0" * 64})
+    peer_row = captures["registry"]["consumers"][peer]
+    peer_row["profile"] = "code_app"
+    captures["project_locks"][peer] = captures["verified_project_paths"][peer] = b"{}"
+    config = load_capability_config(state.manager.active_path / CONFIG)
+    plan = CapabilityManager._converted_registration_plan(
+        state.manager, config, ACTIVE, "code_app", [CORE], prior["materialized_plugins"], **captures
+    )
+    prior["registry"], prior["bindings"] = json.loads(plan.registry), json.loads(plan.bindings)
+    lock = captured_enrollment(
+        config, prior["registry"]["consumers"][current], binding=prior["bindings"][current]
+    )
+    prior["project_locks"][current] = prior["verified_project_paths"][current] = lock
+    receipt = json.loads(prior["receipt"])
+    receipt["plugins"] = prior["registry"]["active_plugins"]
+    prior["receipt"] = json.dumps(receipt).encode()
+    for runtime in prior["runtime_registration"]:
+        market, root, _ = prior["runtime_registration"][runtime]
+        prior["runtime_registration"][runtime] = market, root, plan.registration_union
+    install(prior)
+    _, rollback = verify(prior)
+    assert dict(rollback.plugins) == receipt["plugins"]
+    assert plan.registration_union == (PEER, CORE)
+
+
+def test_converted_lagging_plugin_outside_new_inventory_does_not_trip_marketplace_gate(
+    guarded_prior,
+):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    lagging_row(prior, str(state.work.root / "lagging-peer"), {"retired": "0" * 64})
+    install(prior)
+    # The exported catalogs list all available packages, including an unselected one.
+    for relative in module._MARKETPLACE_PATHS:
+        shutil.copyfile(state.work.provider / relative, state.manager.active_path / relative)
+    _, plan = verify(prior)
+    assert dict(plan.plugins) == {CORE: prior["materialized_plugins"][CORE]}
+    assert all(registration[2] == (CORE,) for _, registration in plan.registration)
+
+
+def test_converted_legacy_lagging_peer_result_is_unchanged(legacy_prior, prior_checkpoint):
+    prior = legacy_prior(registry_schema=3)
+    peer = str(prior_checkpoint.work.root / "lagging-peer")
+    lagging_row(prior, peer, {PEER: "0" * 64})
+    with pytest.raises(CapabilityError) as error:
+        prior_checkpoint.verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize("fault", [None, "binding", "digest", "float-schema"])
+def test_converted_prior_checks_lagging_caller_own_lock(prior_checkpoint, fault):
+    state = prior_checkpoint
+    prior = state.capture()
+    current = str(state.work.project)
+    key = str(state.work.root / "lagging-caller")
+    config = load_capability_config(state.manager.active_path / CONFIG)
+    old_config = replace(config, source_url=NEXT_ORIGIN, source_ref="fixture-old")
+    row = lagging_row(prior, key, {CORE: "0" * 64}, binding="1" * 64)
+    row["profile"] = "code_app"
+    lock = json.loads(captured_enrollment(old_config, row, binding=row["binding"]))
+    if fault == "binding":
+        lock["consumer_binding"] = "2" * 64
+    elif fault == "digest":
+        lock["plugins"][CORE]["sha256"] = "3" * 64
+    elif fault == "float-schema":
+        lock["schema_version"] = 2.0
+    manager = copy(state.manager)
+    manager.project_root = Path(key)
+    locks = {current: prior["project_locks"][current], key: json.dumps(lock).encode()}
+    captures = {
+        "project_locks": locks,
+        "verified_project_paths": locks.copy(),
+        "verified_active_trees": locks.copy(),
+    }
+    if fault is None:
+        assert manager._verify_converted_prior(prior | captures, client=state.client).plugins
+        return
+    with pytest.raises(CapabilityError) as error:
+        manager._verify_converted_prior(prior | captures, client=state.client)
+    assert (error.value.reason, error.value.member) == ("invalid", "current-enrollment")
+
+
+def test_converted_prior_refuses_lagging_row_aliasing_current_project(guarded_prior):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    project = state.manager.project_root
+    link = project.with_name("linked-lagging-project")
+    link.symlink_to(project, target_is_directory=True)
+    lagging_row(prior, str(link), {CORE: "0" * 64})
+    install(prior)
+    with pytest.raises(CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")
+    assert state.calls == []
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("missing-lock", ("missing", "peer-project-lock")),
+        ("unverified-path", ("invalid", "project-paths")),
+        ("lock-profile", ("invalid", "project-lock")),
+        ("digest", ("mismatch", "registry")),
+        (None, None),
+    ],
+)
+def test_converted_plan_reactivates_peer_at_planned_commit(prior_checkpoint, fault, pair):
+    state = prior_checkpoint
+    prior = state.capture()
+    current = str(state.work.project)
+    peer = str(state.work.root / "returning-peer")
+    config = load_capability_config(state.manager.active_path / CONFIG)
+    captures = planning_inputs(state.work, schema=3)
+    captures["registry"]["active_commit"] = REMOTE
+    row = lagging_row(captures, peer, prior["registry"]["active_plugins"].copy(), commit=ACTIVE)
+    row["profile"] = "code_app"
+    if fault == "digest":
+        row["plugins"][CORE] = "0" * 64
+    lock = captured_enrollment(config, row, binding=row["binding"])
+    if fault == "lock-profile":
+        lock = json.dumps(json.loads(lock) | {"profile": "infra_runtime"}).encode()
+    if fault != "missing-lock":
+        captures["project_locks"][peer] = lock
+    if fault not in ("missing-lock", "unverified-path"):
+        captures["verified_project_paths"][peer] = lock
+    hashes = prior["materialized_plugins"]
+    args = (state.manager, config, ACTIVE, "code_app", [CORE], hashes)
+    if pair:
+        with pytest.raises(CapabilityError) as error:
+            CapabilityManager._converted_registration_plan(*args, **captures)
+        assert (error.value.reason, error.value.member) == pair
+        return
+    plan = CapabilityManager._converted_registration_plan(*args, **captures)
+    prior["registry"], prior["bindings"] = json.loads(plan.registry), json.loads(plan.bindings)
+    assert prior["registry"]["consumers"][peer] == row
+    caller = captured_enrollment(
+        config, prior["registry"]["consumers"][current], binding=prior["bindings"][current]
+    )
+    locks = {current: caller, peer: lock}
+    prior.update(project_locks=locks, verified_project_paths=locks, verified_active_trees=locks)
+    assert dict(state.verify(prior).plugins) == prior["registry"]["active_plugins"]
+
+
+@pytest.mark.parametrize("fault", ["missing-binding", "different-binding", None])
+def test_converted_plan_checks_outgoing_peer_binding(converted_plan, fault):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = ACTIVE
+    peer = str(work.root / "outgoing-peer")
+    row = lagging_row(captures, peer, {"retired-plugin": "0" * 64}, commit=ACTIVE)
+    captures["project_locks"][peer] = captures["verified_project_paths"][peer] = b"{}"
+    if fault == "missing-binding":
+        del captures["bindings"][peer]
+    elif fault == "different-binding":
+        captures["bindings"][peer] = "0" * 64
+    args = (candidate, REMOTE, "code_app", [CORE], {CORE: "a" * 64})
+    if fault:
+        with pytest.raises(CapabilityError) as error:
+            manager._converted_registration_plan(*args, **captures)
+        assert (error.value.reason, error.value.member) == ("invalid", "bindings")
+        return
+    plan = manager._converted_registration_plan(*args, **captures)
+    assert json.loads(plan.registry)["consumers"][peer] == row
+    assert plan.lagging_dropped == ("retired-plugin",)
+
+
+def test_converted_plan_uses_pre_slice_outcome_for_older_candidate(converted_plan):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = ACTIVE
+    key = str(work.project)
+    row = lagging_row(captures, key, {CORE: "0" * 64})
+    row["profile"] = "code_app"
+    lock = captured_enrollment(candidate, row, binding=row["binding"])
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        captures[field][key] = lock
+    older = replace(candidate, source_schema_version=2)
+    with pytest.raises(CapabilityError, match="global consumer registry is invalid") as error:
+        manager._converted_registration_plan(
+            older, REMOTE, "code_app", [CORE], {CORE: "a" * 64}, **captures
+        )
+    assert (error.value.reason, error.value.member) == (None, None)
+
+
+@pytest.mark.parametrize("field", ["url", "ref"])
+def test_converted_plan_checks_participating_caller_source(converted_plan, field):
+    work, manager, candidate = converted_plan
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = ACTIVE
+    key = str(work.project)
+    row = lagging_row(captures, key, {CORE: "a" * 64}, commit=ACTIVE)
+    row["profile"] = "code_app"
+    lock = json.loads(captured_enrollment(candidate, row, binding=row["binding"]))
+    lock["source"][field] = NEXT_ORIGIN if field == "url" else "fixture-old"
+    for capture_field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        captures[capture_field][key] = json.dumps(lock).encode()
+    with pytest.raises(CapabilityError) as error:
+        manager._converted_registration_plan(
+            candidate, ACTIVE, "code_app", [CORE], {CORE: "a" * 64}, **captures
+        )
+    assert (error.value.reason, error.value.member) == ("invalid", "current-enrollment")
+
+
+@pytest.mark.parametrize("pin", [ACTIVE, REMOTE], ids=["same-commit", "return"])
+def test_converted_plan_keeps_path_attestation_pair_for_peer(prior_checkpoint, pin):
+    state = prior_checkpoint
+    prior = state.capture()
+    peer = str(state.work.root / "attested-peer")
+    config = load_capability_config(state.manager.active_path / CONFIG)
+    captures = planning_inputs(state.work, schema=3)
+    captures["registry"]["active_commit"] = pin
+    row = lagging_row(captures, peer, prior["registry"]["active_plugins"].copy(), commit=ACTIVE)
+    row["profile"] = "code_app"
+    captures["project_locks"][peer] = captured_enrollment(config, row, binding=row["binding"])
+    captures["verified_project_paths"].pop(peer, None)
+    hashes = prior["materialized_plugins"]
+    with pytest.raises(CapabilityError) as error:
+        CapabilityManager._converted_registration_plan(
+            state.manager, config, ACTIVE, "code_app", [CORE], hashes, **captures
+        )
+    assert (error.value.reason, error.value.member) == ("invalid", "project-paths")
+
+
+class ConvertedGuardClock:
+    def __init__(self):
+        self.now = 10.0
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, delay):
+        assert delay > 0
+        assert len(self.sleeps) < 5, "guard wait did not stop"
+        self.sleeps.append(delay)
+        self.now += delay
+
+
+def test_converted_guard_waits_then_acquires_after_peer_release(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    lock.mkdir()
+    clock = ConvertedGuardClock()
+    parent_fds = []
+    mkdir = os.mkdir
+
+    def anchored_mkdir(path, *args, dir_fd=None, **kwargs):
+        assert path == lock.name
+        assert os.path.samestat(os.fstat(dir_fd), work.capability.stat())
+        parent_fds.append(dir_fd)
+        return mkdir(path, *args, dir_fd=dir_fd, **kwargs)
+
+    def release_peer(delay):
+        clock.sleep(delay)
+        assert lock.is_dir()
+        if len(clock.sleeps) == 2:
+            lock.rmdir()
+
+    monkeypatch.setattr(os, "mkdir", anchored_mkdir)
+    with manager._converted_apply_guard(
+        wait_bound=1, monotonic=clock.monotonic, sleep=release_peer
+    ):
+        assert lock.is_dir()
+    assert len(parent_fds) == 3
+    assert len(set(parent_fds)) == 1
+    assert len(clock.sleeps) == 2
+    assert clock.sleeps[1] > clock.sleeps[0]
+    assert not lock.exists()
+
+
+def test_converted_guard_busy_after_bound_keeps_occupied_guard(converted_guard, monkeypatch):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    lock.write_bytes(b"fixture peer guard")
+    original = lock.stat()
+    clock = ConvertedGuardClock()
+    bound = 0.031
+    attempts = []
+    mkdir, open_fd = os.mkdir, os.open
+
+    def track_mkdir(path, *args, **kwargs):
+        assert path == lock.name
+        assert clock.monotonic() < 10 + bound
+        attempts.append(path)
+        return mkdir(path, *args, **kwargs)
+
+    def open_read_only(path, flags, *args, **kwargs):
+        assert not flags & (os.O_ACCMODE | os.O_CREAT | os.O_TRUNC)
+        return open_fd(path, flags, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "mkdir", track_mkdir)
+        patch.setattr(os, "open", open_read_only)
+        for operation in ("rmdir", "unlink", "remove", "rename", "replace"):
+            patch.setattr(os, operation, unexpected)
+        with (
+            pytest.raises(CapabilityError, match=r"\.apply\.lock") as error,
+            manager._converted_apply_guard(
+                wait_bound=bound, monotonic=clock.monotonic, sleep=clock.sleep
+            ),
+        ):
+            unexpected()
+    assert (error.value.reason, error.value.member) == ("busy", "apply-lock")
+    assert sum(clock.sleeps) == pytest.approx(bound)
+    assert len(attempts) == len(clock.sleeps) > 1
+    assert os.path.samestat(lock.stat(), original)
+    assert lock.read_bytes() == b"fixture peer guard"
+
+
+def test_converted_guard_non_contention_error_stays_invalid_without_wait(
+    converted_guard, monkeypatch
+):
+    work, manager, _ = converted_guard
+    clock = ConvertedGuardClock()
+    failure = PermissionError("fixture mkdir denied")
+
+    def denied(path, *, dir_fd):
+        assert path == ".apply.lock"
+        assert os.path.samestat(os.fstat(dir_fd), work.capability.stat())
+        raise failure
+
+    monkeypatch.setattr(os, "mkdir", denied)
+    with (
+        pytest.raises(CapabilityError) as error,
+        manager._converted_apply_guard(wait_bound=1, monotonic=clock.monotonic, sleep=unexpected),
+    ):
+        unexpected()
+    assert (error.value.reason, error.value.member) == ("invalid", "apply-lock")
+    assert error.value.__cause__ is failure
+
+
+def test_converted_guard_rechecks_home_identity_between_attempts(converted_guard):
+    work, manager, _ = converted_guard
+    lock = work.capability / ".apply.lock"
+    lock.mkdir()
+    parked = work.root / "parked"
+    clock = ConvertedGuardClock()
+
+    def swap_home(delay):
+        clock.sleep(delay)
+        work.capability.rename(parked)
+        (parked / lock.name).rmdir()
+        work.capability.mkdir()
+        lock.write_bytes(b"fixture replacement guard")
+
+    with (
+        pytest.raises(CapabilityError) as error,
+        manager._converted_apply_guard(wait_bound=1, monotonic=clock.monotonic, sleep=swap_home),
+    ):
+        unexpected()
+    assert (error.value.reason, error.value.member) == ("mismatch", "capability-home")
+    assert len(clock.sleeps) == 1
+    assert not (parked / lock.name).exists()
+    assert lock.read_bytes() == b"fixture replacement guard"

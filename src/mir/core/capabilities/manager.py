@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import typing
 import unicodedata
@@ -953,6 +954,7 @@ class _ConvertedRegistrationPlan(typing.NamedTuple):
     registration_union: tuple[str, ...]
     registry: bytes
     bindings: bytes
+    lagging_dropped: tuple[str, ...] = ()
 
 
 class _ConvertedCaptures(typing.TypedDict):
@@ -1567,8 +1569,14 @@ class CapabilityManager:
                 guard.rmdir()
 
     @contextmanager
-    def _converted_apply_guard(self) -> Iterator[_ConvertedGuardLease]:
-        """Anchor the fixture-only guard to the existing capability home."""
+    def _converted_apply_guard(
+        self,
+        *,
+        wait_bound: float = 0,
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterator[_ConvertedGuardLease]:
+        """Acquire the fixture-only guard on the existing home within an optional wait."""
         path = self._capability_home_anchor
         name = ".apply.lock"
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -1609,9 +1617,30 @@ class CapabilityManager:
                         "capability home changed", reason="mismatch", member="capability-home"
                     ) from exc
 
-            check_home()
+            deadline = monotonic() + wait_bound if wait_bound > 0 else None
+            delay = 0.01
             try:
-                os.mkdir(name, dir_fd=parent)
+                while True:
+                    if anchor != (self._capability_home_anchor, self._capability_home_identity):
+                        raise CapabilityError(
+                            "capability home changed", reason="mismatch", member="capability-home"
+                        )
+                    check_home()
+                    try:
+                        os.mkdir(name, dir_fd=parent)
+                    except FileExistsError as exc:
+                        remaining = deadline - monotonic() if deadline is not None else 0
+                        if remaining > 0:
+                            sleep(min(delay, remaining))
+                            if monotonic() < deadline:
+                                delay = min(delay * 2, 0.1)
+                                continue
+                        raise CapabilityError(
+                            f"another capability apply is active: {path / name}",
+                            reason="busy",
+                            member="apply-lock",
+                        ) from exc
+                    break
                 label = f"last known name: {path / name}"
                 last_known = f"{label} (possible survivor)"
                 created = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -1829,6 +1858,70 @@ class CapabilityManager:
                 exc.add_note(f"post-commit lock teardown at {self._host_state_root}: {exc}")
             raise
 
+    @staticmethod
+    def _converted_lagging_names(rows, commit) -> set[str]:
+        names = set()
+        for row in rows.values():
+            if row.get("commit") == commit:
+                continue
+            plugins = row.get("plugins")
+            if not isinstance(plugins, dict) or any(
+                not isinstance(value, str) for value in (row.get("commit"), *plugins)
+            ):
+                raise CapabilityError("invalid plugin names", reason="invalid", member="registry")
+            names.update(plugins)
+        return names
+
+    @staticmethod
+    def _converted_caller_binding(lock, row, binding) -> str:
+        source = lock.get("source") if lock else None
+        plugins = lock.get("plugins") if lock else None
+        commit, required = row.get("commit"), row.get("plugins")
+        if (
+            not lock
+            or type(lock.get("schema_version")) is not int
+            or lock.get("schema_version") != 2
+            or lock.get("profile") != row.get("profile")
+            or not isinstance(binding, str)
+            or not _CONSUMER_BINDING.fullmatch(binding)
+            or not (binding == lock.get("consumer_binding") == row.get("binding"))
+            or not isinstance(commit, str)
+            or not _SHA.fullmatch(commit)
+            or not isinstance(source, dict)
+            or source.get("commit") != commit
+            or not isinstance(plugins, dict)
+            or not isinstance(required, dict)
+            or plugins.keys() != required.keys()
+            or any(
+                not isinstance(plugins[name], dict)
+                or plugins[name].get("sha256") != digest
+                or not isinstance(digest, str)
+                or not _CONSUMER_BINDING.fullmatch(digest)
+                for name, digest in required.items()
+            )
+        ):
+            raise CapabilityError("invalid lock", reason="invalid", member="current-enrollment")
+        return binding
+
+    def _converted_lock_with_export_ref(self, lock: dict) -> dict:
+        source = lock.get("source")
+        if isinstance(source, dict) and isinstance(source.get("ref"), str) and source["ref"]:
+            # A project's sync ref can differ from the export ref at the same commit.
+            return {**lock, "source": {**source, "ref": self.config.source_ref}}
+        return lock
+
+    @staticmethod
+    def _converted_check_consumer_row(row: dict) -> None:
+        plugins = row.get("plugins")
+        if (
+            not all(isinstance(key, str) for key in row)
+            or not isinstance(plugins, dict)
+            or any(not isinstance(k, str) or not isinstance(v, str) for k, v in plugins.items())
+            or not all(isinstance(row.get(key), str) for key in ("commit", "profile"))
+            or ("binding" in row and not isinstance(row["binding"], str))
+        ):
+            raise CapabilityError("unverified prior state", reason="invalid", member="registry")
+
     def _converted_registration_plan(
         self,
         candidate: CapabilityConfig,
@@ -1861,15 +1954,37 @@ class CapabilityManager:
         pin = registry.get("active_commit")
         if schema == 3 and rows and (not isinstance(pin, str) or not _SHA.fullmatch(pin)):
             raise CapabilityError("invalid active commit", reason="invalid", member="registry")
-        if any(project_locks.get(peer) is None for peer in rows.keys() - {current}):
+        peers = rows.keys() - {current}
+        ignored = {key for key in peers if schema == 3 and rows[key].get("commit") != commit}
+        peer_rows = {key: rows[key] for key in peers - ignored} if schema == 3 else {}
+        for peer, row in peer_rows.items():
+            self._converted_check_consumer_row(row)
+            data = project_locks.get(peer)
+            if data is None:
+                raise CapabilityError(
+                    "peer lock missing", reason="missing", member="peer-project-lock"
+                )
+            if not isinstance(data, bytes):
+                raise CapabilityError("unverified lock", reason="invalid", member="project-lock")
+            if data != verified_project_paths.get(peer):
+                raise CapabilityError("unverified paths", reason="invalid", member="project-paths")
+        if schema != 3 and any(project_locks.get(peer) is None for peer in peers):
             raise CapabilityError("peer lock missing", reason="missing", member="peer-project-lock")
-        if verified_project_paths != project_locks:
+        project_locks = {key: data for key, data in project_locks.items() if key not in ignored}
+        paths = {key: data for key, data in verified_project_paths.items() if key not in ignored}
+        if paths != project_locks:
             raise CapabilityError("unverified paths", reason="invalid", member="project-paths")
         if bindings.keys() - rows.keys() or any(
             not isinstance(pin, str) or not _CONSUMER_BINDING.fullmatch(pin)
             for pin in bindings.values()
         ):
             raise CapabilityError("invalid binding capture", reason="invalid", member="bindings")
+        if schema == 3 and any(
+            key not in bindings or rows[key].get("binding") != bindings[key]
+            for key in peers
+            if rows[key].get("commit") == pin
+        ):
+            raise CapabilityError("invalid peer binding", reason="invalid", member="bindings")
         pending = copy(self)
         pending.config = candidate
         try:
@@ -1877,17 +1992,24 @@ class CapabilityManager:
                 key: None if data is None else _read_json(self.lock_path, contents=data)
                 for key, data in project_locks.items()
             }
-        except (CapabilityError, UnicodeError) as exc:
+        except (CapabilityError, ValueError, RecursionError, TypeError) as exc:
             raise CapabilityError("invalid lock", reason="invalid", member="project-lock") from exc
         pending._converted_verified_trees = {
             key
             for key, data in (verified_active_trees or {}).items()
-            if data and project_locks.get(key) == data
+            if key not in ignored and data and project_locks.get(key) == data
         }
+        caller_lags = current in rows and rows[current].get("commit") != pin
         try:
-            binding = pending._current_binding_for_apply(
-                pending._converted_locks[current], registry, bindings, current, preview=True
-            )
+            lock = pending._converted_locks[current]
+            if schema == 3 and candidate.source_schema_version >= 3 and caller_lags:
+                if current not in pending._converted_verified_trees:
+                    raise CapabilityError("unattested caller lock")
+                binding = self._converted_caller_binding(lock, rows[current], bindings.get(current))
+            else:
+                binding = pending._current_binding_for_apply(
+                    lock, registry, bindings, current, preview=True
+                )
         except CapabilityError as exc:
             raise CapabilityError(str(exc), reason="invalid", member="current-enrollment") from exc
         if binding is None and candidate.source_schema_version >= 3:
@@ -1903,8 +2025,33 @@ class CapabilityManager:
         migrated = (
             schema == 3 or candidate.source_schema_version >= 3 and rows.keys() == bindings.keys()
         )
+        dropped = ()
         if migrated:
-            names = pending._registered_plugin_names(rows, bindings)
+            participating, lagging_names, peer_names = rows, set(), set()
+            if schema == 3:
+                participating = {current: rows[current]}
+                try:
+                    peer_names = pending._registered_plugin_names(peer_rows, bindings)
+                except CapabilityError as exc:
+                    raise CapabilityError(str(exc), reason="invalid", member="bindings") from exc
+                for key, row in peer_rows.items():
+                    if row["plugins"].items() - plugin_hashes.items():
+                        raise CapabilityError("plugin drift", reason="mismatch", member="registry")
+                    lock = pending._converted_lock_with_export_ref(pending._converted_locks[key])
+                    if (
+                        type(lock.get("schema_version")) is not int
+                        or lock.get("profile") != row["profile"]
+                        or not pending._consumer_lock_fields_match(
+                            lock, row, commit, bindings[key], None, lock
+                        )
+                    ):
+                        raise CapabilityError(
+                            "invalid lock", reason="invalid", member="project-lock"
+                        )
+                lagging_names = self._converted_lagging_names(rows, commit)
+            dropped = tuple(sorted(lagging_names - plugin_hashes.keys()))
+            names = pending._registered_plugin_names(participating, bindings)
+            names |= peer_names | (lagging_names & plugin_hashes.keys())
             active = {name: plugin_hashes[name] for name in sorted(names)}
         else:
             active = pending._consumer_union(
@@ -1915,7 +2062,10 @@ class CapabilityManager:
         prospective = dict(registry, schema_version=3 if migrated else 2, consumers=rows)
         prospective.update(active_commit=commit, active_plugins=active)
         return _ConvertedRegistrationPlan(
-            tuple(sorted(active)), json.dumps(prospective).encode(), json.dumps(bindings).encode()
+            tuple(sorted(active)),
+            json.dumps(prospective).encode(),
+            json.dumps(bindings).encode(),
+            dropped,
         )
 
     def _converted_guarded_admission(
@@ -2061,17 +2211,21 @@ class CapabilityManager:
         check_mapping("registry", registry, object)
         check_mapping("bindings", bindings, str)
         rows, schema = registry.get("consumers"), registry.get("schema_version")
+        commit, active_plugins = registry.get("active_commit"), registry.get("active_plugins", {})
         hashes, runtime = captured["materialized_plugins"], captured["runtime_registration"]
         if type(schema) is not int or schema not in (1, 2, 3):
             raise refusal("registry")
         check_mapping("registry", rows, dict)
-        for row in rows.values():
-            check_mapping("registry", row, object)
-            check_mapping("registry", row.get("plugins"), str)
-            if not all(isinstance(row.get(key), str) for key in ("commit", "profile")) or (
-                "binding" in row and not isinstance(row["binding"], str)
-            ):
-                raise refusal("registry")
+        lagging = {
+            key
+            for key, row in rows.items()
+            if mode == "converted" and schema == 3 and row.get("commit") != commit
+        }
+        current = str(self.project_root)
+        ignored = lagging - {current}
+        for key, row in rows.items():
+            if key not in ignored:
+                self._converted_check_consumer_row(row)
         check_mapping("materialized-plugins", hashes, str)
         if any(not _CONSUMER_BINDING.fullmatch(pin) for pin in hashes.values()):
             raise refusal("materialized-plugins")
@@ -2086,11 +2240,13 @@ class CapabilityManager:
         locks, paths = captured["project_locks"], captured["verified_project_paths"]
         check_mapping("project-lock", locks, byte_types)
         check_mapping("project-lock", paths, byte_types)
-        if locks.keys() != rows.keys() | {str(self.project_root)} or paths != locks:
+        locks = {key: lock for key, lock in locks.items() if key not in ignored}
+        paths = {key: lock for key, lock in paths.items() if key not in ignored}
+        required = rows.keys() - ignored
+        if locks.keys() != required | {current} or paths != locks:
             raise refusal("project-lock")
-        if {key for key, lock in locks.items() if lock is not None} != rows.keys():
+        if {key for key, lock in locks.items() if lock is not None} != required:
             raise refusal("project-lock")
-        commit, active_plugins = registry.get("active_commit"), registry.get("active_plugins", {})
         check_mapping("registry", active_plugins, str)
         if commit is not None and not isinstance(commit, str):
             raise refusal("registry")
@@ -2194,7 +2350,7 @@ class CapabilityManager:
             or not _SHA.fullmatch(commit)
             or commit != receipt.get("commit")
             or bindings.keys() - rows.keys()
-            or any(row["commit"] != commit for row in rows.values())
+            or (legacy and any(row["commit"] != commit for row in rows.values()))
             or (legacy and (schema == 1) != (version == 1))
             or (bindings and (schema == 1 or config.source_schema_version < 3))
         ):
@@ -2208,7 +2364,7 @@ class CapabilityManager:
                 raise refusal("materialized-plugins", "mismatch")
             if legacy and not isinstance(receipt.get("plugins"), dict):
                 raise refusal("materialized-plugins", "mismatch")
-        parsed = {key: parse(locks[key], self.lock_path, "project-lock") for key in rows}
+        parsed = {key: parse(locks[key], self.lock_path, "project-lock") for key in required}
         lock_marketplaces = None
         if legacy:
             lock_marketplaces = (
@@ -2219,8 +2375,11 @@ class CapabilityManager:
                     for path, digest in captured["legacy_marketplaces"].items()
                 }
             )
-        current_records = {}
+        current_records = None if current in lagging else {}
         for key, lock in parsed.items():
+            if key == current and key in lagging:
+                self._converted_caller_binding(lock, rows[key], bindings.get(key))
+                continue
             lock_schema = lock.get("schema_version")
             if (
                 type(lock_schema) is not int
@@ -2237,19 +2396,14 @@ class CapabilityManager:
                     raise refusal("project-lock")
                 if lock.get("marketplaces") != (lock_marketplaces if lock_schema == 2 else None):
                     raise refusal("project-lock")
-            if legacy or (derive is not None and key == str(self.project_root)):
+            if legacy or (derive is not None and key == current):
                 try:
                     records = prior._native_records(lock)
                 except (CapabilityError, ValueError, TypeError, RecursionError) as exc:
                     raise refusal("project-lock") from exc
                 if not legacy:
                     current_records = records
-        for key, lock in list(parsed.items()):
-            source = lock.get("source")
-            if isinstance(source, dict) and isinstance(source.get("ref"), str) and source["ref"]:
-                # A sync writes the project's ref, which can differ from the receipt-bound
-                # export's ref at the same commit; the URL and the commit stay checked.
-                parsed[key] = {**lock, "source": {**source, "ref": config.source_ref}}
+        parsed = {key: prior._converted_lock_with_export_ref(lock) for key, lock in parsed.items()}
         if legacy and schema != 3:
             prior._converted_locks = parsed
             prior._converted_verified_trees = {key for key in rows if trees.get(key) == locks[key]}
@@ -2264,14 +2418,16 @@ class CapabilityManager:
             if prior._schema2_active_union(registry, receipt, hashes, bindings=bindings) is None:
                 raise refusal("registry", "mismatch")
         else:
+            participating = {key: row for key, row in rows.items() if key not in lagging}
             try:
-                names = prior._registered_plugin_names(rows, bindings)
+                names = prior._registered_plugin_names(participating, bindings)
             except CapabilityError as exc:
                 raise refusal("bindings") from exc
+            names |= self._converted_lagging_names(rows, commit) & hashes.keys()
             union = {name: hashes[name] for name in names}
             if not union or expected != union or active_plugins != union:
                 raise refusal("registry", "mismatch")
-            for key, row in rows.items():
+            for key, row in participating.items():
                 if row["plugins"].items() - union.items():
                     raise refusal("registry", "mismatch")
                 lock = parsed[key]
@@ -3530,7 +3686,11 @@ class CapabilityManager:
                 try:
                     version = receipt["schema_version"]
                     legacy = version != 3
-                    records = operation._native_records(receipt) if legacy else current_records
+                    records = (
+                        operation._native_records(receipt)
+                        if legacy or current_records is None
+                        else current_records
+                    )
                     self._check_stage_view_parent(inputs.view_parent)
                     with disposable_native_tree(
                         inputs.view_parent, prefix="prior-", member=member, remove=_rmtree
@@ -3607,7 +3767,8 @@ class CapabilityManager:
                     for member, allowed in zip(_MARKETPLACE_PATHS, keys, strict=True):
                         saved, _ = read(path := root / member, parents, anchored=anchored)
                         payload = _read_json(path, contents=saved[0]) if saved else {}
-                        for name, entry in _marketplace_entries(payload, member).items():
+                        entries = _marketplace_entries(payload, member)
+                        for name, entry in entries.items():
                             source = f"./{config.plugins[name]}"
                             if member == _MARKETPLACE_PATHS[1]:
                                 source = dict(source="local", path=source)
@@ -3615,7 +3776,8 @@ class CapabilityManager:
                                 raise ValueError("invalid prior marketplace entry")
                             if entry.get("source") != source:
                                 raise ValueError("invalid prior marketplace source")
-                            markets[name] = member
+                        if entries.keys() != config.plugins.keys():
+                            markets[member] = entries.keys()
                 except errors as exc:
                     raise CapabilityError(str(exc), reason="invalid", member=member) from exc
                 return runtime
@@ -3624,8 +3786,9 @@ class CapabilityManager:
                 prior, client=client, observe=observe, derive=derive
             )
             recheck()
-            for name in markets.keys() - dict(plan.plugins).keys():
-                raise CapabilityError("unregistered plugin", reason="invalid", member=markets[name])
+            for member, names in markets.items():
+                if names - dict(plan.plugins).keys():
+                    raise CapabilityError("unregistered plugin", reason="invalid", member=member)
             state.file_identities = {
                 path: leaves[path][:2] if leaves.get(path) else None for path in state.files
             }
