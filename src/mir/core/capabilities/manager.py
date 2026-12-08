@@ -987,6 +987,7 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     registration: tuple[tuple[str, tuple[str, str, tuple[str, ...]]], ...]
     cache_evidence: None = None  # Deferred pending the runtime discovery contract.
     acknowledgements: tuple[tuple[str, str], ...] = ()
+    legacy: tuple[int, dict] | None = None
 
 
 _DerivativeManifest = dict[Path, dict[Path, tuple[int, str | None]] | None]
@@ -1008,6 +1009,7 @@ class _ConvertedState:
     restored: set[Path] = dataclass_field(default_factory=set)
     derivative_pending: list[Path] | None = None
     file_identities: dict[Path, tuple[int, int] | None] = dataclass_field(default_factory=dict)
+    runtime_attempted: set[str] = dataclass_field(default_factory=set)
 
     def parent_identity(self, path: Path) -> tuple[int, int] | None:
         return self.parents.get(path) or (None if path in self.restored else self.created.get(path))
@@ -2468,6 +2470,7 @@ class CapabilityManager:
             tuple(sorted(expected.items())),
             tuple(sorted(runtime.items())),
             acknowledgements=acknowledgements,
+            legacy=(version, prior._native_records(receipt)) if legacy else None,
         )
 
     def _unbound_schema2_lock_matches(self, lock: dict, row: dict, hashes: dict) -> bool:
@@ -3661,6 +3664,52 @@ class CapabilityManager:
                             "aliased current project", reason="invalid", member=member
                         )
 
+            def read_peer_lock(key, *, allow_missing_root=False):
+                try:
+                    peer = self._registry_consumer_root(key)
+                    if peer is None and allow_missing_root:
+                        raw = _strip_verbatim_prefix(key)
+                        candidate = Path(raw)
+                        path = candidate / ".mir/capability-lock.json"
+                        if (
+                            not candidate.is_absolute()
+                            or ".." in candidate.parts
+                            or os.path.normcase(str(candidate)) != raw
+                            or path in leaves
+                        ):
+                            raise CapabilityError("invalid peer root")
+                        for component in (*reversed(candidate.parents), candidate):
+                            identity = _recovery_directory(component)
+                            if identity is None:
+                                # A sibling peer may already have recorded this absence.
+                                if component not in leaves:
+                                    read(path, parents | {component: None})
+                                    leaves[component] = None
+                                elif leaves[component] is not None:
+                                    raise CapabilityError("invalid peer root")
+                                return None
+                            parents.setdefault(component, identity)
+                    if peer is None:
+                        raise CapabilityError("invalid peer root")
+                    path = peer / ".mir/capability-lock.json"
+                    if path in leaves:
+                        raise CapabilityError("aliased peer lock")
+                    for parent in (peer, path.parent):
+                        if parent not in parents:
+                            parents[parent] = _recovery_directory(parent)
+                    saved, identity = read(path, parents)
+                    if identity is not None and identity in {
+                        leaf[:2] for other, leaf in leaves.items() if other != path and leaf
+                    }:
+                        raise CapabilityError("aliased peer lock")
+                except (CapabilityError, OSError, ValueError) as exc:
+                    if allow_missing_root and exc is mismatch:
+                        raise
+                    raise CapabilityError(
+                        "invalid peer lock path", reason="invalid", member="project-lock"
+                    ) from exc
+                return saved[0] if saved is not None else None
+
             project_locks = {current_key: body(self.lock_path)}
             if continuation is not None and isinstance(rows, dict):
                 for key, row in rows.items():
@@ -3672,24 +3721,16 @@ class CapabilityManager:
                         and row.get("commit") != registry.get("active_commit")
                     ):
                         continue
-                    try:
-                        peer = self._registry_consumer_root(key)
-                        if peer is None:
-                            raise CapabilityError("invalid peer root")
-                        path = peer / ".mir/capability-lock.json"
-                        for parent in (peer, path.parent):
-                            if parent not in parents:
-                                parents[parent] = _recovery_directory(parent)
-                        saved, identity = read(path, parents)
-                        if identity is not None and identity in {
-                            leaf[:2] for other, leaf in leaves.items() if other != path and leaf
-                        }:
-                            raise CapabilityError("aliased peer lock")
-                    except (CapabilityError, OSError, ValueError) as exc:
-                        raise CapabilityError(
-                            "invalid peer lock path", reason="invalid", member="project-lock"
-                        ) from exc
-                    project_locks[key] = saved[0] if saved is not None else None
+                    project_locks[key] = read_peer_lock(key)
+
+            def read_selected_peers(commit, *, captures):
+                if captured["host_mode"] == "converted" and registry.get("schema_version") == 3:
+                    for key, row in rows.items():
+                        if key not in project_locks and row.get("commit") == commit:
+                            data = read_peer_lock(key, allow_missing_root=True)
+                            for field in lock_fields:
+                                captures[field][key] = data
+
             prior = dict(
                 captured,
                 registry=registry,
@@ -3844,7 +3885,7 @@ class CapabilityManager:
                 path: leaves[path][:2] if leaves.get(path) else None for path in state.files
             }
             if continuation is not None:
-                continuation((state, plan), prior, recheck)
+                continuation((state, plan), prior, recheck, read_selected_peers=read_selected_peers)
             return state, plan
 
     def _capture_converted_state(
@@ -5096,7 +5137,7 @@ class CapabilityManager:
         active_config = self.active_path / "config/capability-sources.json"
         with self._converted_apply_guard(**guard) as lease:
 
-            def select(verified, prior, recheck):
+            def select(verified, prior, recheck, *, read_selected_peers):
                 data, _ = verified[0].files.get(source) or (None, None)
                 if source == active_config:
                     data = prior["active_config"]
@@ -5110,6 +5151,7 @@ class CapabilityManager:
                 enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(key))
 
                 def prepare(selection, checkout, proof, *, exported, source_commit):
+                    read_selected_peers(proof[1], captures=captures)
                     recheck()
                     admission = self._converted_guarded_admission(
                         *selection,
@@ -6621,12 +6663,13 @@ class CapabilityManager:
             yield stage
 
     def _converted_publish_candidate(
-        self, state, admission, export, *, lease, inputs, evidence, source_commit
+        self, state, admission, export, *, lease, inputs, evidence, source_commit, prior=None
     ):
         """Publish an admitted fixture tree and retain the backup for the transaction owner."""
         candidate, records, checkpoint = evidence
         active, backup = self.active_path, self.capability_home / ".active.previous"
         member, attempted = "active-backup", None
+        runtime_inputs = dict(client=self._preview_verifier, inputs=inputs)
         with self._converted_guard_scope(lease), contextlib.ExitStack() as scope:
             try:
                 stage = self._converted_stage_guarded(
@@ -6640,6 +6683,7 @@ class CapabilityManager:
                     enabled=True,
                     inputs=inputs,
                     expected_plugins=checkpoint["plugins"],
+                    lease=lease if prior is not None else None,
                 )
                 staged = scope.enter_context(stage)
                 staged_id = _directory_identity(staged)
@@ -6676,6 +6720,24 @@ class CapabilityManager:
                     if hashes[member] != expected:
                         raise CapabilityError("file drift", reason="mismatch", member=member)
                 lease.check()
+                if prior is not None:
+                    member = "registration"
+                    binding = self._converted_runtime_binding(
+                        candidate.required_runtimes,
+                        inputs,
+                        attempted=state.runtime_attempted,
+                        lease=lease,
+                    )
+                    runtime_inputs.update(binding=binding, lease=lease)
+                    registration = self._converted_install_and_verify(
+                        admission,
+                        candidate,
+                        native_records=records,
+                        prior=prior,
+                        **runtime_inputs,
+                    )
+                    lease.check()
+                    checkpoint = dict(checkpoint, registration=registration)
                 scope.close()
             except BaseException as exc:
                 if attempted is not None:
@@ -6713,6 +6775,19 @@ class CapabilityManager:
                         recovery = self._restore_converted_state(state)
                     if recovery.pending:
                         exc.add_note(f"publication recovery incomplete: {recovery.pending}")
+                    if state.runtime_attempted:
+                        runtimes = tuple(r for r in _RUNTIMES if r in state.runtime_attempted)
+                        pending = tuple(map(Path, runtimes))
+                        if recovery.active_restored:
+                            pending = self._restore_converted_runtime_registration(
+                                prior,
+                                admission.plan.registration_union,
+                                attempted=runtimes,
+                                **runtime_inputs,
+                            ).pending
+                        state.runtime_attempted.intersection_update(map(str, pending))
+                        if pending:
+                            exc.add_note(f"runtime recovery pending: {pending}")
                 errors = (OSError, ValueError, RuntimeError)
                 if isinstance(exc, errors) and not getattr(exc, "reason", None):
                     error = CapabilityError(str(exc), reason="invalid", member=member)
@@ -6741,6 +6816,7 @@ class CapabilityManager:
         acquire_guard,
         inputs=None,
         expected_plugins=None,
+        lease=None,
     ) -> Iterator[Path]:
         """Build and verify a disposable stage from an already verified export."""
         from .host_approval_client import HostApprovalRefusal
@@ -6754,6 +6830,8 @@ class CapabilityManager:
             target, reader, probe = inputs.target, inputs.reader, inputs.probe
 
             def run_probe(argv, *, env, **kwargs):
+                if lease is not None:
+                    lease.check()
                 return probe(argv, env=dict(inputs.probe_environment), **kwargs)
         else:
             run_probe = probe
@@ -6962,7 +7040,14 @@ class CapabilityManager:
         )
 
     def _converted_runtime_binding(
-        self, runtimes, inputs: _ConvertedOperationInputs, *, read_only=False
+        self,
+        runtimes,
+        inputs: _ConvertedOperationInputs,
+        *,
+        read_only=False,
+        attempted=None,
+        isolated=False,
+        lease=None,
     ):
         def refuse(reason: str, member: str) -> typing.NoReturn:
             raise CapabilityError(reason, reason=reason, member=member)
@@ -6971,13 +7056,26 @@ class CapabilityManager:
         homes = inputs.homes
         operation, claude_home_identity = copy(self), None
 
-        def check_runtime_paths(runtime: str, *, require_home: bool = False) -> None:
+        def checked_executable(runtime):
+            path, identity, _ = observations[runtime]
+            if (
+                self._resolve_converted_executable(inputs.executables[runtime], runtime) != path
+                or self._converted_executable_identity(path, runtime) != identity
+            ):
+                refuse("mismatch", runtime)
+            return path
+
+        def check_runtime_paths(
+            runtime: str, *, require_home=False, adopt=True, executable=False
+        ) -> None:
             nonlocal claude_home_identity
+            if executable:
+                checked_executable(runtime)
             home = homes[runtime]
             prefix = home / "plugins" / "cache"
             if runtime == codex:
                 if require_home or _directory_identity(home) is not None:
-                    if not operation._codex_home_identity_current(adopt=True):
+                    if not operation._codex_home_identity_current(adopt=adopt):
                         refuse("invalid", runtime)
                 try:
                     safe = operation._codex_path_safe(prefix)
@@ -6999,26 +7097,27 @@ class CapabilityManager:
                     refuse("invalid", runtime)
                 if path == home:
                     identity = current
-            if claude_home_identity is not None or require_home:
-                if identity is None or claude_home_identity not in (None, identity):
-                    refuse("invalid", runtime)
+            allowed = (None, identity) if adopt else (identity,)
+            if (claude_home_identity is not None or require_home) and (
+                identity is None or claude_home_identity not in allowed
+            ):
+                refuse("invalid", runtime)
             claude_home_identity = identity
 
         observations = inputs.observations or {}
-        for runtime in runtimes:
+        for runtime in () if isolated else runtimes:
             if runtime not in observations:
                 refuse("missing", runtime)
-        for runtime in homes:
+        for runtime in () if isolated else homes:
             check_runtime_paths(runtime)
 
-        def invoke(runtime, args):
+        def invoke(runtime, args, *, mutating=False):
             check_runtime_paths(runtime)
-            path, identity, _ = observations[runtime]
-            if (
-                self._resolve_converted_executable(inputs.executables[runtime], runtime) != path
-                or self._converted_executable_identity(path, runtime) != identity
-            ):
-                refuse("mismatch", runtime)
+            path = checked_executable(runtime)
+            if lease is not None:
+                lease.check()
+            if mutating and attempted is not None:
+                attempted.add(runtime)
             completed = inputs.runner(
                 [str(path), *args], cwd=inputs.cwd, env=dict(inputs.environment)
             )
@@ -7030,20 +7129,22 @@ class CapabilityManager:
             completed.check_returncode()
             return json.loads(completed.stdout)
 
-        def list_plugins(runtime, known_names):
-            entries = _restore_plugin_entries(read_list(runtime, "plugin", "list", "--json"))
+        def list_plugins(payload, known_names, *, qualified=False):
+            entries = _restore_plugin_entries(payload, qualified_name=qualified)
             return [
                 (name, entry)
                 for name, market, entry in entries
                 if market == "mir-yoke" or (not market and name in known_names)
             ]
 
-        def list_runtime(runtime, commands, known_names):
+        def list_runtime(runtime, commands, known_names, *, check=None, mutate_only=False):
             for _, *args in commands:
-                completed = invoke(runtime, args)
+                completed = invoke(runtime, args, mutating=True)
                 if args[1] in ("uninstall", "remove"):
                     removed = args[2].removesuffix("@mir-yoke")
-                    if any(name == removed for name, _ in list_plugins(runtime, known_names)):
+                    payload = read_list(runtime, "plugin", "list", "--json")
+                    rows = list_plugins(payload, known_names, qualified=check is not None)
+                    if any(name == removed for name, _ in rows):
                         refuse("invalid", runtime)
                 elif args[1:3] == ["marketplace", "remove"]:
                     payload = read_list(runtime, "plugin", "marketplace", "list", "--json")
@@ -7051,9 +7152,23 @@ class CapabilityManager:
                         refuse("invalid", runtime)
                 else:
                     completed.check_returncode()
-            return list_plugins(runtime, known_names)
+            if mutate_only:
+                return
+            payload = read_list(runtime, "plugin", "list", "--json")
+            if check is not None:
+                config, expected = check
 
-        def read_codex_config():
+                def read_final(runtime, *args):
+                    return payload if args[1] == "list" else read_list(runtime, *args)
+
+                observed = self._observe_prior_runtime(
+                    (runtime,), inputs=inputs, config=config, reads=(read_final, read_config)
+                )
+                if observed.get(runtime) != expected:
+                    refuse("mismatch", runtime)
+            return list_plugins(payload, known_names, qualified=check is not None)
+
+        def read_config():
             try:
                 contents = operation._read_preview_file(homes[codex] / "config.toml", optional=True)
             except CapabilityError:
@@ -7061,11 +7176,11 @@ class CapabilityManager:
             check_runtime_paths(codex, require_home=True)
             return {} if contents is None else tomllib.loads(contents.decode())
 
-        reads = read_list, read_codex_config
+        reads = read_list, read_config
         return reads if read_only else (operation, list_runtime, check_runtime_paths, refuse)
 
-    def _observe_prior_runtime(self, runtimes, *, inputs, config):
-        read_list, read_codex_config = self._converted_runtime_binding(
+    def _observe_prior_runtime(self, runtimes, *, inputs, config, reads=None):
+        read_list, read_codex_config = reads or self._converted_runtime_binding(
             runtimes, inputs, read_only=True
         )
         registration, root = {}, str(self.active_path)
@@ -7210,11 +7325,14 @@ class CapabilityManager:
         refuse("mismatch", name)
 
     @staticmethod
-    def _check_converted_cache_path(home, path, name, refuse):
+    def _check_converted_cache_path(home, path, name, refuse, *, reject_junctions=False):
         if home not in path.parents or ".." in path.parts or "\0" in str(path):
             refuse("invalid", name)
         try:
-            walk = all(map(_directory_identity, [*reversed(path.parents), path]))
+            walk = all(
+                _directory_identity(part) and not (reject_junctions and part.is_junction())
+                for part in (*reversed(path.parents), path)
+            )
         except UnicodeError:
             walk = False
         if not walk:
@@ -7227,30 +7345,68 @@ class CapabilityManager:
         *,
         client: HostApprovalClient,
         inputs: _ConvertedOperationInputs,
-        warmup: Callable[[Path, str, dict], None],
         native_records: dict,
+        warmup: Callable[[Path, str, dict], None] | None = None,
+        prior: _ConvertedRollbackPlan | None = None,
+        attempted: set[str] | None = None,
+        binding=None,
+        lease=None,
     ) -> dict[str, object]:
         """Register and check fixture copies using only the admitted plan and bound inputs."""
         from .host_approval_client import HostApprovalRefusal
+        from .native import _entries, _verify
+
+        def warm_bound(path, name, records, *, copy_evidence=None):
+            if inputs.target and inputs.target.endswith("windows-msvc"):
+                kwargs = dict(cwd=path, timeout=30, check=False)
+                kwargs.update(dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL))
+                for _, relative, pin in _entries(name, records, inputs.target):
+                    binary = path / relative
+                    self._check_converted_cache_path(
+                        path.parent, binary.parent, name, refuse, reject_junctions=prior is not None
+                    )
+                    _verify(binary, pin)
+                    if copy_evidence is not None:
+                        check_copy(*copy_evidence)
+                    if lease is not None:
+                        lease.check()
+                    inputs.probe(
+                        [str(binary), "--mir-warmup"], env=dict(inputs.probe_environment), **kwargs
+                    ).check_returncode()
 
         claude, codex = _RUNTIMES
         homes = inputs.homes
-        operation, list_runtime, check_runtime_paths, refuse = self._converted_runtime_binding(
-            candidate.required_runtimes, inputs
-        )
+        if binding is None:
+            binding = self._converted_runtime_binding(
+                candidate.required_runtimes, inputs, attempted=attempted, lease=lease
+            )
+        operation, list_runtime, check_runtime_paths, refuse = binding
         names = admission.plan.registration_union
         approved = json.loads(admission.plan.registry)["active_plugins"]
-        registration = self._registration_plan(names, remove_plugins=names)
+        prior_names = set(dict(prior.plugins)) if prior is not None else set()
+        registration = self._registration_plan(
+            names, remove_plugins=names if prior is None else sorted(prior_names | set(names))
+        )
         errors = (OSError, ValueError, KeyError, TypeError, SubprocessError, CapabilityError)
         errors += (RecursionError,)
         evidence, verified_copies = {}, []
         pending_copies = {}
+        managed = candidate.plugins.keys() | (set(names) if prior is None else prior_names)
+        expected = ("mir-yoke", str(self.active_path), tuple(sorted(names)))
+        check = (candidate, expected) if prior is not None else None
+        groups = {claude: "claude_code", codex: "codex_cli_desktop"}
+        if prior is not None:
+            for runtime in candidate.required_runtimes:
+                commands = registration[groups[runtime]]
+                try:
+                    list_runtime(runtime, commands, managed, check=check, mutate_only=True)
+                except errors as exc:
+                    refuse("missing" if isinstance(exc, FileNotFoundError) else "invalid", runtime)
         for runtime in candidate.required_runtimes:
             home = homes[runtime]
-            group = "claude_code" if runtime == claude else "codex_cli_desktop"
-            commands = typing.cast(list[list[str]], registration[group])
+            commands = registration[groups[runtime]] if prior is None else ()
             try:
-                entries = list_runtime(runtime, commands, candidate.plugins.keys() | set(names))
+                entries = list_runtime(runtime, commands, managed, check=check)
                 if runtime == codex:
                     config, source = operation._converted_codex_source(home)
             except errors as exc:
@@ -7281,7 +7437,12 @@ class CapabilityManager:
             home = homes[runtime]
             copies = {}
             for name, path in paths.items():
-                self._check_converted_cache_path(home, path, name, refuse)
+                self._check_converted_cache_path(
+                    home, path, name, refuse, reject_junctions=prior is not None
+                )
+                identity = _directory_identity(path) if prior is not None else None
+                if prior is not None and identity is None:
+                    refuse("invalid", name)
                 try:
                     tree = {"root": path, "plugin_paths": {name: ""}}
                     client.verify_bytes(admission.approval_id, "cache", tree)
@@ -7289,11 +7450,35 @@ class CapabilityManager:
                     raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
                 except Exception:
                     refuse("invalid", name)
-                verified_copies.append((path, name))
+                verified_copies.append((runtime, path, name, identity))
                 copies[name] = {"installed_path": str(path), "sha256": approved[name]}
             evidence[runtime] = {"enabled": sorted(copies), "plugins": copies}
-        for path, name in verified_copies:
-            warmup(path, name, native_records)
+
+        def check_copy(runtime, path, name, identity):
+            check_runtime_paths(runtime, require_home=True)
+            home = homes[runtime]
+            self._check_converted_cache_path(home, path, name, refuse, reject_junctions=True)
+            if _directory_identity(path) != identity:
+                refuse("mismatch", name)
+
+        if prior is None:
+            for _, path, name, _ in verified_copies:
+                (warm_bound if warmup is None else warmup)(path, name, native_records)
+            return {"plugins": approved, "evidence": evidence}
+        for copy_evidence in verified_copies:
+            check_copy(*copy_evidence)
+        for copy_evidence in verified_copies:
+            check_copy(*copy_evidence)
+            _, path, name, _ = copy_evidence
+            if lease is not None:
+                lease.check()
+            try:
+                if warmup is None:
+                    warm_bound(path, name, native_records, copy_evidence=copy_evidence)
+                else:
+                    warmup(path, name, native_records)
+            except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
+                raise CapabilityError("cache warmup failed", reason="invalid", member=name) from exc
         return {"plugins": approved, "evidence": evidence}
 
     def _restore_converted_runtime_registration(
@@ -7303,24 +7488,33 @@ class CapabilityManager:
         *,
         client: HostApprovalClient,
         inputs: _ConvertedOperationInputs,
+        attempted: Sequence[str] | None = None,
+        binding=None,
+        lease=None,
     ) -> _ConvertedRecovery:
         """Restore the validated registration after the prior active tree is back."""
         from .host_approval_client import HostApprovalRefusal
 
         errors = (OSError, ValueError, KeyError, TypeError, RuntimeError, SubprocessError)
-        errors += (HostApprovalRefusal,)
+        errors += (HostApprovalRefusal, RecursionError)
         claude, codex = _RUNTIMES
         homes = inputs.homes
         expected, digests = dict(plan.registration), dict(plan.plugins)
-        pending = list(map(Path, _RUNTIMES))
+        runtimes = _RUNTIMES if attempted is None else attempted
+        pending = list(map(Path, runtimes))
         try:
+            if lease is not None:
+                lease.check()
             self._assert_capability_home_safe(allow_missing=False)
-            operation, list_runtime, check_paths, refuse = self._converted_runtime_binding(
-                _RUNTIMES, inputs
-            )
+            reuse_binding = binding is not None
+            if binding is None:
+                binding = self._converted_runtime_binding(
+                    runtimes, inputs, isolated=attempted is not None, lease=lease
+                )
+            operation, list_runtime, check_paths, refuse = binding
             if expected and _directory_identity(self.active_path) is None:
                 refuse("invalid", "active")
-            if digests and plan.approval_id is None:
+            if digests and (attempted is not None or plan.approval_id is None):
                 config_path = self.active_path / "config/capability-sources.json"
                 operation.config = self._load_source_config(config_path)
                 operation._pending_native_artifacts = None
@@ -7328,7 +7522,7 @@ class CapabilityManager:
             return _ConvertedRecovery(False, tuple(pending))
 
         managed = self.config.plugins.keys() | set(candidate_plugins) | digests.keys()
-        for runtime in _RUNTIMES:
+        for runtime in runtimes:
             home = homes[runtime]
             group = "claude_code" if runtime == claude else "codex_cli_desktop"
             prior = expected.get(runtime)
@@ -7339,7 +7533,10 @@ class CapabilityManager:
                 removal = ["", "plugin", "marketplace", "remove", "mir-yoke", *commands[0][5:]]
                 commands = [*commands[1:], removal]
             with contextlib.suppress(*errors):
-                entries = list_runtime(runtime, commands, managed)
+                if reuse_binding:
+                    check_paths(runtime, require_home=True, adopt=False)
+                check = (operation.config, prior) if attempted is not None else None
+                entries = list_runtime(runtime, commands, managed, check=check)
                 managed_names = {name for name, _ in entries}
                 registered = [
                     (name, entry)
@@ -7372,14 +7569,27 @@ class CapabilityManager:
                 check_paths(runtime, require_home=True)
                 by_name = dict(registered)
                 for name in names:
+                    if reuse_binding:
+                        check_paths(runtime, require_home=True, adopt=False, executable=True)
                     entry = by_name[name]
                     if runtime == claude and entry.get("scope") != "user":
                         refuse("mismatch", name)
                     path = self._converted_cache_path(runtime, home, name, entry, refuse)
-                    self._check_converted_cache_path(home, path, name, refuse)
+                    self._check_converted_cache_path(
+                        home, path, name, refuse, reject_junctions=attempted is not None
+                    )
                     if plan.approval_id is not None:
                         tree = {"root": path, "plugin_paths": {name: ""}}
                         client.verify_bytes(plan.approval_id, "cache", tree)
+                    elif attempted is not None and plan.legacy is not None:
+                        version, records = plan.legacy
+                        parent = inputs.checked_parent(inputs.view_parent, "view-parent")
+                        with source_tree(
+                            path, name, records, target=inputs.target, view_parent=parent
+                        ) as view:
+                            digest = _legacy_tree_digest if version == 1 else _tree_digest
+                            if digest(path if version == 1 else view) != digests[name]:
+                                refuse("mismatch", name)
                     else:
                         kind = operation.config.plugin_kinds[name]
                         digest_only = name not in operation.config.plugin_mcp
@@ -7388,6 +7598,8 @@ class CapabilityManager:
                         )
                         if actual != digests[name]:
                             refuse("mismatch", name)
+                if reuse_binding:
+                    check_paths(runtime, require_home=True, adopt=False, executable=True)
                 pending.remove(Path(runtime))
         return _ConvertedRecovery(not pending, tuple(pending))
 

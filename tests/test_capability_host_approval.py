@@ -9603,3 +9603,1296 @@ def test_converted_prepared_publication_refuses_changed_identity_after_verifier(
     assert route.trace == ["staged", "acl", "published"]
     assert recovery_tree(active) == before and directory(active) == identity
     assert not route.backup.exists() and not route.published
+
+
+@pytest.mark.parametrize("fault", [None, "missing", "alias", "changed"])
+def test_converted_prepared_reads_peers_at_rewound_commit(prepared_candidate, monkeypatch, fault):
+    fixture = prepared_candidate
+    state, work = fixture.state, fixture.state.work
+    prior = state.capture()
+    peer = work.root / "returning-peer"
+    other = work.root / "unselected-peer"
+    row = lagging_row(prior, str(peer), prior["registry"]["active_plugins"].copy(), commit=LOCKED)
+    row["profile"] = "code_app"
+    lagging_row(prior, str(other), {CORE: "0" * 64}, commit=REMOTE)
+    fixture.enroll(prior)
+    config = load_capability_config(work.provider / CONFIG)
+    path = peer / LOCK
+    path.parent.mkdir(parents=True)
+    if fault == "alias":
+        os.link(state.manager.lock_path, path)
+    elif fault != "missing":
+        path.write_bytes(captured_enrollment(config, row, binding=row["binding"]))
+    put(other, LOCK, "{}")
+    peer_parent = module._directory_identity(path.parent)
+    events = []
+    read_file, lstat, open_file = module._recovery_file, Path.lstat, os.open
+    plan = CapabilityManager._converted_registration_plan
+
+    def git(argv, **options):
+        result = work.run(argv, **options)
+        if argv[1] == "ls-remote":
+            events.append("selected")
+            result.stdout = f"{LOCKED}\trefs/heads/main\n"
+        return result
+
+    def open_selected(path, *args, **kwargs):
+        assert other.name not in Path(path).parts
+        return open_file(path, *args, **kwargs)
+
+    def read(name, *, parent=None, **kwargs):
+        if parent is None or name.name != path.name:
+            return read_file(name, parent=parent, **kwargs)
+        info = os.fstat(parent)
+        if (info.st_dev, info.st_ino) != peer_parent:
+            return read_file(name, parent=parent, **kwargs)
+        assert fixture.guard.is_dir()
+        events.append("read")
+        result = read_file(name, parent=parent, **kwargs)
+        if fault == "changed":
+            path.write_bytes(result[0] + b"\n")
+        return result
+
+    def check_path(target):
+        if target == path:
+            assert fixture.guard.is_dir()
+            events.append("recheck")
+        return lstat(target)
+
+    def plan_candidate(owner, *args, **kwargs):
+        assert fault not in {"alias", "changed"}
+        assert events == ["selected", "read", "recheck"]
+        return plan(owner, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_selected)
+    monkeypatch.setattr(module, "_recovery_file", read)
+    monkeypatch.setattr(Path, "lstat", check_path)
+    monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", plan_candidate)
+    if fault is None:
+        fixture.prepare(prior, "update", git=git)
+        registry = assert_prepared(fixture, LOCKED, [LOCKED, LOCKED])
+        assert registry["consumers"][str(peer)] == row
+        assert registry["consumers"][str(other)] == prior["registry"]["consumers"][str(other)]
+        return
+
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "update", git=git)
+    pair = {
+        "missing": ("missing", "peer-project-lock"),
+        "alias": ("invalid", "project-lock"),
+        "changed": ("mismatch", "prior-state"),
+    }[fault]
+    assert (error.value.reason, error.value.member) == pair
+    assert events == (["selected", "read"] if fault == "alias" else ["selected", "read", "recheck"])
+    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+
+
+@pytest.mark.parametrize(
+    ("layout", "pair"),
+    [
+        ("absent-root", ("missing", "peer-project-lock")),
+        ("absent-ancestor", ("missing", "peer-project-lock")),
+        ("shared-ancestor", ("missing", "peer-project-lock")),
+        ("appears", ("mismatch", "prior-state")),
+        ("early", ("mismatch", "prior-state")),
+        ("swapped-ancestor", ("mismatch", "prior-state")),
+        ("symlink", ("invalid", "project-lock")),
+    ],
+)
+def test_converted_prepared_rechecks_absent_peer_checkout(
+    prepared_candidate, monkeypatch, layout, pair
+):
+    fixture = prepared_candidate
+    work = fixture.state.work
+    prior = fixture.state.capture()
+    holder = work.root / "holder"
+    missing = (holder if layout == "swapped-ancestor" else work.root) / "returning"
+    peer = missing if layout in {"absent-root", "appears", "early"} else missing / "peer"
+    row = lagging_row(prior, str(peer), prior["registry"]["active_plugins"].copy(), commit=LOCKED)
+    row["profile"] = "code_app"
+    if layout == "shared-ancestor":
+        sibling = lagging_row(prior, str(missing / "sibling"), row["plugins"].copy(), commit=LOCKED)
+        sibling["profile"] = "code_app"
+    fixture.enroll(prior)
+    if layout == "swapped-ancestor":
+        holder.mkdir()
+    if layout == "symlink":
+        missing.symlink_to(work.root / "absent-target", target_is_directory=True)
+    entry_identity = module._converted_entry_identity
+
+    def git(argv, **options):
+        result = work.run(argv, **options)
+        if argv[1] == "ls-remote":
+            result.stdout = f"{LOCKED}\trefs/heads/main\n"
+        return result
+
+    def appear(parent, name):
+        if layout == "early" and name == missing.name:
+            peer.mkdir(parents=True)
+        identity = entry_identity(parent, name)
+        if layout == "appears" and name == missing.name:
+            assert identity is None and fixture.guard.is_dir()
+            peer.mkdir(parents=True)
+        if layout == "swapped-ancestor" and name == missing.name:
+            assert identity is None
+            holder.rename(holder.with_name("holder.old"))
+            holder.mkdir()
+        return identity
+
+    monkeypatch.setattr(module, "_converted_entry_identity", appear)
+    if layout in {"appears", "early", "swapped-ancestor", "symlink"}:
+        monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "update", git=git)
+    assert (error.value.reason, error.value.member) == pair
+    assert peer.is_dir() == (layout in {"appears", "early"})
+    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+
+
+def test_converted_prepared_refuses_exact_peer_lock_path_alias(prepared_candidate, monkeypatch):
+    fixture = prepared_candidate
+    state, work = fixture.state, fixture.state.work
+    prior = state.capture()
+    peer = work.project / "nested-peer"
+    row = lagging_row(prior, str(peer), prior["registry"]["active_plugins"].copy(), commit=LOCKED)
+    row["profile"] = "code_app"
+    fixture.enroll(prior)
+    path = put(peer, LOCK, (work.project / CONFIG).read_text())
+    monkeypatch.setattr(state.manager, "config_path", path)
+    peer_parent = module._directory_identity(path.parent)
+    read_file = module._recovery_file
+    events = []
+
+    def git(argv, **options):
+        result = work.run(argv, **options)
+        if argv[1] == "ls-remote":
+            events.append("selected")
+            result.stdout = f"{LOCKED}\trefs/heads/main\n"
+        return result
+
+    def read(name, *, parent=None, **kwargs):
+        if parent is not None and name.name == path.name:
+            info = os.fstat(parent)
+            if (info.st_dev, info.st_ino) == peer_parent:
+                assert fixture.guard.is_dir()
+                events.append("read")
+        return read_file(name, parent=parent, **kwargs)
+
+    monkeypatch.setattr(module, "_recovery_file", read)
+    monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", unexpected)
+    with pytest.raises(CapabilityError) as error:
+        fixture.prepare(prior, "update", git=git)
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+    assert events == ["read", "selected"]
+    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+
+
+def published_runtime_fixture(work, manager, *, run_prior=(), fault=None):
+    events = []
+    homes = dict(
+        zip(module._RUNTIMES, (work.account / ".claude", work.account / ".codex"), strict=True)
+    )
+    names = {runtime: set(run_prior) for runtime in homes}
+    markets = dict.fromkeys(homes, str(manager.active_path) if run_prior else None)
+    prior_id = module._directory_identity(manager.active_path)
+    unrelated = "fixture-unmanaged"
+    for home in homes.values():
+        home.mkdir(exist_ok=True)
+
+    def cache(runtime, name):
+        return homes[runtime] / "plugins/cache/mir-yoke" / name / "1.0.0"
+
+    def run(argv, *, cwd, env):
+        claude, codex = module._RUNTIMES
+        runtime = {"fixture-c": claude, "fixture-x": codex}[Path(argv[0]).name]
+        assert cwd == work.control
+        assert env["HOME"] == str(work.account)
+        assert env["CLAUDE_CONFIG_DIR"] == str(homes[claude])
+        assert env["CODEX_HOME"] == str(homes[codex])
+        assert (work.capability / ".apply.lock").is_dir()
+        _, _, action, *args = argv
+        rollback = module._directory_identity(manager.active_path) == prior_id
+        if action != "list" and (action != "marketplace" or args[0] != "list"):
+            events.append(("mutate", runtime, rollback, action, tuple(args)))
+        output = None
+        if action == "marketplace":
+            verb = args[0]
+            if verb == "add":
+                assert args[1] == str(manager.active_path)
+                markets[runtime] = args[1]
+                if not rollback and fault in {"first-argv", "active-restore"}:
+                    names[runtime].clear()
+                    raise OSError("fixture CLI failure after mutation")
+            elif verb == "remove":
+                markets[runtime] = None
+            else:
+                output = fixture_marketplace_listing(runtime, markets[runtime])
+                if markets[runtime] and runtime == claude:
+                    output[0]["source"] = "directory"
+                    if fault == "foreign-source" and not rollback:
+                        output[0]["path"] = str(work.outside)
+        elif action in {"uninstall", "remove"}:
+            name = args[0].removesuffix("@mir-yoke")
+            names[runtime].discard(name)
+            if cache(runtime, name).exists():
+                shutil.rmtree(cache(runtime, name))
+        elif action in {"install", "add"}:
+            name = args[0].removesuffix("@mir-yoke")
+            names[runtime].add(name)
+            source = manager.active_path / "plugins" / name
+            shutil.copytree(source, cache(runtime, name), dirs_exist_ok=True)
+        else:
+            assert action == "list"
+            rows = []
+            for name in sorted(names[runtime] | {unrelated}):
+                market = "other" if name == unrelated else "mir-yoke"
+                row = {"version": "1.0.0", "enabled": True}
+                if runtime == claude:
+                    row.update(id=f"{name}@{market}", scope="user")
+                    if market == "mir-yoke":
+                        row["installPath"] = str(cache(runtime, name))
+                else:
+                    row.update(name=name, marketplaceName=market)
+                rows.append(row)
+            output = fixture_plugin_listing(runtime, rows, source=markets[runtime])
+            if runtime == codex:
+                config = ""
+                if markets[runtime] is not None:
+                    config = (
+                        '[marketplaces.mir-yoke]\nsource_type = "local"\n'
+                        f"source = {json.dumps(markets[runtime])}\n"
+                    )
+                for name in sorted(names[runtime]):
+                    config += f'[plugins."{name}@mir-yoke"]\nenabled = true\n'
+                put(homes[runtime], "config.toml", config)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(output))
+
+    return SimpleNamespace(run=run, events=events, names=names, markets=markets, cache=cache)
+
+
+@pytest.fixture
+def published_runtime(prepared_publication, monkeypatch):
+    route = prepared_publication
+    work, manager = route.work, route.manager
+    claude, codex = module._RUNTIMES
+    data = b"fixture warmup"
+    target = "x86_64-pc-windows-msvc"
+    url = "https://example.invalid/fixture"
+    pin = {"url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    record = {"plugin": CORE, "install_path": "bin/fixture", "targets": {target: pin}}
+    put(
+        work.next_provider,
+        LOCK,
+        {"source": {"commit": LOCKED}, "native_artifacts": {"tool": record}},
+    )
+
+    def exercise(prior, *, fault=None, operation="update"):
+        current = prior["runtime_registration"]
+        prior_names = current[claude][2] if current else ()
+        fake = published_runtime_fixture(work, manager, run_prior=prior_names, fault=fault)
+        old_id = module._directory_identity(manager.active_path)
+        protected = (
+            manager.active_receipt_path,
+            manager.registry_path,
+            manager.consumer_bindings_path,
+            manager.lock_path,
+        )
+        before = [path.read_bytes() if path.exists() else None for path in protected]
+
+        def continued(verified, admission, export, *, inputs, lease, **evidence):
+            inputs = inputs._replace(runner=fake.run, target=target, probe=probe)
+            owner = lease.owner
+            route.captured.append(verified[0])
+            monkeypatch.setattr(
+                owner, "_read_preview_file", CapabilityManager._read_preview_file.__get__(owner)
+            )
+            route.published.append(
+                owner._converted_publish_candidate(
+                    verified[0],
+                    admission,
+                    export,
+                    lease=lease,
+                    inputs=inputs,
+                    prior=verified[1],
+                    **evidence,
+                )
+            )
+
+        def verify(identifier, kind, tree):
+            assert route.fixture.guard.is_dir()
+            if kind != "cache":
+                assert kind in {"staged", "published"}
+                fake.events.append((kind,))
+                if operation == "update":
+                    assert (
+                        tree["root"] / "plugins" / CORE / "bin/fixture.exe"
+                    ).read_bytes() == data
+                return
+            (name,) = tree["plugin_paths"]
+            path = tree["root"]
+            assert tree["plugin_paths"][name] == ""
+            rollback = module._directory_identity(manager.active_path) == old_id
+            assert identifier == (route.fixture.state.approval_id if rollback else "f" * 64)
+            assert recovery_tree(path) == recovery_tree(manager.active_path / "plugins" / name)
+            fake.events.append(("cache", path, rollback))
+            if fault == "replace-cache" and not rollback and path == fake.cache(codex, CORE):
+                first = fake.cache(claude, CORE)
+                moved = first.rename(first.with_name("original"))
+                shutil.copytree(moved, first)
+            if fault == "cache-refusal" and not rollback and path == fake.cache(codex, CORE):
+                raise HostApprovalRefusal("mismatch", CORE)
+
+        def probe(argv, *, cwd, env, **kwargs):
+            assert route.fixture.guard.is_dir() and env == {}
+            rollback = module._directory_identity(manager.active_path) == old_id
+            fake.events.append(("warmup", cwd, rollback))
+            if rollback:
+                return subprocess.CompletedProcess(argv, 0)
+            assert argv == [str(cwd / "bin/fixture.exe"), "--mir-warmup"]
+            assert (cwd / "bin/fixture.exe").read_bytes() == data
+            return subprocess.CompletedProcess(argv, int(fault == "warmup"))
+
+        remove_tree = module._rmtree
+
+        def remove_for_recovery(path, **kwargs):
+            if fault == "active-restore" and path == manager.active_path:
+                raise OSError("fixture active recovery failure")
+            return remove_tree(path, **kwargs)
+
+        route.publication.reader = lambda location, size: data
+        route.publication.run = continued
+        monkeypatch.setattr(route.client, "verify_bytes", verify)
+        monkeypatch.setattr(module, "_rmtree", remove_for_recovery)
+        error = None
+        try:
+            route.run(prior, operation)
+        except CapabilityError as exc:
+            error = exc
+        assert before == [path.read_bytes() if path.exists() else None for path in protected]
+        return fake, old_id, error
+
+    return route, exercise
+
+
+@pytest.mark.parametrize("fault", [None, "replace-cache", "cache-refusal", "foreign-source"])
+def test_converted_published_runtime_checks_all_cache_bytes_before_warmup(published_runtime, fault):
+    route, exercise = published_runtime
+    prior = route.fixture.enroll(route.fixture.state.capture(empty=True))
+    runtime, old_id, error = exercise(prior, fault=fault)
+    kinds = [event[0] for event in runtime.events]
+    assert kinds[:3] == ["staged", "published", "mutate"]
+    if fault is None:
+        assert error is None
+        assert kinds[-6:] == ["cache"] * 4 + ["warmup"] * 2
+        assert route.published[0]["registration"]["evidence"].keys() == runtime.names.keys()
+    else:
+        assert error is not None and "warmup" not in kinds
+        assert module._directory_identity(route.manager.active_path) == old_id
+        assert all(not names for names in runtime.names.values())
+        assert all(source is None for source in runtime.markets.values())
+
+
+def test_converted_runtime_registration_rolls_back_only_attempted_runtimes(published_runtime):
+    route, exercise = published_runtime
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior, fault="first-argv")
+    claude, codex = module._RUNTIMES
+    assert (error.reason, error.member) == ("invalid", claude)
+    mutations = [event for event in runtime.events if event[0] == "mutate"]
+    assert [event[1:3] for event in mutations] == [(claude, False)] + [(claude, True)] * 4
+    assert runtime.names == {claude: {CORE}, codex: {CORE}}
+    assert ("cache", runtime.cache(claude, CORE), True) in runtime.events
+    assert not any(event[0] == "warmup" for event in runtime.events)
+    assert module._directory_identity(route.manager.active_path) == old_id
+
+
+def test_converted_runtime_restore_requires_recovered_active_identity(published_runtime):
+    route, exercise = published_runtime
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior, fault="active-restore")
+    claude, _ = module._RUNTIMES
+    assert (error.reason, error.member) == ("invalid", claude)
+    assert [event[1:3] for event in runtime.events if event[0] == "mutate"] == [(claude, False)]
+    assert not runtime.names[claude]
+    assert any(claude in note for note in error.__notes__)
+    assert module._directory_identity(route.backup) == old_id
+
+
+def test_converted_runtime_warmup_failure_compensates_without_warming_prior(published_runtime):
+    route, exercise = published_runtime
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior, fault="warmup")
+    assert (error.reason, error.member) == ("invalid", CORE)
+    assert [event[2] for event in runtime.events if event[0] == "warmup"] == [False]
+    assert all(names == {CORE} for names in runtime.names.values())
+    assert [event[2] for event in runtime.events if event[0] == "cache"][-2:] == [True, True]
+    assert module._directory_identity(route.manager.active_path) == old_id
+
+
+def test_converted_runtime_registration_keeps_lagging_peer_name(published_runtime, guarded_prior):
+    route, exercise = published_runtime
+    state, _, _ = guarded_prior
+    prior = state.capture()
+    lagging_row(prior, str(route.work.root / "lagging-fixture"), {PEER: "0" * 64})
+    prior["registry"]["active_plugins"][PEER] = prior["materialized_plugins"][PEER]
+    receipt = json.loads(prior["receipt"])
+    receipt["plugins"] = prior["registry"]["active_plugins"]
+    prior["receipt"] = json.dumps(receipt).encode()
+    for runtime, (market, root, _) in prior["runtime_registration"].items():
+        prior["runtime_registration"][runtime] = market, root, tuple(sorted((CORE, PEER)))
+    route.fixture.enroll(prior)
+    runtime, _, error = exercise(prior, operation="sync")
+    assert error is None
+    for names in runtime.names.values():
+        assert names == {CORE, PEER}
+
+
+def test_converted_runtime_first_upgrade_restores_verified_legacy_mcp_only(
+    legacy_prior, prior_checkpoint, recovery_files, monkeypatch
+):
+    prior = legacy_prior(acks="mcp-only")
+    work, manager, client = (
+        prior_checkpoint.work,
+        prior_checkpoint.manager,
+        prior_checkpoint.client,
+    )
+    config = json.loads(prior["active_config"])
+    candidate = add_fixture_mcp(manager.active_path, config)
+    digest = module._tree_digest(manager.active_path / candidate.plugins[MCP_NAME])
+    old_digest = "c" * 64
+    prior["receipt"] = prior["receipt"].replace(old_digest.encode(), digest.encode())
+    for key in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[key] = {
+            path: data.replace(old_digest.encode(), digest.encode())
+            for path, data in prior[key].items()
+        }
+    prior["registry"] = json.loads(json.dumps(prior["registry"]).replace(old_digest, digest))
+    prior["materialized_plugins"][MCP_NAME] = digest
+    manager.active_receipt_path.write_bytes(prior["receipt"])
+    (manager.active_path / CONFIG).write_bytes(prior["active_config"])
+    plan = prior_checkpoint.verify(prior)
+    assert plan.approval_id is None and (MCP_NAME, digest) in plan.acknowledgements
+    old_names = tuple(dict(plan.plugins))
+    runtime = published_runtime_fixture(work, manager, run_prior=old_names)
+    monkeypatch.setattr(os, "replace", prior_checkpoint.recovery_writers[1])
+    monkeypatch.setattr(
+        manager, "_read_preview_file", CapabilityManager._read_preview_file.__get__(manager)
+    )
+    monkeypatch.setattr(client, "verify_bytes", unexpected, raising=False)
+    inputs = fixture_operation_inputs(
+        work, manager, runner=runtime.run, target="aarch64-apple-darwin", probe=unexpected
+    )
+    with manager._converted_apply_guard():
+        captured = capture_recovery(manager, recovery_files)
+        captured.published = publish_recovery(manager, work)
+        captured.moved = True
+        assert manager._restore_converted_state(captured).active_restored
+        result = manager._restore_converted_runtime_registration(
+            plan, (CORE,), client=client, inputs=inputs, attempted=module._RUNTIMES
+        )
+    assert result.complete
+    assert all(names == set(old_names) for names in runtime.names.values())
+    for key in runtime.names:
+        assert module._tree_digest(runtime.cache(key, MCP_NAME)) == digest
+
+
+@pytest.fixture
+def runtime_runner_hook(monkeypatch):
+    """Wrap the bound runner while keeping the publication fixture's state and trace."""
+    factory = published_runtime_fixture
+
+    def bind(hook):
+        def wrap(work, manager, **kwargs):
+            runtime = factory(work, manager, **kwargs)
+            run = runtime.run
+
+            def hooked(argv, **options):
+                return hook(runtime, argv, lambda: run(argv, **options))
+
+            runtime.run = hooked
+            return runtime
+
+        monkeypatch.setattr(sys.modules[__name__], "published_runtime_fixture", wrap)
+
+    return bind
+
+
+def replace_fixture_lease(guard):
+    guard.rename(guard.with_name("fixture-old-lock"))
+    guard.mkdir()
+
+
+@pytest.mark.parametrize("loss", ["forward", "before-recovery", "during-recovery"])
+def test_review_runtime_lease_fences_mutations(published_runtime, runtime_runner_hook, loss):
+    route, exercise = published_runtime
+    claude, codex = module._RUNTIMES
+
+    def hook(runtime, argv, run):
+        result = run()
+        if argv[2:4] == ["marketplace", "add"]:
+            _, owner, rollback, *_ = runtime.events[-1]
+            if loss == "forward" and not rollback and owner == claude:
+                replace_fixture_lease(route.fixture.guard)
+            if loss in {"before-recovery", "during-recovery"} and not rollback and owner == codex:
+                if loss == "before-recovery":
+                    replace_fixture_lease(route.fixture.guard)
+                raise OSError("fixture forward failure")
+            if loss == "during-recovery" and rollback:
+                replace_fixture_lease(route.fixture.guard)
+        return result
+
+    runtime_runner_hook(hook)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior)
+    assert error is not None
+    mutations = [event[1:3] for event in runtime.events if event[0] == "mutate"]
+    expected = [(claude, False)]
+    if loss != "forward":
+        expected += [(claude, False)] * 4 + [(codex, False)]
+    if loss == "during-recovery":
+        expected += [(claude, True)]
+    assert mutations == expected
+    notes = " ".join(error.__notes__)
+    pending = (claude,) if loss == "forward" else (claude, codex)
+    assert f"runtime recovery pending: {tuple(map(Path, pending))}" in notes
+    assert module._directory_identity(route.manager.active_path) == old_id
+
+
+def test_review_runtime_lease_fences_each_warmup(published_runtime, monkeypatch):
+    route, exercise = published_runtime
+    publish = CapabilityManager._converted_publish_candidate
+
+    def wrap(owner, *args, inputs, **kwargs):
+        def probe(argv, *, cwd, **options):
+            result = inputs.probe(argv, cwd=cwd, **options)
+            if cwd.is_relative_to(route.work.account):
+                replace_fixture_lease(route.fixture.guard)
+            return result
+
+        return publish(owner, *args, inputs=inputs._replace(probe=probe), **kwargs)
+
+    monkeypatch.setattr(CapabilityManager, "_converted_publish_candidate", wrap)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, _, error = exercise(prior)
+    assert error is not None
+    assert sum(event[0] == "warmup" for event in runtime.events) == 1
+    assert not any(event[0] == "mutate" and event[2] for event in runtime.events)
+
+
+@pytest.mark.parametrize("runtime_index", [0, 1], ids=["claude", "codex"])
+@pytest.mark.parametrize("replacement", ["home", "executable"])
+def test_review_runtime_recovery_retains_forward_pins(
+    published_runtime, runtime_runner_hook, runtime_index, replacement
+):
+    route, exercise = published_runtime
+    affected = module._RUNTIMES[runtime_index]
+    survivor = module._RUNTIMES[1 - runtime_index]
+
+    def hook(runtime, argv, run):
+        result = run()
+        if Path(argv[0]).name == "fixture-x" and argv[2] == "add" and not runtime.events[-1][2]:
+            if replacement == "home":
+                home = runtime.cache(affected, CORE).parents[4]
+                home.rename(home.with_name("fixture-old-home"))
+                home.mkdir()
+            else:
+                executable = route.work.control / ("fixture-c", "fixture-x")[runtime_index]
+                executable.rename(executable.with_name("fixture-old-cli"))
+                executable.write_text("replacement fixture executable")
+            raise OSError("fixture forward failure")
+        return result
+
+    runtime_runner_hook(hook)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior)
+    assert error is not None
+    assert {event[1] for event in runtime.events if event[0] == "mutate" and event[2]} == {survivor}
+    assert f"runtime recovery pending: {(Path(affected),)}" in error.__notes__
+    assert ("cache", runtime.cache(survivor, CORE), True) in runtime.events
+    assert module._directory_identity(route.manager.active_path) == old_id
+
+
+@pytest.mark.parametrize("drift", [None, "source", "scope", "enabled"])
+def test_review_runtime_final_reads_follow_all_mutations(
+    published_runtime, runtime_runner_hook, drift
+):
+    route, exercise = published_runtime
+    claude, codex = module._RUNTIMES
+    changed = False
+
+    def hook(runtime, argv, run):
+        nonlocal changed
+        result = run()
+        owner = {"fixture-c": claude, "fixture-x": codex}[Path(argv[0]).name]
+        if owner == codex and argv[2] == "add" and not runtime.events[-1][2]:
+            changed = True
+        elif not route.backup.exists():
+            changed = False
+        if argv[2:] == ["marketplace", "list", "--json"]:
+            runtime.events.append(("source", owner))
+            if changed and owner == claude and drift == "source":
+                rows = json.loads(result.stdout)
+                rows[0]["path"] = str(route.work.outside)
+                result.stdout = json.dumps(rows)
+        elif argv[2:] == ["list", "--json"]:
+            runtime.events.append(("members", owner))
+            if changed and owner == claude and drift in {"scope", "enabled"}:
+                rows = json.loads(result.stdout)
+                for row in rows:
+                    if row["id"].endswith("@mir-yoke"):
+                        row[drift] = False if drift == "enabled" else "project"
+                result.stdout = json.dumps(rows)
+        return result
+
+    runtime_runner_hook(hook)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, _, error = exercise(prior)
+    assert (error is None) == (drift is None)
+    if drift is None:
+        last_update = max(i for i, event in enumerate(runtime.events) if event[0] == "mutate")
+        first_cache = next(i for i, event in enumerate(runtime.events) if event[0] == "cache")
+        assert set(runtime.events[last_update + 1 : first_cache]) == {
+            (read, owner) for read in ("source", "members") for owner in (claude, codex)
+        }
+    else:
+        assert not any(event[0] == "cache" and not event[2] for event in runtime.events)
+        assert not route.published
+
+
+def test_review_runtime_cache_walk_rejects_junction(published_runtime, monkeypatch):
+    route, exercise = published_runtime
+    junction = route.work.account / ".codex/plugins/cache/mir-yoke" / CORE
+    is_junction = Path.is_junction
+    monkeypatch.setattr(Path, "is_junction", lambda path: path == junction or is_junction(path))
+    prior = route.fixture.enroll(route.fixture.state.capture(empty=True))
+    runtime, _, error = exercise(prior)
+    assert error is not None and error.member == CORE
+    assert not any(event[0] == "warmup" for event in runtime.events)
+    assert not any(
+        event[:2] == ("cache", runtime.cache(module._RUNTIMES[1], CORE)) for event in runtime.events
+    )
+
+
+@pytest.mark.parametrize("altered", [None, "cache", "native"])
+def test_review_runtime_schema1_recovery_uses_raw_cache_digest(converted_guard, altered):
+    work, manager, client = converted_guard
+    claude, codex = module._RUNTIMES
+    provider(manager.active_path)
+    source = manager.active_path / "plugins" / CORE
+    binary = put(source, "bin/fixture", "fixture native")
+    target = "aarch64-apple-darwin"
+    pin = {
+        "url": "https://example.invalid/fixture",
+        "sha256": module._file_digest(binary),
+        "size": binary.stat().st_size,
+    }
+    records = {"fixture": {"plugin": CORE, "install_path": "bin/fixture", "targets": {target: pin}}}
+    digest = module._legacy_tree_digest(source)
+    plan = module._ConvertedRollbackPlan(
+        None,
+        ((CORE, digest),),
+        tuple(
+            (owner, ("mir-yoke", str(manager.active_path), (CORE,))) for owner in module._RUNTIMES
+        ),
+        legacy=(1, records),
+    )
+    runtime = published_runtime_fixture(work, manager, run_prior=(CORE,))
+
+    def run(argv, **kwargs):
+        result = runtime.run(argv, **kwargs)
+        if altered and Path(argv[0]).name == "fixture-c" and argv[2] == "install":
+            name = "bin/fixture" if altered == "native" else f"skills/{CORE}/SKILL.md"
+            put(runtime.cache(claude, CORE), name, "changed fixture")
+        return result
+
+    inputs = fixture_operation_inputs(work, manager, runner=run, target=target, probe=unexpected)
+    with manager._converted_apply_guard():
+        recovery = manager._restore_converted_runtime_registration(
+            plan, (CORE,), client=client, inputs=inputs, attempted=module._RUNTIMES
+        )
+    assert module._legacy_tree_digest(runtime.cache(codex, CORE)) == digest
+    assert recovery.pending == ((Path(claude),) if altered else ())
+    assert recovery.complete == (altered is None)
+
+
+@pytest.mark.parametrize("effect", ["warmup-error", "replaced-cache", "remove-order"])
+def test_review_runtime_direct_registration_keeps_callback_contract(converted_guard, effect):
+    work, manager, client = converted_guard
+    claude, codex = module._RUNTIMES
+    provider(manager.active_path)
+    runtime = published_runtime_fixture(work, manager)
+    names = (CORE, PEER)
+    admission = SimpleNamespace(
+        approval_id="fixture",
+        plan=SimpleNamespace(
+            registration_union=names,
+            registry=json.dumps({"active_plugins": dict.fromkeys(names, "fixture")}),
+        ),
+    )
+    inputs = fixture_operation_inputs(work, manager, runner=runtime.run)
+    candidate = replace(manager.config, required_runtimes=module._RUNTIMES)
+    warmed = []
+    failure = OSError("fixture warmup")
+
+    def verify(_, kind, tree):
+        assert kind == "cache"
+        path = tree["root"]
+        if effect == "replaced-cache" and path == runtime.cache(codex, CORE):
+            first = runtime.cache(claude, CORE)
+            moved = first.rename(first.with_name("fixture-original"))
+            shutil.copytree(moved, first)
+
+    def warm(path, name, records):
+        warmed.append((path, name))
+        if effect == "warmup-error":
+            raise failure
+
+    client.verify_bytes = verify
+
+    def register():
+        return manager._converted_install_and_verify(
+            admission, candidate, client=client, inputs=inputs, warmup=warm, native_records={}
+        )
+
+    with manager._converted_apply_guard():
+        if effect == "warmup-error":
+            with pytest.raises(OSError) as error:
+                register()
+            assert error.value is failure
+        else:
+            register()
+            assert warmed == [
+                (runtime.cache(owner, name), name) for owner in module._RUNTIMES for name in names
+            ]
+    if effect == "remove-order":
+        removed = [event[4][0] for event in runtime.events if event[3] in {"uninstall", "remove"}]
+        assert removed == [f"{name}@mir-yoke" for _ in module._RUNTIMES for name in names]
+
+
+def test_review_runtime_windows_probes_get_fresh_environment(converted_guard):
+    work, manager, client = converted_guard
+    claude = module._RUNTIMES[0]
+    provider(manager.active_path)
+    runtime = published_runtime_fixture(work, manager)
+    target = "x86_64-pc-windows-msvc"
+    records = {}
+    for name in ("first", "second"):
+        binary = put(manager.active_path / "plugins" / CORE, f"bin/{name}.exe", "fixture")
+        pin = {"size": binary.stat().st_size, "sha256": module._file_digest(binary)}
+        records[name] = {
+            "plugin": CORE,
+            "install_path": f"bin/{name}",
+            "targets": {target: pin},
+        }
+    seen = []
+
+    def probe(argv, *, env, **kwargs):
+        seen.append((Path(argv[0]).name, env.copy()))
+        env["fixture"] = "changed"
+        return subprocess.CompletedProcess(argv, 0)
+
+    inputs = fixture_operation_inputs(work, manager, runner=runtime.run, target=target, probe=probe)
+    candidate = replace(manager.config, required_runtimes=(claude,))
+    plan = SimpleNamespace(
+        registration_union=(CORE,), registry='{"active_plugins":{"mir-core":"fixture"}}'
+    )
+    admission = SimpleNamespace(approval_id="fixture", plan=plan)
+    client.verify_bytes = lambda *_: None
+    with manager._converted_apply_guard():
+        manager._converted_install_and_verify(
+            admission, candidate, client=client, inputs=inputs, native_records=records
+        )
+    assert seen == [("first.exe", {}), ("second.exe", {})]
+
+
+@pytest.mark.parametrize("replacement", ["terminal-argv", "first-verdict", "last-verdict"])
+def test_converted_runtime_compensation_rechecks_forward_pins(converted_guard, replacement):
+    work, manager, client = converted_guard
+    claude, codex = module._RUNTIMES
+    provider(manager.active_path)
+    names = tuple(sorted((CORE, PEER)))
+    runtime = published_runtime_fixture(work, manager, run_prior=names)
+    plan = module._ConvertedRollbackPlan(
+        "fixture",
+        tuple((name, "fixture") for name in names),
+        tuple((owner, ("mir-yoke", str(manager.active_path), names)) for owner in runtime.names),
+    )
+    proofs = []
+
+    def run(argv, **kwargs):
+        result = runtime.run(argv, **kwargs)
+        if (
+            replacement == "terminal-argv"
+            and Path(argv[0]).name == "fixture-c"
+            and argv[2:4] == ["marketplace", "list"]
+        ):
+            cli = Path(argv[0])
+            cli.rename(cli.with_name("fixture-old-cli"))
+            cli.write_text("fixture replacement")
+        return result
+
+    def verify(_, kind, tree):
+        assert kind == "cache"
+        path = tree["root"]
+        proofs.append(path)
+        if (replacement, path) in {
+            ("first-verdict", runtime.cache(claude, names[0])),
+            ("last-verdict", runtime.cache(claude, names[-1])),
+        }:
+            home = work.account / ".claude"
+            moved = home.rename(home.with_name("fixture-old-home"))
+            shutil.copytree(moved, home)
+
+    client.verify_bytes = verify
+    inputs = fixture_operation_inputs(work, manager, runner=run)
+    with manager._converted_apply_guard() as lease:
+        binding = manager._converted_runtime_binding(module._RUNTIMES, inputs, lease=lease)
+        result = manager._restore_converted_runtime_registration(
+            plan,
+            names,
+            client=client,
+            inputs=inputs,
+            attempted=module._RUNTIMES,
+            binding=binding,
+            lease=lease,
+        )
+    count = {"terminal-argv": 0, "first-verdict": 1, "last-verdict": 2}[replacement]
+    assert proofs == [
+        *(runtime.cache(claude, name) for name in names[:count]),
+        *(runtime.cache(codex, name) for name in names),
+    ]
+    assert result.pending == (Path(claude),)
+
+
+def runtime_registration_fixture(converted_guard, *, runtimes=None, run_prior=()):
+    work, manager, client = converted_guard
+    provider(manager.active_path)
+    runtime = published_runtime_fixture(work, manager, run_prior=run_prior)
+    candidate = replace(manager.config, required_runtimes=runtimes or module._RUNTIMES)
+    plan = SimpleNamespace(
+        registration_union=(CORE,), registry='{"active_plugins":{"mir-core":"fixture"}}'
+    )
+    prior = module._ConvertedRollbackPlan(None, tuple((name, "fixture") for name in run_prior), ())
+    client.verify_bytes = lambda *_: None
+    return (
+        manager,
+        client,
+        runtime,
+        candidate,
+        SimpleNamespace(approval_id="fixture", plan=plan),
+        prior,
+    )
+
+
+@pytest.mark.parametrize("fault", ["directory", "lease"])
+def test_converted_runtime_checks_each_windows_probe(converted_guard, fault):
+    claude = module._RUNTIMES[0]
+    manager, client, runtime, candidate, admission, prior = runtime_registration_fixture(
+        converted_guard, runtimes=(claude,)
+    )
+    work = converted_guard[0]
+    target = "x86_64-pc-windows-msvc"
+    records = {}
+    for name in ("first", "second"):
+        binary = put(manager.active_path / "plugins" / CORE, f"bin/{name}.exe", "fixture")
+        pin = {"size": binary.stat().st_size, "sha256": module._file_digest(binary)}
+        records[name] = {"plugin": CORE, "install_path": f"bin/{name}", "targets": {target: pin}}
+    seen = []
+
+    def check_lease():
+        if fault == "lease" and seen:
+            raise CapabilityError("fixture lease lost")
+
+    def probe(argv, *, cwd, **kwargs):
+        seen.append(Path(argv[0]).name)
+        if fault == "directory" and len(seen) == 1:
+            moved = cwd.rename(cwd.with_name("fixture-verified-cache"))
+            shutil.copytree(moved, cwd)
+        return subprocess.CompletedProcess(argv, 0)
+
+    inputs = fixture_operation_inputs(work, manager, runner=runtime.run, target=target, probe=probe)
+    lease = SimpleNamespace(check=check_lease)
+    with manager._converted_apply_guard(), pytest.raises(CapabilityError):
+        manager._converted_install_and_verify(
+            admission,
+            candidate,
+            client=client,
+            inputs=inputs,
+            native_records=records,
+            prior=prior,
+            lease=lease,
+        )
+    assert seen == ["first.exe"]
+
+
+def test_converted_runtime_direct_registration_calls_falsey_warmup(converted_guard):
+    claude = module._RUNTIMES[0]
+    manager, client, runtime, candidate, admission, _ = runtime_registration_fixture(
+        converted_guard, runtimes=(claude,)
+    )
+    failure = OSError("fixture warmup failure")
+
+    class Warmup:
+        def __bool__(self):
+            return False
+
+        def __call__(self, path, name, records):
+            assert (path, name, records) == (runtime.cache(claude, CORE), CORE, {})
+            raise failure
+
+    inputs = fixture_operation_inputs(converted_guard[0], manager, runner=runtime.run)
+    with manager._converted_apply_guard(), pytest.raises(OSError) as caught:
+        manager._converted_install_and_verify(
+            admission, candidate, client=client, inputs=inputs, native_records={}, warmup=Warmup()
+        )
+    assert caught.value is failure
+
+
+def test_converted_runtime_direct_registration_knows_union_only_bare_name(converted_guard):
+    claude = module._RUNTIMES[0]
+    manager, client, runtime, candidate, admission, _ = runtime_registration_fixture(
+        converted_guard, runtimes=(claude,)
+    )
+    candidate = replace(candidate, plugins={})
+
+    def run(argv, **kwargs):
+        result = runtime.run(argv, **kwargs)
+        if argv[2] == "list" and CORE not in runtime.names[claude]:
+            # The uninstall left a bare row for a name known only to the admission.
+            row = {"name": CORE, "version": "1.0.0", "enabled": True, "scope": "user"}
+            result.stdout = json.dumps(fixture_plugin_listing(claude, [row], source=None))
+        return result
+
+    inputs = fixture_operation_inputs(converted_guard[0], manager, runner=run)
+    with manager._converted_apply_guard(), pytest.raises(CapabilityError) as caught:
+        manager._converted_install_and_verify(
+            admission, candidate, client=client, inputs=inputs, native_records={}, warmup=unexpected
+        )
+    assert caught.value.member == claude
+    assert not any(event[3] == "install" for event in runtime.events)
+
+
+@pytest.mark.parametrize("fault", ["junction-after-verdict", "missing-identity", "lease"])
+def test_converted_runtime_cache_proof_and_warmup_boundaries(converted_guard, monkeypatch, fault):
+    work = converted_guard[0]
+    claude = module._RUNTIMES[0]
+    manager, client, runtime, candidate, admission, prior = runtime_registration_fixture(
+        converted_guard, runtimes=(claude,)
+    )
+    path = runtime.cache(claude, CORE)
+    identity = module._directory_identity
+    is_junction = Path.is_junction
+    observed, verdicts, warmed = [], [], []
+
+    def identify(candidate_path):
+        if candidate_path == path:
+            observed.append(candidate_path)
+            if fault == "missing-identity" and len(observed) == 2:
+                return None
+        return identity(candidate_path)
+
+    def verify(_, kind, tree):
+        assert kind == "cache" and tree["root"] == path
+        verdicts.append(path)
+
+    def check_lease():
+        if fault == "lease" and verdicts:
+            raise CapabilityError("fixture lease lost")
+
+    def warm(*args):
+        warmed.append(args)
+
+    monkeypatch.setattr(module, "_directory_identity", identify)
+    monkeypatch.setattr(
+        Path,
+        "is_junction",
+        lambda part: (
+            (fault == "junction-after-verdict" and part == path.parent and bool(verdicts))
+            or is_junction(part)
+        ),
+    )
+    client.verify_bytes = verify
+    lease = SimpleNamespace(check=check_lease)
+    inputs = fixture_operation_inputs(work, manager, runner=runtime.run)
+    with manager._converted_apply_guard(), pytest.raises(CapabilityError):
+        manager._converted_install_and_verify(
+            admission,
+            candidate,
+            client=client,
+            inputs=inputs,
+            native_records={},
+            prior=prior,
+            lease=lease,
+            warmup=warm,
+        )
+    assert verdicts == ([] if fault == "missing-identity" else [path])
+    assert warmed == []
+
+
+def test_converted_runtime_removes_prior_only_managed_plugin_and_keeps_foreign_rows(
+    converted_guard,
+):
+    work = converted_guard[0]
+    names = (PEER,)
+    manager, client, runtime, candidate, admission, prior = runtime_registration_fixture(
+        converted_guard, run_prior=names
+    )
+    candidate = replace(candidate, plugins={CORE: candidate.plugins[CORE]})
+    foreign = {owner: {PEER} for owner in runtime.names}
+    prior = prior._replace(
+        approval_id="fixture",
+        registration=tuple(
+            (owner, ("mir-yoke", str(manager.active_path), names)) for owner in runtime.names
+        ),
+    )
+    # Seed stored state for a same-name plugin from another marketplace.
+    for owner in runtime.names:
+        shutil.copytree(manager.active_path / "plugins" / PEER, runtime.cache(owner, PEER))
+
+    def run(argv, **kwargs):
+        owner = module._RUNTIMES[int(Path(argv[0]).name == "fixture-x")]
+        if argv[2] in {"remove", "uninstall"}:
+            name, _, market = argv[3].partition("@")
+            if market in {"", "other"}:
+                foreign[owner].discard(name)
+            if market == "other":
+                return subprocess.CompletedProcess(argv, 0)
+        result = runtime.run(argv, **kwargs)
+        if argv[2] == "list":
+            payload = json.loads(result.stdout)
+            stored = [
+                {"name": name, "enabled": True, "version": "1.0.0", "marketplaceName": "other"}
+                for name in sorted(foreign[owner])
+            ]
+            if owner == module._RUNTIMES[0]:
+                payload.extend(dict(row, id=f"{row['name']}@other", scope="user") for row in stored)
+            else:
+                payload["installed"].extend(
+                    fixture_plugin_listing(owner, stored, source="fixture-other")["installed"]
+                )
+            result.stdout = json.dumps(payload)
+        return result
+
+    inputs = fixture_operation_inputs(work, manager, runner=run)
+    with manager._converted_apply_guard() as lease:
+        attempted = set()
+        binding = manager._converted_runtime_binding(
+            module._RUNTIMES, inputs, attempted=attempted, lease=lease
+        )
+        manager._converted_install_and_verify(
+            admission,
+            candidate,
+            client=client,
+            inputs=inputs,
+            native_records={},
+            prior=prior,
+            binding=binding,
+            lease=lease,
+        )
+        assert all(registered == {CORE} for registered in runtime.names.values())
+        assert all(rows == {PEER} for rows in foreign.values())
+        assert not any(runtime.cache(owner, PEER).exists() for owner in runtime.names)
+        recovered = manager._restore_converted_runtime_registration(
+            prior,
+            (CORE,),
+            client=client,
+            inputs=inputs,
+            attempted=module._RUNTIMES,
+            binding=binding,
+            lease=lease,
+        )
+    assert recovered.complete and attempted == set(module._RUNTIMES)
+    assert all(registered == {PEER} for registered in runtime.names.values())
+    assert all(rows == {PEER} for rows in foreign.values())
+
+
+def test_converted_runtime_compensation_checks_lease_before_preflight(converted_guard, monkeypatch):
+    work, manager, client = converted_guard
+    inputs = fixture_operation_inputs(work, manager)
+    prior = module._ConvertedRollbackPlan(None, (), ())
+    seen = []
+
+    def check_lease():
+        raise CapabilityError("fixture lease lost")
+
+    def preflight(**kwargs):
+        seen.append(kwargs)
+
+    monkeypatch.setattr(manager, "_assert_capability_home_safe", preflight)
+    result = manager._restore_converted_runtime_registration(
+        prior,
+        (CORE,),
+        client=client,
+        inputs=inputs,
+        attempted=module._RUNTIMES,
+        lease=SimpleNamespace(check=check_lease),
+    )
+    assert result.pending == tuple(map(Path, module._RUNTIMES))
+    assert seen == []
+
+
+def test_converted_runtime_compensation_refuses_home_never_pinned(converted_guard):
+    work = converted_guard[0]
+    claude, codex = module._RUNTIMES
+    manager, client, runtime, candidate, admission, prior = runtime_registration_fixture(
+        converted_guard, runtimes=(codex, claude)
+    )
+    home = work.account / ".claude"
+    home.rmdir()
+    commands = []
+
+    def run(argv, **kwargs):
+        commands.append((Path(argv[0]).name, *argv[1:]))
+        if Path(argv[0]).name == "fixture-c" and not home.exists():
+            home.mkdir()
+            raise OSError("fixture first mutation created an unpinned home")
+        return runtime.run(argv, **kwargs)
+
+    inputs = fixture_operation_inputs(work, manager, runner=run)
+    with manager._converted_apply_guard() as lease:
+        attempted = set()
+        binding = manager._converted_runtime_binding(
+            module._RUNTIMES, inputs, attempted=attempted, lease=lease
+        )
+        with pytest.raises(CapabilityError) as caught:
+            manager._converted_install_and_verify(
+                admission,
+                candidate,
+                client=client,
+                inputs=inputs,
+                native_records={},
+                prior=prior,
+                binding=binding,
+                lease=lease,
+            )
+        assert caught.value.member == claude and attempted == {claude, codex}
+        forward = len(commands)
+        recovered = manager._restore_converted_runtime_registration(
+            prior,
+            (CORE,),
+            client=client,
+            inputs=inputs,
+            attempted=module._RUNTIMES,
+            binding=binding,
+            lease=lease,
+        )
+    assert recovered.pending == (Path(claude),)
+    assert {exe for exe, *_ in commands[forward:]} == {"fixture-x"}
+    assert runtime.names[codex] == set() and runtime.markets[codex] is None
+
+
+def test_converted_runtime_publication_rechecks_lease_after_registration(
+    published_runtime, monkeypatch
+):
+    route, exercise = published_runtime
+    install = CapabilityManager._converted_install_and_verify
+    entered = []
+
+    def register(owner, *args, **kwargs):
+        result = install(owner, *args, **kwargs)
+        entered.append(result)
+        replace_fixture_lease(route.fixture.guard)
+        return result
+
+    monkeypatch.setattr(CapabilityManager, "_converted_install_and_verify", register)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, old_id, error = exercise(prior)
+    assert entered and error is not None
+    assert not route.published and module._directory_identity(route.manager.active_path) == old_id
+    assert not any(event[0] == "mutate" and event[2] for event in runtime.events)
+    assert f"runtime recovery pending: {tuple(map(Path, module._RUNTIMES))}" in error.__notes__
+
+
+def test_converted_runtime_stage_rechecks_lease_before_mcp_probe(prepared_publication, monkeypatch):
+    from tempfile import mkstemp
+
+    route = prepared_publication
+    prior = route.fixture.enroll(route.fixture.state.capture(empty=True))
+    export = route.work.next_provider
+    config = json.loads((export / CONFIG).read_bytes())
+    config.pop("active_package_digest_acknowledgements")
+    add_fixture_mcp(export, config)
+    data = b"fixture MCP artifact"
+    target = "aarch64-apple-darwin"
+    url = f"https://example.invalid/fixture/download/native-{LOCKED[:12]}/fixture"
+    pin = {"url": url, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    record = {"plugin": MCP_NAME, "install_path": "bin/mir-mcp", "targets": {target: pin}}
+    put(export, LOCK, {"source": {"commit": LOCKED}, "native_artifacts": {MCP_NAME: record}})
+    events = []
+
+    def verify(_, kind, tree):
+        events.append(kind)
+        if len(events) == 1:
+            assert kind == "staged"
+            replace_fixture_lease(route.fixture.guard)
+
+    def probe(argv, **kwargs):
+        events.append("probe")
+        return subprocess.CompletedProcess(argv, 0)
+
+    def continued(verified, admission, export, *, inputs, lease, **evidence):
+        route.captured.append(verified[0])
+        lease.owner._converted_publish_candidate(
+            verified[0],
+            admission,
+            export,
+            lease=lease,
+            inputs=inputs,
+            prior=verified[1],
+            **evidence,
+        )
+
+    route.publication.run = continued
+    route.publication.reader = lambda *_: data
+    route.publication.probe = probe
+    monkeypatch.setattr(module.tempfile, "mkstemp", mkstemp, raising=False)
+    monkeypatch.setattr(module, "_atomic_write_bytes", route.fixture.state.recovery_writers[0])
+    monkeypatch.setattr(route.client, "verify_bytes", verify)
+    with pytest.raises(CapabilityError) as caught:
+        route.run(prior)
+    assert caught.value.member == "apply-lock"
+    assert events == ["staged"]
+    assert not list(route.stage_parent.iterdir())
+
+
+@pytest.mark.parametrize("loss", ["forward-uninstall", "second-runtime-recovery"])
+def test_converted_runtime_lease_loss_fences_next_read_and_keeps_recovered_peer(
+    published_runtime, runtime_runner_hook, loss
+):
+    route, exercise = published_runtime
+    claude, codex = module._RUNTIMES
+    commands = []
+
+    def hook(runtime, argv, run):
+        argv = (Path(argv[0]).name, *argv[1:])
+        commands.append(argv)
+        result = run()
+        if loss == "forward-uninstall" and argv[0] == "fixture-c" and argv[2] == "uninstall":
+            replace_fixture_lease(route.fixture.guard)
+        if loss == "second-runtime-recovery" and argv[:4] == (
+            "fixture-x",
+            "plugin",
+            "marketplace",
+            "add",
+        ):
+            if runtime.events[-1][2]:
+                replace_fixture_lease(route.fixture.guard)
+            else:
+                raise OSError("fixture forward failure")
+        return result
+
+    runtime_runner_hook(hook)
+    prior = route.fixture.enroll(route.fixture.state.capture())
+    runtime, _, error = exercise(prior)
+    assert error is not None
+    if loss == "forward-uninstall":
+        assert [cmd[2:4] for cmd in commands] == [
+            ("marketplace", "add"),
+            ("uninstall", f"{PEER}@mir-yoke"),
+        ]
+        pending = (claude,)
+    else:
+        assert commands[-1][:4] == ("fixture-x", "plugin", "marketplace", "add")
+        assert ("cache", runtime.cache(claude, CORE), True) in runtime.events
+        pending = (codex,)
+    assert f"runtime recovery pending: {tuple(map(Path, pending))}" in error.__notes__
