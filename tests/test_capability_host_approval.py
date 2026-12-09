@@ -9609,7 +9609,7 @@ def test_converted_prepared_publication_refuses_changed_identity_after_verifier(
     assert not route.backup.exists() and not route.published
 
 
-@pytest.mark.parametrize("fault", [None, "missing", "alias", "changed"])
+@pytest.mark.parametrize("fault", [None, "missing", "alias", "changed", "unstable"])
 def test_converted_prepared_reads_peers_at_rewound_commit(prepared_candidate, monkeypatch, fault):
     fixture = prepared_candidate
     state, work = fixture.state, fixture.state.work
@@ -9623,14 +9623,18 @@ def test_converted_prepared_reads_peers_at_rewound_commit(prepared_candidate, mo
     config = load_capability_config(work.provider / CONFIG)
     path = peer / LOCK
     path.parent.mkdir(parents=True)
+    original = captured_enrollment(config, row, binding=row["binding"])
     if fault == "alias":
         os.link(state.manager.lock_path, path)
     elif fault != "missing":
-        path.write_bytes(captured_enrollment(config, row, binding=row["binding"]))
-    put(other, LOCK, "{}")
-    peer_parent = module._directory_identity(path.parent)
-    events = []
-    read_file, lstat, open_file = module._recovery_file, Path.lstat, os.open
+        path.write_bytes(original)
+    other_lock = put(other, LOCK, "{}")
+    peer_parent, other_parent = path.parent.stat(), other_lock.parent.stat()
+    root, other_root = work.root.stat(), other.stat()
+    before = state.manager.registry_path.read_bytes()
+    events, guards, probes, reads, mutations, off_commit, planned = [], [], [], [], [], [], []
+    opened = set()
+    entry_identity, open_file, stream_for = module._converted_entry_identity, os.open, os.fdopen
     plan = CapabilityManager._converted_registration_plan
 
     def git(argv, **options):
@@ -9640,89 +9644,167 @@ def test_converted_prepared_reads_peers_at_rewound_commit(prepared_candidate, mo
             result.stdout = f"{LOCKED}\trefs/heads/main\n"
         return result
 
-    def open_selected(path, *args, **kwargs):
-        assert other.name not in Path(path).parts
-        return open_file(path, *args, **kwargs)
+    def observe(parent, name, **kwargs):
+        pin = entry_identity(parent, name, **kwargs)
+        if name == path.name and os.path.samestat(os.fstat(parent), peer_parent):
+            guards.append(fixture.guard.is_dir())
+            events.append("probe")
+            probes.append(pin)
+        return pin
 
-    def read(name, *, parent=None, **kwargs):
-        if parent is None or name.name != path.name:
-            return read_file(name, parent=parent, **kwargs)
-        info = os.fstat(parent)
-        if (info.st_dev, info.st_ino) != peer_parent:
-            return read_file(name, parent=parent, **kwargs)
-        assert fixture.guard.is_dir()
-        events.append("read")
-        result = read_file(name, parent=parent, **kwargs)
-        if fault == "changed":
-            path.write_bytes(result[0] + b"\n")
-        return result
+    def open_selected(name, *args, **kwargs):
+        parent = kwargs.get("dir_fd")
+        if parent is not None:
+            info = os.fstat(parent)
+            if (
+                (name == other.name and os.path.samestat(info, root))
+                or (name == other_lock.parent.name and os.path.samestat(info, other_root))
+                or (name == path.name and os.path.samestat(info, other_parent))
+            ):
+                off_commit.append(name)
+        elif isinstance(name, (str, Path)) and other.name in Path(name).parts:
+            off_commit.append(name)
+        fd = open_file(name, *args, **kwargs)
+        if name == path.name and parent is not None and os.path.samestat(info, peer_parent):
+            guards.append(fixture.guard.is_dir())
+            events.append("open")
+            opened.add(fd)
+        return fd
 
-    def check_path(target):
-        if target == path:
-            assert fixture.guard.is_dir()
-            events.append("recheck")
-        return lstat(target)
+    def stream(fd, *args, **kwargs):
+        handle = stream_for(fd, *args, **kwargs)
+        if fd not in opened:
+            return handle
+        opened.remove(fd)
+
+        def read():
+            data = handle.read()
+            reads.append(data)
+            if fault == "unstable" or (fault == "changed" and len(reads) == 1):
+                with path.open("ab") as output:
+                    output.write(b"\n")
+                mutations.append(True)
+            return data
+
+        return SimpleNamespace(read=read, close=handle.close)
 
     def plan_candidate(owner, *args, **kwargs):
-        assert fault not in {"alias", "changed"}
-        assert events == ["selected", "read", "recheck"]
+        events.append("plan")
+        planned.append(kwargs)
         return plan(owner, *args, **kwargs)
 
     monkeypatch.setattr(os, "open", open_selected)
-    monkeypatch.setattr(module, "_recovery_file", read)
-    monkeypatch.setattr(Path, "lstat", check_path)
+    monkeypatch.setattr(os, "fdopen", stream)
+    monkeypatch.setattr(module, "_converted_entry_identity", observe)
     monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", plan_candidate)
-    if fault is None:
+    if fault in {"alias", "unstable"}:
+        with pytest.raises(CapabilityError) as error:
+            fixture.prepare(prior, "update", git=git)
+        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+        assert planned == [] and not fixture.continued
+        assert all(step != "admit" for step, _ in fixture.trace)
+    else:
         fixture.prepare(prior, "update", git=git)
-        registry = assert_prepared(fixture, LOCKED, [LOCKED, LOCKED])
-        assert registry["consumers"][str(peer)] == row
+        registry = assert_prepared(fixture, LOCKED, [LOCKED, LOCKED], union=row["plugins"])
+        expected = row | {"detached": True} if fault == "missing" else row
+        assert registry["consumers"][str(peer)] == expected
         assert registry["consumers"][str(other)] == prior["registry"]["consumers"][str(other)]
-        return
+        assert {key for key, value in registry["consumers"].items() if "detached" in value} == (
+            {str(peer)} if fault == "missing" else set()
+        )
+        [(_, admission, _)] = fixture.continued
+        assert admission.inputs["registration_union"] == sorted(row["plugins"])
+        assert [event for event in fixture.trace if event[0] == "admit"] == [("admit", LOCKED)]
+        [captured] = planned
+        for field in ("project_locks", "verified_project_paths"):
+            if fault == "missing":
+                assert str(peer) not in captured[field]
+            else:
+                assert captured[field][str(peer)] == reads[-1]
 
-    with pytest.raises(CapabilityError) as error:
-        fixture.prepare(prior, "update", git=git)
-    pair = {
-        "missing": ("missing", "peer-project-lock"),
-        "alias": ("invalid", "project-lock"),
-        "changed": ("mismatch", "prior-state"),
-    }[fault]
-    assert (error.value.reason, error.value.member) == pair
-    assert events == (["selected", "read"] if fault == "alias" else ["selected", "read", "recheck"])
-    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+    assert guards and all(guards)
+    assert off_commit == []
+    assert state.manager.registry_path.read_bytes() == before
+    assert events == [
+        "selected",
+        *{
+            None: ["probe", "open", "probe", "probe", "plan"],
+            "missing": ["probe", "probe", "plan"],
+            "alias": ["probe"],
+            "changed": ["probe", "open", "probe", "open", "probe", "probe", "plan"],
+            "unstable": ["probe", "open", "probe", "open", "probe"],
+        }[fault],
+    ]
+    assert (probes == [None, None]) if fault == "missing" else all(probes)
+    if fault == "changed":
+        assert probes[0] != probes[1] == probes[2] == probes[3]
+    assert (
+        reads
+        == {
+            None: [original],
+            "missing": [],
+            "alias": [],
+            "changed": [original, original + b"\n"],
+            "unstable": [original, original + b"\n"],
+        }[fault]
+    )
+    assert len(mutations) == {"changed": 1, "unstable": 2}.get(fault, 0)
 
 
 @pytest.mark.parametrize(
-    ("layout", "pair"),
+    "layout",
     [
-        ("absent-root", ("missing", "peer-project-lock")),
-        ("absent-ancestor", ("missing", "peer-project-lock")),
-        ("shared-ancestor", ("missing", "peer-project-lock")),
-        ("appears", ("mismatch", "prior-state")),
-        ("early", ("mismatch", "prior-state")),
-        ("swapped-ancestor", ("mismatch", "prior-state")),
-        ("symlink", ("invalid", "project-lock")),
+        "absent-root",
+        "absent-ancestor",
+        "shared-ancestor",
+        "appears",
+        "early",
+        "swapped-ancestor",
+        "symlink",
     ],
 )
-def test_converted_prepared_rechecks_absent_peer_checkout(
-    prepared_candidate, monkeypatch, layout, pair
-):
+def test_converted_prepared_rechecks_absent_peer_checkout(prepared_candidate, monkeypatch, layout):
     fixture = prepared_candidate
-    work = fixture.state.work
-    prior = fixture.state.capture()
+    state, work = fixture.state, fixture.state.work
+    prior = state.capture()
     holder = work.root / "holder"
     missing = (holder if layout == "swapped-ancestor" else work.root) / "returning"
     peer = missing if layout in {"absent-root", "appears", "early"} else missing / "peer"
     row = lagging_row(prior, str(peer), prior["registry"]["active_plugins"].copy(), commit=LOCKED)
     row["profile"] = "code_app"
+    expected = {str(peer): row}
     if layout == "shared-ancestor":
-        sibling = lagging_row(prior, str(missing / "sibling"), row["plugins"].copy(), commit=LOCKED)
-        sibling["profile"] = "code_app"
+        sibling = missing / "sibling"
+        expected[str(sibling)] = lagging_row(
+            prior, str(sibling), row["plugins"].copy(), commit=LOCKED
+        )
+        expected[str(sibling)]["profile"] = "code_app"
     fixture.enroll(prior)
     if layout == "swapped-ancestor":
         holder.mkdir()
     if layout == "symlink":
         missing.symlink_to(work.root / "absent-target", target_is_directory=True)
-    entry_identity = module._converted_entry_identity
+    parent_info, root_info = missing.parent.stat(), work.root.stat()
+    before = {
+        path: path.read_bytes()
+        for path in (
+            state.manager.registry_path,
+            state.manager.active_receipt_path,
+            state.manager.consumer_bindings_path,
+            state.manager.lock_path,
+        )
+    }
+    entry_identity, stat_entry, open_entry = module._converted_entry_identity, os.stat, os.open
+    plan = CapabilityManager._converted_registration_plan
+    probes, guards, swaps, holder_pins, descendant_probes, descendant_opens, planned = (
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
 
     def git(argv, **options):
         result = work.run(argv, **options)
@@ -9730,27 +9812,102 @@ def test_converted_prepared_rechecks_absent_peer_checkout(
             result.stdout = f"{LOCKED}\trefs/heads/main\n"
         return result
 
-    def appear(parent, name):
-        if layout == "early" and name == missing.name:
-            peer.mkdir(parents=True)
-        identity = entry_identity(parent, name)
-        if layout == "appears" and name == missing.name:
-            assert identity is None and fixture.guard.is_dir()
-            peer.mkdir(parents=True)
-        if layout == "swapped-ancestor" and name == missing.name:
-            assert identity is None
-            holder.rename(holder.with_name("holder.old"))
-            holder.mkdir()
+    def target(parent, name):
+        return (
+            name == missing.name
+            and parent is not None
+            and os.path.samestat(os.fstat(parent), parent_info)
+        )
+
+    def stat_relative(name, *args, **kwargs):
+        if kwargs.get("follow_symlinks") is False and target(kwargs.get("dir_fd"), name):
+            guards.append(fixture.guard.is_dir())
+            try:
+                info = stat_entry(name, *args, **kwargs)
+            except FileNotFoundError:
+                probes.append(None)
+                if layout == "early" and len(probes) == 1:
+                    peer.mkdir(parents=True)
+                    swaps.append("early")
+                raise
+            probes.append(info)
+            return info
+        return stat_entry(name, *args, **kwargs)
+
+    def appear(parent, name, **kwargs):
+        if name in {"peer", "sibling"}:
+            descendant_probes.append(name)
+        identity = entry_identity(parent, name, **kwargs)
+        if name == holder.name and os.path.samestat(os.fstat(parent), root_info):
+            holder_pins.append(identity)
+        if target(parent, name) and identity is None and not swaps:
+            if layout == "appears":
+                peer.mkdir(parents=True)
+                swaps.append("appears")
+            elif layout == "swapped-ancestor":
+                holder.rename(holder.with_name("holder.old"))
+                holder.mkdir()
+                swaps.append("swapped-ancestor")
         return identity
 
+    def observe_open(name, *args, **kwargs):
+        if isinstance(name, (str, Path)) and (
+            Path(name).is_relative_to(missing) or name in {missing.name, "peer", "sibling"}
+        ):
+            descendant_opens.append(name)
+        return open_entry(name, *args, **kwargs)
+
+    def plan_candidate(owner, *args, **kwargs):
+        planned.append(kwargs)
+        return plan(owner, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", stat_relative)
+    monkeypatch.setattr(os, "open", observe_open)
     monkeypatch.setattr(module, "_converted_entry_identity", appear)
-    if layout in {"appears", "early", "swapped-ancestor", "symlink"}:
-        monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", unexpected)
-    with pytest.raises(CapabilityError) as error:
+    monkeypatch.setattr(CapabilityManager, "_converted_registration_plan", plan_candidate)
+    if layout.startswith("absent-") or layout == "shared-ancestor":
         fixture.prepare(prior, "update", git=git)
-    assert (error.value.reason, error.value.member) == pair
+        registry = assert_prepared(fixture, LOCKED, [LOCKED, LOCKED], union=row["plugins"])
+        caller = str(work.project)
+        consumers = prior["registry"]["consumers"] | {
+            caller: prior["registry"]["consumers"][caller] | {"commit": LOCKED}
+        }
+        assert registry["consumers"] == consumers | {
+            key: data | {"detached": True} for key, data in expected.items()
+        }
+        [(_, admission, _)] = fixture.continued
+        assert admission.inputs["registration_union"] == sorted(row["plugins"])
+        assert [event for event in fixture.trace if event[0] == "admit"] == [("admit", LOCKED)]
+        [captured] = planned
+        assert all(
+            expected.keys().isdisjoint(captured[field])
+            for field in ("project_locks", "verified_project_paths")
+        )
+        assert probes == [None] * (2 * len(expected))
+        assert swaps == []
+    else:
+        with pytest.raises(CapabilityError) as error:
+            fixture.prepare(prior, "update", git=git)
+        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+        assert planned == [] and not fixture.continued
+        assert all(step != "admit" for step, _ in fixture.trace)
+        if layout == "symlink":
+            [sample] = probes
+            assert stat.S_ISLNK(sample.st_mode) and swaps == []
+        else:
+            assert swaps == [layout]
+            assert len(probes) == 2 and probes[0] is None
+            if layout == "swapped-ancestor":
+                assert probes[1] is None
+                first, final = holder_pins
+                assert first == (parent_info.st_dev, parent_info.st_ino) and final != first
+            else:
+                assert stat.S_ISDIR(probes[1].st_mode)
+
+    assert guards and all(guards)
+    assert descendant_probes == descendant_opens == []
     assert peer.is_dir() == (layout in {"appears", "early"})
-    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+    assert all(path.read_bytes() == data for path, data in before.items())
 
 
 def test_converted_prepared_refuses_exact_peer_lock_path_alias(prepared_candidate, monkeypatch):

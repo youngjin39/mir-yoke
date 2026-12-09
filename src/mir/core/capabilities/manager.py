@@ -1140,11 +1140,13 @@ class _ConvertedPriorCaptures(_ConvertedCaptures):
 
 class _ConvertedPriorEnrollment(typing.NamedTuple):
     binding: str | None
+    returning_caller: bool = False
 
 
 class _ConvertedPeerObservation(typing.NamedTuple):
     # None records a peer-local fault established by the guarded observer.
     lock: dict | None
+    recheck: Callable[[], None] | None = None
 
 
 class _ConvertedRollbackPlan(typing.NamedTuple):
@@ -1155,6 +1157,7 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     acknowledgements: tuple[tuple[str, str], ...] = ()
     legacy: tuple[int, dict] | None = None
     detached_peers: tuple[str, ...] = ()
+    returning_caller: bool = False
 
 
 _DerivativeManifest = dict[Path, dict[Path, tuple[int, str | None]] | None]
@@ -2712,6 +2715,7 @@ class CapabilityManager:
         verified_active_trees: dict[str, bytes] | None = None,
         verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
         current_key: str | None = None,
+        detached_peers: tuple[str, ...] = (),
     ) -> _ConvertedRegistrationPlan:
         """Plan from captures. Verification maps attest paths and receipt/trees for those bytes."""
         current = current_key or os.path.normcase(str(self.project_root))
@@ -2728,15 +2732,29 @@ class CapabilityManager:
             raise CapabilityError("invalid registry capture", reason="invalid", member="registry")
         if any(not isinstance(row, dict) for row in rows.values()):
             raise CapabilityError("invalid consumer rows", reason="invalid", member="registry")
-        if schema == 3 and any("detached" in row for row in rows.values()):
+        detached = set(detached_peers)
+        peers = rows.keys() - {current}
+        if detached and (schema != 3 or detached - peers):
+            raise CapabilityError("unverified detached peers", reason="invalid", member="registry")
+        returning = (
+            verified_prior_enrollment is not None
+            and verified_prior_enrollment.returning_caller is True
+            and current in bindings
+            and bindings[current] == verified_prior_enrollment.binding
+        )
+        allowed_markers = detached | {current} if returning else detached
+        if schema == 3 and any(
+            "detached" in row and (row["detached"] is not True or key not in allowed_markers)
+            for key, row in rows.items()
+        ):
             raise CapabilityError(
                 "unverified detached consumer row", reason="invalid", member="registry"
             )
         pin = registry.get("active_commit")
         if schema == 3 and rows and (not isinstance(pin, str) or not _SHA.fullmatch(pin)):
             raise CapabilityError("invalid active commit", reason="invalid", member="registry")
-        peers = rows.keys() - {current}
         ignored = {key for key in peers if schema == 3 and rows[key].get("commit") != commit}
+        ignored |= detached
         peer_rows = {key: rows[key] for key in peers - ignored} if schema == 3 else {}
         for peer, row in peer_rows.items():
             self._converted_check_consumer_row(row)
@@ -2813,6 +2831,8 @@ class CapabilityManager:
             participating, lagging_names, peer_names = rows, set(), set()
             if schema == 3:
                 participating = {current: rows[current]}
+                for key in detached:
+                    rows[key] = participating[key] = {**rows[key], "detached": True}
                 try:
                     peer_names = pending._registered_plugin_names(peer_rows, bindings)
                 except CapabilityError as exc:
@@ -2831,9 +2851,13 @@ class CapabilityManager:
                         raise CapabilityError(
                             "invalid lock", reason="invalid", member="project-lock"
                         )
-                lagging_names = self._converted_lagging_names(rows, commit)
+                lagging_names = self._converted_lagging_names(
+                    {key: row for key, row in rows.items() if key not in detached}, commit
+                )
             dropped = tuple(sorted(lagging_names - plugin_hashes.keys()))
-            names = pending._registered_plugin_names(participating, bindings, schema=schema)
+            names = pending._registered_plugin_names(
+                participating, bindings, inventory=plugin_hashes, schema=schema
+            )
             names |= peer_names | (lagging_names & plugin_hashes.keys())
             active = {name: plugin_hashes[name] for name in sorted(names)}
         else:
@@ -2982,8 +3006,6 @@ class CapabilityManager:
         export_lock: Path,
         export_proof: tuple[str, str],
         guard=None,
-        verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
-        current_key: str | None = None,
     ) -> _ConvertedAdmission:
         return self._converted_admit(
             candidate,
@@ -2996,8 +3018,6 @@ class CapabilityManager:
             export_lock=export_lock,
             export_proof=export_proof,
             guard=self._converted_apply_guard(generation=False) if guard is None else guard,
-            verified_prior_enrollment=verified_prior_enrollment,
-            current_key=current_key,
         )
 
     def _converted_guarded_admission_with_lease(
@@ -3008,11 +3028,23 @@ class CapabilityManager:
         plugin_hashes,
         *,
         lease: _ConvertedGuardLease,
-        **inputs,
+        client,
+        capture,
+        export_tree,
+        export_lock,
+        export_proof,
     ) -> _ConvertedAdmission:
-        inputs["guard"] = self._converted_guard_scope(lease)
         return self._converted_guarded_admission(
-            candidate, profile, selected_plugins, plugin_hashes, **inputs
+            candidate,
+            profile,
+            selected_plugins,
+            plugin_hashes,
+            client=client,
+            capture=capture,
+            export_tree=export_tree,
+            export_lock=export_lock,
+            export_proof=export_proof,
+            guard=self._converted_guard_scope(lease),
         )
 
     def _converted_admit(
@@ -3030,6 +3062,7 @@ class CapabilityManager:
         guard,
         verified_prior_enrollment=None,
         current_key=None,
+        detached_peers=(),
     ) -> _ConvertedAdmission:
         """Admit a fresh fixture capture through the injected client."""
         from .host_approval_client import HostApprovalRefusal
@@ -3037,6 +3070,10 @@ class CapabilityManager:
         actual_origin, fetched_commit = export_proof
         current_key = current_key or _consumer_key(self.project_root)
         with guard:
+            captured = capture()
+            proof_fields = {"detached_peers", "returning_caller", "verified_prior_enrollment"}
+            if proof_fields & captured.keys():
+                raise CapabilityError("unverified detachment", reason="invalid", member="registry")
             plan = self._converted_registration_plan(
                 candidate,
                 fetched_commit,
@@ -3045,7 +3082,8 @@ class CapabilityManager:
                 plugin_hashes,
                 verified_prior_enrollment=verified_prior_enrollment,
                 current_key=current_key,
-                **capture(),
+                detached_peers=detached_peers,
+                **captured,
             )
             inputs: host_approval_client.ApprovalInputs = {
                 "export_tree": export_tree,
@@ -3086,6 +3124,7 @@ class CapabilityManager:
         derive=None,
         current_key: str | None = None,
         observe_peer: Callable[[str], _ConvertedPeerObservation] | None = None,
+        allow_returning_caller: bool = False,
     ) -> _ConvertedRollbackPlan:
         from .host_approval_client import ApprovalReceipt, HostApprovalRefusal
 
@@ -3135,8 +3174,10 @@ class CapabilityManager:
             raise refusal("registry")
         detached = {key for key, row in rows.items() if separate_peers and "detached" in row}
         current = current_key or os.path.normcase(str(self.project_root))
-        if current in detached:
+        returning = current in detached
+        if returning and (not allow_returning_caller or rows[current]["detached"] is not True):
             raise refusal("registry")
+        detached.discard(current)
         lagging = {
             key
             for key, row in rows.items()
@@ -3298,11 +3339,17 @@ class CapabilityManager:
                     for path, digest in captured["legacy_marketplaces"].items()
                 }
             )
-        current_records = None if current in lagging else {}
+        historical_caller = current in lagging or (
+            returning and bool(rows[current]["plugins"].items() - hashes.items())
+        )
+        current_records = None if historical_caller else {}
         for key, lock in parsed.items():
-            if key == current and key in lagging:
+            if key == current and (returning or historical_caller):
                 self._converted_caller_binding(lock, rows[key], bindings.get(key))
-                continue
+                if historical_caller:
+                    if returning and lock["source"].get("url") != config.source_url:
+                        raise refusal("project-lock")
+                    continue
             lock_schema = lock.get("schema_version")
             if (
                 type(lock_schema) is not int
@@ -3342,6 +3389,15 @@ class CapabilityManager:
                 raise refusal("registry", "mismatch")
         else:
             participating = {key: row for key, row in rows.items() if key not in lagging | detached}
+            returning_names = set()
+            if returning and current not in lagging:
+                row = participating.pop(current)
+                returning_names.update(row["plugins"])
+                lock = parsed[current]
+                if not historical_caller and not prior._consumer_lock_fields_match(
+                    lock, row, commit, bindings[current], None, lock
+                ):
+                    raise refusal("project-lock")
             try:
                 names = prior._registered_plugin_names(participating, bindings, schema=schema)
             except CapabilityError as exc:
@@ -3358,7 +3414,7 @@ class CapabilityManager:
                     self._converted_check_consumer_row(rows[key])
                 for key in detached:
                     names |= prior._detached_plugin_names(key, rows[key], bindings, hashes)
-            names |= self._converted_lagging_names(rows, commit) & hashes.keys()
+            names |= (self._converted_lagging_names(rows, commit) | returning_names) & hashes.keys()
             union = {name: hashes[name] for name in names}
             if not union or expected != union or active_plugins != union:
                 raise refusal("registry", "mismatch")
@@ -3422,6 +3478,7 @@ class CapabilityManager:
             acknowledgements=acknowledgements,
             legacy=(version, prior._native_records(receipt)) if legacy else None,
             detached_peers=tuple(sorted(detached)),
+            returning_caller=returning,
         )
 
     def _unbound_schema2_lock_matches(self, lock: dict, row: dict, hashes: dict) -> bool:
@@ -4702,13 +4759,35 @@ class CapabilityManager:
                     project_locks[key] = read_peer_lock(key)
 
             def read_selected_peers(commit, *, captures):
-                if guarded_peers:
-                    for key, row in rows.items():
-                        if key in project_locks or "detached" in row or row.get("commit") != commit:
+                with contextlib.ExitStack() as candidate_scope:
+                    checks = []
+                    for key, row in rows.items() if guarded_peers else ():
+                        if key == current_key or key in detached or row.get("commit") != commit:
                             continue
-                        data = read_peer_lock(key, allow_missing_root=True)
-                        for field in lock_fields:
-                            captures[field][key] = data
+                        sample = inspect_peer(
+                            key, captures=captures, candidate_scope=candidate_scope
+                        )
+                        try:
+                            self._converted_caller_binding(sample.lock, row, bindings.get(key))
+                        except CapabilityError:
+                            detached.add(key)
+                        else:
+                            if sample.recheck is None:
+                                raise CapabilityError(
+                                    "unverified peer lock", reason="invalid", member="project-lock"
+                                )
+                            checks.append(sample.recheck)
+                    recheck()
+                    for check in checks:
+                        check()
+                if guarded_peers:
+                    for field in lock_fields:
+                        captures[field] = {
+                            key: data
+                            for key, data in captures[field].items()
+                            if key not in detached
+                        }
+                return tuple(sorted(detached))
 
             prior = dict(
                 captured,
@@ -4853,7 +4932,7 @@ class CapabilityManager:
                     raise CapabilityError(str(exc), reason="invalid", member=member) from exc
                 return runtime
 
-            peer_ids = set()
+            peer_ids = {}
 
             def check_prior(plugins):
                 recheck()
@@ -4863,7 +4942,7 @@ class CapabilityManager:
                             "unregistered plugin", reason="invalid", member=member
                         )
 
-            def inspect_peer(key, *, persisted=False):
+            def inspect_peer(key, *, persisted=False, captures=prior, candidate_scope=None):
                 plugins = registry.get("active_plugins", {})
                 if not persisted:
                     check_prior(plugins)
@@ -4910,7 +4989,10 @@ class CapabilityManager:
                                     raise invalid
                             return fd, identity
 
-                        blocked = peer_ids | {fingerprint(os.fstat(origin))[:2], *parents.values()}
+                        blocked = {fingerprint(os.fstat(origin))[:2], *parents.values()}
+                        for other, pins in peer_ids.items():
+                            if other != key:
+                                blocked.update(pins)
                         blocked.update(pin[:2] for pin in leaves.values() if pin)
                         path_key = _converted_path_key(path)
                         for anchor, pin in footprint.items():
@@ -4969,17 +5051,38 @@ class CapabilityManager:
                             encoding = json.dumps(lock, sort_keys=True)
                             if encoding != json.dumps(reread, sort_keys=True):
                                 lock = reread
-                        for parent, name, pin in reversed(checked):
-                            if _converted_entry_identity(parent, name, directory=True) != pin:
-                                raise invalid
+
+                        def check_named(*, leaf=True):
+                            try:
+                                if (leaf and probe() != final) or any(
+                                    _converted_entry_identity(parent, name, directory=True) != pin
+                                    for parent, name, pin in reversed(checked)
+                                ):
+                                    raise invalid
+                            except (OSError, ValueError) as exc:
+                                raise invalid from exc
+
+                        check_named(leaf=False)
+                        resample = None
+                        if candidate_scope is not None and final is not None:
+                            descriptors = opened.pop_all()
+
+                            @candidate_scope.push
+                            def close_candidate(kind, error, trace):
+                                try:
+                                    descriptors.__exit__(kind, error, trace)
+                                except Exception as exc:
+                                    raise invalid from exc
+
+                            resample = check_named
                     if persisted:
                         return None
-                    peer_ids.update(pin for pin in (peer_root, peer_dir) if pin is not None)
-                    peer_ids.update(pin[:2] for pin in (first, final) if pin is not None)
-                    project_locks[key] = data
+                    pins = peer_ids.setdefault(key, set())
+                    pins.update(pin for pin in (peer_root, peer_dir) if pin is not None)
+                    pins.update(pin[:2] for pin in (first, final) if pin is not None)
                     for field in lock_fields:
-                        prior[field][key] = data
-                    return _ConvertedPeerObservation(lock)
+                        captures[field][key] = data
+                    return _ConvertedPeerObservation(lock, resample)
                 except Exception:
                     pass
                 check_prior(plugins)
@@ -4988,9 +5091,11 @@ class CapabilityManager:
             peer_options = {"current_key": current_key}
             if guarded_peers:
                 peer_options["observe_peer"] = inspect_peer
+                peer_options["allow_returning_caller"] = continuation is not None
             plan = self._verify_converted_prior(
                 prior, client=client, observe=observe, derive=derive, **peer_options
             )
+            detached = set(plan.detached_peers)
             check_prior(dict(plan.plugins))
             for key in sorted(persisted_peers):
                 inspect_peer(key, persisted=True)
@@ -6511,23 +6616,29 @@ class CapabilityManager:
                 self.git = GitClient(inputs.runner, env=self._converted_git_environment.copy())
                 fields = _ConvertedCaptures.__annotations__
                 captures = {key: prior[key] for key in fields if key in prior}
-                enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(current_key))
+                enrollment = _ConvertedPriorEnrollment(
+                    prior["bindings"].get(current_key), verified[1].returning_caller
+                )
 
                 def prepare(selection, checkout, proof, *, exported, source_commit, result):
                     if output is not None:
                         output.append(result)
-                    read_selected_peers(proof[1], captures=captures)
-                    recheck()
-                    admission = self._converted_guarded_admission(
+                    selected = dict(captures)
+                    for field in ("project_locks", "verified_project_paths"):
+                        if field in selected:
+                            selected[field] = selected[field].copy()
+                    detached = read_selected_peers(proof[1], captures=selected)
+                    admission = self._converted_admit(
                         *selection,
                         client=client,
                         guard=self._converted_guard_scope(lease),
-                        capture=lambda: captures,
+                        capture=lambda: selected,
                         export_tree=checkout,
                         export_lock=checkout / ".mir/capability-lock.json",
                         export_proof=proof,
                         verified_prior_enrollment=enrollment,
                         current_key=current_key,
+                        detached_peers=detached,
                     )
                     bound = dict(
                         lease=lease, evidence=(selection[0], *exported), source_commit=source_commit
@@ -6837,7 +6948,9 @@ class CapabilityManager:
                     peers = dict(consumers)
                     peers.pop(current_key, None)
                     if registry["schema_version"] == 3:
-                        names = self._registered_plugin_names(peers, preview_bindings)
+                        names = self._registered_plugin_names(
+                            peers, preview_bindings, inventory=plugin_hashes
+                        )
                     else:
                         names = set()
                         for entry in peers.values():

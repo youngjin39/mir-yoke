@@ -1482,3 +1482,801 @@ def test_guarded_peer_refuses_directory_alias_after_first_lock_is_absent(guarded
     monkeypatch.setattr(os, "stat", lambda *args, **kwargs: alias(probe(*args, **kwargs)))
     monkeypatch.setattr(os, "fstat", lambda fd: alias(fstat(fd)))
     assert_peer_path_refused(verify)
+
+
+@pytest.fixture
+def detached_candidate(guarded_prior, monkeypatch):
+    from test_capability_host_approval import CONFIG, prepared_candidate
+
+    fixture = prepared_candidate.__wrapped__(guarded_prior, monkeypatch)
+    work = fixture.state.work
+    prior = fixture.state.capture()
+    candidate_path = work.next_provider / CONFIG
+    config = json.loads(candidate_path.read_bytes())
+    config["profiles"]["packs"]["code_app"]["plugins"] = [CORE]
+    candidate_path.write_text(json.dumps(config))
+    return fixture, prior
+
+
+def observe_candidate_peer(monkeypatch, lock):
+    parent = lock.parent.stat()
+    open_file = os.open
+    open_path = Path.open
+    reads = []
+
+    def record(path, *args, **kwargs):
+        fd = kwargs.get("dir_fd")
+        if Path(path) == lock or (
+            path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent)
+        ):
+            reads.append(path)
+        return open_file(path, *args, **kwargs)
+
+    def record_path(path, mode="r", *args, **kwargs):
+        if path == lock and "r" in mode:
+            reads.append(path)
+        return open_path(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", record)
+    monkeypatch.setattr(Path, "open", record_path)
+    return reads
+
+
+def add_candidate_peer(fixture, prior, name, *, commit, plugins, binding=PEER_BINDING):
+    from test_capability_host_approval import CONFIG
+
+    work = fixture.state.work
+    root = work.root / name
+    lock = root / ".mir/capability-lock.json"
+    config = module.load_capability_config(
+        (work.next_provider if commit == REMOTE else work.provider) / CONFIG,
+        skip_inline_acknowledgements=True,
+    )
+    row = lagging_row(prior, str(root), plugins, binding=binding, commit=commit)
+    row["profile"] = "code_app"
+    if commit != ACTIVE and PEER in plugins:
+        expected = prior["registry"]["active_plugins"] | {PEER: prior["materialized_plugins"][PEER]}
+        prior["registry"]["active_plugins"] = expected
+        prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins=expected)).encode()
+        prior["runtime_registration"] = {
+            runtime: (name, path, tuple(sorted(expected)))
+            for runtime, (name, path, _) in prior["runtime_registration"].items()
+        }
+    live = dict(
+        row, plugins={key: value for key, value in plugins.items() if key in config.plugins}
+    )
+    lock.parent.mkdir(parents=True)
+    lock.write_bytes(captured_enrollment(config, live, binding=binding))
+    return str(root), row, lock
+
+
+@POSIX
+@pytest.mark.parametrize("intact", [True, False], ids=["intact-control", "local-drift"])
+def test_detached_lagging_peer_at_candidate_commit_uses_names_only(
+    detached_candidate, monkeypatch, intact
+):
+    from test_capability_host_approval import GitClient
+
+    fixture, prior = detached_candidate
+    hashes = prior["materialized_plugins"]
+    peer, row, lock = add_candidate_peer(
+        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins={PEER: hashes[PEER]}
+    )
+    if not intact:
+        lock.write_bytes(b"{")
+    _, _, other_lock = add_candidate_peer(
+        fixture, prior, "fixture-other-peer", commit="7" * 40, plugins={}, binding="c" * 64
+    )
+    fixture.enroll(prior)
+    candidate_reads = observe_candidate_peer(monkeypatch, lock)
+    other_reads = observe_candidate_peer(monkeypatch, other_lock)
+    other_root_opens = observe_candidate_peer(monkeypatch, other_lock.parents[1])
+    other_mir_opens = observe_candidate_peer(monkeypatch, other_lock.parent)
+    fixture.prepare(prior, "update")
+    [(verified, admission, _)] = fixture.continued
+    assert other_reads == other_root_opens == other_mir_opens == []
+    assert len(candidate_reads) == 1
+    assert verified[1].detached_peers == ()
+    prospective = json.loads(admission.plan.registry)
+    assert prospective["consumers"][peer] == (row if intact else row | {"detached": True})
+    assert prospective["active_plugins"] == hashes
+    if intact:
+        state, work = fixture.state, fixture.state.work
+        previewed = []
+        monkeypatch.setattr(
+            state.client, "preview", lambda proof: previewed.append(proof), raising=False
+        )
+        assert work.manager(state.client, git=GitClient(work.run)).update()["ready_to_apply"]
+        [preview] = previewed
+        assert preview["registration_union"] == admission.inputs["registration_union"]
+
+
+@POSIX
+def test_detached_converted_admits_exact_candidate_union(detached_candidate, monkeypatch):
+    fixture, prior = detached_candidate
+    state = fixture.state
+    manager = state.manager
+    hashes = prior["materialized_plugins"]
+    peer, row, lock = add_candidate_peer(
+        fixture,
+        prior,
+        "fixture-history",
+        commit=REMOTE,
+        plugins={PEER: "9" * 64, "fixture-retired": "8" * 64},
+    )
+    lock.write_bytes(b"{")
+    fixture.enroll(prior)
+    before = {
+        path: path.read_bytes()
+        for path in (
+            manager.registry_path,
+            manager.lock_path,
+            manager.active_receipt_path,
+            manager.consumer_bindings_path,
+        )
+    }
+    admission = module.CapabilityManager._converted_admit
+    observed = []
+
+    def check_admission(self, *args, **kwargs):
+        captures = kwargs["capture"]()
+        for field in ("project_locks", "verified_project_paths"):
+            assert peer not in captures[field]
+        fixture_admit = state.client.admit
+
+        def admit(proof):
+            assert proof["registration_union"] == sorted(hashes)
+            assert all(path.read_bytes() == data for path, data in before.items())
+            observed.append(proof["registration_union"])
+            return fixture_admit(proof)
+
+        monkeypatch.setattr(state.client, "admit", admit)
+        return admission(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.CapabilityManager, "_converted_admit", check_admission)
+    fixture.prepare(prior, "update")
+    [(_, admitted, _)] = fixture.continued
+    prospective = json.loads(admitted.plan.registry)
+    assert observed == [sorted(hashes)]
+    assert prospective["active_plugins"] == hashes
+    assert prospective["consumers"][peer] == row | {"detached": True}
+    assert all(path.read_bytes() == data for path, data in before.items())
+
+
+@POSIX
+def test_detached_preview_intersects_history_without_peer_open(detached_candidate, monkeypatch):
+    from test_capability_host_approval import GitClient
+
+    fixture, prior = detached_candidate
+    state, work = fixture.state, fixture.state.work
+    peer, row, lock = add_candidate_peer(
+        fixture,
+        prior,
+        "fixture-preview-peer",
+        commit=REMOTE,
+        plugins={PEER: "9" * 64, "fixture-retired": "8" * 64},
+    )
+    lock.write_bytes(b"{")
+    fixture.enroll(prior)
+    committed = state.manager.registry_path
+    original = json.loads(committed.read_bytes())
+    assert original["consumers"][peer] == row
+
+    seen = []
+    monkeypatch.setattr(state.client, "preview", lambda proof: seen.append(proof), raising=False)
+    manager = work.manager(state.client, git=GitClient(work.run))
+    reads = observe_candidate_peer(monkeypatch, lock)
+    pending = manager.update()
+    assert (pending["ready_to_apply"], pending["member"]) == (False, "consumers")
+    assert seen == []
+    original["consumers"][peer] = row | {"detached": True}
+    committed.write_text(json.dumps(original))
+    assert manager.update()["ready_to_apply"]
+    [proof] = seen
+    assert proof["registration_union"] == sorted((CORE, PEER))
+    assert reads == []
+
+
+@POSIX
+@pytest.mark.parametrize("historical", [False, True], ids=["matching", "historical-digest"])
+def test_detached_returning_converted_caller_reuses_binding(
+    detached_candidate, monkeypatch, historical
+):
+    fixture, prior = detached_candidate
+    manager = fixture.state.manager
+    caller = str(manager.project_root)
+    row = prior["registry"]["consumers"][caller]
+    row["detached"] = True
+    if historical:
+        row["plugins"] = {CORE: "9" * 64}
+    fixture.enroll(prior)
+    if historical:
+        lock = json.loads(manager.lock_path.read_bytes())
+        lock["plugins"][CORE]["path"] = "plugins/fixture-historical"
+        manager.lock_path.write_text(json.dumps(lock))
+    before = manager.registry_path.read_bytes()
+    plan = module.CapabilityManager._converted_registration_plan
+
+    def check_marker(self, *args, **kwargs):
+        captured_row = kwargs["registry"]["consumers"][caller]
+        assert captured_row["detached"] is True
+        result = plan(self, *args, **kwargs)
+        assert captured_row["detached"] is True
+        return result
+
+    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", check_marker)
+    fixture.prepare(prior, "sync")
+    [(verified, admission, _)] = fixture.continued
+    assert caller not in verified[1].detached_peers
+    assert admission.plan.registration_union == (CORE,)
+    fresh = json.loads(admission.plan.registry)["consumers"][caller]
+    assert fresh == {
+        "commit": ACTIVE,
+        "profile": row["profile"],
+        "plugins": {CORE: prior["materialized_plugins"][CORE]},
+        "binding": row["binding"],
+    }
+    assert json.loads(admission.plan.bindings)[caller] == row["binding"]
+    assert manager.registry_path.read_bytes() == before
+    assert json.loads(before)["consumers"][caller]["detached"] is True
+
+
+@POSIX
+def test_detached_candidate_does_not_resample_peer_that_returns_after_prior(
+    detached_candidate, monkeypatch
+):
+    fixture, prior = detached_candidate
+    hashes = prior["materialized_plugins"]
+    peer, row, lock = add_candidate_peer(
+        fixture, prior, "fixture-returning-peer", commit=ACTIVE, plugins={CORE: hashes[CORE]}
+    )
+    restored = lock.read_bytes()
+    lock.unlink()
+    fixture.enroll(prior)
+    sampled_after_return = observe_candidate_peer(monkeypatch, lock)
+    work = fixture.state.work
+
+    def git(argv, **kwargs):
+        if not lock.exists():
+            lock.write_bytes(restored)
+        return work.run(argv, **kwargs)
+
+    fixture.prepare(prior, "sync", git=git)
+    [(verified, admission, _)] = fixture.continued
+    assert verified[1].detached_peers == (peer,)
+    assert sampled_after_return == []
+    assert json.loads(admission.plan.registry)["consumers"][peer] == row | {"detached": True}
+    assert lock.read_bytes() == restored
+
+
+@POSIX
+def test_detached_candidate_refuses_alias_to_prior_live_peer(detached_candidate, monkeypatch):
+    fixture, prior = detached_candidate
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    _, _, live = add_candidate_peer(
+        fixture, prior, "fixture-prior-peer", commit=ACTIVE, plugins=core
+    )
+    _, _, candidate = add_candidate_peer(
+        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins=core, binding="c" * 64
+    )
+    fixture.enroll(prior)
+    work = fixture.state.work
+    aliased = False
+    reads = observe_candidate_peer(monkeypatch, candidate)
+    planned = []
+    plan = module.CapabilityManager._converted_registration_plan
+
+    def record_plan(self, *args, **kwargs):
+        planned.append(True)
+        return plan(self, *args, **kwargs)
+
+    def git(argv, **kwargs):
+        nonlocal aliased
+        if not aliased:
+            candidate.unlink()
+            os.link(live, candidate)
+            aliased = True
+        return work.run(argv, **kwargs)
+
+    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.prepare(prior, "update", git=git)
+    assert aliased and (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    assert reads == planned == []
+    assert ("admit", REMOTE) not in fixture.trace
+
+
+@POSIX
+@pytest.mark.parametrize("fault", [None, "url", "same-commit-history-url"])
+def test_detached_returning_caller_checks_historical_url(detached_candidate, fault):
+    from test_capability_host_approval import ORIGIN
+
+    fixture, prior = detached_candidate
+    manager = fixture.state.manager
+    caller = str(manager.project_root)
+    row = prior["registry"]["consumers"][caller]
+    row["detached"] = True
+    lagging = fault != "same-commit-history-url"
+    if not lagging:
+        row["plugins"] = {CORE: "9" * 64}
+    fixture.enroll(prior, lagging=lagging)
+    lock = json.loads(manager.lock_path.read_bytes())
+    lock["source"]["url"] = "https://example.invalid/fixture.git" if fault else ORIGIN
+    manager.lock_path.write_text(json.dumps(lock))
+    if fault:
+        with pytest.raises(module.CapabilityError) as error:
+            fixture.prepare(prior, "sync")
+        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+        assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+        return
+    fixture.prepare(prior, "sync")
+    [(_, admission, _)] = fixture.continued
+    assert admission.plan.registration_union == (CORE,)
+    fresh = json.loads(admission.plan.registry)["consumers"][caller]
+    assert fresh["commit"] == ACTIVE
+    assert fresh["binding"] == row["binding"] and "detached" not in fresh
+
+
+def standalone_admission(converted_plan, converted_guard, monkeypatch):
+    from test_capability_host_approval import FETCH_ORIGIN, LOCK, admission_verdict
+
+    work, manager, candidate = converted_plan
+    _, _, client = converted_guard
+    captures = planning_inputs(work, schema=3)
+    captures["registry"]["active_commit"] = REMOTE
+    hashes = {CORE: "a" * 64}
+    current = str(work.project)
+    row = lagging_row(captures, current, hashes, commit=REMOTE, binding="c" * 64)
+    row["profile"] = "code_app"
+    lock = captured_enrollment(candidate, row, binding=row["binding"])
+    captures["project_locks"][current] = captures["verified_project_paths"][current] = lock
+    admitted = []
+
+    def admit(proof):
+        admitted.append(proof)
+        return admission_verdict(work)
+
+    monkeypatch.setattr(client, "admit", admit)
+
+    def capture():
+        assert (work.capability / ".apply.lock").is_dir()
+        return captures
+
+    def invoke(*, borrowed=False, **verified):
+        if not borrowed:
+            return manager._converted_guarded_admission(*args, **options, **verified)
+        with manager._converted_apply_guard(generation=False) as lease:
+            return manager._converted_guarded_admission_with_lease(
+                *args, **options, lease=lease, **verified
+            )
+
+    args = candidate, "code_app", [CORE], hashes
+    options = dict(
+        client=client,
+        capture=capture,
+        export_tree=work.next_provider,
+        export_lock=work.next_provider / LOCK,
+        export_proof=(FETCH_ORIGIN, REMOTE),
+    )
+
+    return SimpleNamespace(
+        work=work,
+        manager=manager,
+        candidate=candidate,
+        captures=captures,
+        hashes=hashes,
+        current=current,
+        admitted=admitted,
+        invoke=invoke,
+    )
+
+
+@POSIX
+def test_detached_admission_refuses_verdict_in_capture(
+    converted_plan, converted_guard, monkeypatch
+):
+    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
+    del probe.captures["registry"]["consumers"][probe.current]
+    del probe.captures["bindings"][probe.current]
+    for field in ("project_locks", "verified_project_paths"):
+        probe.captures[field][probe.current] = None
+    peer = str(probe.work.root / "fixture-candidate-peer")
+    lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)
+    probe.captures["detached_peers"] = (peer,)
+    with pytest.raises(module.CapabilityError) as error:
+        probe.invoke()
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")
+    assert probe.admitted == []
+
+
+@POSIX
+@pytest.mark.parametrize("field", ["returning_caller", "verified_prior_enrollment"])
+def test_detached_admission_refuses_caller_return_in_capture(
+    converted_plan, converted_guard, monkeypatch, field
+):
+    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
+    probe.captures[field] = True
+    with pytest.raises(module.CapabilityError) as error:
+        probe.invoke()
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")
+    assert probe.admitted == []
+
+
+@POSIX
+@pytest.mark.parametrize("prior_enrollment", [False, True], ids=["no-proof", "binding-only"])
+@pytest.mark.parametrize("omit_lock", [False, True], ids=["with-lock", "omitted-lock"])
+def test_detached_admission_refuses_unverified_caller_return(
+    converted_plan, converted_guard, monkeypatch, prior_enrollment, omit_lock
+):
+    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
+    row = probe.captures["registry"]["consumers"][probe.current]
+    proof = (
+        {"verified_prior_enrollment": module._ConvertedPriorEnrollment(row["binding"])}
+        if (prior_enrollment)
+        else {}
+    )
+    row["detached"] = True
+    if omit_lock:
+        for field in ("project_locks", "verified_project_paths"):
+            del probe.captures[field][probe.current]
+    with pytest.raises(module.CapabilityError) as error:
+        if prior_enrollment:
+            probe.manager._converted_registration_plan(
+                probe.candidate, REMOTE, "code_app", [CORE], probe.hashes, **probe.captures, **proof
+            )
+        else:
+            probe.invoke()
+    assert (error.value.reason, error.value.member) == (
+        ("missing", "current-project-lock") if omit_lock else ("invalid", "registry")
+    )
+    assert probe.admitted == []
+
+
+@POSIX
+@pytest.mark.parametrize("borrowed", [False, True], ids=["ordinary", "lease"])
+@pytest.mark.parametrize("verdict", ["valid-peers", "return-with-lock", "return-with-none"])
+def test_detached_admission_rejects_separately_supplied_verdict(
+    converted_plan, converted_guard, monkeypatch, borrowed, verdict
+):
+    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
+    if verdict == "valid-peers":
+        del probe.captures["registry"]["consumers"][probe.current]
+        del probe.captures["bindings"][probe.current]
+        for field in ("project_locks", "verified_project_paths"):
+            probe.captures[field][probe.current] = None
+        peer = str(probe.work.root / "fixture-candidate-peer")
+        lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)
+        proof = {"detached_peers": (peer,)}
+    else:
+        row = probe.captures["registry"]["consumers"][probe.current]
+        row["detached"] = True
+        if verdict == "return-with-none":
+            for field in ("project_locks", "verified_project_paths"):
+                probe.captures[field][probe.current] = None
+        proof = {
+            "verified_prior_enrollment": module._ConvertedPriorEnrollment(row["binding"], True)
+        }
+
+    with pytest.raises(TypeError, match=next(iter(proof))):
+        probe.invoke(borrowed=borrowed, **proof)
+    assert probe.admitted == []
+
+
+@POSIX
+@pytest.mark.parametrize("change", ["alias", "fingerprint", "directory"])
+def test_detached_candidate_rechecks_attached_sample_before_admission(
+    detached_candidate, monkeypatch, change
+):
+    fixture, prior = detached_candidate
+    manager = fixture.state.manager
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    _, _, first = add_candidate_peer(fixture, prior, "fixture-first", commit=REMOTE, plugins=core)
+    _, _, second = add_candidate_peer(
+        fixture, prior, "fixture-second", commit=REMOTE, plugins=core, binding="c" * 64
+    )
+    fixture.enroll(prior)
+    first_parent, second_parent = first.parent.stat(), second.parent.stat()
+    identity = module._converted_entry_identity
+    original = first.read_bytes()
+    first_pins = []
+    changed = []
+    planned = []
+    plan = module.CapabilityManager._converted_registration_plan
+
+    def probe(parent, name, **kwargs):
+        pin = identity(parent, name, **kwargs)
+        if name == first.name and os.path.samestat(os.fstat(parent), first_parent):
+            first_pins.append(pin)
+        if (
+            name == second.name
+            and os.path.samestat(os.fstat(parent), second_parent)
+            and not changed
+        ):
+            if change == "alias":
+                first.unlink()
+                first.symlink_to(manager.lock_path)
+            elif change == "fingerprint":
+                first.write_bytes(original + b"\n")
+            else:
+                first.parent.rename(first.parent.with_name("fixture-old"))
+                first.parent.mkdir()
+                first.write_bytes(original)
+            changed.append(pin is not None)
+        return pin
+
+    def record_plan(self, *args, **kwargs):
+        planned.append(True)
+        return plan(self, *args, **kwargs)
+
+    monkeypatch.setattr(module, "_converted_entry_identity", probe)
+    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
+    with pytest.raises(module.CapabilityError) as error:
+        fixture.prepare(prior, "update")
+    assert changed == [True]
+    if change == "directory":
+        initial, after_read, after_replacement = first_pins
+        assert initial is not None and initial == after_read == after_replacement
+    assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+    assert planned == [] and not fixture.continued
+    assert all(step != "admit" for step, _ in fixture.trace)
+
+
+@POSIX
+@pytest.mark.parametrize("failure", ["close", "late-check", "later-sample"])
+@pytest.mark.parametrize("control", [False, True], ids=["ordinary", "control"])
+def test_detached_candidate_closes_transferred_descriptors(
+    detached_candidate, monkeypatch, failure, control
+):
+    fixture, prior = detached_candidate
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    _, _, first = add_candidate_peer(fixture, prior, "fixture-first", commit=REMOTE, plugins=core)
+    _, _, second = add_candidate_peer(
+        fixture, prior, "fixture-second", commit=REMOTE, plugins=core, binding="c" * 64
+    )
+    fixture.enroll(prior)
+    first_parent, second_parent = first.parent.stat(), second.parent.stat()
+    open_fd, close_fd = os.open, os.close
+    identity = module._converted_entry_identity
+    opened, peer_scopes, sampled = {}, [], set()
+    first_probes, failures, faulted = [], [], []
+    close_error = OSError("fixture first close")
+    next_error = KeyboardInterrupt() if control else OSError("fixture second close")
+    prior_error = OSError("fixture peer observation")
+
+    def open_path(path, *args, **kwargs):
+        fd = open_fd(path, *args, **kwargs)
+        parent = kwargs.get("dir_fd")
+        if path == "/":
+            opened[fd] = set()
+        elif parent in opened:
+            opened[fd] = opened[parent]
+        if fd in opened:
+            opened[fd].add(fd)
+            if path in (first.parents[1].name, second.parents[1].name):
+                peer_scopes.append(opened[fd])
+            if path == first.parents[1].name or parent in sampled:
+                sampled.add(fd)
+        return fd
+
+    def close_path(fd):
+        close_fd(fd)
+        if fd in opened:
+            opened.pop(fd).remove(fd)
+        if fd in sampled:
+            sampled.remove(fd)
+            if len(failures) < 2:
+                error = (close_error, next_error)[len(failures)]
+                failures.append(error)
+                raise error
+
+    def probe(parent, name, **kwargs):
+        if name == first.name:
+            info = os.fstat(parent)
+            if os.path.samestat(info, first_parent):
+                first_probes.append(True)
+                if failure == "late-check" and len(first_probes) == 3:
+                    faulted.append(failure)
+                    raise prior_error
+            if os.path.samestat(info, second_parent) and failure == "later-sample":
+                faulted.append(failure)
+                raise prior_error
+        return identity(parent, name, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_path)
+    monkeypatch.setattr(os, "close", close_path)
+    monkeypatch.setattr(module, "_converted_entry_identity", probe)
+    with pytest.raises(KeyboardInterrupt if control else module.CapabilityError) as error:
+        fixture.prepare(prior, "update")
+    assert failures == [close_error, next_error]
+    assert len(peer_scopes) == 2 and all(not scope for scope in peer_scopes)
+    assert not sampled
+    assert faulted == ([] if failure == "close" else [failure])
+    if control:
+        assert error.value is next_error
+    else:
+        assert (error.value.reason, error.value.member) == ("invalid", "project-lock")
+        expected_cause = {
+            "close": close_error,
+            "late-check": prior_error,
+            "later-sample": None,
+        }[failure]
+        assert error.value.__cause__ is expected_cause
+    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+
+
+@POSIX
+def test_detached_candidate_rechecks_protected_receipt_after_selection(
+    detached_candidate, monkeypatch
+):
+    fixture, prior = detached_candidate
+    manager = fixture.state.manager
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    _, peer_row, _ = add_candidate_peer(
+        fixture, prior, "fixture-candidate-peer", commit=REMOTE, plugins=core
+    )
+    fixture.enroll(prior)
+    receipt = manager.active_receipt_path
+    original = receipt.read_bytes()
+    binding = module.CapabilityManager._converted_caller_binding
+    plan = module.CapabilityManager._converted_registration_plan
+    observed = []
+
+    def bind(lock, row, ledger):
+        checked = binding(lock, row, ledger)
+        if row == peer_row:
+            assert receipt.read_bytes() == original
+            receipt.write_bytes(original + b"\n")
+            observed.append("selected")
+        return checked
+
+    def record_plan(self, *args, **kwargs):
+        observed.append("planned")
+        return plan(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.CapabilityManager, "_converted_caller_binding", staticmethod(bind))
+    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
+    with pytest.raises(module.CapabilityError) as error:
+        fixture.prepare(prior, "update")
+    assert observed == ["selected"]
+    assert (error.value.reason, error.value.member) == ("mismatch", "prior-state")
+    assert not fixture.continued and all(step != "admit" for step, _ in fixture.trace)
+
+
+@POSIX
+def test_detached_off_commit_history_is_not_a_lagging_drop(detached_candidate):
+    fixture, prior = detached_candidate
+    peer, row, _ = add_candidate_peer(
+        fixture, prior, "fixture-old", commit="7" * 40, plugins={"fixture-retired": "8" * 64}
+    )
+    row["detached"] = True
+    fixture.enroll(prior)
+    fixture.prepare(prior, "update")
+    [(_, admission, _)] = fixture.continued
+    assert admission.plan.lagging_dropped == ()
+    assert admission.plan.registration_union == (CORE,)
+    assert json.loads(admission.plan.registry)["consumers"][peer] == row
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["unknown", "caller", "marker-value"])
+def test_detached_plan_refuses_invalid_verified_set(
+    converted_plan, converted_guard, monkeypatch, fault
+):
+    probe = standalone_admission(converted_plan, converted_guard, monkeypatch)
+    row = probe.captures["registry"]["consumers"][probe.current]
+    peer = str(probe.work.root / "fixture-peer")
+    if fault == "marker-value":
+        lagging_row(probe.captures, peer, probe.hashes, commit=REMOTE)["detached"] = 1
+    with pytest.raises(module.CapabilityError) as error:
+        probe.manager._converted_registration_plan(
+            probe.candidate,
+            REMOTE,
+            "code_app",
+            [CORE],
+            probe.hashes,
+            verified_prior_enrollment=module._ConvertedPriorEnrollment(row["binding"]),
+            detached_peers=(probe.current if fault == "caller" else peer,),
+            **probe.captures,
+        )
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")
+
+
+@POSIX
+def test_detached_prior_refuses_caller_return_without_continuation(guarded_prior):
+    state, install, verify = guarded_prior
+    prior = state.capture()
+    prior["registry"]["consumers"][str(state.work.project)]["detached"] = True
+    install(prior)
+    with pytest.raises(module.CapabilityError) as error:
+        verify(prior)
+    assert (error.value.reason, error.value.member) == ("invalid", "registry")
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["marker-value", "selected-path", "missing", "binding"])
+def test_detached_returning_caller_refuses_invalid_own_evidence(
+    detached_candidate, monkeypatch, fault
+):
+    fixture, prior = detached_candidate
+    manager = fixture.state.manager
+    row = prior["registry"]["consumers"][str(manager.project_root)]
+    row["detached"] = 1 if fault == "marker-value" else True
+    fixture.enroll(prior)
+    if fault == "missing":
+        manager.lock_path.unlink()
+    elif fault != "marker-value":
+        lock = json.loads(manager.lock_path.read_bytes())
+        if fault == "binding":
+            lock["consumer_binding"] = "9" * 64
+        else:
+            lock["plugins"][CORE]["path"] = "plugins/fixture-elsewhere"
+        manager.lock_path.write_text(json.dumps(lock))
+    planned = []
+    plan = module.CapabilityManager._converted_registration_plan
+
+    def record_plan(self, *args, **kwargs):
+        planned.append(True)
+        return plan(self, *args, **kwargs)
+
+    monkeypatch.setattr(module.CapabilityManager, "_converted_registration_plan", record_plan)
+    with pytest.raises(module.CapabilityError) as error:
+        fixture.prepare(prior, "sync")
+    assert (error.value.reason, error.value.member) == {
+        "marker-value": ("invalid", "registry"),
+        "selected-path": ("invalid", "project-lock"),
+        "missing": ("invalid", "project-lock"),
+        "binding": ("invalid", "current-enrollment"),
+    }[fault]
+    assert planned == [] and not fixture.continued
+    assert all(step != "admit" for step, _ in fixture.trace)
+
+
+@POSIX
+def test_detached_candidate_can_reobserve_its_own_prior_pins(detached_candidate, monkeypatch):
+    fixture, prior = detached_candidate
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    peer, row, lock = add_candidate_peer(
+        fixture, prior, "fixture-peer", commit=ACTIVE, plugins=core
+    )
+    fixture.enroll(prior)
+    reads = observe_candidate_peer(monkeypatch, lock)
+    fixture.prepare(prior, "sync")
+    [(verified, admission, _)] = fixture.continued
+    assert len(reads) == 2
+    assert verified[1].detached_peers == ()
+    assert json.loads(admission.plan.registry)["consumers"][peer] == row
+
+
+@POSIX
+@pytest.mark.parametrize("intact", [True, False], ids=["attached", "detached"])
+def test_detached_candidate_preserves_prior_capture_maps(detached_candidate, monkeypatch, intact):
+    fixture, prior = detached_candidate
+    core = {CORE: prior["materialized_plugins"][CORE]}
+    peer, row, lock = add_candidate_peer(
+        fixture, prior, "fixture-peer", commit=REMOTE, plugins=core
+    )
+    if not intact:
+        lock.write_bytes(b"{")
+    fixture.enroll(prior)
+    capture = module.CapabilityManager._capture_and_verify_converted_prior
+    mappings = []
+    fields = ("project_locks", "verified_project_paths")
+
+    def record_capture(self, *args, continuation, **kwargs):
+        def inspect(verified, captured, recheck, **reader):
+            before = [captured[field].copy() for field in fields]
+            continuation(verified, captured, recheck, **reader)
+            mappings.append((before, [captured[field].copy() for field in fields]))
+
+        return capture(self, *args, continuation=inspect, **kwargs)
+
+    monkeypatch.setattr(
+        module.CapabilityManager, "_capture_and_verify_converted_prior", record_capture
+    )
+    fixture.prepare(prior, "update")
+    [(before, after)] = mappings
+    assert before == after
+    assert all(peer not in field for field in after)
+    [(_, admission, _)] = fixture.continued
+    expected = row if intact else row | {"detached": True}
+    assert json.loads(admission.plan.registry)["consumers"][peer] == expected
