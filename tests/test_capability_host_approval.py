@@ -1207,10 +1207,14 @@ def test_manager_assigns_runtime_homes_once(preview, mode):
 
 
 @pytest.fixture
-def converted_guard(tmp_path, monkeypatch):
+def converted_guard(tmp_path, monkeypatch, request):
     export_root = tmp_path / "exports"
     export_root.mkdir()
     work = Preview(tmp_path / "work", export_root)
+    if project_name := getattr(request, "param", None):
+        project = work.project.with_name(project_name)
+        work.project.rename(project)
+        work.project = project
     monkeypatch.setenv("HOME", str(work.account))
     for variable in ("CODEX_HOME", "CLAUDE_CONFIG_DIR", "MIR_CAPABILITY_HOME"):
         monkeypatch.delenv(variable, raising=False)
@@ -12044,6 +12048,10 @@ def private_transaction(prepared_candidate, monkeypatch):
         def run(argv, **kwargs):
             assert fixture.guard.is_dir()
             if argv[0] == "/usr/bin/git":
+                if argv[1] == "init":
+                    scratch = kwargs["cwd"].parent
+                    assert scratch.parent == work.export_root
+                    work.scratch = scratch
                 result = work.run(argv, **kwargs)
                 if argv[1:3] == ["remote", "get-url"]:
                     result.stdout = ORIGIN + "\n"
@@ -12326,7 +12334,7 @@ def test_converted_success_never_opens_pointer_for_write(private_transaction, mo
     assert result["registration_status"] == "restart-required" and result["applied"]
 
 
-@pytest.mark.parametrize("failure", ["backup", "stage", "guard", None])
+@pytest.mark.parametrize("failure", ["backup", "stage", "guard", "export", None])
 def test_converted_success_names_owned_cleanup_survivor(private_transaction, monkeypatch, failure):
     case = private_transaction
     bound = case.configure(case.fixture.enroll(case.state.capture()))
@@ -12338,8 +12346,10 @@ def test_converted_success_names_owned_cleanup_survivor(private_transaction, mon
     def stop(path, **kwargs):
         path = Path(path)
         assert not path.is_relative_to(foreign.parent)
-        if (path == case.backup and failure == "backup") or (
-            path.parent == stage and failure == "stage"
+        if (
+            (path == case.backup and failure == "backup")
+            or (path.parent == stage and failure == "stage")
+            or (path == case.state.work.scratch and failure == "export")
         ):
             assert case.fixture.guard.is_dir()
             assert json.loads(case.paths[-1].read_bytes())["source"]["commit"] == REMOTE
@@ -12753,8 +12763,9 @@ def test_converted_transaction_keeps_prepare_refusal_after_export_cleanup_failur
         "mismatch",
         "fixture-selection",
     )
-    assert "fixture export cleanup refused" in result["diagnostics"]
+    assert any("fixture export cleanup refused" in note for note in result["diagnostics"])
     assert str(HostApprovalRefusal("mismatch", "fixture-selection")) in result["diagnostics"]
+    assert result["recovery"].complete and not result["recovery"].pending
 
 
 def test_converted_transaction_retains_prepared_output_on_preflight_refusal(
@@ -12864,3 +12875,133 @@ def test_converted_transaction_reports_guard_unobservable_after_creation(
     result = bound.apply()
     assert not result["applied"], result
     assert guard in result["recovery"].pending and not result["recovery"].complete
+
+
+def test_converted_transaction_reports_surviving_export_directory(private_transaction, monkeypatch):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    exports = []
+    remove = shutil.rmtree
+
+    def refuse_admission(proof):
+        exports.append(proof["export_tree"].parent)
+        raise HostApprovalRefusal("mismatch", "fixture-selection")
+
+    def refuse_export_cleanup(path, *args, **kwargs):
+        if Path(path) in exports:
+            assert case.fixture.guard.is_dir()
+            raise OSError("fixture export removal refused")
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(case.state.client, "admit", refuse_admission)
+    monkeypatch.setattr(shutil, "rmtree", refuse_export_cleanup)
+    result = bound.apply()
+
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "fixture-selection",
+    )
+    assert any(
+        note.startswith("scratch cleanup pending: ") and "fixture export removal refused" in note
+        for note in result["diagnostics"]
+    )
+    (export,) = exports
+    assert export.is_dir() and export.parent == bound.inputs.export_parent
+    assert result["recovery"].pending == (export,) and not result["recovery"].complete
+
+
+@pytest.mark.parametrize("converted_guard", ["FixtureProject"], indirect=True)
+def test_converted_transaction_binds_one_current_key(private_transaction, monkeypatch):
+    case = private_transaction
+    manager, client = case.state.manager, case.state.client
+    prior = case.fixture.enroll(case.state.capture())
+    bound = case.configure(prior)
+    raw = str(manager.project_root)
+    normalized = raw.lower()
+    assert manager.project_root.name == "FixtureProject" and normalized != raw
+    _, registry, ledger, lock = case.paths
+    for path in (registry, ledger):
+        document = json.loads(path.read_bytes())
+        rows = document["consumers"]
+        rows[normalized] = rows.pop(raw)
+        path.write_bytes(module._converted_json(document))
+    prior_binding = json.loads(lock.read_bytes())["consumer_binding"]
+    normcase, key_reads = os.path.normcase, []
+
+    def normalize(path):
+        if path == raw:
+            key_reads.append(path)
+            return normalized
+        return normcase(path)
+
+    def verify_active(approval_id, metadata, tree):
+        assert approval_id == bound.approved and metadata == bound.metadata
+        assert tree["root"] == manager.active_path
+        return VerifiedHostApproval(approval_id=approval_id)
+
+    monkeypatch.setattr(os.path, "normcase", normalize)
+    result = bound.apply()
+    assert result["applied"], result.get("diagnostics", result)
+    assert key_reads == [raw]
+    receipt, registry, ledger, lock = (json.loads(path.read_bytes()) for path in case.paths)
+    assert receipt["installation_sessions"].keys() == {normalized}
+    assert registry["consumers"].keys() == ledger["consumers"].keys() == {normalized}
+    assert (
+        registry["consumers"][normalized]["binding"]
+        == ledger["consumers"][normalized]
+        == lock["consumer_binding"]
+        == prior_binding
+    )
+    client.active = verify_active
+    with manager._converted_apply_guard() as lease:
+        _, plan = manager._capture_and_verify_converted_prior(
+            prior,
+            inputs=bound.inputs,
+            client=client,
+            lease=lease,
+            continuation=lambda *_args, **_kwargs: None,
+        )
+    assert plan.approval_id == bound.approved and key_reads == [raw, raw]
+
+
+def test_converted_transaction_keeps_managed_error_when_runtime_compensation_raises(
+    private_transaction, monkeypatch
+):
+    case = private_transaction
+    bound = case.configure(case.fixture.enroll(case.state.capture()))
+    bind = CapabilityManager._bind_converted_derivatives
+    attempts, exports = [], []
+    remove = shutil.rmtree
+
+    def bind_generator(owner, *args, **kwargs):
+        regenerate = bind(owner, *args, **kwargs)
+        results = iter((lambda: False, regenerate))
+        return lambda: next(results)()
+
+    def refuse_runtime(_owner, *_args, attempted, **_kwargs):
+        assert case.fixture.guard.is_dir()
+        attempts.append(attempted)
+        raise OSError("fixture runtime compensation refused")
+
+    def refuse_export_cleanup(path, *args, **kwargs):
+        if Path(path) == case.state.work.scratch:
+            exports.append(Path(path))
+            raise OSError("fixture export removal refused after compensation")
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", refuse_export_cleanup)
+    monkeypatch.setattr(CapabilityManager, "_bind_converted_derivatives", bind_generator)
+    monkeypatch.setattr(
+        CapabilityManager, "_restore_converted_runtime_registration", refuse_runtime
+    )
+    monkeypatch.setattr(case.state.client, "commit", unexpected)
+    result = bound.apply()
+
+    assert attempts == [module._RUNTIMES]
+    assert (result["applied"], result["member"]) == (False, "managed")
+    assert "recovery failed: fixture runtime compensation refused" in result["diagnostics"]
+    assert not result["recovery"].complete
+    (export,) = exports
+    assert set(result["recovery"].pending) == {export, *map(Path, module._RUNTIMES)}
+    assert export.is_dir()

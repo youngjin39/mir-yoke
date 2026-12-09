@@ -2007,9 +2007,10 @@ class CapabilityManager:
         verified_project_paths: dict[str, bytes | None] | None = None,
         verified_active_trees: dict[str, bytes] | None = None,
         verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
+        current_key: str | None = None,
     ) -> _ConvertedRegistrationPlan:
         """Plan from captures. Verification maps attest paths and receipt/trees for those bytes."""
-        current = os.path.normcase(str(self.project_root))
+        current = current_key or os.path.normcase(str(self.project_root))
         for member, omitted in (
             ("registry", registry is None),
             ("bindings", bindings is None),
@@ -2153,6 +2154,7 @@ class CapabilityManager:
         previous_receipt: dict | None,
         timestamp: datetime,
         sessions: Mapping[str, str | None],
+        current_key: str | None = None,
     ) -> dict[str, bytes]:
         """Project verified facts for the admitted approval before the state writes."""
         if provenance.approval_id != admission.approval_id:
@@ -2185,7 +2187,7 @@ class CapabilityManager:
         registry = json.loads(plan.registry)
         if registry["schema_version"] != 3:
             raise CapabilityError("registry needs migration", reason="mismatch", member="registry")
-        current = os.path.normcase(str(self.project_root))
+        current = current_key or os.path.normcase(str(self.project_root))
         operation = copy(self)
         operation.config = candidate
         hashes = checkpoint["plugins"]
@@ -2271,6 +2273,7 @@ class CapabilityManager:
         export_proof: tuple[str, str],
         guard=None,
         verified_prior_enrollment: _ConvertedPriorEnrollment | None = None,
+        current_key: str | None = None,
     ) -> _ConvertedAdmission:
         return self._converted_admit(
             candidate,
@@ -2284,6 +2287,7 @@ class CapabilityManager:
             export_proof=export_proof,
             guard=self._converted_apply_guard() if guard is None else guard,
             verified_prior_enrollment=verified_prior_enrollment,
+            current_key=current_key,
         )
 
     def _converted_guarded_admission_with_lease(
@@ -2315,11 +2319,13 @@ class CapabilityManager:
         export_proof,
         guard,
         verified_prior_enrollment=None,
+        current_key=None,
     ) -> _ConvertedAdmission:
         """Admit a fresh fixture capture through the injected client."""
         from .host_approval_client import HostApprovalRefusal
 
         actual_origin, fetched_commit = export_proof
+        current_key = current_key or _consumer_key(self.project_root)
         with guard:
             plan = self._converted_registration_plan(
                 candidate,
@@ -2328,6 +2334,7 @@ class CapabilityManager:
                 selected_plugins,
                 plugin_hashes,
                 verified_prior_enrollment=verified_prior_enrollment,
+                current_key=current_key,
                 **capture(),
             )
             inputs: host_approval_client.ApprovalInputs = {
@@ -2367,6 +2374,7 @@ class CapabilityManager:
         client: HostApprovalClient,
         observe=None,
         derive=None,
+        current_key: str | None = None,
     ) -> _ConvertedRollbackPlan:
         from .host_approval_client import ApprovalReceipt, HostApprovalRefusal
 
@@ -2416,7 +2424,7 @@ class CapabilityManager:
             for key, row in rows.items()
             if mode == "converted" and schema == 3 and row.get("commit") != commit
         }
-        current = str(self.project_root)
+        current = current_key or os.path.normcase(str(self.project_root))
         ignored = lagging - {current}
         for key, row in rows.items():
             if key not in ignored:
@@ -3711,6 +3719,7 @@ class CapabilityManager:
         lease: _ConvertedGuardLease | None = None,
         changed_project_paths: Sequence[str] = (),
         continuation=None,
+        current_key: str | None = None,
     ) -> tuple[_ConvertedState, _ConvertedRollbackPlan]:
         """Verify managed bytes and derive the prior package evidence under the lease."""
         mismatch = CapabilityError("changed prior state", reason="mismatch", member="prior-state")
@@ -3824,7 +3833,7 @@ class CapabilityManager:
                     "unverified prior state", reason="invalid", member="bindings"
                 ) from exc
 
-            current_key = str(self.project_root)
+            current_key = current_key or _consumer_key(self.project_root)
             current_path_key = _converted_path_key(self.project_root)
             current_identity = parents[self.project_root]
             rows = registry.get("consumers")
@@ -4071,7 +4080,7 @@ class CapabilityManager:
                 return runtime
 
             plan = self._verify_converted_prior(
-                prior, client=client, observe=observe, derive=derive
+                prior, client=client, observe=observe, derive=derive, current_key=current_key
             )
             recheck()
             for member, names in markets.items():
@@ -5382,6 +5391,7 @@ class CapabilityManager:
                         previous_receipt=json.loads(prior["receipt"]) if prior["receipt"] else None,
                         timestamp=timestamp,
                         sessions=inputs.sessions,
+                        current_key=current_key,
                     )
                     for member, path in paths.items():
                         try:
@@ -5409,12 +5419,14 @@ class CapabilityManager:
                 outcome=result,
                 tracked=tracked,
                 state_paths=paths.values(),
+                current_key=current_key,
                 **bound,
             )
 
         try:
             if inputs.generator is None or inputs.clock is None or inputs.sessions is None:
                 raise CapabilityError("incomplete inputs", reason="missing", member="inputs")
+            current_key = _consumer_key(self.project_root)
             timestamp = inputs.clock(UTC)
             self._converted_prepare_candidate(
                 operation,
@@ -5423,6 +5435,7 @@ class CapabilityManager:
                 continuation=publish,
                 tracked=tracked,
                 output=prepared,
+                current_key=current_key,
                 **guard,
             )
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
@@ -5451,7 +5464,16 @@ class CapabilityManager:
         return (prepared[0] if prepared else {}) | result
 
     def _converted_prepare_candidate(
-        self, operation, *, captured, inputs, continuation, tracked=None, output=None, **guard
+        self,
+        operation,
+        *,
+        captured,
+        inputs,
+        continuation,
+        tracked=None,
+        output=None,
+        current_key=None,
+        **guard,
     ):
         """Pass freshly admitted fixture evidence to a continuation under one lease."""
         if self._preview_verifier is None or operation not in {"sync", "update"}:
@@ -5460,13 +5482,33 @@ class CapabilityManager:
         client = self._preview_verifier
         source = self.config_path.absolute()
         project = self.project_root
+        current_key = current_key or _consumer_key(project)
         paths = [str(source.relative_to(project))] if source.is_relative_to(project) else []
         active_config = self.active_path / "config/capability-sources.json"
         with (
             self._converted_apply_guard(pending=tracked, **guard) as lease,
             contextlib.ExitStack() as scope,
         ):
+            export_context = None
             if tracked is not None:
+
+                def remove_export(path):
+                    try:
+                        _rmtree(path)
+                    except OSError:
+                        with contextlib.suppress(OSError, CapabilityError):
+                            if _recovery_directory(path) is None:
+                                del tracked[path]
+                        raise
+
+                def export_context(*, prefix, dir):
+                    # Keep export teardown inside the guard through result-to-refusal conversion.
+                    path, _ = scope.enter_context(
+                        _converted_scratch(
+                            dir, prefix=prefix, pending=tracked, remove=remove_export
+                        )
+                    )
+                    return contextlib.nullcontext(path)
 
                 def remove_view(path):
                     # Leave unidentified child directories in the owned namespace.
@@ -5492,8 +5534,7 @@ class CapabilityManager:
                 self.git = GitClient(inputs.runner, env=self._converted_git_environment.copy())
                 fields = _ConvertedCaptures.__annotations__
                 captures = {key: prior[key] for key in fields if key in prior}
-                key = str(self.project_root)
-                enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(key))
+                enrollment = _ConvertedPriorEnrollment(prior["bindings"].get(current_key))
 
                 def prepare(selection, checkout, proof, *, exported, source_commit, result):
                     if output is not None:
@@ -5509,6 +5550,7 @@ class CapabilityManager:
                         export_lock=checkout / ".mir/capability-lock.json",
                         export_proof=proof,
                         verified_prior_enrollment=enrollment,
+                        current_key=current_key,
                     )
                     bound = dict(
                         lease=lease, evidence=(selection[0], *exported), source_commit=source_commit
@@ -5518,7 +5560,13 @@ class CapabilityManager:
                     continuation(verified, admission, checkout, **bound)
 
                 result = self._execute(
-                    operation, profile=None, apply=False, inputs=inputs, prepared=(prior, prepare)
+                    operation,
+                    profile=None,
+                    apply=False,
+                    inputs=inputs,
+                    prepared=(prior, prepare),
+                    current_key=current_key,
+                    export_context=export_context,
                 )
                 if "reason" in result:
                     if output is not None and not output:
@@ -5533,12 +5581,15 @@ class CapabilityManager:
                 lease=lease,
                 changed_project_paths=paths,
                 continuation=select,
+                current_key=current_key,
             )
 
     def _execute(
         self, operation: str, *, profile: str | None, apply: bool, mcp: bool | None = None,
         inputs: _ConvertedOperationInputs | None = None,
         prepared=None,
+        current_key=None,
+        export_context=None,
     ) -> dict[str, object]:
         captured, prepare = prepared or (None, None)
         verifier = self._preview_verifier
@@ -5580,7 +5631,7 @@ class CapabilityManager:
             resolved_profile, pack = self._profile(profile, lock, mcp)
             remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
         else:
-            current_key = str(self.project_root)
+            current_key = current_key or _consumer_key(self.project_root)
             data = captured["project_locks"][current_key]
             lock = _read_json(self.lock_path, contents=data) if data is not None else None
         locked_commit = None
@@ -5664,7 +5715,7 @@ class CapabilityManager:
             raise CapabilityError("required capability commit is invalid")
         if verifier is not None and inputs is not None:
             temp_options["dir"] = inputs.checked_parent(inputs.export_parent, "export-parent")
-        with tempfile.TemporaryDirectory(
+        with (export_context or tempfile.TemporaryDirectory)(
             prefix="mir-capability-check-", **temp_options
         ) as raw_temp:
             checkout = Path(raw_temp) / "checkout"
@@ -7099,7 +7150,7 @@ class CapabilityManager:
                     del state.uncertain[path]
                     state.managed[path] = None
 
-    def _converted_derivative_footprint(self, managed, registry, *, effects):
+    def _converted_derivative_footprint(self, managed, registry, *, effects, current_key=None):
         def within(path, root):
             if _converted_path_key(path).is_relative_to(_converted_path_key(root)):
                 return True
@@ -7111,9 +7162,10 @@ class CapabilityManager:
         paths = set(self.config.required_project_paths) | set(managed.config.required_project_paths)
         roots = paths.union(_DERIVATIVE_STATIC_PATHS, _DERIVATIVE_SOURCE_ROOTS, effects)
         targets = [self.project_root / relative for relative in roots]
+        current_key = current_key or _consumer_key(self.project_root)
         for key in json.loads(registry)["consumers"]:
             peer = Path(os.path.abspath(key))
-            if peer != self.project_root and within(peer, self.project_root):
+            if key != current_key and peer != self.project_root and within(peer, self.project_root):
                 if any(within(target, peer) or within(peer, target) for target in targets):
                     raise CapabilityError("nested consumer overlaps", reason="invalid", member=key)
         managed._assert_derivative_paths_safe(paths_out=paths)
@@ -7145,6 +7197,7 @@ class CapabilityManager:
         outcome=None,
         tracked=None,
         state_paths=(),
+        current_key=None,
     ):
         """Publish an admitted fixture tree and retain the backup for the transaction owner."""
         candidate, records, checkpoint = evidence
@@ -7252,7 +7305,7 @@ class CapabilityManager:
                     managed.config = candidate
                     lock, effects = managed._converted_managed_plan(state, plan=checkpoint)
                     footprint = self._converted_derivative_footprint(
-                        managed, admission.plan.registry, effects=effects
+                        managed, admission.plan.registry, effects=effects, current_key=current_key
                     )
                     config = "config/capability-sources.json"
                     if config in effects and self._project_target(config).is_symlink():
