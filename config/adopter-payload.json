@@ -10595,7 +10595,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "5e98d4f485e5e62faa22612882c72e95a8cbbb33df5dbbfc2315a34b6686e143"
+      "sha256": "642fcb830d8ba5a01b49919f5dd0531f68a9e13a3ed4b67710968ac72b8c80c7"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11730,6 +11730,12 @@
       "disposition": "remove",
       "path": "tests/test_capability_gaploop.py",
       "sha256": "6f4648555223362e9b42b019dc7f5da400929a32281f90beb2d65fb7fc9d93fa"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/test_capability_generation.py",
+      "sha256": "66fd0f5f336fa3de1e34d7b8402bf37d06b03837f949097a7c10e2c02c47b7e1"
     },
     {
       "classification": "template-maintainer-tool",

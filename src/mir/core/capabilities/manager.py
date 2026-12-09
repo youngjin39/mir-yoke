@@ -58,6 +58,8 @@ _SHA = re.compile(r"^[0-9a-f]{40}$")
 _MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 _ACCOUNT_POINTER = Path(".local/state/mir/capability-home")
 _MAX_POINTER_PATH_BYTES = 2047
+_GENERATION_LEAVES = (".capability-generation.json", "owner.json")
+_GENERATION_LIMIT = 4096
 _SKILL_PLUGIN_ROOT_ENTRIES = {".claude-plugin", ".codex-plugin", "skills"}
 _HOOK_PLUGIN_ROOT_ENTRIES = {
     ".claude-plugin",
@@ -577,6 +579,144 @@ def _read_json(path: Path, *, contents: bytes | None = None) -> dict[str, object
     if not isinstance(value, dict):
         raise CapabilityError(f"JSON state file must contain an object: {path}")
     return value
+
+
+def _decode_generation_record(payload: bytes, *, owner: bool = False) -> dict[str, object]:
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate generation field")
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"invalid JSON constant {value}")
+
+    def valid(value, rule):
+        if not isinstance(rule, dict):
+            return type(value) is rule if isinstance(rule, type) else rule(value)
+        return (
+            isinstance(value, dict)
+            and value.keys() == rule.keys()
+            and all(valid(value[key], check) for key, check in rule.items())
+        )
+
+    def hex_value(value, length=32):
+        return isinstance(value, str) and re.fullmatch(rf"[0-9a-f]{{{length}}}", value) is not None
+
+    def digest(value):
+        return value is None or hex_value(value, 64)
+
+    if len(payload) > _GENERATION_LIMIT:
+        raise ValueError("generation record is too large")
+    record = json.loads(
+        payload.decode("utf-8"), object_pairs_hook=unique, parse_constant=reject_constant
+    )
+    identity = {"device": int, "inode": int}
+    holder = {"pid": lambda v: type(v) is int and v > 0, "instance_id": hex_value}
+    schema = {"schema_version": lambda v: type(v) is int and v == 1, "home": identity}
+    if owner:
+        schema.update(guard=identity, owner=holder, stable_confirmed=bool)
+    elif isinstance(record, dict) and record.get("phase") in ("busy", "interrupted"):
+        schema.update(
+            phase=str, epoch=hex_value, prior_epoch=hex_value, guard=identity, owner=holder
+        )
+    else:
+        pins = dict.fromkeys(("receipt_sha256", "registry_sha256", "ledger_sha256"), digest)
+        pins["active"] = lambda v: v is None or valid(v, identity)
+        schema.update(phase=lambda v: v == "stable", epoch=hex_value, pins=pins)
+    if not valid(record, schema):
+        raise ValueError("invalid generation record")
+    return record
+
+
+def _read_generation(parent: int, home: tuple[int, int], *, owner: bool = False) -> dict | None:
+    def fingerprint(info):
+        return info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink, info.st_ctime_ns
+
+    leaf = _GENERATION_LEAVES[owner]
+    try:
+        try:
+            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except FileNotFoundError:
+            return None
+        try:
+            before = os.fstat(fd)
+            if before.st_mode != (stat.S_IFREG | 0o600) or before.st_uid != os.getuid():
+                raise ValueError("unsafe generation leaf")
+            payload = os.read(fd, _GENERATION_LIMIT + 1)
+            named = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+            if (
+                before.st_nlink != 1
+                or len(payload) != before.st_size
+                or not (fingerprint(before) == fingerprint(os.fstat(fd)) == fingerprint(named))
+            ):
+                raise ValueError("generation leaf changed during read")
+        finally:
+            os.close(fd)
+        record = _decode_generation_record(payload, owner=owner)
+        if record["home"] != {"device": home[0], "inode": home[1]}:
+            raise ValueError("generation home identity differs")
+        return record
+    except (OSError, ValueError, RecursionError) as exc:
+        member = "generation-owner" if owner else "generation"
+        raise CapabilityError(
+            "cannot read generation record", reason="invalid", member=member
+        ) from exc
+
+
+def _replace_generation(parent, home, record, *, expected, recheck, owner=False):
+    """Return 'landed' after verification, or raise with the publication disposition."""
+    member = "generation-owner" if owner else "generation"
+    fd = identity = None
+    publication = "not-attempted"
+    try:
+        name = _GENERATION_LEAVES[owner]
+        temporary = f"{name}.{secrets.token_hex(16)}.tmp"
+        payload = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+        decoded = _decode_generation_record(payload, owner=owner)
+        if decoded["home"] != {"device": home[0], "inode": home[1]}:
+            raise ValueError("generation record has the wrong home")
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+        info = os.fstat(fd)
+        identity = info.st_dev, info.st_ino
+        os.fchmod(fd, 0o600)
+        if os.write(fd, payload) != len(payload):
+            raise OSError("short generation write")
+        os.fsync(fd)
+        previous = _read_generation(parent, home, owner=owner)
+        recheck()
+        if json.dumps(previous, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise CapabilityError("predecessor changed", reason="mismatch", member=member)
+        if _converted_entry_identity(parent, temporary) != identity:
+            raise ValueError("generation temporary changed")
+        publication = "uncertain"
+        os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        published_fd, fd = fd, None
+        os.close(published_fd)
+        os.fsync(parent)
+        if _read_generation(parent, home, owner=owner) != record:
+            raise ValueError("generation readback differs")
+        recheck()
+        return "landed"
+    except BaseException as exc:
+        error = exc
+        if isinstance(exc, Exception) and not isinstance(exc, CapabilityError):
+            error = CapabilityError("unsafe generation write", reason="invalid", member=member)
+        error.publication = publication
+        if fd is not None:
+            try:
+                with contextlib.ExitStack() as closing:
+                    closing.callback(os.close, fd)
+                    if identity is None:
+                        info = os.fstat(fd)
+                        identity = info.st_dev, info.st_ino
+                    if _converted_entry_identity(parent, temporary) == identity:
+                        os.unlink(temporary, dir_fd=parent)
+            except BaseException as cleanup:
+                error.add_note(f"generation temporary may remain: {cleanup}")
+        if error is exc:
+            raise
+        raise error from exc
 
 
 def _configured_provider_home(codex_home: Path, source_url: str) -> Path | None:
@@ -1139,6 +1279,90 @@ class _ConvertedGuardLease(typing.NamedTuple):
     check: Callable[[], None]
 
 
+@dataclass
+class _GenerationTransition:
+    home: tuple[int, int]
+    pins: Callable[[], dict]
+    parent: int
+    guard: int
+    check: Callable[[], None]
+    marker: dict | None
+    owner: dict | None = None
+    state: str = "ready"
+    failure: BaseException | None = None
+
+    def _check_record(self, *, owner=False):
+        fd, expected = (self.guard, self.owner) if owner else (self.parent, self.marker)
+        if _read_generation(fd, self.home, owner=owner) != expected:
+            raise CapabilityError("record changed", reason="mismatch", member="generation")
+        self.check()
+
+    def _publish(self, record, state="keep", *, owner=False):
+        self.state = "keep"
+        fd, expected = (self.guard, self.owner) if owner else (self.parent, self.marker)
+        recheck = self._check_record if owner else lambda: self._check_record(owner=True)
+        options = dict(expected=expected, recheck=recheck, owner=owner)
+        if _replace_generation(fd, self.home, record, **options) != "landed":
+            error = CapabilityError("uncertain write", reason="interrupted", member="generation")
+            error.publication = "uncertain"
+            raise error
+        self.state = state
+        return record
+
+    def _advance(self, phase):
+        if self.state != "ready":
+            raise CapabilityError("already started", reason="interrupted", member="generation")
+        base = {key: self.owner[key] for key in ("schema_version", "home", "guard", "owner")}
+        prior_epoch = self.marker["epoch"]
+        epoch = secrets.token_hex(16)
+        while epoch == prior_epoch:
+            epoch = secrets.token_hex(16)
+        new = dict(base, phase=phase, epoch=epoch, prior_epoch=prior_epoch)
+        self.marker = self._publish(new, phase)
+
+    def _generation_begin(self):
+        if self.marker is not None:
+            self._advance("busy")
+
+    def _generation_finish(self, *, verified: bool):
+        if self.marker is None:
+            return
+        if self.state != "busy":
+            raise CapabilityError("not busy", reason="interrupted", member="generation")
+        if verified:
+            stable = {key: self.marker[key] for key in ("schema_version", "home", "epoch")}
+            self.marker = self._publish(dict(stable, phase="stable", pins=self.pins()))
+            self.owner = self._publish(dict(self.owner, stable_confirmed=True), "done", owner=True)
+        else:
+            self.marker = self._publish(dict(self.marker, phase="interrupted"))
+
+    def _generation_leave(self, primary: BaseException | None = None):
+        if self.marker is None:
+            return "release"
+        try:
+            if self.state == "busy":
+                self._generation_finish(verified=False)
+            if self.state == "ready" and self.pins() != self.marker["pins"]:
+                self._advance("interrupted")
+            if self.state in ("ready", "done"):
+                self._check_record()
+                self._check_record(owner=True)
+                os.unlink(_GENERATION_LEAVES[True], dir_fd=self.guard)
+                return "release"
+        except BaseException as exc:
+            if primary is None and not isinstance(exc, Exception):
+                raise
+            self.failure = exc
+        if primary is not None:
+            try:
+                detail = self.failure or self.marker["phase"]
+                primary.add_note(f"generation guard retained: {detail}")
+            except BaseException:
+                with contextlib.suppress(BaseException):
+                    primary.add_note("generation guard retained")
+        return "keep"
+
+
 @contextmanager
 def _converted_file_parent(
     state: _ConvertedState,
@@ -1666,6 +1890,90 @@ class CapabilityManager:
                 pass
             else:
                 guard.rmdir()
+
+    @contextmanager
+    def _generation_home_fd(self):
+        home, identity = self._capability_home_anchor, self._capability_home_identity
+        state = _ConvertedState({}, {home: identity}, None)
+        error = CapabilityError("unsafe home", reason="invalid", member="generation-home")
+
+        def open_checked(stack):
+            try:
+                fd = stack.enter_context(_converted_file_parent(state, home / "active"))
+                if _directory_identity(home) != identity or os.fstat(fd).st_uid != os.getuid():
+                    raise OSError("generation home is foreign or replaced")
+                return fd
+            except (CapabilityError, OSError) as exc:
+                raise error from exc
+
+        def recheck():
+            with contextlib.ExitStack() as opened:
+                open_checked(opened)
+
+        with contextlib.ExitStack() as opened:
+            yield open_checked(opened), recheck
+
+    def _generation_pins(self):
+        def fingerprint(info):
+            return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_ctime_ns
+
+        def read(path, parent):
+            @contextmanager
+            def stream_for(fd, mode):
+                with contextlib.ExitStack() as opened:
+                    opened.callback(os.close, fd)
+                    stream = opened.enter_context(os.fdopen(fd, mode, closefd=False))
+                    before = fingerprint(os.fstat(fd))
+                    yield stream
+                    after = fingerprint(os.fstat(fd))
+                    named = os.stat(path, dir_fd=parent, follow_symlinks=False)
+                    if not before == after == fingerprint(named):
+                        raise ValueError("generation pin changed during read")
+
+            return _recovery_file(path, parent=parent, stream_for=stream_for)
+
+        with self._generation_home_fd() as (parent, recheck), contextlib.ExitStack() as opened:
+            pins = {"active": None}
+            try:
+                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                fd = None
+                with contextlib.suppress(FileNotFoundError):
+                    fd = os.open(self.active_path.name, flags, dir_fd=parent)
+                if fd is not None:
+                    opened.callback(os.close, fd)
+                    info = os.fstat(fd)
+                    pins["active"] = {"device": info.st_dev, "inode": info.st_ino}
+                paths = (self.active_receipt_path, self.registry_path, self.consumer_bindings_path)
+                for key, path in zip(("receipt", "registry", "ledger"), paths, strict=True):
+                    saved = read(Path(path.name), parent)
+                    if saved and (not saved[0] or key == "ledger" and saved[1] != 0o600):
+                        raise ValueError("generation pin has invalid bytes or mode")
+                    pins[f"{key}_sha256"] = hashlib.sha256(saved[0]).hexdigest() if saved else None
+                if fd is not None:
+                    named = _converted_entry_identity(parent, self.active_path.name)
+                    if named != (info.st_dev, info.st_ino):
+                        raise ValueError("active directory changed during capture")
+            except (CapabilityError, OSError, ValueError) as exc:
+                raise CapabilityError("unsafe pin", reason="invalid", member="generation") from exc
+            recheck()
+            return pins
+
+    def _generation_enter(self, parent, guard, guard_identity, *, check, expect_marker: bool):
+        """Enter with a callback that rechecks the supplied home and guard lease."""
+        home = self._capability_home_identity
+        prior = _read_generation(parent, home)
+        check()
+        edge = _GenerationTransition(home, self._generation_pins, parent, guard, check, prior)
+        if prior is not None or expect_marker:
+            if prior is None or prior["phase"] != "stable":
+                raise CapabilityError("blocked marker", reason="interrupted", member="generation")
+            if prior["pins"] != self._generation_pins():
+                raise CapabilityError("pins changed", reason="mismatch", member="generation")
+            identity = dict(zip(("device", "inode"), guard_identity, strict=True))
+            holder = dict(pid=os.getpid(), instance_id=secrets.token_hex(16))
+            owner = dict(schema_version=1, home=prior["home"], guard=identity, owner=holder)
+            edge.owner = edge._publish(dict(owner, stable_confirmed=False), "ready", owner=True)
+        return edge
 
     @contextmanager
     def _converted_apply_guard(
