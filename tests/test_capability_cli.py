@@ -1083,7 +1083,13 @@ def test_explicit_malformed_config_should_not_fall_back_to_provider_status(tmp_p
     malformed.write_text("{not-json", encoding="utf-8")
 
     with pytest.raises(CapabilityConfigError, match="invalid capability source JSON"):
-        CapabilityManager(tmp_path, config_path=malformed)
+        CapabilityManager(
+            tmp_path,
+            config_path=malformed,
+            user_home=tmp_path / "user",
+            account_home=tmp_path / "account",
+            codex_home=tmp_path / "codex",
+        )
 
 
 def test_local_config_without_enrollment_reports_not_enrolled(tmp_path: Path) -> None:
