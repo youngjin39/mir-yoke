@@ -629,6 +629,10 @@ def _decode_generation_record(payload: bytes, *, owner: bool = False) -> dict[st
     return record
 
 
+def _generation_supported() -> bool:
+    return os.name == "posix" and os.open in os.supports_dir_fd
+
+
 def _read_generation(parent: int, home: tuple[int, int], *, owner: bool = False) -> dict | None:
     def fingerprint(info):
         return info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink, info.st_ctime_ns
@@ -884,6 +888,20 @@ def _directory_identity(path: Path) -> tuple[int, int] | None:
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
         return None
     return metadata.st_dev, metadata.st_ino
+
+
+def _legacy_lock_identity(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise CapabilityError(
+            "unsafe generation guard", reason="invalid", member="generation-home"
+        ) from exc
+    if stat.S_ISDIR(info.st_mode):
+        return info.st_dev, info.st_ino
+    return None
 
 
 def _validate_plugin(plugin_root: Path, expected_name: str, *, package_kind: str) -> str:
@@ -1228,21 +1246,27 @@ def _recovery_file(
 
 
 def _converted_lock_teardown(stack, member, describe, *, typed, preserve=lambda _: True):
+    def add_note(error, exc):
+        try:
+            error.add_note(f"{member} teardown failed: {exc}; {describe()}")
+        except BaseException:
+            with contextlib.suppress(BaseException):
+                error.add_note("lock teardown failed")
+
     def register(action, *args):
         @stack.push
         def cleanup(_kind, first, _trace):
             try:
                 action(*args)
             except BaseException as exc:
-                note = f"{member} teardown failed: {exc}; {describe()}"
                 if first is not None and preserve(first):
-                    first.add_note(note)
+                    add_note(first, exc)
                 elif typed():
                     error = CapabilityError("lock teardown failed", reason="invalid", member=member)
-                    error.add_note(note)
+                    add_note(error, exc)
                     raise error from exc
                 else:
-                    exc.add_note(note)
+                    add_note(exc, exc)
                     raise
 
     return register
@@ -1617,6 +1641,9 @@ def _verify_converted_published_tree(
 class CapabilityManager:
     """Status, check, sync, and update operations for a project consumer."""
 
+    _generation_expected = False
+    _generation_transition: _GenerationTransition | None = None
+
     def __init__(
         self,
         project_root: Path,
@@ -1872,24 +1899,105 @@ class CapabilityManager:
             guard.mkdir()
         except FileExistsError as exc:
             raise CapabilityError(f"another capability apply is active: {guard}") from exc
-        try:
-            self._assert_capability_home_safe(allow_missing=False)
-            if resolve is not None:
-                from .host_approval_client import HostApprovalRefusal
-
-                try:
-                    self._recheck_legacy_mac(resolve)
-                except HostApprovalRefusal as exc:
-                    raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
-                self._assert_capability_home_safe(allow_missing=False)
-            yield
-        finally:
+        with contextlib.ExitStack() as cleanup:
+            opened = contextlib.ExitStack()
+            _converted_lock_teardown(
+                cleanup, "generation-home", lambda: guard, typed=lambda: False
+            )(opened.close)
+            failure = owned = check = None
+            probe, hook = _generation_supported(), False
+            changed = CapabilityError("guard changed", reason="mismatch", member="generation")
             try:
+                if probe:
+                    owned = _legacy_lock_identity(guard)
                 self._assert_capability_home_safe(allow_missing=False)
-            except CapabilityError:
-                pass
-            else:
-                guard.rmdir()
+                if resolve is not None:
+                    from .host_approval_client import HostApprovalRefusal
+
+                    try:
+                        self._recheck_legacy_mac(resolve)
+                    except HostApprovalRefusal as exc:
+                        raise CapabilityError(
+                            str(exc), reason=exc.reason, member=exc.member
+                        ) from exc
+                    self._assert_capability_home_safe(allow_missing=False)
+                hook = self._generation_guard_supported()
+                if hook:
+                    parent, lock, check = self._legacy_generation_open(opened, guard, owned)
+                    self._generation_transition = self._generation_enter(
+                        parent, lock, owned, check=check, expect_marker=self._generation_expected
+                    )
+                yield
+            except BaseException as exc:
+                failure = exc
+                raise
+            finally:
+                if not hook or self._generation_guard_release(failure):
+                    try:
+                        self._assert_capability_home_safe(allow_missing=False)
+                    except CapabilityError:
+                        pass
+                    else:
+                        try:
+                            if check is not None:
+                                check()
+                            elif probe and not (owned and _legacy_lock_identity(guard) == owned):
+                                raise changed
+                        except BaseException as exc:
+                            if failure is None:
+                                raise
+                            with contextlib.suppress(BaseException):
+                                failure.add_note(f"generation guard retained: {exc}")
+                        else:
+                            guard.rmdir()
+
+    def _legacy_generation_open(self, opened, guard, identity):
+        invalid, changed = "unsafe generation guard", "guard changed"
+        try:
+            parent, recheck = opened.enter_context(self._generation_home_fd())
+            lock = os.open(guard.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            opened.callback(os.close, lock)
+            info = os.fstat(lock)
+        except OSError as exc:
+            raise CapabilityError(invalid, reason="invalid", member="generation-home") from exc
+        if identity != (info.st_dev, info.st_ino):
+            raise CapabilityError(changed, reason="mismatch", member="generation")
+
+        def check():
+            try:
+                home_info, lock_info = os.fstat(parent), os.fstat(lock)
+                if (
+                    (home_info.st_dev, home_info.st_ino) != self._capability_home_identity
+                    or (lock_info.st_dev, lock_info.st_ino) != identity
+                    or _converted_entry_identity(parent, guard.name) != identity
+                ):
+                    raise CapabilityError(changed, reason="mismatch", member="generation")
+                recheck()
+            except OSError as exc:
+                raise CapabilityError(invalid, reason="invalid", member="generation-home") from exc
+
+        return parent, lock, check
+
+    def _generation_guard_supported(self) -> bool:
+        supported = _generation_supported()
+        if not supported and self._generation_expected:
+            raise CapabilityError("unsupported platform", reason="interrupted", member="generation")
+        return supported
+
+    def _generation_guard_release(self, primary) -> bool:
+        transition, self._generation_transition = self._generation_transition, None
+        if transition is None:
+            if getattr(primary, "publication", None) == "uncertain":
+                primary.add_note("generation guard retained")
+                return False
+            return True
+        if transition._generation_leave(primary) == "release":
+            return True
+        if primary is None:
+            raise CapabilityError(
+                "generation guard retained", reason="interrupted", member="generation"
+            ) from transition.failure
+        return False
 
     @contextmanager
     def _generation_home_fd(self):
@@ -1899,7 +2007,12 @@ class CapabilityManager:
 
         def open_checked(stack):
             try:
-                fd = stack.enter_context(_converted_file_parent(state, home / "active"))
+                defer = _converted_lock_teardown(
+                    stack, "generation-home", lambda: home, typed=lambda: False
+                )
+                fd = stack.enter_context(
+                    _converted_file_parent(state, home / "active", defer_close=defer)
+                )
                 if _directory_identity(home) != identity or os.fstat(fd).st_uid != os.getuid():
                     raise OSError("generation home is foreign or replaced")
                 return fd
@@ -1983,6 +2096,7 @@ class CapabilityManager:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         pending: dict[Path, tuple[int, int] | None] | None = None,
+        generation: bool = True,
     ) -> Iterator[_ConvertedGuardLease]:
         """Acquire the fixture-only guard on the existing home within an optional wait."""
         path = self._capability_home_anchor
@@ -1990,9 +2104,10 @@ class CapabilityManager:
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
         last_known = None
         borrowed, entered = False, False
+        release = True
 
         def preserve(failure: BaseException) -> bool:
-            return not entered or borrowed or isinstance(failure, CapabilityError)
+            return not entered or not release or borrowed or isinstance(failure, CapabilityError)
 
         with contextlib.ExitStack() as stack:
             on_exit = _converted_lock_teardown(
@@ -2073,27 +2188,43 @@ class CapabilityManager:
                     raise error from exc
                 raise
 
-            def check_lock() -> None:
+            def check_lock(*, generation_probe: bool = False) -> None:
                 check_home()
-                named = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                if generation_probe:
+                    named = os.lstat(name, dir_fd=parent)
+                else:
+                    named = os.stat(name, dir_fd=parent, follow_symlinks=False)
                 if not os.path.samestat(created, owned) or not os.path.samestat(named, owned):
                     raise CapabilityError("lock changed", reason="mismatch", member="apply-lock")
 
-            def check_lease() -> None:
-                nonlocal borrowed
+            def check_ownership(*, generation_probe: bool = False) -> None:
                 if anchor != (self._capability_home_anchor, self._capability_home_identity):
                     raise CapabilityError(
                         "capability home changed", reason="mismatch", member="capability-home"
                     )
-                check_lock()
+                check_lock(generation_probe=generation_probe)
                 if not os.path.samestat(os.fstat(lock), owned):
                     raise CapabilityError("lock changed", reason="mismatch", member="apply-lock")
+
+            def check_lease() -> None:
+                nonlocal borrowed
+                check_ownership()
                 borrowed = True
 
             lease = _ConvertedGuardLease(self, check_lease)
             failure = None
+            hook = False
             try:
                 check_lock()
+                hook = generation and self._generation_guard_supported()
+                if hook:
+                    self._generation_transition = self._generation_enter(
+                        parent,
+                        lock,
+                        (owned.st_dev, owned.st_ino),
+                        check=lambda: check_ownership(generation_probe=True),
+                        expect_marker=self._generation_expected,
+                    )
                 self._active_converted_guard = lease
                 entered = True
                 yield lease
@@ -2104,11 +2235,14 @@ class CapabilityManager:
                 raise
             finally:
                 self._active_converted_guard = None
+                release = False
+                release = not hook or self._generation_guard_release(failure)
                 try:
-                    check_lock()
-                    os.rmdir(name, dir_fd=parent)
-                    if pending is not None:
-                        del pending[guard_path]
+                    if release:
+                        check_lock()
+                        os.rmdir(name, dir_fd=parent)
+                        if pending is not None:
+                            del pending[guard_path]
                 except BaseException as exc:
                     cleanup_note = f"cleanup pending, {last_known}"
                     if failure is not None and preserve(failure):
@@ -2639,7 +2773,7 @@ class CapabilityManager:
             export_tree=export_tree,
             export_lock=export_lock,
             export_proof=export_proof,
-            guard=self._converted_apply_guard() if guard is None else guard,
+            guard=self._converted_apply_guard(generation=False) if guard is None else guard,
             verified_prior_enrollment=verified_prior_enrollment,
             current_key=current_key,
         )

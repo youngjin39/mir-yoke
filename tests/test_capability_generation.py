@@ -1193,3 +1193,770 @@ def test_generation_leave_preserves_primary_when_teardown_diagnostic_fails(
     assert primary.__notes__ == ["generation guard retained"]
     assert read_transition(generation_guard) == stable
     assert read_transition(generation_guard, owner=True)["stable_confirmed"] is False
+
+
+@pytest.fixture
+def guard_manager(generation_home, tmp_path):
+    home = generation_home
+    home.capability_home = home._capability_home_anchor
+    home.project_root = tmp_path.resolve()
+    home._legacy_mode_resolver = None
+    return home
+
+
+def apply_guard(home, kind, *, pending=None):
+    if kind == "legacy":
+        return home._capability_apply_guard()
+    return home._converted_apply_guard(pending=pending)
+
+
+def guard_stable(home):
+    with home._generation_home_fd() as (parent, _):
+        return install_stable((home, parent, None, home.capability_home / ".apply.lock"))
+
+
+def home_bytes(home):
+    return {
+        path.relative_to(home): path.read_bytes() if path.is_file() else None
+        for path in home.rglob("*")
+    }
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_unmarked_guards_preserve_existing_behavior(guard_manager, monkeypatch, kind):
+    home = guard_manager
+    home.active_path.mkdir()
+    (home.active_path / "fixture.txt").write_bytes(b"fixture tree")
+    home.active_receipt_path.write_bytes(b"before")
+    before = home_bytes(home.capability_home)
+    real_open = os.open
+
+    def reject_write(*args, **kwargs):
+        pytest.fail("unmarked guard attempted a generation write")
+
+    def open_read_only(path, flags, *args, **kwargs):
+        name = os.path.basename(os.fsdecode(path))
+        record = name in LEAVES or any(
+            name.startswith(f"{leaf}.") and name.endswith(".tmp") for leaf in LEAVES
+        )
+        if record and flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT):
+            reject_write()
+        return real_open(path, flags, *args, **kwargs)
+
+    if hasattr(manager, "_generation_supported"):
+        monkeypatch.setattr(manager, "_generation_supported", lambda: True)
+    monkeypatch.setattr(manager, "_replace_generation", reject_write)
+    monkeypatch.setattr(os, "open", open_read_only)
+    with apply_guard(home, kind):
+        pass
+    assert home_bytes(home.capability_home) == before
+    with apply_guard(home, kind):
+        home.active_receipt_path.write_bytes(b"after")
+    before[home.active_receipt_path.relative_to(home.capability_home)] = b"after"
+    assert home_bytes(home.capability_home) == before
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_platform_without_dir_fd_is_inert(guard_manager, monkeypatch, kind):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    real_lstat = type(lock).lstat
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unsupported guard probed generation")
+
+    def lstat(path, *args, **kwargs):
+        if path == lock:
+            unexpected()
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(manager, "_generation_supported", lambda: False, raising=False)
+    monkeypatch.setattr(home, "_generation_home_fd", unexpected)
+    monkeypatch.setattr(home, "_generation_enter", unexpected)
+    monkeypatch.setattr(manager, "_read_generation", unexpected)
+    monkeypatch.setattr(type(lock), "lstat", lstat)
+    with apply_guard(home, kind):
+        assert getattr(home, "_generation_transition", None) is None
+    assert not lock.exists()
+    assert home_bytes(home.capability_home) == {}
+
+
+def validation_admission(home, monkeypatch, *, lease=None):
+    from types import SimpleNamespace
+
+    root_id = dict(zip(HOME, home._capability_home_identity, strict=True))
+    home._host_state_identity = home._capability_home_identity
+    plan = SimpleNamespace(registration_union=("fixture-plugin",))
+    candidate = SimpleNamespace(plugins={})
+    verdict = SimpleNamespace(
+        capability_home=os.fsencode(home.capability_home),
+        root_identity=root_id,
+        approval_id="fixture-approval",
+        exact_tags={"fixture-ref": {"commit": "a" * 40}},
+    )
+    monkeypatch.setattr(home, "_converted_registration_plan", lambda *a, **kw: plan)
+    options = dict(
+        client=SimpleNamespace(admit=lambda inputs: verdict),
+        capture=lambda: {},
+        export_tree=home.project_root / "fixture-export",
+        export_lock=home.project_root / "fixture-export-lock",
+        export_proof=("https://example.invalid/fixture.git", "a" * 40),
+    )
+    args = candidate, "fixture-profile", [], {}
+    if lease is None:
+        return home._converted_guarded_admission(*args, **options)
+    return home._converted_guarded_admission_with_lease(*args, lease=lease, **options)
+
+
+def test_generation_validation_lease_has_no_transition(guard_manager, monkeypatch):
+    home = guard_manager
+    guard_stable(home)
+    before = home_bytes(home.capability_home)
+    home._generation_expected = True
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("validation-only lease entered generation")
+
+    monkeypatch.setattr(home, "_generation_enter", unexpected)
+    result = validation_admission(home, monkeypatch)
+    assert result.approval_id == "fixture-approval"
+    assert getattr(home, "_generation_transition", None) is None
+    assert home_bytes(home.capability_home) == before
+
+
+def test_generation_borrowed_admission_keeps_copy_transition(guard_manager, monkeypatch):
+    home = guard_manager
+    guard_stable(home)
+    operation = manager.copy(home)
+    with operation._converted_apply_guard() as lease:
+        edge = operation._generation_transition
+        assert edge is not None and lease.owner is operation
+        assert home._generation_transition is None
+        assert validation_admission(operation, monkeypatch, lease=lease).approval_id
+        assert operation._generation_transition is edge
+    assert operation._generation_transition is None
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_guard_creation_gap_blocks_later_writer(guard_manager, monkeypatch, kind):
+    home = guard_manager
+    stable = guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    marker = home.capability_home / LEAVES[0]
+    replace = os.replace
+    checked = []
+
+    def attempt_later_writer(source, target, **kwargs):
+        if target == LEAVES[1]:
+            assert lock.is_dir()
+            assert not (lock / LEAVES[1]).exists()
+            assert json.loads(marker.read_bytes()) == stable
+            with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
+                with apply_guard(home, kind):
+                    pytest.fail("another writer entered before the owner record landed")
+            checked.append(True)
+        return replace(source, target, **kwargs)
+
+    monkeypatch.setattr(os, "replace", attempt_later_writer)
+    with apply_guard(home, kind):
+        assert checked == [True]
+        assert (lock / LEAVES[1]).is_file()
+    assert not lock.exists()
+    assert json.loads(marker.read_bytes()) == stable
+
+
+@pytest.mark.parametrize("case", ["legacy-acquire", "legacy-leave", "converted-leave"])
+def test_generation_foreign_guard_cannot_advance_or_be_removed(guard_manager, monkeypatch, case):
+    home = guard_manager
+    kind, step = case.split("-")
+    guard_stable(home)
+    marker = home.capability_home / LEAVES[0]
+    lock = home.capability_home / ".apply.lock"
+    moved = lock.with_name(".fixture-moved")
+    probe = home._generation_home_fd
+    swapped = False
+
+    def replace_guard():
+        lock.rename(moved)
+        lock.mkdir()
+
+    def swap_before_open():
+        nonlocal swapped
+        if not swapped:
+            replace_guard()
+            swapped = True
+        return probe()
+
+    if step == "acquire":
+        write_record(marker, b"fixture malformed marker")
+        monkeypatch.setattr(home, "_generation_home_fd", swap_before_open)
+    marker_bytes = marker.read_bytes()
+    with pytest.raises(manager.CapabilityError) as caught:
+        with apply_guard(home, kind):
+            assert step == "leave", "guard identity changed before the writer entered"
+            replace_guard()
+            home.active_receipt_path.write_bytes(b"fixture change")
+    assert moved.is_dir()
+    if step == "acquire":
+        assert str(caught.value) == "guard changed"
+        assert (caught.value.reason, caught.value.member) == ("mismatch", "generation")
+    assert lock.is_dir() and not list(lock.iterdir())
+    assert (moved / LEAVES[1]).exists() == (step == "leave")
+    assert marker.read_bytes() == marker_bytes
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+@pytest.mark.parametrize("case", ["primary", "cause", "control-flow"])
+def test_generation_teardown_preserves_primary_error(guard_manager, monkeypatch, kind, case):
+    home = guard_manager
+    stable = guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    pending = {}
+    primary = RuntimeError("fixture writer error")
+    failure = (
+        KeyboardInterrupt("fixture teardown")
+        if case == "control-flow"
+        else OSError(errno.EIO, "fixture owner unlink failure")
+    )
+    unlink = os.unlink
+
+    def fail_owner(path, *args, **kwargs):
+        if path == LEAVES[1]:
+            raise failure
+        return unlink(path, *args, **kwargs)
+
+    error_type = {
+        "primary": type(primary),
+        "cause": manager.CapabilityError,
+        "control-flow": type(failure),
+    }[case]
+    with monkeypatch.context() as patch, pytest.raises(error_type) as caught:
+        patch.setattr(os, "unlink", fail_owner)
+        with apply_guard(home, kind, pending=pending):
+            if case == "primary":
+                raise primary
+
+    if case == "primary":
+        assert caught.value is primary
+        assert primary.__notes__ == [f"generation guard retained: {failure}"]
+    elif case == "cause":
+        assert str(caught.value) == "generation guard retained"
+        assert caught.value.__cause__ is failure
+    else:
+        assert caught.value is failure
+    assert home._generation_transition is None
+    assert (lock / LEAVES[1]).is_file()
+    info = lock.stat()
+    assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
+    assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_marked_home_blocks_writer_without_edge(guard_manager, kind):
+    home = guard_manager
+    stable = guard_stable(home)
+    marker = home.capability_home / LEAVES[0]
+    lock = home.capability_home / ".apply.lock"
+    pending = {}
+    with pytest.raises(manager.CapabilityError, match="generation guard retained") as caught:
+        with apply_guard(home, kind, pending=pending):
+            home.active_receipt_path.write_bytes(b"fixture change")
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert caught.value.__cause__ is None
+    assert home._generation_transition is None
+    blocked = json.loads(marker.read_bytes())
+    assert blocked["phase"] == "interrupted"
+    assert blocked["prior_epoch"] == stable["epoch"]
+    assert blocked["epoch"] != stable["epoch"]
+    assert (lock / LEAVES[1]).is_file()
+    info = lock.stat()
+    assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
+    with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
+        with apply_guard(home, kind):
+            pytest.fail("a retained guard allowed another writer")
+    # Remove only fixture guard evidence to test the independent marker refusal.
+    (lock / LEAVES[1]).unlink()
+    lock.rmdir()
+    with pytest.raises(manager.CapabilityError, match="blocked marker") as refused:
+        with apply_guard(home, kind):
+            pytest.fail("an interrupted marker allowed another writer")
+    assert (refused.value.reason, refused.value.member) == ("interrupted", "generation")
+    assert not lock.exists()
+    assert json.loads(marker.read_bytes()) == blocked
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+@pytest.mark.parametrize("publication", ["uncertain", "not-attempted"])
+def test_generation_enter_uncertain_owner_publication_retains_guard(
+    guard_manager, monkeypatch, kind, publication
+):
+    home = guard_manager
+    stable = guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    marker = home.capability_home / LEAVES[0]
+    pending = {}
+    failure = OSError(errno.EIO, "fixture owner publication failure")
+    op = "replace" if publication == "uncertain" else "write"
+
+    def fail_publish(*args, **kwargs):
+        raise failure
+
+    with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
+        patch.setattr(os, op, fail_publish)
+        with apply_guard(home, kind, pending=pending):
+            pytest.fail("writer entered after the owner publication failed")
+
+    error = caught.value
+    assert error.__cause__ is failure
+    assert error.publication == publication
+    assert home._generation_transition is None
+    if kind == "converted":
+        assert any("last known name" in note for note in error.__notes__)
+    retained = publication == "uncertain"
+    assert ("generation guard retained" in getattr(error, "__notes__", ())) is retained
+    assert lock.exists() is retained
+    assert json.loads(marker.read_bytes()) == stable
+    if retained:
+        assert not list(lock.iterdir())
+        info = lock.stat()
+        assert pending == ({lock: (info.st_dev, info.st_ino)} if kind == "converted" else {})
+    else:
+        assert pending == {}
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_platform_without_dir_fd_expected_marker_refuses(
+    guard_manager, monkeypatch, kind
+):
+    home = guard_manager
+    home._generation_expected = True
+    monkeypatch.setattr(manager, "_generation_supported", lambda: False, raising=False)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unsupported guard probed generation")
+
+    monkeypatch.setattr(home, "_generation_enter", unexpected)
+    with pytest.raises(manager.CapabilityError) as caught:
+        with apply_guard(home, kind):
+            pytest.fail("unsupported guard accepted a marker expectation")
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert home_bytes(home.capability_home) == {}
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_expected_missing_marker_is_refused(guard_manager, kind):
+    home = guard_manager
+    home._generation_expected = True
+    with pytest.raises(manager.CapabilityError, match="blocked marker") as caught:
+        with apply_guard(home, kind):
+            pytest.fail("writer entered with a missing expected marker")
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert home_bytes(home.capability_home) == {}
+
+
+def test_generation_unmarked_probe_failure_is_typed_refusal(guard_manager, monkeypatch):
+    home = guard_manager
+    failure = OSError(errno.EIO, "fixture checked home probe failed")
+
+    def fail_probe():
+        raise failure
+
+    monkeypatch.setattr(home, "_generation_home_fd", fail_probe)
+    with pytest.raises(manager.CapabilityError) as caught:
+        with apply_guard(home, "legacy"):
+            pytest.fail("writer entered after the checked home probe failed")
+    assert caught.value.__cause__ is failure
+    assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
+    assert home_bytes(home.capability_home) == {}
+
+
+def test_generation_converted_check_does_not_borrow_lease(guard_manager, monkeypatch):
+    home = guard_manager
+    stable = guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    pending = {}
+    failure = RuntimeError("fixture apply lock removal failed")
+    rmdir = os.rmdir
+
+    def refuse(path, *args, **kwargs):
+        if path == lock.name:
+            raise failure
+        return rmdir(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError) as caught:
+        patch.setattr(os, "rmdir", refuse)
+        with apply_guard(home, "converted", pending=pending):
+            pass
+
+    assert caught.value is failure
+    assert any("cleanup pending" in note for note in failure.__notes__)
+    assert list(lock.iterdir()) == []
+    assert lock in pending
+    assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+@pytest.mark.parametrize("case", ["primary", "uncertain", "control-flow", "release"])
+def test_generation_descriptor_close_preserves_propagating_error(
+    guard_manager, monkeypatch, kind, case
+):
+    home = guard_manager
+    stable = guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    primary = RuntimeError("fixture writer error")
+    interrupt = KeyboardInterrupt("fixture leave interrupt")
+    io_error = OSError(errno.EIO, "fixture owner operation failed")
+    close_error = OSError(errno.EIO, "fixture guard close failed")
+    close, enter, replace, unlink = os.close, home._generation_enter, os.replace, os.unlink
+    guard_fd = None
+    enter_error = None
+    closed = []
+
+    def enter_guard(parent, guard, identity, **kwargs):
+        nonlocal guard_fd, enter_error
+        guard_fd = guard
+        try:
+            return enter(parent, guard, identity, **kwargs)
+        except manager.CapabilityError as exc:
+            enter_error = exc
+            raise
+
+    def close_guard(fd):
+        close(fd)
+        if fd == guard_fd:
+            closed.append(fd)
+            raise close_error
+
+    def publish(source, target, **kwargs):
+        if target == LEAVES[1]:
+            raise io_error
+        return replace(source, target, **kwargs)
+
+    def remove(path, **kwargs):
+        if path == LEAVES[1]:
+            raise interrupt if case == "control-flow" else io_error
+        return unlink(path, **kwargs)
+
+    expected_type = {
+        "primary": RuntimeError,
+        "uncertain": manager.CapabilityError,
+        "control-flow": KeyboardInterrupt,
+        "release": OSError,
+    }
+    with monkeypatch.context() as patch, pytest.raises(expected_type[case]) as caught:
+        patch.setattr(home, "_generation_enter", enter_guard)
+        patch.setattr(os, "close", close_guard)
+        if case == "uncertain":
+            patch.setattr(os, "replace", publish)
+        elif case != "release":
+            patch.setattr(os, "unlink", remove)
+        with apply_guard(home, kind):
+            assert case != "uncertain", "writer entered after uncertain publication"
+            if case == "primary":
+                raise primary
+
+    assert closed == [guard_fd]
+    assert (
+        caught.value
+        is {
+            "primary": primary,
+            "uncertain": enter_error,
+            "control-flow": interrupt,
+            "release": close_error,
+        }[case]
+    )
+    assert lock.is_dir() is (case != "release")
+    if case != "release":
+        assert any(str(close_error) in note for note in caught.value.__notes__)
+    if case == "uncertain":
+        assert enter_error.publication == "uncertain"
+        assert enter_error.__cause__ is io_error
+        assert not list(lock.iterdir())
+    assert home._generation_transition is None
+    assert json.loads((home.capability_home / LEAVES[0]).read_bytes()) == stable
+
+
+@pytest.mark.parametrize("recheck", ["home", "mac"])
+def test_generation_unsupported_expectation_preserves_legacy_recheck(
+    guard_manager, monkeypatch, recheck
+):
+    from mir.core.capabilities.host_approval_client import HostApprovalRefusal
+
+    home = guard_manager
+    home._generation_expected = True
+    lock = home.capability_home / ".apply.lock"
+    failure = manager.CapabilityError("fixture home recheck refused")
+    mac_failure = HostApprovalRefusal("mismatch", "host-mode")
+    assert_home = home._assert_capability_home_safe
+    calls = []
+
+    def recheck_home(**kwargs):
+        if lock.is_dir() and not calls:
+            calls.append(recheck)
+            raise failure
+        return assert_home(**kwargs)
+
+    def recheck_mac(_resolve):
+        assert lock.is_dir()
+        calls.append(recheck)
+        raise mac_failure
+
+    monkeypatch.setattr(manager, "_generation_supported", lambda: False)
+    if recheck == "home":
+        monkeypatch.setattr(home, "_assert_capability_home_safe", recheck_home)
+    else:
+        home._legacy_mode_resolver = lambda: None
+        monkeypatch.setattr(home, "_recheck_legacy_mac", recheck_mac)
+    with pytest.raises(manager.CapabilityError) as caught:
+        with apply_guard(home, "legacy"):
+            pytest.fail("writer entered after failed recheck")
+    assert calls == [recheck]
+    if recheck == "home":
+        assert caught.value is failure
+    else:
+        assert str(caught.value) == str(mac_failure)
+        assert (caught.value.reason, caught.value.member) == ("mismatch", "host-mode")
+        assert caught.value.__cause__ is mac_failure
+    assert home_bytes(home.capability_home) == {}
+
+
+@pytest.mark.parametrize(
+    ("kind", "fault"), [("legacy", "home"), ("legacy", "guard"), ("converted", "guard")]
+)
+def test_generation_enter_checks_live_descriptors(guard_manager, monkeypatch, kind, fault):
+    home = guard_manager
+    enter, fstat = home._generation_enter, os.fstat
+    faults = []
+
+    def enter_guard(parent, guard, identity, *, check, expect_marker):
+        target = parent if fault == "home" else guard
+        other = guard if fault == "home" else parent
+
+        def stat_descriptor(fd):
+            if fd == target:
+                faults.append(fd)
+                return fstat(other)
+            return fstat(fd)
+
+        def checked():
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "fstat", stat_descriptor)
+                check()
+
+        return enter(parent, guard, identity, check=checked, expect_marker=expect_marker)
+
+    monkeypatch.setattr(home, "_generation_enter", enter_guard)
+    with pytest.raises(manager.CapabilityError) as caught:
+        with apply_guard(home, kind):
+            pytest.fail("writer entered with a changed descriptor")
+    assert len(faults) == 1
+    diagnostic = (
+        ("guard changed", "generation") if kind == "legacy" else ("lock changed", "apply-lock")
+    )
+    assert (str(caught.value), caught.value.member) == diagnostic
+    assert caught.value.reason == "mismatch"
+    assert home_bytes(home.capability_home) == {}
+
+
+@pytest.mark.parametrize("step", ["enter", "release", "primary"])
+def test_generation_legacy_ownership_probe_errors_are_typed_or_noted(
+    guard_manager, monkeypatch, step
+):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    failure = OSError(errno.EIO, "fixture name probe failed")
+    primary = RuntimeError("fixture writer error")
+    enter, stat_name = home._generation_enter, manager._converted_entry_identity
+    faults = []
+
+    def probe(parent, name):
+        if name == lock.name:
+            faults.append(name)
+            raise failure
+        return stat_name(parent, name)
+
+    def enter_guard(parent, guard, identity, *, check, expect_marker):
+        def checked():
+            with monkeypatch.context() as patch:
+                patch.setattr(manager, "_converted_entry_identity", probe)
+                check()
+
+        return enter(parent, guard, identity, check=checked, expect_marker=expect_marker)
+
+    expected_type = RuntimeError if step == "primary" else manager.CapabilityError
+    with monkeypatch.context() as patch, pytest.raises(expected_type) as caught:
+        if step == "enter":
+            patch.setattr(home, "_generation_enter", enter_guard)
+        with apply_guard(home, "legacy"):
+            assert step != "enter", "writer entered after ownership probe failed"
+            patch.setattr(manager, "_converted_entry_identity", probe)
+            if step == "primary":
+                raise primary
+    assert faults == [lock.name]
+    assert lock.is_dir() is (step != "enter")
+    if step == "primary":
+        assert caught.value is primary
+        assert any("generation guard retained" in note for note in primary.__notes__)
+    else:
+        assert caught.value.__cause__ is failure
+        assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
+
+
+@pytest.mark.parametrize("fault", ["home", "guard"])
+def test_generation_legacy_rechecks_live_descriptors_before_rmdir(
+    guard_manager, monkeypatch, fault
+):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    enter, fstat = home._generation_enter, os.fstat
+    target = other = None
+
+    def enter_guard(parent, guard, identity, **kwargs):
+        nonlocal target, other
+        target, other = (parent, guard) if fault == "home" else (guard, parent)
+        return enter(parent, guard, identity, **kwargs)
+
+    def stat_descriptor(fd):
+        return fstat(other if fd == target else fd)
+
+    with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
+        patch.setattr(home, "_generation_enter", enter_guard)
+        with apply_guard(home, "legacy"):
+            patch.setattr(os, "fstat", stat_descriptor)
+    assert str(caught.value) == "guard changed"
+    assert (caught.value.reason, caught.value.member) == ("mismatch", "generation")
+    assert lock.is_dir() and not list(lock.iterdir())
+
+
+def test_generation_legacy_release_interrupt_preserves_primary(guard_manager, monkeypatch):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    primary = RuntimeError("fixture writer error")
+    enter, fstat = home._generation_enter, os.fstat
+    guard_fd = None
+    faults = []
+
+    def enter_guard(parent, guard, identity, **kwargs):
+        nonlocal guard_fd
+        guard_fd = guard
+        return enter(parent, guard, identity, **kwargs)
+
+    def stat_descriptor(fd):
+        if fd == guard_fd:
+            faults.append(fd)
+            raise KeyboardInterrupt("fixture final guard fstat interrupt")
+        return fstat(fd)
+
+    with (
+        monkeypatch.context() as patch,
+        pytest.raises((RuntimeError, KeyboardInterrupt)) as caught,
+    ):
+        patch.setattr(home, "_generation_enter", enter_guard)
+        with apply_guard(home, "legacy"):
+            patch.setattr(os, "fstat", stat_descriptor)
+            raise primary
+
+    assert faults == [guard_fd]
+    assert caught.value is primary
+    assert primary.__notes__ == ["generation guard retained: fixture final guard fstat interrupt"]
+    assert lock.is_dir() and not list(lock.iterdir())
+    assert not (home.capability_home / LEAVES[0]).exists()
+
+
+@pytest.mark.parametrize("step", ["acquire", "release"])
+def test_generation_checked_walk_close_preserves_home_refusal(guard_manager, monkeypatch, step):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    close, home_stat = os.close, home.capability_home.stat()
+    foreign_uid = os.getuid() + 1
+    closed = []
+
+    def close_home(fd):
+        fault = not closed and os.path.samestat(os.fstat(fd), home_stat)
+        close(fd)
+        if fault:
+            closed.append(fd)
+            raise OSError(errno.EIO, "fixture home walk close failed")
+
+    with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
+        if step == "acquire":
+            patch.setattr(os, "close", close_home)
+            patch.setattr(os, "getuid", lambda: foreign_uid)
+        with apply_guard(home, "legacy"):
+            assert step == "release", "writer entered with an unsafe home"
+            patch.setattr(os, "close", close_home)
+            patch.setattr(os, "getuid", lambda: foreign_uid)
+
+    assert len(closed) == 1
+    assert str(caught.value) == "unsafe home"
+    assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
+    assert any("fixture home walk close failed" in note for note in caught.value.__notes__)
+    assert lock.is_dir() is (step == "release")
+
+
+@pytest.mark.parametrize("kind", ["legacy", "converted"])
+def test_generation_unprintable_guard_close_preserves_primary(guard_manager, monkeypatch, kind):
+    class UnprintableCloseError(OSError):
+        def __str__(self):
+            raise RuntimeError("fixture formatting fault")
+
+    home = guard_manager
+    guard_stable(home)
+    lock = home.capability_home / ".apply.lock"
+    primary = RuntimeError("fixture writer error")
+    enter, close, unlink = home._generation_enter, os.close, os.unlink
+    guard_fd = None
+    closed = []
+
+    def enter_guard(parent, guard, identity, **kwargs):
+        nonlocal guard_fd
+        guard_fd = guard
+        return enter(parent, guard, identity, **kwargs)
+
+    def close_guard(fd):
+        close(fd)
+        if fd == guard_fd:
+            closed.append(fd)
+            raise UnprintableCloseError()
+
+    def remove(path, **kwargs):
+        if path == LEAVES[1]:
+            raise OSError(errno.EIO, "fixture owner unlink failed")
+        return unlink(path, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError) as caught:
+        patch.setattr(home, "_generation_enter", enter_guard)
+        patch.setattr(os, "close", close_guard)
+        with apply_guard(home, kind):
+            patch.setattr(os, "unlink", remove)
+            raise primary
+
+    assert closed == [guard_fd]
+    assert caught.value is primary
+    assert "lock teardown failed" in primary.__notes__
+    assert lock.is_dir()
+
+
+def test_generation_legacy_first_lock_sample_types_io_error(guard_manager, monkeypatch):
+    home = guard_manager
+    lock = home.capability_home / ".apply.lock"
+    failure = OSError(errno.EIO, "fixture first guard sample failed")
+    path_type = type(lock)
+    lstat = path_type.lstat
+    faults = []
+
+    def sample(path):
+        if path == lock and not faults:
+            faults.append(path)
+            raise failure
+        return lstat(path)
+
+    with monkeypatch.context() as patch, pytest.raises(manager.CapabilityError) as caught:
+        patch.setattr(path_type, "lstat", sample)
+        with apply_guard(home, "legacy"):
+            pytest.fail("writer entered after the first guard sample failed")
+
+    assert faults == [lock]
+    assert caught.value.__cause__ is failure
+    assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
+    assert lock.is_dir() and not list(lock.iterdir())
