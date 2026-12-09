@@ -1936,6 +1936,14 @@ class CapabilityManager:
                 failure = exc
                 raise
             finally:
+                transition = self._generation_transition
+                sealed_rollback = (
+                    hook
+                    and failure is not None
+                    and transition is not None
+                    and transition.marker is not None
+                    and transition.state == "done"
+                )
                 if not hook or self._generation_guard_release(failure):
                     try:
                         self._assert_capability_home_safe(allow_missing=False)
@@ -1953,7 +1961,13 @@ class CapabilityManager:
                             with contextlib.suppress(BaseException):
                                 failure.add_note(f"generation guard retained: {exc}")
                         else:
-                            guard.rmdir()
+                            try:
+                                guard.rmdir()
+                            except BaseException as exc:
+                                if not sealed_rollback:
+                                    raise
+                                with contextlib.suppress(BaseException):
+                                    failure.add_note(f"generation guard retained: {exc}")
 
     def _legacy_generation_open(self, opened, guard, identity):
         invalid, changed = "unsafe generation guard", "guard changed"
@@ -6864,6 +6878,75 @@ class CapabilityManager:
                     f"{source_path}"
                 )
 
+    def _generation_rollback_read(self, path, *, sync=False):
+        root, identity = self.project_root, self._project_root_identity
+        if path.is_relative_to(self._capability_home_anchor):
+            root, identity = self._capability_home_anchor, self._capability_home_identity
+        parents, target = {root: identity}, path
+        for directory in reversed(path.parents):
+            if directory != root and directory.is_relative_to(root):
+                if (identity := _recovery_directory(directory)) is None:
+                    target = directory
+                    break
+                parents[directory] = identity
+        state = _ConvertedState({}, parents, None)
+        changed = CapabilityError(f"rollback path changed during read: {path}")
+
+        before = saved = None
+        with _converted_file_parent(state, target) as parent, contextlib.ExitStack() as opened:
+
+            def stream_for(fd, mode):
+                nonlocal before
+                opened.callback(os.close, fd)
+                before = os.fstat(fd)
+                return os.fdopen(fd, mode, closefd=False)
+
+            if target == path:
+                saved = _recovery_file(Path(path.name), parent=parent, stream_for=stream_for)
+            if sync and path == self.lock_path:
+                os.fsync(parent)
+            with _converted_file_parent(state, target):
+                if saved is None:
+                    if _converted_entry_identity(parent, target.name) is not None:
+                        raise changed
+                    return None
+                named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(before, named) or before.st_ctime_ns != named.st_ctime_ns:
+                    raise changed
+                return saved[0]
+
+    def _generation_rollback_tree(self, path, *, expected=None):
+        before = path.lstat()
+        if expected is not None and {"device": before.st_dev, "inode": before.st_ino} != expected:
+            raise CapabilityError(f"rollback active identity changed: {path}")
+        if stat.S_ISDIR(mode := before.st_mode):
+            value = {child.name: self._generation_rollback_tree(child) for child in path.iterdir()}
+        elif not stat.S_ISREG(mode) or (value := self._generation_rollback_read(path)) is None:
+            raise CapabilityError(f"unsafe rollback tree entry: {path}")
+        after = path.lstat()
+        if not os.path.samestat(before, after) or before.st_ctime_ns != after.st_ctime_ns:
+            raise CapabilityError(f"rollback tree entry changed: {path}")
+        return before.st_mode, value
+
+    def _generation_rollback_finish(self, transition, pins, active, snapshots, exc):
+        try:
+            if snapshots is None:
+                return
+            for path, expected in snapshots.items():
+                if self._generation_rollback_read(path, sync=True) != expected:
+                    return
+            if pins["active"] is not None and (
+                self._generation_rollback_tree(self.active_path, expected=pins["active"]) != active
+            ):
+                return
+            if (restored := transition.pins()) == pins:
+                transition.check()
+                os.fsync(transition.parent)
+                transition._generation_finish(verified=True, pins=restored)
+        except BaseException as error:
+            with contextlib.suppress(BaseException):
+                exc.add_note(f"generation rollback verification failed: {error}")
+
     def _apply(
         self,
         *,
@@ -7017,6 +7100,18 @@ class CapabilityManager:
                             "invalid staged active directory", reason="invalid", member="generation"
                         )
                     active = {"device": identity[0], "inode": identity[1]}
+                    prior = transition.marker["pins"]
+                    prior_empty = prior["receipt_sha256"] is None
+                    old_tree = rollback_snapshots = None
+                    with contextlib.suppress(Exception):
+                        combined = state_snapshots | managed_file_snapshots
+                        checked = {path: self._generation_rollback_read(path) for path in combined}
+                        if checked == combined:
+                            rollback_snapshots = combined
+                        if prior["active"]:
+                            old_tree = self._generation_rollback_tree(
+                                self.active_path, expected=prior["active"]
+                            )
                     transition._generation_begin()
                 try:
                     if self.active_path.exists():
@@ -7271,6 +7366,17 @@ class CapabilityManager:
                     rollback_complete = (
                         capability_rollback_safe and runtime_rollback and derivatives_rollback
                     )
+                    if (
+                        transition is not None
+                        and transition.state == "busy"
+                        and rollback_complete
+                        and not derivatives_attempted
+                        and not (registration_attempted and prior_empty)
+                        and (previous_active_receipt is None) == prior_empty
+                    ):
+                        self._generation_rollback_finish(
+                            transition, prior, old_tree, rollback_snapshots, exc
+                        )
                     detail = "complete" if rollback_complete else "incomplete"
                     if not isinstance(exc, Exception) and rollback_complete:
                         raise

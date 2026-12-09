@@ -2746,7 +2746,9 @@ def test_generation_unmarked_legacy_apply_unchanged(legacy_apply, monkeypatch):
 
 
 @pytest.mark.parametrize("drift", [False, True], ids=["restored", "drift"])
-def test_generation_legacy_apply_failure_without_seal_blocks(legacy_apply, monkeypatch, drift):
+def test_generation_legacy_apply_failure_seals_only_restored_state(
+    legacy_apply, monkeypatch, drift
+):
     home, apply = legacy_apply
     start = guard_stable(home)
     replace = os.replace
@@ -2766,15 +2768,19 @@ def test_generation_legacy_apply_failure_without_seal_blocks(legacy_apply, monke
         apply()
     assert caught.value.__cause__ is failure
     blocked = json.loads(edge_marker(home).read_bytes())
-    if drift or phase_at_rename == ["busy"]:
+    assert phase_at_rename == ["busy"]
+    if not drift:
+        # 8DG.1G: a verified complete rollback seals a fresh stable epoch.
+        assert blocked["phase"] == "stable"
+        assert blocked["epoch"] != start["epoch"]
+        assert blocked["pins"] == start["pins"]
+        assert not (home.capability_home / ".apply.lock").exists()
+    else:
         assert blocked["phase"] == "interrupted"
         assert blocked["prior_epoch"] == start["epoch"]
         assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
         with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
             apply()
-    else:
-        assert phase_at_rename == ["stable"]
-        assert blocked == start
 
 
 @pytest.mark.parametrize("replace_active", [False, True], ids=["first-install", "replace"])
@@ -3070,3 +3076,672 @@ def test_generation_converted_public_apply_fence(private_transaction, monkeypatc
         assert tree != before[0]
         assert all(old != new for old, new in zip(before[1], documents, strict=True))
     assert not (home.capability_home / ".apply.lock").exists()
+
+
+def fail_legacy_lock_write(home, monkeypatch):
+    failure = OSError(errno.EIO, "fixture lock write")
+    write = manager._atomic_write_json
+
+    def fail(path, payload):
+        if path == home.lock_path:
+            raise failure
+        write(path, payload)
+
+    monkeypatch.setattr(manager, "_atomic_write_json", fail)
+    return failure
+
+
+def fail_legacy_registration(home, monkeypatch):
+    failure = OSError(errno.EIO, "fixture registration fault")
+    install = home._install_and_verify
+
+    def fail(*args):
+        if hasattr(home, "_pending_native_artifacts"):
+            raise failure
+        return install(*args)
+
+    monkeypatch.setattr(home, "_install_and_verify", fail)
+    return failure
+
+
+def fail_legacy_candidate_rename(home, monkeypatch, *, before_failure=lambda: None):
+    failure = OSError(errno.EIO, "fixture candidate rename")
+    replace = os.replace
+
+    def fail(src, dst, *args, **kwargs):
+        if dst == home.active_path and is_legacy_apply_stage(home, src):
+            before_failure()
+            raise failure
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", fail)
+    return failure
+
+
+def assert_legacy_apply_error(apply, failure, *, complete=True):
+    with pytest.raises(manager.CapabilityError) as caught:
+        apply()
+    detail = "complete" if complete else "incomplete"
+    error = caught.value
+    assert type(error) is manager.CapabilityError
+    assert str(error) == f"capability apply failed and local rollback was {detail}: {failure}"
+    assert (error.reason, error.member) == (None, None)
+    assert error.__cause__ is failure
+    return error
+
+
+def assert_legacy_rollback_blocked(home, start):
+    blocked = json.loads(edge_marker(home).read_bytes())
+    assert blocked["phase"] == "interrupted"
+    assert blocked["prior_epoch"] == start["epoch"]
+    assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
+
+
+def assert_legacy_rollback_sealed(home, start):
+    stable = json.loads(edge_marker(home).read_bytes())
+    assert stable["phase"] == "stable"
+    assert stable["epoch"] != start["epoch"]
+    assert stable["pins"] == start["pins"]
+    assert not (home.capability_home / ".apply.lock").exists()
+
+
+def test_generation_unmarked_legacy_rollback_unchanged(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    before = home_bytes(home.capability_home), home_bytes(home.project_root)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unmarked legacy rollback called a generation helper")
+
+    for name in (
+        "_generation_rollback_read",
+        "_generation_rollback_finish",
+        "_generation_read_bytes",
+        "_generation_pins",
+    ):
+        monkeypatch.setattr(home, name, forbidden)
+    monkeypatch.setattr(manager, "_replace_generation", forbidden)
+    assert_legacy_apply_error(apply, fail_legacy_lock_write(home, monkeypatch))
+    assert (home_bytes(home.capability_home), home_bytes(home.project_root)) == before
+
+
+def test_generation_legacy_failure_with_incomplete_rollback_blocks(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_lock_write(home, monkeypatch)
+    installs = []
+
+    def install(*args):
+        installs.append(args)
+        return {"status": "registration-failed" if len(installs) == 2 else "restart-required"}
+
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    assert_legacy_apply_error(apply, failure, complete=False)
+    assert len(installs) == 2
+    assert_legacy_rollback_blocked(home, start)
+
+
+def test_generation_legacy_identical_verified_rollback_advances(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    before = home_bytes(home.active_path), home_bytes(home.project_root)
+    capture, sync, construct = home._generation_pins, os.fsync, manager.CapabilityError.__init__
+    finish = manager._GenerationTransition._generation_finish
+    lock_parent = home.lock_path.parent.stat()
+    provider = home.capability_home.stat()
+    events = []
+
+    def pins():
+        actual = capture()
+        if json.loads(edge_marker(home).read_bytes())["phase"] == "busy":
+            events.append("pins")
+            if events.count("pins") > 1:
+                return actual | {"registry_sha256": "f" * 64}
+        return actual
+
+    def fsync(fd):
+        info = os.fstat(fd)
+        for name, directory in [("project", lock_parent), ("home", provider)]:
+            if os.path.samestat(info, directory):
+                events.append(name)
+        sync(fd)
+
+    def observe_finish(transition, *, verified, **kwargs):
+        if verified:
+            events.append("seal")
+        return finish(transition, verified=verified, **kwargs)
+
+    def error_init(error, message, *args, **kwargs):
+        if message.startswith("capability apply failed and local rollback"):
+            events.append(json.loads(edge_marker(home).read_bytes())["phase"])
+        construct(error, message, *args, **kwargs)
+
+    monkeypatch.setattr(home, "_generation_pins", pins)
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(manager._GenerationTransition, "_generation_finish", observe_finish)
+    monkeypatch.setattr(manager.CapabilityError, "__init__", error_init)
+    assert_legacy_apply_error(apply, failure)
+    assert_legacy_rollback_sealed(home, start)
+    assert events.count("pins") == 1
+    assert "project" in events[: events.index("stable")]
+    assert "home" in events[events.index("pins") : events.index("seal")]
+    assert (home_bytes(home.active_path), home_bytes(home.project_root)) == before
+
+
+def test_generation_legacy_runtime_rollback_reported_false_stays_blocked(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    before = home_bytes(home.active_path), home_bytes(home.project_root)
+    monkeypatch.setattr(home, "_rollback_runtime_registration", lambda *_: False)
+    assert_legacy_apply_error(apply, failure, complete=False)
+    assert (home_bytes(home.active_path), home_bytes(home.project_root)) == before
+    assert_legacy_rollback_blocked(home, start)
+
+
+def test_generation_unmarked_legacy_apply_failure_keeps_base_error(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    failure = fail_legacy_candidate_rename(home, monkeypatch)
+    assert_legacy_apply_error(apply, failure)
+    assert home._generation_transition is None
+    assert not edge_marker(home).exists()
+    assert not (home.capability_home / ".apply.lock").exists()
+
+
+@pytest.mark.parametrize("fault", ["reported", "changed", "orphan"])
+def test_generation_legacy_incomplete_runtime_or_derivative_restore_stays_blocked(
+    legacy_apply, monkeypatch, fault
+):
+    home, apply = legacy_apply
+    apply()
+    derivative = home.project_root / "AGENTS.md"
+    derivative.write_bytes(b"fixture prior derivative")
+    start = guard_stable(home)
+    failure = fail_legacy_lock_write(home, monkeypatch)
+    regenerated = []
+
+    def regenerate(*, raise_on_error=True):
+        regenerated.append(raise_on_error)
+        if raise_on_error:
+            derivative.write_bytes(b"fixture candidate derivative")
+        elif fault == "orphan":
+            derivative.write_bytes(b"fixture prior derivative")
+            orphan = home.project_root / "src" / "AGENTS.md"
+            orphan.parent.mkdir()
+            orphan.write_bytes(b"fixture orphan")
+        return raise_on_error or fault != "reported"
+
+    monkeypatch.setattr(home, "_regenerate_agent_derivatives", regenerate)
+    assert_legacy_apply_error(apply, failure, complete=fault != "reported")
+    assert regenerated == [True, False]
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize("where", ["restore", "verification"])
+def test_generation_legacy_restore_exception_preserves_original_diagnostics(
+    legacy_apply, monkeypatch, where
+):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    fault = OSError(errno.EIO, "fixture read or restore fault")
+    write = manager._atomic_write_bytes
+    pins = home._generation_pins
+
+    def maybe_fail_write(path, body, **kwargs):
+        if where == "restore" and path == home.lock_path:
+            raise fault
+        write(path, body, **kwargs)
+
+    def maybe_fail_read():
+        if (
+            where == "verification"
+            and json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+        ):
+            raise fault
+        return pins()
+
+    monkeypatch.setattr(manager, "_atomic_write_bytes", maybe_fail_write)
+    monkeypatch.setattr(home, "_generation_pins", maybe_fail_read)
+    if where == "restore":
+        with pytest.raises(OSError) as caught:
+            apply()
+        assert caught.value is fault
+        assert caught.value.__context__ is failure
+    else:
+        assert_legacy_apply_error(apply, failure)
+        assert any(
+            "fixture read or restore fault" in note for note in getattr(failure, "__notes__", ())
+        )
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize("fault", ["dangling", "unequal"])
+def test_generation_legacy_rollback_requires_corroborated_snapshot(
+    legacy_apply, monkeypatch, fault
+):
+    from pathlib import Path
+
+    home, apply = legacy_apply
+    command = home.project_root / next(iter(home.config.commands))
+    command.parent.mkdir(parents=True)
+    if fault == "dangling":
+        command.symlink_to("fixture-absent")
+    else:
+        command.write_bytes(b"fixture snapshot")
+    start = guard_stable(home)
+    failure = fail_legacy_candidate_rename(home, monkeypatch)
+    read_bytes = Path.read_bytes
+    changed = []
+
+    def change_after_snapshot(path):
+        body = read_bytes(path)
+        if fault == "unequal" and path == command and body == b"fixture snapshot":
+            command.write_bytes(b"fixture changed before begin")
+            changed.append(True)
+        return body
+
+    monkeypatch.setattr(Path, "read_bytes", change_after_snapshot)
+    assert_legacy_apply_error(apply, failure)
+    assert bool(changed) is (fault == "unequal")
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize(
+    "fault", ["state", "managed", "ledger-mode", "active", "active-content", "active-leaf-type"]
+)
+def test_generation_legacy_rollback_byte_mismatch_stays_blocked(legacy_apply, monkeypatch, fault):
+    home, apply = legacy_apply
+    apply()
+    empty = home.active_path / "fixture-empty"
+    if fault == "active-leaf-type":
+        empty.touch()
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    command = home.project_root / next(iter(home.config.commands))
+    write = manager._atomic_write_bytes
+    install = home._install_and_verify
+    installs, checked = [], []
+    open_file = os.open
+
+    def observe_open(path, flags, *args, **kwargs):
+        leaf = home.lock_path if fault == "state" else command
+        if (
+            os.fsdecode(path) == leaf.name
+            and flags & os.O_NOFOLLOW
+            and json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+        ):
+            checked.append(path)
+        return open_file(path, flags, *args, **kwargs)
+
+    def mutate_write(path, body, **kwargs):
+        if (fault == "state" and path == home.lock_path) or (
+            fault == "managed" and path == command and installs
+        ):
+            body += b"\n"
+        write(path, body, **kwargs)
+
+    def install_then_drift(*args):
+        installs.append(args)
+        if len(installs) == 2:
+            if fault == "active":
+                old = home.active_path.rename(home.capability_home / "fixture-original")
+                manager.shutil.copytree(old, home.active_path)
+            elif fault == "ledger-mode":
+                home.consumer_bindings_path.chmod(0o644)
+            elif fault == "active-content":
+                (home.active_path / "fixture-extra").write_bytes(b"fixture drift")
+            elif fault == "active-leaf-type":
+                empty.unlink()
+                empty.mkdir()
+        return install(*args)
+
+    monkeypatch.setattr(manager, "_atomic_write_bytes", mutate_write)
+    monkeypatch.setattr(os, "open", observe_open)
+    monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {observe_open})
+    monkeypatch.setattr(home, "_install_and_verify", install_then_drift)
+    assert_legacy_apply_error(apply, failure)
+    assert len(installs) == 2
+    assert_legacy_rollback_blocked(home, start)
+    if fault in {"state", "managed"}:
+        assert checked
+
+
+def test_generation_legacy_rollback_rechecks_lease_before_payload_sync(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    pins, sync = home._generation_pins, os.fsync
+    synced, rejected = [], []
+
+    def inject_lease_failure():
+        actual = pins()
+        transition = home._generation_transition
+        if transition is not None and transition.state == "busy":
+            check = transition.check
+            monkeypatch.setattr(os, "fsync", observe_sync)
+
+            def check_before_sync():
+                transition.check = check
+                if not synced:
+                    rejected.append(True)
+                    raise manager.CapabilityError("fixture rollback lease lost")
+                check()
+
+            transition.check = check_before_sync
+        return actual
+
+    def observe_sync(fd):
+        transition = home._generation_transition
+        if transition is not None and transition.state == "busy" and fd == transition.parent:
+            synced.append(True)
+        sync(fd)
+
+    monkeypatch.setattr(home, "_generation_pins", inject_lease_failure)
+    assert_legacy_apply_error(apply, failure)
+    assert rejected
+    assert not synced
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize("fault", ["leaf", "project-root", "home-symlink"])
+def test_generation_legacy_rollback_rejects_displaced_readback(legacy_apply, monkeypatch, fault):
+    home, apply = legacy_apply
+    apply()
+    target = home.project_root / next(iter(home.config.commands))
+    start = guard_stable(home)
+    failure = fail_legacy_registration(home, monkeypatch)
+    registry = home.registry_path
+    fdopen, pins, install = os.fdopen, home._generation_pins, home._install_and_verify
+    installs, injected = [], []
+
+    def drift_on_restore(*args):
+        installs.append(args)
+        if fault == "home-symlink" and len(installs) == 2:
+            registry.rename(registry.with_suffix(".original"))
+            registry.symlink_to(registry.with_suffix(".original").name)
+            injected.append(fault)
+        return install(*args)
+
+    def restore_before_pins():
+        if registry.is_symlink():
+            registry.unlink()
+            registry.with_suffix(".original").rename(registry)
+        return pins()
+
+    def displace(fd, *args, **kwargs):
+        if len(installs) == 2 and not injected and os.path.samestat(os.fstat(fd), target.stat()):
+            if fault == "leaf":
+                target.rename(target.with_suffix(".original"))
+                target.write_bytes(b"fixture replacement")
+            else:
+                root = home.project_root
+                moved = root.rename(root.with_suffix(".original"))
+                root.mkdir()
+                for entry in moved.iterdir():
+                    entry.rename(root / entry.name)
+            injected.append(fault)
+        return fdopen(fd, *args, **kwargs)
+
+    monkeypatch.setattr(home, "_install_and_verify", drift_on_restore)
+    monkeypatch.setattr(home, "_generation_pins", restore_before_pins)
+    monkeypatch.setattr(os, "fdopen", displace)
+    assert_legacy_apply_error(apply, failure)
+    assert injected == [fault]
+    assert_legacy_rollback_blocked(home, start)
+
+
+def test_generation_legacy_rollback_declines_even_identical_derivative_restore(
+    legacy_apply, monkeypatch
+):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    derivative = home.project_root / "AGENTS.md"
+    derivative.write_bytes(b"fixture original")
+    failure = fail_legacy_lock_write(home, monkeypatch)
+    regenerated = []
+
+    def regenerate(*, raise_on_error=True):
+        regenerated.append(raise_on_error)
+        derivative.write_bytes(b"fixture candidate" if raise_on_error else b"fixture original")
+        return True
+
+    monkeypatch.setattr(home, "_regenerate_agent_derivatives", regenerate)
+    assert_legacy_apply_error(apply, failure)
+    assert regenerated == [True, False]
+    assert derivative.read_bytes() == b"fixture original"
+    assert_legacy_rollback_blocked(home, start)
+
+
+def test_generation_legacy_rollback_capture_rejects_substituted_active_root(
+    legacy_apply, monkeypatch
+):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    failure = fail_legacy_candidate_rename(home, monkeypatch)
+    root = home.active_path
+    replacement = root.with_name("fixture-replacement")
+    original = root.with_name("fixture-original")
+    manager.shutil.copytree(root, replacement)
+    tree = home._generation_rollback_tree
+    injected = []
+
+    def substitute(path, *args, **kwargs):
+        if path != root or home._generation_transition.state != "ready":
+            return tree(path, *args, **kwargs)
+        root.rename(original)
+        replacement.rename(root)
+        injected.append(root.stat().st_ino)
+        try:
+            return tree(path, *args, **kwargs)
+        finally:
+            root.rename(replacement)
+            original.rename(root)
+
+    monkeypatch.setattr(home, "_generation_rollback_tree", substitute)
+    assert_legacy_apply_error(apply, failure)
+    assert injected == [replacement.stat().st_ino]
+    assert root.stat().st_ino == start["pins"]["active"]["inode"]
+    assert injected[0] != root.stat().st_ino
+    assert_legacy_rollback_blocked(home, start)
+
+
+def test_generation_legacy_rollback_declines_empty_prior_registration(legacy_apply, monkeypatch):
+    from subprocess import CompletedProcess
+
+    home, apply = legacy_apply
+    claude_home = home.user_home / ".claude"
+    claude_home.mkdir(parents=True)
+    home.codex_home.mkdir()
+    monkeypatch.setenv("HOME", str(home.user_home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+    monkeypatch.setenv("CODEX_HOME", str(home.codex_home))
+    start = guard_stable(home)
+    assert start["pins"]["receipt_sha256"] is None
+    failure = fail_legacy_registration(home, monkeypatch)
+    calls = []
+
+    def runner(argv, **kwargs):
+        calls.append((argv, kwargs["cwd"], "env" in kwargs))
+        payload = (
+            '{"marketplaces":[]}'
+            if argv == ["/fixture/codex", "plugin", "marketplace", "list", "--json"]
+            else "[]"
+        )
+        return CompletedProcess(argv, 0, payload, "")
+
+    monkeypatch.setattr(home, "which", lambda name: f"/fixture/{name}")
+    monkeypatch.setattr(home, "command_runner", runner)
+    assert_legacy_apply_error(apply, failure)
+    assert_legacy_rollback_blocked(home, start)
+    assert calls == [
+        (
+            ["/fixture/claude", "plugin", "uninstall", "mir-core@mir-yoke", "--scope", "user"],
+            home.user_home,
+            False,
+        ),
+        (
+            ["/fixture/claude", "plugin", "marketplace", "remove", "mir-yoke", "--scope", "user"],
+            home.user_home,
+            False,
+        ),
+        (
+            ["/fixture/codex", "plugin", "remove", "mir-core@mir-yoke", "--json"],
+            home.codex_home,
+            False,
+        ),
+        (
+            ["/fixture/codex", "plugin", "marketplace", "remove", "mir-yoke", "--json"],
+            home.codex_home,
+            False,
+        ),
+    ]
+
+
+@pytest.mark.parametrize("prior_receipt", [False, True])
+def test_generation_legacy_rollback_declines_receipt_branch_disagreement(
+    legacy_apply, monkeypatch, prior_receipt
+):
+    home, apply = legacy_apply
+    if prior_receipt:
+        apply()
+    start = guard_stable(home)
+    assert (start["pins"]["receipt_sha256"] is not None) is prior_receipt
+    failure = fail_legacy_candidate_rename(home, monkeypatch)
+    read = manager._read_json
+    changed = []
+
+    def transient_receipt(path, **kwargs):
+        if path == home.active_receipt_path and home._generation_transition.state == "ready":
+            changed.append(True)
+            return None if prior_receipt else {}
+        return read(path, **kwargs)
+
+    monkeypatch.setattr(manager, "_read_json", transient_receipt)
+    assert_legacy_apply_error(apply, failure)
+    assert changed
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize("route", ["sealed", "unmarked", "ready", "success"])
+def test_generation_legacy_guard_rmdir_preserves_only_sealed_rollback_error(
+    legacy_apply, monkeypatch, route
+):
+    home, apply = legacy_apply
+    start = guard_stable(home) if route != "unmarked" else None
+    guard = home.capability_home / ".apply.lock"
+    extra = guard / "fixture-extra"
+
+    def obstruct():
+        extra.touch()
+
+    if route == "ready":
+
+        def fail_before_begin(*args, **kwargs):
+            obstruct()
+            raise manager.CapabilityError("fixture validation fault")
+
+        monkeypatch.setattr(home, "_assert_commands_unchanged", fail_before_begin)
+    elif route == "success":
+        pointer = home._publish_account_pointer
+
+        def obstruct_before_finish():
+            obstruct()
+            return pointer()
+
+        monkeypatch.setattr(home, "_publish_account_pointer", obstruct_before_finish)
+    else:
+        failure = fail_legacy_candidate_rename(home, monkeypatch, before_failure=obstruct)
+
+    if route == "sealed":
+        error = assert_legacy_apply_error(apply, failure)
+        assert any("generation guard retained" in note for note in error.__notes__)
+        stable = json.loads(edge_marker(home).read_bytes())
+        assert stable["phase"] == "stable"
+        assert stable["epoch"] != start["epoch"]
+        assert stable["pins"] == start["pins"]
+    else:
+        with pytest.raises(OSError) as caught:
+            apply()
+        assert caught.value.errno == errno.ENOTEMPTY
+    assert extra.is_file()
+    assert not (guard / LEAVES[1]).exists()
+
+
+def test_generation_legacy_rollback_rechecks_missing_leaf_by_name(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    command = home.project_root / next(iter(home.config.commands))
+    command.parent.mkdir(parents=True)
+    start = guard_stable(home)
+    failure = fail_legacy_candidate_rename(home, monkeypatch)
+    read_file = manager._recovery_file
+    appeared = []
+
+    def appear_after_missing_read(path, **kwargs):
+        result = read_file(path, **kwargs)
+        if path.name == command.name and home._generation_transition.state == "busy":
+            assert result is None
+            command.mkdir()
+            appeared.append(True)
+        return result
+
+    monkeypatch.setattr(manager, "_recovery_file", appear_after_missing_read)
+    assert_legacy_apply_error(apply, failure)
+    assert appeared == [True]
+    assert command.is_dir()
+    assert_legacy_rollback_blocked(home, start)
+
+
+@pytest.mark.parametrize("change", ["mode", "replaced"])
+def test_generation_legacy_rollback_rechecks_active_entry(legacy_apply, monkeypatch, change):
+    from pathlib import Path
+
+    home, apply = legacy_apply
+    apply()
+    root = home.active_path
+    leaf = root / "fixture-leaf"
+    leaf.write_bytes(b"fixture contents")
+    leaf.chmod(0o644)
+    replacement = home.capability_home / "fixture-replacement"
+    manager.shutil.copy2(leaf, replacement)
+    start = guard_stable(home)
+    lstat = Path.lstat
+    root_before = lstat(root)
+    injected = []
+
+    def replace_after_lstat(path):
+        info = lstat(path)
+        transition = home._generation_transition
+        if transition is None or transition.state != "busy":
+            return info
+        if path == root and injected and change == "replaced":
+            # Expose the leaf recheck independently of the root ctime check.
+            return root_before
+        if path == leaf and not injected and change == "replaced":
+            replacement.replace(leaf)
+            injected.append(info.st_ino)
+        return info
+
+    def change_before_restore():
+        if change == "mode":
+            (root.with_name(".active.previous") / leaf.name).chmod(0o600)
+            injected.append(True)
+
+    failure = fail_legacy_candidate_rename(home, monkeypatch, before_failure=change_before_restore)
+    monkeypatch.setattr(Path, "lstat", replace_after_lstat)
+    assert_legacy_apply_error(apply, failure)
+    assert len(injected) == 1
+    if change == "replaced":
+        assert leaf.stat().st_ino != injected[0]
+    else:
+        assert leaf.stat().st_mode & 0o777 == 0o600
+    assert leaf.read_bytes() == b"fixture contents"
+    assert_legacy_rollback_blocked(home, start)
