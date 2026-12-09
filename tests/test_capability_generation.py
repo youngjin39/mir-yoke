@@ -1960,3 +1960,633 @@ def test_generation_legacy_first_lock_sample_types_io_error(guard_manager, monke
     assert caught.value.__cause__ is failure
     assert (caught.value.reason, caught.value.member) == ("invalid", "generation-home")
     assert lock.is_dir() and not list(lock.iterdir())
+
+
+@pytest.fixture
+def edge_writer(tmp_path, monkeypatch):
+    if os.name != "posix":
+        pytest.skip("checked POSIX directory descriptors")
+
+    class FixedDatetime(manager.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, tzinfo=tz)
+
+    monkeypatch.setattr(manager, "datetime", FixedDatetime)
+    project = tmp_path / "project"
+    project.mkdir()
+    home_path = tmp_path / "provider"
+    home_path.mkdir()
+    home = manager.CapabilityManager(
+        project,
+        capability_home=home_path,
+        user_home=tmp_path / "user",
+        account_home=tmp_path / "account",
+        codex_home=tmp_path / "codex",
+    )
+    home.active_path.mkdir()
+    manager._atomic_write_json(
+        home.lock_path,
+        {"source": {"commit": "a" * 40}, "plugins": {}, "registration": {"status": "pending"}},
+    )
+    manager._atomic_write_json(home.active_receipt_path, {"commit": "a" * 40})
+    manager._atomic_write_json(home.registry_path, {"consumers": {}})
+    manager._atomic_write_json(home.consumer_bindings_path, {"bindings": {}})
+    monkeypatch.setattr(home, "_active_integrity", lambda *_: True)
+    monkeypatch.setattr(home, "_current_session_id", lambda _: "fixture-session")
+    monkeypatch.setattr(
+        home,
+        "_activation_evidence",
+        lambda *args, **kwargs: {
+            "status": "verified",
+            "runtimes": {"claude-code": {"verified": True}},
+        },
+    )
+    monkeypatch.setattr(home, "_discovery_evidence", lambda _: {"status": "verified"})
+    return home
+
+
+def edge_marker(home):
+    return home.capability_home / LEAVES[0]
+
+
+def run_edge(home, writer):
+    if writer == "attest":
+        return home.attest("claude-code", [], apply=True)
+    return home.finalize(apply=True, after_restart=True)
+
+
+@pytest.mark.parametrize("platform_supported", [True, False])
+def test_generation_unmarked_attest_finalize_unchanged(
+    edge_writer, monkeypatch, platform_supported
+):
+    home = edge_writer
+    receipt_before = home.active_receipt_path.read_bytes()
+    lock_before = home.lock_path.read_bytes()
+
+    def snapshot():
+        return home_bytes(home.capability_home), home.lock_path.read_bytes()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unmarked writer called a generation edge helper")
+
+    monkeypatch.setattr(manager, "_replace_generation", forbidden)
+    monkeypatch.setattr(home, "_generation_pins", forbidden)
+    monkeypatch.setattr(home, "_generation_read_bytes", forbidden, raising=False)
+    monkeypatch.setattr(home, "_generation_readback", forbidden, raising=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(manager, "_generation_supported", lambda: False)
+        control = [(run_edge(home, writer), snapshot()) for writer in ("attest", "finalize")]
+    home.active_receipt_path.write_bytes(receipt_before)
+    home.lock_path.write_bytes(lock_before)
+    monkeypatch.setattr(manager, "_generation_supported", lambda: platform_supported)
+    assert [(run_edge(home, writer), snapshot()) for writer in ("attest", "finalize")] == control
+    assert not edge_marker(home).exists()
+
+
+@pytest.mark.parametrize("member", ["active_receipt_path", "lock_path"])
+def test_generation_readback_matches_atomic_write_json(edge_writer, member):
+    home = edge_writer
+    path = getattr(home, member)
+    payload = {"z": [1, None], "a": {"thing": "\u00e9", "enabled": True}}
+    expected = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
+    manager._atomic_write_json(path, payload)
+    assert path.read_bytes() == expected
+    readback = getattr(home, "_generation_readback", None)
+    if readback is not None:
+        assert readback(path, expected) is True
+        assert readback(path, expected + b"\n") is False
+
+
+@pytest.mark.parametrize(
+    "refusal", ["attest", "after-restart", "activation", "discovery", "registration"]
+)
+def test_generation_attest_finalize_preview_or_refusal_keeps_epoch(
+    edge_writer, monkeypatch, refusal
+):
+    home = edge_writer
+    guard_stable(home)
+    marker = edge_marker(home)
+    before = marker.read_bytes()
+    assert home.attest("claude-code", [])["ready_to_attest"]
+    assert home.finalize()["ready_to_finalize"]
+    assert marker.read_bytes() == before
+
+    if refusal == "attest":
+        receipt = json.loads(home.active_receipt_path.read_bytes())
+        receipt["discovery"] = []
+        manager._atomic_write_json(home.active_receipt_path, receipt)
+        guard_stable(home)
+        before = marker.read_bytes()
+        with pytest.raises(manager.CapabilityError, match="discovery receipt is invalid"):
+            run_edge(home, "attest")
+    elif refusal == "after-restart":
+        with pytest.raises(manager.CapabilityError, match="requires --after-restart"):
+            home.finalize(apply=True)
+    else:
+        if refusal == "activation":
+            monkeypatch.setattr(
+                home, "_activation_evidence", lambda *args, **kwargs: {"status": "incomplete"}
+            )
+            message = "installation could not be verified"
+        elif refusal == "discovery":
+            monkeypatch.setattr(home, "_discovery_evidence", lambda _: {"status": "incomplete"})
+            message = "discovery receipts are incomplete"
+        else:
+            lock = json.loads(home.lock_path.read_bytes())
+            lock["registration"] = []
+            manager._atomic_write_json(home.lock_path, lock)
+            message = "registration field is invalid"
+        with pytest.raises(manager.CapabilityError, match=message):
+            run_edge(home, "finalize")
+    assert marker.read_bytes() == before
+    assert not (home.capability_home / ".apply.lock").exists()
+
+
+def assert_busy_covers_writes(home, monkeypatch, writer, paths):
+    start = guard_stable(home)
+    marker = edge_marker(home)
+    original = manager._atomic_write_json
+    writes = []
+
+    def write(path, payload):
+        busy = json.loads(marker.read_bytes())
+        assert busy["phase"] == "busy"
+        assert busy["prior_epoch"] == start["epoch"]
+        assert busy["epoch"] != start["epoch"]
+        writes.append((path, busy))
+        original(path, payload)
+
+    monkeypatch.setattr(manager, "_atomic_write_json", write)
+    run_edge(home, writer)
+    assert [path for path, _ in writes] == paths
+    stable = json.loads(marker.read_bytes())
+    assert stable["phase"] == "stable"
+    assert all(busy["epoch"] == stable["epoch"] for _, busy in writes)
+    assert stable["pins"] == dict(
+        start["pins"],
+        receipt_sha256=hashlib.sha256(home.active_receipt_path.read_bytes()).hexdigest(),
+    )
+    assert stable["pins"]["receipt_sha256"] != start["pins"]["receipt_sha256"]
+    assert not (home.capability_home / ".apply.lock").exists()
+
+
+def test_generation_attest_busy_covers_receipt_replace(edge_writer, monkeypatch):
+    assert_busy_covers_writes(edge_writer, monkeypatch, "attest", [edge_writer.active_receipt_path])
+
+
+def test_generation_finalize_busy_covers_lock_and_receipt(edge_writer, monkeypatch):
+    assert_busy_covers_writes(
+        edge_writer,
+        monkeypatch,
+        "finalize",
+        [edge_writer.lock_path, edge_writer.active_receipt_path],
+    )
+
+
+@pytest.mark.parametrize("fault", ["read", "receipt-write", "lock-write"])
+def test_generation_finalize_split_stays_blocked(edge_writer, monkeypatch, fault):
+    home = edge_writer
+    start = guard_stable(home)
+    receipt_before = home.active_receipt_path.read_bytes()
+    lock_before = home.lock_path.read_bytes()
+    original_write = manager._atomic_write_json
+    original_read = manager._read_json
+    failure = OSError(errno.EIO, "fixture split")
+    busy = []
+
+    def write(path, payload):
+        if path == home.lock_path:
+            busy.append(json.loads(edge_marker(home).read_bytes()))
+            if fault == "lock-write":
+                raise failure
+        elif fault == "receipt-write":
+            raise failure
+        original_write(path, payload)
+
+    def read(path):
+        if busy and path == home.active_receipt_path and fault == "read":
+            raise failure
+        return original_read(path)
+
+    monkeypatch.setattr(manager, "_atomic_write_json", write)
+    monkeypatch.setattr(manager, "_read_json", read)
+    with pytest.raises(OSError) as caught:
+        run_edge(home, "finalize")
+    assert caught.value is failure
+    assert home.active_receipt_path.read_bytes() == receipt_before
+    assert (home.lock_path.read_bytes() == lock_before) == (fault == "lock-write")
+    blocked = json.loads(edge_marker(home).read_bytes())
+    assert blocked["phase"] == "interrupted"
+    assert blocked["prior_epoch"] == start["epoch"]
+    assert blocked["epoch"] == busy[0]["epoch"] != start["epoch"]
+    assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
+    with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
+        run_edge(home, "attest")
+
+
+@pytest.mark.parametrize("writer", ["attest", "finalize"])
+@pytest.mark.parametrize(
+    "fault", ["receipt", "lock", "active", "registry", "ledger", "read", "pins"]
+)
+def test_generation_edge_verification_mismatch_blocks(edge_writer, monkeypatch, writer, fault):
+    home = edge_writer
+    start = guard_stable(home)
+    original = manager._atomic_write_json
+    original_read = manager._recovery_file
+    pins = home._generation_pins
+    failure = OSError(errno.EIO, "fixture verification read")
+    busy = []
+
+    def write(path, payload):
+        original(path, payload)
+        if path != home.active_receipt_path:
+            return
+        busy.append(json.loads(edge_marker(home).read_bytes()))
+        if fault == "active":
+            home.active_path.rename(home.capability_home / "old-active")
+            home.active_path.mkdir()
+        if fault in ("receipt", "lock", "registry", "ledger"):
+            changed = {
+                "receipt": home.active_receipt_path,
+                "lock": home.lock_path,
+                "registry": home.registry_path,
+                "ledger": home.consumer_bindings_path,
+            }[fault]
+            changed.write_bytes(changed.read_bytes() + b"\n")
+
+    def read(path, **kwargs):
+        if fault == "read" and busy and path.name == home.lock_path.name:
+            raise failure
+        return original_read(path, **kwargs)
+
+    def read_pins():
+        if fault == "pins" and busy:
+            raise failure
+        return pins()
+
+    monkeypatch.setattr(manager, "_atomic_write_json", write)
+    monkeypatch.setattr(manager, "_recovery_file", read)
+    monkeypatch.setattr(home, "_generation_pins", read_pins)
+    blocked_inside = []
+    original_writer = getattr(home, "_" + writer)
+
+    def observe_writer(*args, **kwargs):
+        try:
+            return original_writer(*args, **kwargs)
+        except manager.CapabilityError:
+            blocked_inside.append(json.loads(edge_marker(home).read_bytes()))
+            raise
+
+    monkeypatch.setattr(home, "_" + writer, observe_writer)
+    with pytest.raises(manager.CapabilityError) as caught:
+        run_edge(home, writer)
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert caught.value.__cause__ is (failure if fault in ("read", "pins") else None)
+    blocked = json.loads(edge_marker(home).read_bytes())
+    assert blocked_inside == [blocked]
+    assert blocked["phase"] == "interrupted"
+    assert blocked["prior_epoch"] == start["epoch"]
+    assert blocked["epoch"] == busy[0]["epoch"] != start["epoch"]
+    assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
+
+
+@pytest.mark.parametrize("writer", ["attest", "finalize"])
+def test_generation_finish_publishes_only_compared_pins(edge_writer, monkeypatch, writer):
+    home = edge_writer
+    guard_stable(home)
+    capture = home._generation_pins
+    changed = b'{"consumers": {"fixture": {}}}\n'
+    compared = []
+
+    def pins():
+        if json.loads(edge_marker(home).read_bytes())["phase"] == "busy":
+            if compared:
+                home.registry_path.write_bytes(changed)
+            else:
+                compared.append(capture())
+                return compared[0]
+        return capture()
+
+    monkeypatch.setattr(home, "_generation_pins", pins)
+    run_edge(home, writer)
+    stable = json.loads(edge_marker(home).read_bytes())
+    assert stable["phase"] == "stable"
+    assert stable["pins"] == compared[0]
+    assert stable["pins"]["registry_sha256"] != hashlib.sha256(changed).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("lock-final-leaf", "generation file changed during read"),
+        ("lock-final-parent", "generation lock parent changed"),
+        ("home-stream-leaf", "generation file changed during read"),
+        ("home-final-parent", "unsafe home"),
+    ],
+)
+def test_generation_read_rejects_replaced_path(edge_writer, monkeypatch, target, message):
+    home = edge_writer
+    path = home.lock_path if target.startswith("lock") else home.active_receipt_path
+    replacement = path.with_name("replacement")
+    replacement.write_bytes(path.read_bytes())
+    read_file = manager._recovery_file
+
+    def replace_parent():
+        parent = path.parent
+        displaced = parent.with_name("displaced")
+        body = path.read_bytes()
+        parent.rename(displaced)
+        parent.mkdir()
+        path.write_bytes(body)
+
+    def read(leaf, *, parent, stream_for):
+        @contextmanager
+        def replace_during_read(fd, mode):
+            with stream_for(fd, mode) as stream:
+                yield stream
+                if target == "home-stream-leaf":
+                    replacement.replace(path)
+
+        result = read_file(leaf, parent=parent, stream_for=replace_during_read)
+        if target.startswith("lock"):
+            check = home._assert_project_lock_path_safe
+
+            def replace_during_check():
+                check()
+                if target == "lock-final-leaf":
+                    replacement.replace(path)
+                else:
+                    replace_parent()
+
+            monkeypatch.setattr(home, "_assert_project_lock_path_safe", replace_during_check)
+        elif target == "home-final-parent":
+            replace_parent()
+        return result
+
+    monkeypatch.setattr(manager, "_recovery_file", read)
+    with pytest.raises(manager.CapabilityError, match=message):
+        home._generation_read_bytes(path)
+
+
+@pytest.mark.parametrize(
+    ("writer", "fault"),
+    [("attest", None), ("finalize", None), ("attest", "home"), ("finalize", "lock")],
+)
+def test_generation_payload_directories_are_synced_before_stable(
+    edge_writer, monkeypatch, writer, fault
+):
+    home = edge_writer
+    guard_stable(home)
+    fsync = os.fsync
+    write = manager._atomic_write_json
+    replace = manager._replace_generation
+    directory_labels = {
+        home.capability_home.stat().st_ino: "home",
+        home.lock_path.parent.stat().st_ino: "lock",
+    }
+    payload_written = False
+    observed = []
+    failure = OSError(errno.EIO, "fixture payload directory fsync")
+
+    def observe_write(path, payload):
+        nonlocal payload_written
+        write(path, payload)
+        if path == home.active_receipt_path:
+            payload_written = True
+
+    def observe_fsync(fd):
+        label = directory_labels.get(os.fstat(fd).st_ino)
+        if payload_written and label:
+            observed.append(label)
+            if label == fault and observed.count(label) == 1:
+                raise failure
+        fsync(fd)
+
+    def observe_publication(*args, **kwargs):
+        publication = args[2]
+        if publication.get("phase") == "stable":
+            observed.append("stable")
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "_atomic_write_json", observe_write)
+    monkeypatch.setattr(os, "fsync", observe_fsync)
+    monkeypatch.setattr(manager, "_replace_generation", observe_publication)
+    if fault is None:
+        run_edge(home, writer)
+        before_stable = observed[: observed.index("stable")]
+        assert before_stable.count("home") == 1
+        assert before_stable.count("lock") == (writer == "finalize")
+    else:
+        with pytest.raises(manager.CapabilityError, match="verification failed") as caught:
+            run_edge(home, writer)
+        assert caught.value.__cause__ is failure
+        assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+        assert "stable" not in observed
+        assert json.loads(edge_marker(home).read_bytes())["phase"] == "interrupted"
+
+
+@pytest.mark.parametrize("closing", ["stream", "receipt-fd", "active-fd"])
+def test_generation_pin_read_error_survives_close_error(edge_writer, monkeypatch, closing):
+    home = edge_writer
+    guard_stable(home)
+    fdopen = os.fdopen
+    close = os.close
+    read_error = OSError(errno.EIO, "fixture pin read failed")
+    close_error = OSError(errno.EIO, "fixture pin close failed")
+    faults = []
+
+    class FailingStream:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def fileno(self):
+            return self.stream.fileno()
+
+        def read(self):
+            raise read_error
+
+        def close(self):
+            self.stream.close()
+            if closing == "stream":
+                faults.append(closing)
+                raise close_error
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.close()
+
+    def open_stream(fd, *args, **kwargs):
+        stream = fdopen(fd, *args, **kwargs)
+        if json.loads(edge_marker(home).read_bytes())["phase"] == "busy" and os.path.samestat(
+            os.fstat(fd), home.active_receipt_path.stat()
+        ):
+            return FailingStream(stream)
+        return stream
+
+    def close_fd(fd):
+        info = os.fstat(fd)
+        close(fd)
+        target = {
+            "receipt-fd": home.active_receipt_path,
+            "active-fd": home.active_path,
+        }.get(closing)
+        if target is not None and os.path.samestat(info, target.stat()):
+            if json.loads(edge_marker(home).read_bytes())["phase"] == "busy":
+                faults.append(closing)
+                raise close_error
+
+    monkeypatch.setattr(os, "fdopen", open_stream)
+    monkeypatch.setattr(os, "close", close_fd)
+    with pytest.raises(manager.CapabilityError, match="verification failed") as caught:
+        run_edge(home, "attest")
+    assert faults == [closing]
+    pin_error = caught.value.__cause__
+    assert str(pin_error) == "unsafe pin"
+    assert pin_error.__cause__ is read_error
+    assert json.loads(edge_marker(home).read_bytes())["phase"] == "interrupted"
+
+
+def test_generation_record_read_error_survives_close_error(anchored_record, monkeypatch):
+    owner, identity, parent, leaf, value = anchored_record
+    write_record(leaf, json.dumps(value).encode())
+    read = os.read
+    close = os.close
+    inode = leaf.stat()
+    read_error = OSError(errno.EIO, "fixture record read failed")
+    close_error = OSError(errno.EIO, "fixture record close failed")
+    closed = []
+
+    def read_fd(fd, size):
+        if os.path.samestat(inode, os.fstat(fd)):
+            raise read_error
+        return read(fd, size)
+
+    def close_fd(fd):
+        matches = os.path.samestat(inode, os.fstat(fd))
+        close(fd)
+        if matches:
+            closed.append(fd)
+            raise close_error
+
+    monkeypatch.setattr(os, "read", read_fd)
+    monkeypatch.setattr(os, "close", close_fd)
+    with pytest.raises(manager.CapabilityError, match="cannot read generation record") as caught:
+        manager._read_generation(parent, identity, owner=owner)
+    assert len(closed) == 1
+    assert caught.value.__cause__ is read_error
+
+
+def test_generation_publication_error_survives_unprintable_cleanup(anchored_record, monkeypatch):
+    owner, identity, parent, _, value = anchored_record
+    failure = OSError(errno.EIO, "fixture generation publication failed")
+    faults = []
+
+    class UnprintableCleanup(OSError):
+        def __str__(self):
+            raise RuntimeError("fixture cleanup formatting failed")
+
+    def fail_fsync(_):
+        raise failure
+
+    def fail_unlink(*args, **kwargs):
+        faults.append(args)
+        raise UnprintableCleanup
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_fsync)
+        patch.setattr(os, "unlink", fail_unlink)
+        with pytest.raises(manager.CapabilityError, match="unsafe generation write") as caught:
+            manager._replace_generation(
+                parent, identity, value, expected=None, recheck=lambda: None, owner=owner
+            )
+    assert len(faults) == 1
+    assert caught.value.__cause__ is failure
+    assert caught.value.publication == "not-attempted"
+
+
+@pytest.mark.parametrize("phase", ["stable", "interrupted"])
+def test_generation_writer_preserves_publication_failure(edge_writer, monkeypatch, phase):
+    home = edge_writer
+    guard_stable(home)
+    replace = manager._replace_generation
+    failure = manager.CapabilityError("fixture marker publication failed", reason="invalid")
+
+    def fail_replace(*args, **kwargs):
+        raise failure
+
+    def publish(*args, **kwargs):
+        if args[2].get("phase") == phase:
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "replace", fail_replace)
+                return replace(*args, **kwargs)
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "_replace_generation", publish)
+    if phase == "interrupted":
+        monkeypatch.setattr(home, "_generation_readback", lambda *args, **kwargs: False)
+    with pytest.raises(manager.CapabilityError) as caught:
+        run_edge(home, "attest")
+    if phase == "stable":
+        assert caught.value is failure
+        assert caught.value.publication == "uncertain"
+    else:
+        assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+        assert caught.value.__cause__ is None
+        assert "generation guard retained: fixture marker publication failed" in (
+            caught.value.__notes__
+        )
+        assert failure.publication == "uncertain"
+    assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+
+
+def test_generation_writer_never_matches_missing_lock_against_empty_bytes(edge_writer):
+    home = edge_writer
+    start = guard_stable(home)["pins"]
+    home.lock_path.write_bytes(b"")
+    receipt = json.loads(home.active_receipt_path.read_bytes())
+    with (
+        pytest.raises(manager.CapabilityError, match="verification failed") as caught,
+        home._capability_apply_guard(),
+    ):
+        transition = home._generation_transition
+        _, caller = home._generation_writer_start(transition)
+        assert caller == b""
+        home.lock_path.unlink()
+        home._generation_writer_finish(transition, start, receipt, caller)
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert isinstance(caught.value.__cause__, FileNotFoundError)
+    assert json.loads(edge_marker(home).read_bytes())["phase"] == "interrupted"
+
+
+def test_generation_writer_rechecks_lease_before_payload_sync(edge_writer, monkeypatch):
+    home = edge_writer
+    start = guard_stable(home)["pins"]
+    receipt = json.loads(home.active_receipt_path.read_bytes())
+    lease_error = manager.CapabilityError(
+        "fixture lease lost", reason="mismatch", member="apply-lock"
+    )
+    synced = []
+    fsync = os.fsync
+
+    def lost_lease():
+        raise lease_error
+
+    def observe_fsync(fd):
+        synced.append(fd)
+        return fsync(fd)
+
+    with (
+        pytest.raises(manager.CapabilityError, match="verification failed") as caught,
+        home._capability_apply_guard(),
+    ):
+        transition = home._generation_transition
+        _, caller = home._generation_writer_start(transition)
+        transition.check = lost_lease
+        monkeypatch.setattr(os, "fsync", observe_fsync)
+        home._generation_writer_finish(transition, start, receipt, caller)
+    assert caught.value.__cause__ is lease_error
+    assert transition.parent not in synced
+    assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"

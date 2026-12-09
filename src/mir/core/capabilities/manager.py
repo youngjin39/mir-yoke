@@ -643,7 +643,10 @@ def _read_generation(parent: int, home: tuple[int, int], *, owner: bool = False)
             fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         except FileNotFoundError:
             return None
-        try:
+        with contextlib.ExitStack() as opened:
+            _converted_lock_teardown(opened, "generation", lambda: leaf, typed=lambda: False)(
+                os.close, fd
+            )
             before = os.fstat(fd)
             if before.st_mode != (stat.S_IFREG | 0o600) or before.st_uid != os.getuid():
                 raise ValueError("unsafe generation leaf")
@@ -655,8 +658,6 @@ def _read_generation(parent: int, home: tuple[int, int], *, owner: bool = False)
                 or not (fingerprint(before) == fingerprint(os.fstat(fd)) == fingerprint(named))
             ):
                 raise ValueError("generation leaf changed during read")
-        finally:
-            os.close(fd)
         record = _decode_generation_record(payload, owner=owner)
         if record["home"] != {"device": home[0], "inode": home[1]}:
             raise ValueError("generation home identity differs")
@@ -717,7 +718,8 @@ def _replace_generation(parent, home, record, *, expected, recheck, owner=False)
                     if _converted_entry_identity(parent, temporary) == identity:
                         os.unlink(temporary, dir_fd=parent)
             except BaseException as cleanup:
-                error.add_note(f"generation temporary may remain: {cleanup}")
+                with contextlib.suppress(BaseException):
+                    error.add_note(f"generation temporary may remain: {cleanup}")
         if error is exc:
             raise
         raise error from exc
@@ -1348,14 +1350,16 @@ class _GenerationTransition:
         if self.marker is not None:
             self._advance("busy")
 
-    def _generation_finish(self, *, verified: bool):
+    def _generation_finish(self, *, verified: bool, pins: dict | None = None):
         if self.marker is None:
             return
         if self.state != "busy":
             raise CapabilityError("not busy", reason="interrupted", member="generation")
         if verified:
             stable = {key: self.marker[key] for key in ("schema_version", "home", "epoch")}
-            self.marker = self._publish(dict(stable, phase="stable", pins=self.pins()))
+            self.marker = self._publish(
+                dict(stable, phase="stable", pins=self.pins() if pins is None else pins)
+            )
             self.owner = self._publish(dict(self.owner, stable_confirmed=True), "done", owner=True)
         else:
             self.marker = self._publish(dict(self.marker, phase="interrupted"))
@@ -2034,8 +2038,13 @@ class CapabilityManager:
             @contextmanager
             def stream_for(fd, mode):
                 with contextlib.ExitStack() as opened:
-                    opened.callback(os.close, fd)
-                    stream = opened.enter_context(os.fdopen(fd, mode, closefd=False))
+                    defer = _converted_lock_teardown(
+                        opened, "generation", lambda: path, typed=lambda: False
+                    )
+                    defer(os.close, fd)
+                    resource = os.fdopen(fd, mode, closefd=False)
+                    stream = resource.__enter__()
+                    defer(resource.__exit__, None, None, None)
                     before = fingerprint(os.fstat(fd))
                     yield stream
                     after = fingerprint(os.fstat(fd))
@@ -2053,7 +2062,9 @@ class CapabilityManager:
                 with contextlib.suppress(FileNotFoundError):
                     fd = os.open(self.active_path.name, flags, dir_fd=parent)
                 if fd is not None:
-                    opened.callback(os.close, fd)
+                    _converted_lock_teardown(
+                        opened, "generation", lambda: self.active_path, typed=lambda: False
+                    )(os.close, fd)
                     info = os.fstat(fd)
                     pins["active"] = {"device": info.st_dev, "inode": info.st_ino}
                 paths = (self.active_receipt_path, self.registry_path, self.consumer_bindings_path)
@@ -2070,6 +2081,101 @@ class CapabilityManager:
                 raise CapabilityError("unsafe pin", reason="invalid", member="generation") from exc
             recheck()
             return pins
+
+    def _generation_read_bytes(self, path: Path, *, sync_parent: bool = False) -> bytes:
+        leaf_fd = before = None
+        with contextlib.ExitStack() as opened:
+            defer = _converted_lock_teardown(
+                opened, "generation", lambda: path, typed=lambda: False
+            )
+
+            @contextmanager
+            def stream_for(fd, mode):
+                nonlocal leaf_fd, before
+                leaf_fd = fd
+                defer(os.close, fd)
+                stream = os.fdopen(fd, mode, closefd=False)
+                defer(stream.close)
+                before = os.fstat(fd)
+                yield stream
+                named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(before, named) or before.st_ctime_ns != named.st_ctime_ns:
+                    raise CapabilityError("generation file changed during read")
+
+            if path == self.lock_path:
+                self._assert_project_lock_path_safe()
+                identity = _directory_identity(path.parent)
+                parents = {self.project_root: self._project_root_identity, path.parent: identity}
+                state = _ConvertedState({}, parents, None)
+                directory = _converted_file_parent(state, path, defer_close=defer)
+                parent = opened.enter_context(directory)
+            elif path.parent == self._capability_home_anchor:
+                parent, recheck = opened.enter_context(self._generation_home_fd())
+            else:
+                raise CapabilityError("unsafe generation readback path")
+            saved = _recovery_file(Path(path.name), parent=parent, stream_for=stream_for)
+            if path == self.lock_path:
+                if saved is not None and sync_parent:
+                    os.fsync(parent)
+                self._assert_project_lock_path_safe()
+                if _directory_identity(path.parent) != identity:
+                    raise CapabilityError("generation lock parent changed")
+            else:
+                recheck()
+            if saved is None:
+                raise FileNotFoundError(path)
+            if path == self.lock_path:
+                named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                held = os.fstat(leaf_fd)
+                if any(
+                    not os.path.samestat(before, info) or before.st_ctime_ns != info.st_ctime_ns
+                    for info in (held, named)
+                ):
+                    raise CapabilityError("generation file changed during read")
+            return saved[0]
+
+    def _generation_readback(
+        self, path: Path, expected: bytes, *, sync_parent: bool = False
+    ) -> bool:
+        return self._generation_read_bytes(path, sync_parent=sync_parent) == expected
+
+    def _generation_writer_start(self, transition):
+        try:
+            caller = self._generation_read_bytes(self.lock_path)
+        except Exception as exc:
+            error = CapabilityError("lock read failed", reason="interrupted", member="generation")
+            raise error from exc
+        start = transition.marker["pins"]
+        transition._generation_begin()
+        return start, caller
+
+    def _generation_writer_finish(self, transition, start, receipt, lock):
+        def intended(payload):
+            return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
+
+        cause = None
+        try:
+            receipt_digest = hashlib.sha256(intended(receipt)).hexdigest()
+            expected_pins = dict(start, receipt_sha256=receipt_digest)
+            finalize = not isinstance(lock, bytes)
+            expected_lock = intended(lock) if finalize else lock
+            if self._generation_readback(self.lock_path, expected_lock, sync_parent=finalize) and (
+                (pins := transition.pins()) == expected_pins
+            ):
+                transition.check()
+                os.fsync(transition.parent)
+                transition._generation_finish(verified=True, pins=pins)
+                return
+        except Exception as exc:
+            if transition.state != "busy":
+                raise
+            cause = exc
+        error = CapabilityError("verification failed", reason="interrupted", member="generation")
+        try:
+            transition._generation_finish(verified=False)
+        except BaseException as exc:
+            transition.failure = exc
+        raise error from cause
 
     def _generation_enter(self, parent, guard, guard_identity, *, check, expect_marker: bool):
         """Enter with a callback that rechecks the supplied home and guard lease."""
@@ -5360,7 +5466,12 @@ class CapabilityManager:
             "attested_at": timestamp,
         }
         active_receipt["updated_at"] = timestamp
+        transition = self._generation_transition
+        if transition is not None and transition.marker is not None:
+            start, caller = self._generation_writer_start(transition)
         _atomic_write_json(self.active_receipt_path, active_receipt)
+        if transition is not None and transition.marker is not None:
+            self._generation_writer_finish(transition, start, active_receipt, caller)
         result.update({"dry_run": False, "status": "attested", "attested_at": timestamp})
         return result
 
@@ -5569,11 +5680,16 @@ class CapabilityManager:
             raise CapabilityError("capability lock registration field is invalid")
         registration["status"] = "active"
         registration["finalized_at"] = datetime.now(UTC).isoformat()
+        transition = self._generation_transition
+        if transition is not None and transition.marker is not None:
+            start, _ = self._generation_writer_start(transition)
         _atomic_write_json(self.lock_path, lock)
         active_receipt = _read_json(self.active_receipt_path) or {"schema_version": 1}
         active_receipt["activation"] = evidence.get("runtimes")
         active_receipt["finalized_at"] = registration["finalized_at"]
         _atomic_write_json(self.active_receipt_path, active_receipt)
+        if transition is not None and transition.marker is not None:
+            self._generation_writer_finish(transition, start, active_receipt, lock)
         result["dry_run"] = False
         result["activation"] = {**evidence, "status": "active"}
         return result
