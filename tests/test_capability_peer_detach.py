@@ -21,6 +21,8 @@ from test_capability_host_approval import (
 )
 from test_capability_host_approval import converted_guard as converted_guard
 from test_capability_host_approval import converted_plan as converted_plan
+from test_capability_host_approval import guarded_prior as guarded_prior
+from test_capability_host_approval import legacy_prior as legacy_prior
 from test_capability_host_approval import prior_checkpoint as prior_checkpoint
 
 from mir.core.capabilities import manager as module
@@ -433,3 +435,380 @@ def test_detached_schema3_never_opens_peer_lock(published, monkeypatch, absent):
     monkeypatch.setattr(Path, "open", observe_path)
     monkeypatch.setattr(os, "open", observe_fd)
     assert read_union(published) == receipt["plugins"]
+
+
+@pytest.fixture
+def converted_prior_with_peers(prior_checkpoint):
+    state = prior_checkpoint
+    prior = state.capture()
+    peer = str(state.work.root / "fixture-active-peer")
+    stale = str(state.work.root / "fixture-lagging-peer")
+    hashes = prior["materialized_plugins"]
+    row = lagging_row(prior, peer, {PEER: hashes[PEER]}, commit=ACTIVE)
+    row["profile"] = "code_app"
+    lagging_row(prior, stale, {CORE: "fixture-historical-digest"}, binding="c" * 64)
+    config = module.load_capability_config(
+        state.manager.active_path / "config/capability-sources.json",
+        text=prior["active_config"].decode(),
+    )
+    lock = captured_enrollment(config, row, binding=row["binding"])
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][peer] = lock
+    expected = {name: hashes[name] for name in (CORE, PEER)}
+    prior["registry"]["active_plugins"] = expected
+    prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins=expected)).encode()
+    prior["runtime_registration"] = dict.fromkeys(
+        prior["runtime_registration"],
+        ("mir-yoke", str(state.manager.active_path), tuple(sorted(expected))),
+    )
+    return state, prior, peer, stale
+
+
+def prior_without_peer_capture(prior, peer):
+    return prior | {
+        field: {key: value for key, value in prior[field].items() if key != peer}
+        for field in ("project_locks", "verified_project_paths", "verified_active_trees")
+    }
+
+
+def verify_with_peer(state, prior, observe_peer, *, observe=None, derive=None):
+    if observe is None:
+
+        def observe(config, *, legacy):
+            assert not legacy
+            return prior["runtime_registration"]
+
+    if derive is None:
+
+        def derive(operation, receipt, *, current_records):
+            return prior["materialized_plugins"], {}
+
+    with state.manager._converted_apply_guard():
+        return state.manager._verify_converted_prior(
+            prior, client=state.client, observe=observe, derive=derive, observe_peer=observe_peer
+        )
+
+
+def observe_unexpected_peer(peer):
+    pytest.fail(f"classified peer before proving prior state: {Path(peer).name}")
+
+
+def test_intact_converted_prior_preserves_result_and_refusals(converted_prior_with_peers):
+    state, prior, peer, _ = converted_prior_with_peers
+    base = state.verify(prior)
+    assert base.approval_id == state.approval_id
+    assert base.plugins == tuple(sorted(prior["registry"]["active_plugins"].items()))
+    assert base.registration == tuple(sorted(prior["runtime_registration"].items()))
+    prior["project_locks"][peer] = prior["verified_project_paths"][peer] = b"{}"
+    with pytest.raises(module.CapabilityError) as caught:
+        state.verify(prior)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+
+
+def test_detached_converted_prior_intact_observation_matches_strict_proof(
+    converted_prior_with_peers,
+):
+    state, prior, peer, _ = converted_prior_with_peers
+    base = state.verify(prior)
+    state.calls.clear()
+    lock = json.loads(prior["project_locks"][peer])
+    lock["source"]["ref"] = "fixture-project-ref"
+
+    def observe_peer(key):
+        assert key == peer
+        assert len(state.calls) == 1
+        return module._ConvertedPeerObservation(lock)
+
+    assert verify_with_peer(state, prior_without_peer_capture(prior, peer), observe_peer) == base
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["persisted", "missing", "drift", "schema", "source-url"])
+def test_detached_converted_prior_preserves_exact_shared_union(
+    converted_prior_with_peers, monkeypatch, fault
+):
+    state, prior, peer, _ = converted_prior_with_peers
+    base = state.verify(prior)
+    state.calls.clear()
+    lock = json.loads(prior["project_locks"][peer])
+    prior = prior_without_peer_capture(prior, peer)
+    row = prior["registry"]["consumers"][peer]
+    if fault == "persisted":
+        row.update(detached=True, profile="fixture-retired-profile")
+        row["plugins"] = {PEER: "d" * 64, "fixture-retired": "e" * 64}
+    elif fault == "drift":
+        lock["profile"] = "fixture-drift"
+    elif fault == "schema":
+        lock["schema_version"] = 3
+        match_fields = module.CapabilityManager._consumer_lock_fields_match
+
+        def require_supported_schema(self, candidate, *args):
+            assert candidate["schema_version"] in (1, 2)
+            return match_fields(self, candidate, *args)
+
+        monkeypatch.setattr(
+            module.CapabilityManager, "_consumer_lock_fields_match", require_supported_schema
+        )
+    elif fault == "source-url":
+        lock["source"]["url"] = "https://example.invalid/fixture-other.git"
+
+    def observe_peer(key):
+        assert key == peer and fault != "persisted"
+        assert len(state.calls) == 1
+        return module._ConvertedPeerObservation(None if fault == "missing" else lock)
+
+    detached = verify_with_peer(state, prior, observe_peer)
+    assert detached.detached_peers == (peer,)
+    assert detached._replace(detached_peers=()) == base
+    assert ("detached" in row) is (fault == "persisted")
+
+
+@pytest.mark.parametrize(
+    ("fault", "pair"),
+    [
+        ("config", ("mismatch", "active-config")),
+        ("receipt-union", ("mismatch", "registry")),
+        ("active-registration", ("mismatch", "registry")),
+        ("active-row-pin", ("mismatch", "registry")),
+        ("ledger", ("invalid", "bindings")),
+        ("lagging-ledger", ("invalid", "bindings")),
+        ("lagging-row-shape", ("invalid", "registry")),
+        ("marker", ("invalid", "registry")),
+        ("runtime", ("mismatch", "runtime-registration")),
+        ("approval", ("missing", "fixture-approval")),
+        ("materialization", ("mismatch", "materialized-plugins")),
+        ("shared-read", ("invalid", "prior-state")),
+    ],
+)
+def test_detached_converted_prior_rejects_shared_corruption_before_classification(
+    converted_prior_with_peers, fault, pair
+):
+    state, prior, peer, stale = converted_prior_with_peers
+    prior = prior_without_peer_capture(prior, peer)
+    shared_error = module.CapabilityError("fixture shared read", reason=pair[0], member=pair[1])
+    if fault == "config":
+        prior["active_config"] += b" "
+    elif fault == "receipt-union":
+        prior["receipt"] = json.dumps(dict(json.loads(prior["receipt"]), plugins={})).encode()
+    elif fault == "active-registration":
+        prior["registry"]["active_plugins"] = {}
+    elif fault == "active-row-pin":
+        prior["registry"]["consumers"][peer]["plugins"] = {PEER: "0" * 64}
+    elif fault == "ledger":
+        prior["bindings"][peer] = "0" * 64
+    elif fault == "lagging-ledger":
+        prior["bindings"][stale] = "0" * 64
+    elif fault == "lagging-row-shape":
+        prior["registry"]["consumers"][stale]["profile"] = None
+    elif fault == "marker":
+        prior["registry"]["consumers"][peer]["detached"] = False
+    elif fault == "runtime":
+        prior["runtime_registration"].pop("claude-code")
+    elif fault == "approval":
+
+        def refuse(*args):
+            from mir.core.capabilities.host_approval_client import HostApprovalRefusal
+
+            raise HostApprovalRefusal(*pair)
+
+        state.client.active = refuse
+
+    def derive(operation, receipt, *, current_records):
+        if fault == "shared-read":
+            raise shared_error
+        hashes = prior["materialized_plugins"]
+        return (hashes | {PEER: "0" * 64} if fault == "materialization" else hashes), {}
+
+    with pytest.raises(module.CapabilityError) as caught:
+        verify_with_peer(state, prior, observe_unexpected_peer, derive=derive)
+    assert (caught.value.reason, caught.value.member) == pair
+    if fault == "shared-read":
+        assert caught.value is shared_error
+
+
+@pytest.mark.parametrize("fault", ["missing", "provenance", "native", "marked"])
+def test_detached_converted_prior_keeps_strict_caller_enrollment(converted_prior_with_peers, fault):
+    state, prior, peer, _ = converted_prior_with_peers
+    prior = prior_without_peer_capture(prior, peer)
+    current = str(state.work.project)
+    lock = json.loads(prior["project_locks"][current])
+    if fault == "provenance":
+        lock["source"]["url"] = "https://example.invalid/fixture-other.git"
+    elif fault == "native":
+        lock["native_artifacts"] = {"fixture-bin": []}
+    elif fault == "marked":
+        prior["registry"]["consumers"][current]["detached"] = True
+    data = None if fault == "missing" else json.dumps(lock).encode()
+    prior["project_locks"][current] = prior["verified_project_paths"][current] = data
+    with pytest.raises(module.CapabilityError) as caught:
+        verify_with_peer(state, prior, observe_unexpected_peer)
+    assert (caught.value.reason, caught.value.member) == (
+        "invalid",
+        "registry" if fault == "marked" else "project-lock",
+    )
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+def test_detached_schema12_converted_migration_still_refuses_peer_fault(
+    legacy_prior, guarded_prior, monkeypatch, schema
+):
+    from test_capability_host_approval import installed_prior_runtime_inputs
+
+    state, install, _ = guarded_prior
+    prior = legacy_prior(schema)
+    manager = state.manager
+    current = str(state.work.project)
+    peer = state.work.root / "fixture-legacy-peer"
+    peer.mkdir()
+    rows = prior["registry"]["consumers"]
+    rows[str(peer)] = dict(rows[current])
+    verify = manager._verify_converted_prior
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][str(peer)] = prior[field][current]
+    with manager._converted_apply_guard():
+        intact = verify(prior, client=state.client, observe_peer=observe_unexpected_peer)
+    assert intact.plugins == tuple(sorted(json.loads(prior["receipt"])["plugins"].items()))
+    install(prior)
+    inputs = installed_prior_runtime_inputs(state, prior)
+    calls = []
+
+    def inject_observer(*args, **kwargs):
+        calls.append(True)
+        return verify(*args, **kwargs, observe_peer=observe_unexpected_peer)
+
+    def reach_migration(*args, **kwargs):
+        pytest.fail("migration proceeded with a missing peer lock")
+
+    monkeypatch.setattr(manager, "_verify_converted_prior", inject_observer)
+    with manager._converted_apply_guard() as lease, pytest.raises(module.CapabilityError) as caught:
+        manager._capture_and_verify_converted_prior(
+            prior, client=state.client, inputs=inputs, lease=lease, continuation=reach_migration
+        )
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    assert calls == [True]
+
+
+def test_detached_converted_prior_omitted_capture_cannot_create_detachment(
+    converted_prior_with_peers,
+):
+    state, prior, peer, _ = converted_prior_with_peers
+    prior = prior_without_peer_capture(prior, peer)
+    with pytest.raises(module.CapabilityError) as caught:
+        state.verify(prior)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    for invalid in (None, {"lock": None}, module._ConvertedPeerObservation([])):
+        with pytest.raises(module.CapabilityError) as caught:
+            verify_with_peer(state, prior, lambda key, invalid=invalid: invalid)
+        assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+
+
+def test_legacy_prior_with_schema3_registry_requires_peer_capture(legacy_prior, prior_checkpoint):
+    state = prior_checkpoint
+    prior = legacy_prior(registry_schema=3)
+    current = str(state.work.project)
+    peer = str(state.work.root / "fixture-legacy-peer")
+    row = prior["registry"]["consumers"][current]
+    prior["registry"]["consumers"][peer] = dict(row)
+    prior["bindings"][peer] = row["binding"]
+    for field in ("project_locks", "verified_project_paths", "verified_active_trees"):
+        prior[field][peer] = prior[field][current]
+    with state.manager._converted_apply_guard():
+        intact = state.manager._verify_converted_prior(
+            prior, client=state.client, observe_peer=observe_unexpected_peer
+        )
+        assert intact.detached_peers == ()
+        with pytest.raises(module.CapabilityError) as caught:
+            state.manager._verify_converted_prior(
+                prior_without_peer_capture(prior, peer),
+                client=state.client,
+                observe_peer=observe_unexpected_peer,
+            )
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize("field", ["source", "schema_version"])
+def test_detached_converted_prior_wraps_peer_lock_type_error(converted_prior_with_peers, field):
+    state, prior, peer, _ = converted_prior_with_peers
+    error = TypeError("fixture malformed lock")
+
+    class BrokenLock(dict):
+        def get(self, key, default=None):
+            if key == field:
+                raise error
+            return super().get(key, default)
+
+    lock = BrokenLock(json.loads(prior["project_locks"][peer]))
+    del lock["source"]["ref"]
+    with pytest.raises(module.CapabilityError) as caught:
+        verify_with_peer(
+            state,
+            prior_without_peer_capture(prior, peer),
+            lambda key: module._ConvertedPeerObservation(lock),
+        )
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    assert caught.value.__cause__ is error
+
+
+@pytest.mark.parametrize("where", ["observer", "normalization"])
+def test_detached_converted_prior_propagates_observation_errors(converted_prior_with_peers, where):
+    state, prior, peer, _ = converted_prior_with_peers
+    error = (
+        TypeError("fixture observer fault")
+        if where == "observer"
+        else module.CapabilityError("fixture lock refusal", reason="mismatch", member="fixture")
+    )
+
+    class RefusingLock(dict):
+        def get(self, key, default=None):
+            raise error
+
+    def observe_peer(key):
+        if where == "observer":
+            raise error
+        return module._ConvertedPeerObservation(RefusingLock())
+
+    with pytest.raises(type(error)) as caught:
+        verify_with_peer(state, prior_without_peer_capture(prior, peer), observe_peer)
+    assert caught.value is error
+
+
+@POSIX
+def test_detached_converted_prior_reads_peer_ledger_outside_the_sample_guard(
+    converted_prior_with_peers,
+):
+    state, prior, peer, _ = converted_prior_with_peers
+    base = state.verify(prior)
+    lock = json.loads(prior["project_locks"][peer])
+
+    class IndexRefusing(dict):
+        def __getitem__(self, key):
+            if key == peer:
+                raise KeyError(key)
+            return super().__getitem__(key)
+
+    prior = prior_without_peer_capture(prior, peer)
+    prior["bindings"] = IndexRefusing(prior["bindings"])
+
+    def observe_peer(key):
+        assert key == peer
+        return module._ConvertedPeerObservation(lock)
+
+    assert verify_with_peer(state, prior, observe_peer) == base
+
+
+def test_converted_prior_without_observer_stops_at_first_marker(prior_checkpoint):
+    state = prior_checkpoint
+    prior = state.capture()
+    row = lagging_row(prior, str(state.work.root / "fixture-peer"), {CORE: "0" * 64})
+    row["detached"] = True
+
+    class Unsearchable(dict):
+        def __contains__(self, key):
+            raise TypeError("fixture row cannot be searched")
+
+    later = str(state.work.root / "fixture-later-peer")
+    lagging_row(prior, later, {CORE: "0" * 64})
+    prior["registry"]["consumers"][later] = Unsearchable(prior["registry"]["consumers"][later])
+    with pytest.raises(module.CapabilityError) as caught:
+        state.verify(prior)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "registry")

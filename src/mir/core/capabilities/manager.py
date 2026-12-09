@@ -1142,6 +1142,11 @@ class _ConvertedPriorEnrollment(typing.NamedTuple):
     binding: str | None
 
 
+class _ConvertedPeerObservation(typing.NamedTuple):
+    # None records a peer-local fault established by the guarded observer.
+    lock: dict | None
+
+
 class _ConvertedRollbackPlan(typing.NamedTuple):
     approval_id: str | None
     plugins: tuple[tuple[str, str], ...]
@@ -1149,6 +1154,7 @@ class _ConvertedRollbackPlan(typing.NamedTuple):
     cache_evidence: None = None  # Deferred pending the runtime discovery contract.
     acknowledgements: tuple[tuple[str, str], ...] = ()
     legacy: tuple[int, dict] | None = None
+    detached_peers: tuple[str, ...] = ()
 
 
 _DerivativeManifest = dict[Path, dict[Path, tuple[int, str | None]] | None]
@@ -3073,6 +3079,7 @@ class CapabilityManager:
         observe=None,
         derive=None,
         current_key: str | None = None,
+        observe_peer: Callable[[str], _ConvertedPeerObservation] | None = None,
     ) -> _ConvertedRollbackPlan:
         from .host_approval_client import ApprovalReceipt, HostApprovalRefusal
 
@@ -3117,14 +3124,18 @@ class CapabilityManager:
         if type(schema) is not int or schema not in (1, 2, 3):
             raise refusal("registry")
         check_mapping("registry", rows, dict)
-        if schema == 3 and any("detached" in row for row in rows.values()):
+        separate_peers = mode == "converted" and schema == 3 and observe_peer is not None
+        if not separate_peers and schema == 3 and any("detached" in row for row in rows.values()):
+            raise refusal("registry")
+        detached = {key for key, row in rows.items() if separate_peers and "detached" in row}
+        current = current_key or os.path.normcase(str(self.project_root))
+        if current in detached:
             raise refusal("registry")
         lagging = {
             key
             for key, row in rows.items()
             if mode == "converted" and schema == 3 and row.get("commit") != commit
         }
-        current = current_key or os.path.normcase(str(self.project_root))
         ignored = lagging - {current}
         for key, row in rows.items():
             if key not in ignored:
@@ -3146,6 +3157,9 @@ class CapabilityManager:
         locks = {key: lock for key, lock in locks.items() if key not in ignored}
         paths = {key: lock for key, lock in paths.items() if key not in ignored}
         required = rows.keys() - ignored
+        peers = required - detached - {current} if separate_peers else set()
+        peer_rows = {}
+        required -= peers | detached
         if locks.keys() != required | {current} or paths != locks:
             raise refusal("project-lock")
         if {key for key, lock in locks.items() if lock is not None} != required:
@@ -3321,11 +3335,23 @@ class CapabilityManager:
             if prior._schema2_active_union(registry, receipt, hashes, bindings=bindings) is None:
                 raise refusal("registry", "mismatch")
         else:
-            participating = {key: row for key, row in rows.items() if key not in lagging}
+            participating = {key: row for key, row in rows.items() if key not in lagging | detached}
             try:
                 names = prior._registered_plugin_names(participating, bindings, schema=schema)
             except CapabilityError as exc:
                 raise refusal("bindings") from exc
+            if separate_peers:
+                for key in lagging - detached - {current}:
+                    binding = bindings.get(key)
+                    if (
+                        binding is None
+                        or not _CONSUMER_BINDING.fullmatch(binding)
+                        or rows[key].get("binding") != binding
+                    ):
+                        raise refusal("bindings")
+                    self._converted_check_consumer_row(rows[key])
+                for key in detached:
+                    names |= prior._detached_plugin_names(key, rows[key], bindings, hashes)
             names |= self._converted_lagging_names(rows, commit) & hashes.keys()
             union = {name: hashes[name] for name in names}
             if not union or expected != union or active_plugins != union:
@@ -3333,6 +3359,12 @@ class CapabilityManager:
             for key, row in participating.items():
                 if row["plugins"].items() - union.items():
                     raise refusal("registry", "mismatch")
+                if key in peers:
+                    binding = bindings.get(key)
+                    if not isinstance(binding, str) or row.get("binding") != binding:
+                        raise refusal("bindings")
+                    peer_rows[key] = dict(row), binding
+                    continue
                 lock = parsed[key]
                 if not prior._consumer_lock_fields_match(
                     lock, row, commit, bindings[key], None, lock
@@ -3352,12 +3384,38 @@ class CapabilityManager:
                 raise refusal("materialized-plugins", "mismatch")
         if observe is not None and not legacy:
             verify_active()
+        if observe_peer is not None:
+            for key in sorted(peers):
+                sample = observe_peer(key)
+                if not isinstance(sample, _ConvertedPeerObservation):
+                    raise refusal("project-lock")
+                lock = sample.lock
+                if lock is not None and not isinstance(lock, dict):
+                    raise refusal("project-lock")
+                row, binding = peer_rows[key]
+                try:
+                    if lock is not None:
+                        lock = prior._converted_lock_with_export_ref(lock)
+                    mismatched = (
+                        lock is None
+                        or type(lock.get("schema_version")) is not int
+                        or lock["schema_version"] not in (1, 2)
+                        or lock.get("profile") != row["profile"]
+                        or not prior._consumer_lock_fields_match(
+                            lock, row, commit, binding, None, lock
+                        )
+                    )
+                except (TypeError, ValueError, KeyError, RecursionError) as exc:
+                    raise refusal("project-lock") from exc
+                if mismatched:
+                    detached.add(key)
         return _ConvertedRollbackPlan(
             approval_id,
             tuple(sorted(expected.items())),
             tuple(sorted(runtime.items())),
             acknowledgements=acknowledgements,
             legacy=(version, prior._native_records(receipt)) if legacy else None,
+            detached_peers=tuple(sorted(detached)),
         )
 
     def _unbound_schema2_lock_matches(self, lock: dict, row: dict, hashes: dict) -> bool:
