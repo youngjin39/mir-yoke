@@ -1185,7 +1185,7 @@ class _ConvertedRecovery(typing.NamedTuple):
 
 
 @contextmanager
-def _converted_scratch(parent, *, prefix, pending, remove):
+def _converted_scratch(parent, *, prefix, pending, remove, marked=False):
     from tempfile import mkdtemp
 
     parent_id = _recovery_directory(parent)
@@ -1214,7 +1214,11 @@ def _converted_scratch(parent, *, prefix, pending, remove):
         except (OSError, CapabilityError) as exc:
             if failure is None:
                 raise
-            failure.add_note(f"scratch cleanup pending: {path}: {exc}")
+            if marked:
+                with contextlib.suppress(BaseException):
+                    failure.add_note(f"scratch cleanup pending: {path}: {exc}")
+            else:
+                failure.add_note(f"scratch cleanup pending: {path}: {exc}")
 
 
 def _recovery_directory(path: Path) -> tuple[int, int] | None:
@@ -1245,6 +1249,13 @@ def _recovery_file(
         # A bounded re-read still differs from a capture of at most `limit` bytes.
         body = stream.read() if limit is None else stream.read(limit + 1)
         return body, stat.S_IMODE(mode)
+
+
+def _converted_error_text(error):
+    try:
+        return str(error)
+    except BaseException:
+        return "exception text unavailable"
 
 
 def _converted_lock_teardown(stack, member, describe, *, typed, preserve=lambda _: True):
@@ -2342,15 +2353,19 @@ class CapabilityManager:
             hook = False
             try:
                 check_lock()
-                hook = generation and self._generation_guard_supported()
-                if hook:
-                    self._generation_transition = self._generation_enter(
-                        parent,
-                        lock,
-                        (owned.st_dev, owned.st_ino),
-                        check=lambda: check_ownership(generation_probe=True),
-                        expect_marker=self._generation_expected,
-                    )
+                try:
+                    hook = generation and self._generation_guard_supported()
+                    if hook:
+                        self._generation_transition = self._generation_enter(
+                            parent,
+                            lock,
+                            (owned.st_dev, owned.st_ino),
+                            check=lambda: check_ownership(generation_probe=True),
+                            expect_marker=self._generation_expected,
+                        )
+                except CapabilityError as exc:
+                    exc._converted_generation_failure = True
+                    raise
                 self._active_converted_guard = lease
                 entered = True
                 yield lease
@@ -2464,6 +2479,7 @@ class CapabilityManager:
     ) -> Iterator[Callable[[], None]]:
         """Hold the root lock through fixture writes and pre-commit recovery."""
         first_error = None
+        locked = False
         if outcome is None:
             outcome = {"applied": False}
 
@@ -2508,6 +2524,7 @@ class CapabilityManager:
                         raise CapabilityError(
                             "cannot acquire root lock", reason="invalid", member="root-lock"
                         ) from exc
+                    locked = True
                     on_exit(fcntl.flock, fd, fcntl.LOCK_UN)
 
                     device, inode = identity
@@ -2532,11 +2549,18 @@ class CapabilityManager:
                     yield mark_committed
                 except BaseException as exc:
                     first_error = exc
-                    if recover is not None and not outcome["applied"]:
+                    transition = self._generation_transition
+                    marked = transition is not None and transition.marker is not None
+                    if recover is not None and not outcome["applied"] and (locked or not marked):
                         try:
                             recover()
                         except BaseException as recovery_error:
-                            exc.add_note(f"recovery failed: {recovery_error}")
+                            if marked:
+                                exc.add_note(
+                                    "recovery failed: " + _converted_error_text(recovery_error)
+                                )
+                            else:
+                                exc.add_note(f"recovery failed: {recovery_error}")
                     raise
         except BaseException as exc:
             if outcome["applied"] and first_error is None:
@@ -5981,10 +6005,18 @@ class CapabilityManager:
         )
         tracked: dict[Path, tuple[int, int] | None] = {}
         prepared = []
+        marked = False
+
+        def mark_generation():
+            nonlocal marked
+            marked = True
 
         def publish(verified, admission, export, *, prior, **bound):
             lease = bound["lease"]
             owner, (state, rollback) = lease.owner, verified
+            transition = owner._generation_transition
+            if transition is not None and transition.marker is None:
+                transition = None
             candidate, records, _ = bound["evidence"]
             if provenance.approval.source_commit != bound["source_commit"]:
                 raise CapabilityError("source changed", reason="mismatch", member="source_commit")
@@ -6023,9 +6055,29 @@ class CapabilityManager:
                         except (OSError, CapabilityError) as exc:
                             reason = getattr(exc, "reason", None) or "invalid"
                             raise CapabilityError(
-                                str(exc),
+                                _converted_error_text(exc) if transition is not None else str(exc),
                                 reason=reason,
                                 member=getattr(exc, "member", None) or member,
+                            ) from exc
+                    if transition is not None:
+                        try:
+                            device, inode = state.published
+                            expected = {"active": {"device": device, "inode": inode}}
+                            for member in ("receipt", "registry", "ledger"):
+                                expected[f"{member}_sha256"] = hashlib.sha256(
+                                    documents[member]
+                                ).hexdigest()
+                            documents_match = all(
+                                owner._generation_readback(
+                                    path, documents[member], sync_parent=member == "project_lock"
+                                )
+                                for member, path in paths.items()
+                            )
+                            if not documents_match or (pins := transition.pins()) != expected:
+                                raise ValueError("converted payload differs")
+                        except Exception as exc:
+                            raise CapabilityError(
+                                "verification failed", reason="interrupted", member="generation"
                             ) from exc
                     result.update(
                         materialized_root=str(owner.active_path),
@@ -6033,6 +6085,15 @@ class CapabilityManager:
                         registration=checkpoint["registration"],
                     )
                     mark_committed()
+                    if transition is not None:
+                        try:
+                            transition.check()
+                            os.fsync(transition.parent)
+                        except Exception as exc:
+                            raise CapabilityError(
+                                "sync failed", reason="interrupted", member="generation"
+                            ) from exc
+                        transition._generation_finish(verified=True, pins=pins)
 
             owner._converted_publish_candidate(
                 state,
@@ -6060,6 +6121,7 @@ class CapabilityManager:
                 tracked=tracked,
                 output=prepared,
                 current_key=current_key,
+                mark_generation=mark_generation,
                 **guard,
             )
         except (OSError, ValueError, RuntimeError, SubprocessError) as exc:
@@ -6078,8 +6140,13 @@ class CapabilityManager:
                 ),
             )
             diagnostics = []
+            best_effort = marked or any(
+                getattr(error, "_converted_generation_failure", False) for error in chain
+            )
+            error_text = _converted_error_text if best_effort else str
             for error in chain:
-                diagnostics.extend((str(error), *getattr(error, "__notes__", ())))
+                diagnostics.append(error_text(error))
+                diagnostics.extend(getattr(error, "__notes__", ()))
             result["diagnostics"] = tuple(dict.fromkeys(diagnostics))
         status = "cleanup" if result["applied"] else "recovery"
         report = result.get(status, _ConvertedRecovery(True, ()))
@@ -6101,6 +6168,7 @@ class CapabilityManager:
         tracked=None,
         output=None,
         current_key=None,
+        mark_generation=None,
         **guard,
     ):
         """Pass freshly admitted fixture evidence to a continuation under one lease."""
@@ -6117,6 +6185,10 @@ class CapabilityManager:
             self._converted_apply_guard(pending=tracked, **guard) as lease,
             contextlib.ExitStack() as scope,
         ):
+            transition = lease.owner._generation_transition
+            marked = transition is not None and transition.marker is not None
+            if mark_generation is not None and marked:
+                mark_generation()
             export_context = None
             if tracked is not None:
 
@@ -6133,7 +6205,7 @@ class CapabilityManager:
                     # Keep export teardown inside the guard through result-to-refusal conversion.
                     path, _ = scope.enter_context(
                         _converted_scratch(
-                            dir, prefix=prefix, pending=tracked, remove=remove_export
+                            dir, prefix=prefix, pending=tracked, remove=remove_export, marked=marked
                         )
                     )
                     return contextlib.nullcontext(path)
@@ -6146,7 +6218,7 @@ class CapabilityManager:
 
                 parent = inputs.checked_parent(inputs.view_parent, "view-parent")
                 scratch = _converted_scratch(
-                    parent, prefix="views-", pending=tracked, remove=remove_view
+                    parent, prefix="views-", pending=tracked, remove=remove_view, marked=marked
                 )
                 view, _ = scope.enter_context(scratch)
                 identities = {**inputs.parent_identities, "view-parent": tracked[view]}
@@ -6928,24 +7000,27 @@ class CapabilityManager:
             raise CapabilityError(f"rollback tree entry changed: {path}")
         return before.st_mode, value
 
-    def _generation_rollback_finish(self, transition, pins, active, snapshots, exc):
+    def _generation_rollback_finish(self, transition, pins, active, snapshots, exc, *, final=None):
         try:
             if snapshots is None:
-                return
+                return ()
             for path, expected in snapshots.items():
                 if self._generation_rollback_read(path, sync=True) != expected:
-                    return
+                    return (path,)
             if pins["active"] is not None and (
                 self._generation_rollback_tree(self.active_path, expected=pins["active"]) != active
             ):
-                return
+                return (self.active_path,)
             if (restored := transition.pins()) == pins:
                 transition.check()
                 os.fsync(transition.parent)
+                if final is not None and (pending := final()):
+                    return tuple(pending)
                 transition._generation_finish(verified=True, pins=restored)
         except BaseException as error:
             with contextlib.suppress(BaseException):
                 exc.add_note(f"generation rollback verification failed: {error}")
+        return ()
 
     def _apply(
         self,
@@ -7810,7 +7885,7 @@ class CapabilityManager:
             source_commit=source_commit,
             probe=probe,
             inputs=inputs,
-            acquire_guard=self._converted_apply_guard,
+            acquire_guard=lambda: self._converted_apply_guard(generation=False),
         ) as stage:
             yield stage
 
@@ -7965,10 +8040,10 @@ class CapabilityManager:
     ):
         """Publish an admitted fixture tree and retain the backup for the transaction owner."""
         transition = lease.owner._generation_transition
-        if transition is not None and transition.marker is not None:
-            raise CapabilityError(
-                "converted writer has no generation edge", reason="interrupted", member="generation"
-            )
+        if transition is not None and transition.marker is None:
+            transition = None
+        prior_pins = prior_active = prior_state = None
+        began = False
         candidate, records, checkpoint = evidence
         active, backup = self.active_path, self.capability_home / ".active.previous"
         member, attempted = "active-backup", None
@@ -8059,6 +8134,46 @@ class CapabilityManager:
                                 path for path in pending if path not in state.restored
                             )
                             report = _ConvertedRecovery(False, remaining + runtime_paths)
+                    if (
+                        began
+                        and transition.state == "busy"
+                        and report.complete
+                        and not (report.pending or runtime_pending)
+                        and not state.derivatives_attempted
+                        and state.files.keys() == prior_state.files.keys()
+                        and state.parents.keys() == prior_state.parents.keys()
+                    ):
+                        primary = sys.exception()
+                        try:
+                            transition.check()
+
+                            def recheck_prior():
+                                pending = self._recheck_converted_restore(prior_state)
+                                pending.extend(
+                                    self._recheck_converted_restore(prior_state, prior_state.files)
+                                )
+                                return pending
+
+                            pending = recheck_prior()
+                            if not pending:
+                                snapshots = {
+                                    path: saved[0] if saved is not None else None
+                                    for path, saved in prior_state.files.items()
+                                }
+                                pending = self._generation_rollback_finish(
+                                    transition,
+                                    prior_pins,
+                                    prior_active,
+                                    snapshots,
+                                    primary,
+                                    final=recheck_prior,
+                                )
+                            if pending:
+                                report = report._replace(complete=False, pending=tuple(pending))
+                        except BaseException as error:
+                            with contextlib.suppress(BaseException):
+                                detail = f"generation rollback verification failed: {error}"
+                                primary.add_note(detail)
                     if outcome is not None:
                         outcome["recovery"] = report._replace(
                             complete=report.complete and not runtime_pending,
@@ -8109,6 +8224,27 @@ class CapabilityManager:
                     raise CapabilityError("stage changed", reason="mismatch", member="staged")
                 if _recovery_directory(active) != state.active:
                     raise CapabilityError("active changed", reason="mismatch", member="published")
+                if transition is not None:
+                    if finalize is None or outcome is None or prior is None or recheck is None:
+                        raise CapabilityError(
+                            "converted writer has no generation edge",
+                            reason="interrupted",
+                            member="generation",
+                        )
+                    prior_pins = transition.marker["pins"]
+                    if transition.pins() != prior_pins:
+                        raise CapabilityError(
+                            "pins changed", reason="mismatch", member="generation"
+                        )
+                    if prior_pins["active"] is not None:
+                        prior_active = self._generation_rollback_tree(
+                            active, expected=prior_pins["active"]
+                        )
+                    prior_state = _ConvertedState(
+                        state.files.copy(), state.parents.copy(), state.active
+                    )
+                    transition._generation_begin()
+                    began = True
                 if state.active is not None:
                     attempted = (backup, state.active)
                     os.replace(active, backup)
@@ -8167,7 +8303,10 @@ class CapabilityManager:
                         finalize(checkpoint, recover)
                     finally:
                         if outcome["applied"] and state.moved:
-                            outcome["cleanup"] = self._dispose_converted_backup(state)
+                            if transition is not None and transition.state != "done":
+                                outcome["cleanup"] = _ConvertedRecovery(False, (backup,))
+                            else:
+                                outcome["cleanup"] = self._dispose_converted_backup(state)
                 scope.close()
             except BaseException as exc:
                 if outcome is None or not outcome["applied"]:
@@ -8178,14 +8317,20 @@ class CapabilityManager:
                             if partial is not None and partial.pending:
                                 exc.add_note(f"publication recovery incomplete: {partial.pending}")
                             raise
-                        exc.add_note(f"recovery failed: {recovery_error}")
+                        if transition is not None:
+                            exc.add_note(
+                                "recovery failed: " + _converted_error_text(recovery_error)
+                            )
+                        else:
+                            exc.add_note(f"recovery failed: {recovery_error}")
                     if report.pending:
                         exc.add_note(f"publication recovery incomplete: {report.pending}")
                     if runtime_pending:
                         exc.add_note(f"runtime recovery pending: {runtime_pending}")
                 errors = (OSError, ValueError, RuntimeError)
                 if isinstance(exc, errors) and not getattr(exc, "reason", None):
-                    error = CapabilityError(str(exc), reason="invalid", member=member)
+                    detail = _converted_error_text(exc) if transition is not None else str(exc)
+                    error = CapabilityError(detail, reason="invalid", member=member)
                     for note in getattr(exc, "__notes__", ()):
                         error.add_note(note)
                     raise error from exc

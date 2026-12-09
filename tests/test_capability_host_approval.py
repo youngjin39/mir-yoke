@@ -2570,7 +2570,7 @@ def standalone_stage(work, manager, admission, candidate, client):
 def test_converted_standalone_stage_maps_guard_acquisition(commit_checkpoint, monkeypatch, fault):
     work, manager, candidate, admission, _, _, _ = commit_checkpoint
 
-    def fail_guard():
+    def fail_guard(**kwargs):
         raise OSError("fixture guard construction failure")
 
     with monkeypatch.context() as patch:
@@ -7090,8 +7090,8 @@ def test_converted_stage_refuses_swapped_allocation_parent(staged_checkpoint, mo
         parent.mkdir()
 
     @contextmanager
-    def guard():
-        with old_guard():
+    def guard(**kwargs):
+        with old_guard(**kwargs):
             if which == "stage":
                 swap()
             yield
