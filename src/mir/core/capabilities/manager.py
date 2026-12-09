@@ -1358,6 +1358,17 @@ class _ConvertedProvenance(typing.NamedTuple):
     approval: Approval
 
 
+class _ConvertedOperationsFixture(typing.NamedTuple):
+    inputs: _ConvertedOperationInputs
+    provenance: _ConvertedProvenance
+    captured: _ConvertedPriorCaptures
+
+
+type _LegacyModeResolver = Callable[
+    [], tuple[ProvenHostAbsence | None, host_approval_client.VerifiedHostApproval | None] | None
+]
+
+
 def _converted_json(payload: dict[str, object]) -> bytes:
     return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
@@ -1396,7 +1407,11 @@ class CapabilityManager:
         which: Which = shutil.which,
         host_approval_client: HostApprovalClient | None = None,
         proven_host_absence: ProvenHostAbsence | None = None,
+        converted_operations: _ConvertedOperationsFixture | None = None,
+        legacy_mode_resolver: _LegacyModeResolver | None = None,
     ) -> None:
+        self._converted_operations = converted_operations
+        self._legacy_mode_resolver = None
         self._preview_verifier = self._host_state_root = None
         if host_approval_client is not None:
             from .host_approval_client import HostApprovalRefusal, legacy_allowed_for_absent_helper
@@ -1406,6 +1421,9 @@ class CapabilityManager:
                     mode = host_approval_client.mode()
                 except HostApprovalRefusal as exc:
                     legacy_allowed_for_absent_helper(exc, proven_host_absence)
+                    if legacy_mode_resolver is not None and sys_platform() == "darwin":
+                        self._recheck_legacy_mac(legacy_mode_resolver)
+                        self._legacy_mode_resolver = legacy_mode_resolver
                     mode = None
                 if mode is not None and mode.mode == "converted":
                     home, state, capability = (
@@ -1602,9 +1620,29 @@ class CapabilityManager:
         elif identity != self._capability_home_identity:
             raise CapabilityError("capability home identity changed")
 
+    @staticmethod
+    def _recheck_legacy_mac(resolve: _LegacyModeResolver) -> None:
+        from .host_approval_client import (
+            HostApprovalRefusal,
+            VerifiedHostApproval,
+            legacy_allowed_for_absent_helper,
+        )
+
+        observed = resolve()
+        if not isinstance(observed, tuple) or len(observed) != 2:
+            raise HostApprovalRefusal("mismatch", "host-mode")
+        absence, mode = observed
+        if type(mode) is not VerifiedHostApproval or mode != VerifiedHostApproval(mode="legacy"):
+            raise HostApprovalRefusal("mismatch", "host-mode")
+        legacy_allowed_for_absent_helper(HostApprovalRefusal("helper_missing", "helper"), absence)
+
     @contextmanager
     def _capability_apply_guard(self) -> Iterator[None]:
-        self._assert_capability_home_safe(create=True, allow_missing=False, adopt=True)
+        resolve = self._legacy_mode_resolver
+        if resolve is None:
+            self._assert_capability_home_safe(create=True, allow_missing=False, adopt=True)
+        else:
+            self._assert_capability_home_safe(allow_missing=False)
         guard = self.capability_home / ".apply.lock"
         try:
             guard.mkdir()
@@ -1612,6 +1650,14 @@ class CapabilityManager:
             raise CapabilityError(f"another capability apply is active: {guard}") from exc
         try:
             self._assert_capability_home_safe(allow_missing=False)
+            if resolve is not None:
+                from .host_approval_client import HostApprovalRefusal
+
+                try:
+                    self._recheck_legacy_mac(resolve)
+                except HostApprovalRefusal as exc:
+                    raise CapabilityError(str(exc), reason=exc.reason, member=exc.member) from exc
+                self._assert_capability_home_safe(allow_missing=False)
             yield
         finally:
             try:
@@ -5461,7 +5507,9 @@ class CapabilityManager:
         report = result.get(status, _ConvertedRecovery(True, ()))
         pending = tuple(dict.fromkeys((*report.pending, *tracked)))
         result[status] = report._replace(complete=report.complete and not pending, pending=pending)
-        return (prepared[0] if prepared else {}) | result
+        applied = (prepared[0] if prepared else {}) | result
+        applied.pop("ready_to_apply", None)
+        return applied
 
     def _converted_prepare_candidate(
         self,
@@ -5470,6 +5518,8 @@ class CapabilityManager:
         captured,
         inputs,
         continuation,
+        profile=None,
+        mcp=None,
         tracked=None,
         output=None,
         current_key=None,
@@ -5561,8 +5611,9 @@ class CapabilityManager:
 
                 result = self._execute(
                     operation,
-                    profile=None,
+                    profile=profile,
                     apply=False,
+                    mcp=mcp,
                     inputs=inputs,
                     prepared=(prior, prepare),
                     current_key=current_key,
@@ -5584,6 +5635,15 @@ class CapabilityManager:
                 current_key=current_key,
             )
 
+    def _has_converted_operations(self) -> bool:
+        return (
+            self._preview_verifier is not None
+            and (fixture := self._converted_operations) is not None
+            and fixture.inputs is not None
+            and fixture.provenance is not None
+            and fixture.captured is not None
+        )
+
     def _execute(
         self, operation: str, *, profile: str | None, apply: bool, mcp: bool | None = None,
         inputs: _ConvertedOperationInputs | None = None,
@@ -5595,6 +5655,16 @@ class CapabilityManager:
         verifier = self._preview_verifier
         source_schema = self.config.source_schema_version
         temp_options = {}
+        if apply and self._has_converted_operations():
+            fixture = self._converted_operations
+            return self._converted_transaction(
+                operation,
+                captured=fixture.captured,
+                inputs=fixture.inputs,
+                provenance=fixture.provenance,
+                profile=profile,
+                mcp=mcp,
+            )
         if verifier is not None:
             if apply:
                 raise CapabilityError("converted apply requires guarded host approval admission")
@@ -5659,7 +5729,13 @@ class CapabilityManager:
         current_consumer = consumers.get(current_key) if isinstance(consumers, dict) else None
         active_commit = registry.get("active_commit")
         pending_local_update = (
-            (operation == "update" or (captured is not None and operation == "sync"))
+            (
+                operation == "update"
+                or (
+                    operation == "sync"
+                    and (captured is not None or self._has_converted_operations())
+                )
+            )
             and registry.get("schema_version") == 3
             and isinstance(current_consumer, dict)
             and isinstance(active_commit, str)

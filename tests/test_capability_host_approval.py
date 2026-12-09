@@ -11951,7 +11951,8 @@ def private_transaction(prepared_candidate, monkeypatch):
     events = []
     now = module.datetime(2026, 2, 3, tzinfo=module.UTC)
 
-    def configure(prior, *, native=False, drift=None):
+    def configure(prior, *, native=False, drift=None, project=None):
+        project = project or work.project
         config = json.loads((work.next_provider / CONFIG).read_bytes())
         config.pop("active_package_digest_acknowledgements", None)
         put(work.next_provider, CONFIG, config)
@@ -12040,10 +12041,10 @@ def private_transaction(prepared_candidate, monkeypatch):
         runtime = published_runtime_fixture(work, manager, run_prior=names)
         if names:
             installed_prior_runtime_inputs(state, prior)
-        script = put(work.project, "scripts/generate_codex_derivatives.py", "fixture generator")
+        script = put(project, "scripts/generate_codex_derivatives.py", "fixture generator")
         interpreter = put(work.control, "fixture-python", "fixture interpreter")
-        agent = work.project / candidate.packs["code_app"].agents[0]
-        put(work.next_provider, agent.relative_to(work.project).as_posix(), "candidate agent")
+        agent = project / candidate.packs["code_app"].agents[0]
+        put(work.next_provider, agent.relative_to(project).as_posix(), "candidate agent")
 
         def run(argv, **kwargs):
             assert fixture.guard.is_dir()
@@ -13005,3 +13006,428 @@ def test_converted_transaction_keeps_managed_error_when_runtime_compensation_rai
     (export,) = exports
     assert set(result["recovery"].pending) == {export, *map(Path, module._RUNTIMES)}
     assert export.is_dir()
+
+
+def public_transaction_manager(case, prior, bound, *, project=None):
+    work = case.state.work
+    fixture = module._ConvertedOperationsFixture(
+        inputs=bound.inputs,
+        provenance=module._ConvertedProvenance(bound.approved, bound.approval),
+        captured=prior,
+    )
+    return CapabilityManager(
+        project or work.project,
+        host_approval_client=case.state.client,
+        git=GitClient(work.run),
+        command_runner=unexpected,
+        which=unexpected,
+        converted_operations=fixture,
+    )
+
+
+def apply_public_transaction(manager, operation, **options):
+    before = vars(manager).copy()
+    try:
+        result = getattr(manager, operation)(apply=True, **options)
+    finally:
+        assert vars(manager) == before
+    assert result["dry_run"] is False and "ready_to_apply" not in result
+    return result
+
+
+@pytest.fixture
+def public_update_transaction(private_transaction, monkeypatch):
+    case = private_transaction
+    configure = case.configure
+
+    def configure_public(prior, **kwargs):
+        bound = configure(prior, **kwargs)
+        manager = public_transaction_manager(case, prior, bound)
+        bound.apply = lambda: apply_public_transaction(manager, "update")
+        return bound
+
+    monkeypatch.setattr(case, "configure", configure_public)
+    return case
+
+
+def test_converted_selection_change_restores_previous_state_apply(
+    public_update_transaction, monkeypatch
+):
+    test_converted_selection_change_restores_previous_state_private_transaction(
+        public_update_transaction, monkeypatch
+    )
+
+
+def test_converted_first_upgrade_restores_verified_legacy_mcp_only_receipt_apply(
+    public_update_transaction, legacy_prior, guarded_prior, monkeypatch
+):
+    test_converted_first_upgrade_restores_verified_legacy_mcp_only_receipt_transaction(
+        public_update_transaction, legacy_prior, guarded_prior, monkeypatch
+    )
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+def test_converted_refuses_unverified_prior_state_before_mutation_apply(
+    private_transaction, monkeypatch, operation
+):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture())
+    bound = case.configure(prior)
+    manager = public_transaction_manager(case, prior, bound)
+    manager.lock_path.write_bytes(b"{}")
+    before = recovery_tree(manager.active_path), recovery_tree(manager.project_root)
+    monkeypatch.setattr(CapabilityManager, "_converted_publish_candidate", unexpected)
+    monkeypatch.setattr(case.state.client, "admit", unexpected)
+    result = apply_public_transaction(manager, operation)
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "invalid",
+        "project-lock",
+    )
+    assert result["recovery"].complete and not case.state.work.fetches
+    assert before == (recovery_tree(manager.active_path), recovery_tree(manager.project_root))
+
+
+def accept_public_prior(case, bound):
+    def active(identifier, metadata, tree):
+        assert identifier == bound.approved and metadata == bound.metadata
+        assert tree["root"] == case.state.manager.active_path
+        return VerifiedHostApproval(approval_id=identifier)
+
+    case.state.client.active = active
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+def test_converted_first_install_and_locked_sync_apply(private_transaction, monkeypatch, operation):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture(empty=True))
+    bound = case.configure(prior)
+    # The candidate declares an inline acknowledgement and the local file exists.
+    source = case.state.work.next_provider / CONFIG
+    config = json.loads(source.read_bytes())
+    config["active_package_digest_acknowledgements"] = {PEER: "fixture invalid digest"}
+    put(source.parent, source.name, config)
+    if operation == "sync":
+        put(case.state.work.project, CONFIG, config)
+    manager = public_transaction_manager(case, prior, bound)
+    ack = put(manager.project_root, "config/capability-acknowledgements.local.json", "{}")
+    pointer = put(case.state.work.account, str(module._ACCOUNT_POINTER), "fixture pointer\n")
+    open_file = os.open
+    open_path = Path.open
+
+    def no_ack_or_pointer(path, *args, **kwargs):
+        assert Path(path).name not in {ack.name, pointer.name}
+        return open_file(path, *args, **kwargs)
+
+    def no_ack_or_pointer_path(path, *args, **kwargs):
+        assert path not in {ack, pointer}
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(module, "load_consumer_acknowledgements", unexpected)
+    monkeypatch.setattr(module, "_account_pointer_parent", unexpected)
+    monkeypatch.setattr(CapabilityManager, "_publish_account_pointer", unexpected)
+    monkeypatch.setattr(CapabilityManager, "_apply", unexpected)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", no_ack_or_pointer)
+        patch.setattr(Path, "open", no_ack_or_pointer_path)
+        result = apply_public_transaction(manager, operation)
+        assert result["applied"] and result["required_commit"] == REMOTE, result
+        assert result["account_pointer"] == {"status": "unchanged"} and result["cleanup"].complete
+        print("Converted applied result keys:", sorted(result))
+
+        accept_public_prior(case, bound)
+        case.events.clear()
+        result = apply_public_transaction(manager, "sync")
+    assert result["applied"] and result["cleanup"].complete, result
+    assert result["locked_commit"] == result["required_commit"] == REMOTE
+    assert json.loads(manager.lock_path.read_bytes())["source"]["commit"] == REMOTE
+    assert pointer.read_text() == "fixture pointer\n" and ack.read_text() == "{}"
+
+
+def test_converted_fresh_helper_refusal_after_preview_then_reuse(private_transaction, monkeypatch):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture())
+    bound = case.configure(prior)
+    manager = public_transaction_manager(case, prior, bound)
+    client = case.state.client
+    admits = []
+    client.preview = lambda proof: admits.append(("preview", proof["fetched_commit"]))
+    assert manager.update()["ready_to_apply"]
+    admit = client.admit
+
+    def refuse(proof):
+        assert case.fixture.guard.is_dir()
+        admits.append(("admit", proof["fetched_commit"]))
+        raise HostApprovalRefusal("mismatch", "fixture-selection")
+
+    before = recovery_tree(manager.active_path), recovery_tree(manager.project_root)
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "admit", refuse)
+        patch.setattr(CapabilityManager, "_converted_publish_candidate", unexpected)
+        result = apply_public_transaction(manager, "update")
+    assert (result["applied"], result["reason"], result["member"]) == (
+        False,
+        "mismatch",
+        "fixture-selection",
+    )
+    assert admits == [("preview", REMOTE), ("admit", REMOTE)]
+    assert before == (recovery_tree(manager.active_path), recovery_tree(manager.project_root))
+    assert client.admit is admit and result["recovery"].complete
+    assert apply_public_transaction(manager, "update")["applied"]
+
+
+def test_converted_lagging_peer_preview_and_apply_on_shared_home(private_transaction):
+    case = private_transaction
+    state, fixture = case.state, case.fixture
+    work = state.work
+    prior = state.capture()
+    project_a, project_b = work.project, work.root / "fixture-lagging"
+    row = lagging_row(prior, str(project_b), prior["registry"]["active_plugins"].copy())
+    row["profile"] = "code_app"
+    put(project_b, "AGENTS.md", "# Fixture\n")
+    shutil.copytree(project_a / "config", project_b / "config")
+    for path in load_capability_config(project_a / CONFIG).required_project_paths:
+        if not (project_b / path).exists():
+            put(project_b, path, (project_a / path).read_text())
+    fixture.enroll(prior)
+    config = load_capability_config(project_b / CONFIG)
+    lock_b = json.loads(captured_enrollment(config, row, binding=row["binding"]))
+    for path, record in lock_b["agents"].items():
+        agent = put(project_b, path, (work.provider / path).read_text())
+        record["sha256"] = module._file_digest(agent)
+    lock_path_b = put(project_b, LOCK, lock_b)
+    before_b = lock_path_b.read_bytes()
+    bound_a = case.configure(prior, native=True)
+    manager_a = public_transaction_manager(case, prior, bound_a)
+    result_a = apply_public_transaction(manager_a, "update")
+    assert result_a["applied"] and result_a["locked_commit"] == ACTIVE, result_a
+
+    registry = json.loads(manager_a.registry_path.read_bytes())
+    ledger = json.loads(manager_a.consumer_bindings_path.read_bytes())["consumers"]
+    assert registry["consumers"][str(project_b)] == row
+    assert ledger[str(project_b)] == row["binding"] and lock_path_b.read_bytes() == before_b
+    row_a = registry["consumers"][str(project_a)]
+    binding_a = ledger[str(project_a)]
+    lock_a = manager_a.lock_path.read_bytes()
+    accept_public_prior(case, bound_a)
+
+    case.events.clear()
+    prior_b = {
+        "host_mode": "converted",
+        "runtime_registration": {
+            runtime: ("mir-yoke", str(manager_a.active_path), tuple(sorted(names)))
+            for runtime, names in bound_a.runtime.names.items()
+        },
+    }
+    bound_b = case.configure(prior_b, native=True, project=project_b)
+    assert bound_b.approved == bound_a.approved
+    manager_b = public_transaction_manager(case, prior_b, bound_b, project=project_b)
+    previews = []
+    state.client.preview = lambda proof: previews.append(proof["fetched_commit"])
+    preview_b = manager_b.sync()
+    assert preview_b["ready_to_apply"] and preview_b["required_commit"] == REMOTE, preview_b
+    assert preview_b["locked_commit"] == LOCKED and previews == [REMOTE]
+    result_b = apply_public_transaction(manager_b, "sync")
+    assert result_b["applied"] and result_b["required_commit"] == preview_b["required_commit"]
+    rows = json.loads(manager_b.registry_path.read_bytes())["consumers"]
+    assert rows[str(project_a)] == row_a and rows[str(project_b)]["commit"] == REMOTE
+    assert (
+        json.loads(manager_b.consumer_bindings_path.read_bytes())["consumers"][str(project_a)]
+        == binding_a
+    )
+    assert manager_a.lock_path.read_bytes() == lock_a
+    with manager_a._converted_apply_guard() as lease:
+        _, plan = manager_a._capture_and_verify_converted_prior(
+            prior_b,
+            inputs=bound_b.inputs,
+            lease=lease,
+            client=state.client,
+            continuation=lambda *a, **k: None,
+        )
+    assert plan.approval_id == bound_a.approved
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+@pytest.mark.parametrize("missing", ["fixture", "inputs", "provenance", "captured"])
+def test_converted_incomplete_fixture_keeps_bare_refusal(
+    private_transaction, monkeypatch, operation, missing
+):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture(empty=True))
+    bound = case.configure(prior)
+    complete = public_transaction_manager(case, prior, bound)._converted_operations
+    options = (
+        {}
+        if missing == "fixture"
+        else {"converted_operations": complete._replace(**{missing: None})}
+    )
+    manager = CapabilityManager(
+        case.state.work.project,
+        host_approval_client=case.state.client,
+        git=GitClient(unexpected),
+        **options,
+    )
+    monkeypatch.setattr(CapabilityManager, "_converted_transaction", unexpected)
+    with pytest.raises(CapabilityError, match="converted apply requires guarded"):
+        getattr(manager, operation)(apply=True)
+
+
+@pytest.fixture
+def legacy_public_apply(converted_guard, monkeypatch):
+    work, _, _ = converted_guard
+    monkeypatch.setattr(module, "sys_platform", lambda: "darwin")
+    monkeypatch.setattr(module, "make_tree_inherit_parent", lambda _: None)
+    monkeypatch.setattr(CapabilityManager, "_registration_plan", lambda *a, **k: {})
+    monkeypatch.setattr(
+        CapabilityManager, "_install_and_verify", lambda *a: {"status": "restart-required"}
+    )
+    monkeypatch.setattr(CapabilityManager, "_regenerate_agent_derivatives", lambda *a: True)
+    monkeypatch.setattr(
+        CapabilityManager, "_publish_account_pointer", lambda *a: {"status": "fixture"}
+    )
+    monkeypatch.setattr(CapabilityManager, "_converted_transaction", unexpected)
+    schema1 = json.loads((work.project / CONFIG).read_bytes())
+    put(work.next_provider, CONFIG, schema1)
+
+    def run(argv, *, cwd, **kwargs):
+        if argv[1] == "init":
+            work.scratch = cwd.parent
+        return work.run(["/usr/bin/git", *argv[1:]], cwd=cwd or Path("/"), **kwargs)
+
+    def manager(**options):
+        return CapabilityManager(
+            work.project,
+            user_home=work.account,
+            account_home=work.account,
+            capability_home=work.capability,
+            git=GitClient(run),
+            command_runner=unexpected,
+            which=unexpected,
+            **options,
+        )
+
+    return work, manager
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+@pytest.mark.parametrize("injected", [False, True], ids=["default", "legacy-with-fixture"])
+def test_default_or_legacy_manager_never_dispatches_converted(
+    legacy_public_apply, monkeypatch, operation, injected
+):
+    work, manager = legacy_public_apply
+    apply = CapabilityManager._apply
+    registration_keys = []
+
+    def observe(owner, **kwargs):
+        result = apply(owner, **kwargs)
+        registration_keys.append(sorted(result))
+        return result
+
+    monkeypatch.setattr(CapabilityManager, "_apply", observe)
+    options = {}
+    if injected:
+        options["converted_operations"] = module._ConvertedOperationsFixture(
+            inputs=object(), provenance=object(), captured={}
+        )
+    outcome = getattr(manager(**options), operation)(apply=True)
+    assert outcome["applied"] and outcome["dry_run"] is False and "ready_to_apply" not in outcome
+    assert (work.project / LOCK).is_file()
+    assert registration_keys == [["account_pointer", "status"]]
+    if operation == "sync" and not injected:
+        print("Legacy _apply result keys:", registration_keys[0])
+        print("Legacy applied result keys:", sorted(outcome))
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        (ProvenHostAbsence.PROVEN, VerifiedHostApproval(mode="converted")),
+        (None, VerifiedHostApproval(mode="legacy")),
+        (ProvenHostAbsence.PROVEN, None),
+        (ProvenHostAbsence.PROVEN, SimpleNamespace(mode="legacy")),
+        (ProvenHostAbsence.PROVEN, VerifiedHostApproval(mode="legacy", _state_root=b"/fixture")),
+        None,
+    ],
+    ids=["converted", "revoked", "missing-mode", "untrusted", "inconsistent", "missing"],
+)
+def test_legacy_mac_mode_change_under_guard_refuses_before_mutation(
+    legacy_public_apply, operation, change
+):
+    work, make_manager = legacy_public_apply
+    stale = put(work.capability, ".active.stale-fixture/sentinel", "fixture prior payload")
+    observations = []
+
+    def missing():
+        raise HostApprovalRefusal("helper_missing", "helper")
+
+    def resolve():
+        locked = (work.capability / ".apply.lock").is_dir()
+        observations.append(locked)
+        assert stale.read_text() == "fixture prior payload"
+        assert not (work.capability / "tmp").exists() and not (work.project / LOCK).exists()
+        return change if locked else (ProvenHostAbsence.PROVEN, VerifiedHostApproval(mode="legacy"))
+
+    manager = make_manager(
+        host_approval_client=SimpleNamespace(mode=missing),
+        proven_host_absence=ProvenHostAbsence.PROVEN,
+        legacy_mode_resolver=resolve,
+    )
+    before = recovery_tree(work.capability), recovery_tree(work.project)
+    with pytest.raises(CapabilityError) as error:
+        getattr(manager, operation)(apply=True)
+    expected = (
+        ("helper_missing", "helper") if change and change[0] is None else ("mismatch", "host-mode")
+    )
+    assert (error.value.reason, error.value.member) == expected
+    assert observations == [False, True]
+    assert before == (recovery_tree(work.capability), recovery_tree(work.project))
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_legacy_absence_resolver_only_rechecks_synthetic_mac(
+    legacy_public_apply, monkeypatch, platform
+):
+    work, make_manager = legacy_public_apply
+    monkeypatch.setattr(module, "sys_platform", lambda: platform)
+    calls = []
+
+    def missing():
+        raise HostApprovalRefusal("helper_missing", "helper")
+
+    def resolve():
+        calls.append((work.capability / ".apply.lock").is_dir())
+        return ProvenHostAbsence.PROVEN, VerifiedHostApproval(mode="legacy")
+
+    manager = make_manager(
+        host_approval_client=SimpleNamespace(mode=missing),
+        proven_host_absence=ProvenHostAbsence.PROVEN,
+        legacy_mode_resolver=resolve,
+    )
+    assert manager.sync()["dry_run"] is True
+    assert calls == ([False] if platform == "darwin" else [])
+    assert manager.sync(apply=True)["applied"]
+    assert calls == ([False, True] if platform == "darwin" else [])
+
+
+@pytest.mark.parametrize(
+    "option, message",
+    [
+        ({"profile": "fixture-unknown"}, "unknown capability profile 'fixture-unknown'"),
+        ({"mcp": True}, "MCP opt-in requires schema 5 mir-mcp admission"),
+    ],
+    ids=["profile", "mcp"],
+)
+def test_converted_public_apply_forwards_profile_and_mcp(
+    private_transaction, monkeypatch, option, message
+):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture())
+    bound = case.configure(prior)
+    manager = public_transaction_manager(case, prior, bound)
+    monkeypatch.setattr(case.state.client, "admit", unexpected)
+    previous = [path.read_bytes() for path in case.paths]
+    result = apply_public_transaction(manager, "update", **option)
+    assert not result["applied"], result
+    assert any(note.startswith(message) for note in result["diagnostics"]), result
+    assert [path.read_bytes() for path in case.paths] == previous
