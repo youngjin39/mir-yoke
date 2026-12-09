@@ -812,3 +812,673 @@ def test_converted_prior_without_observer_stops_at_first_marker(prior_checkpoint
     with pytest.raises(module.CapabilityError) as caught:
         state.verify(prior)
     assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
+
+
+@pytest.fixture
+def guarded_peer(converted_prior_with_peers, guarded_prior):
+    from test_capability_host_approval import installed_prior_runtime_inputs
+
+    state, prior, peer, _ = converted_prior_with_peers
+    _, install, _ = guarded_prior
+    install(prior)
+    lock_path = Path(peer) / ".mir/capability-lock.json"
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_bytes(prior["project_locks"][peer])
+    manager = state.manager
+
+    def verify(*, continuation=lambda *_args, **_kwargs: None):
+        inputs = installed_prior_runtime_inputs(state, prior)
+        with manager._converted_apply_guard() as lease:
+            return manager._capture_and_verify_converted_prior(
+                prior,
+                inputs=inputs,
+                lease=lease,
+                client=state.client,
+                continuation=continuation,
+            )[1]
+
+    return state, prior, lock_path, verify
+
+
+def assert_peer_path_refused(verify):
+    with pytest.raises(module.CapabilityError) as caught:
+        verify()
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    assert str(caught.value) == "invalid peer lock path"
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+@POSIX
+def test_guarded_converted_peer_matches_strict_capture(guarded_peer, monkeypatch):
+    state, prior, lock, verify = guarded_peer
+    expected = state.verify(prior)
+    parent = lock.parent.stat()
+    active, open_fd = state.client.active, os.open
+    events = []
+
+    def prove(*args):
+        result = active(*args)
+        events.append("shared proof")
+        return result
+
+    def record(path, *args, **kwargs):
+        fd = kwargs.get("dir_fd")
+        if path == str(lock) or (
+            path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent)
+        ):
+            events.append("peer lock open")
+        return open_fd(path, *args, **kwargs)
+
+    monkeypatch.setattr(state.client, "active", prove)
+    monkeypatch.setattr(os, "open", record)
+    assert verify() == expected
+    assert events == ["shared proof", "peer lock open"]
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["deleted", "moved", "lock", "edited", "malformed"])
+def test_detached_converted_prior_handles_deleted_moved_or_edited_peer(guarded_peer, fault):
+    state, prior, lock, verify = guarded_peer
+    expected = state.verify(prior)
+    root = lock.parent.parent
+    if fault == "deleted":
+        shutil.rmtree(root)
+    elif fault == "moved":
+        root.rename(root.with_name("fixture-moved-peer"))
+    elif fault == "lock":
+        lock.unlink()
+    elif fault == "malformed":
+        lock.write_bytes(b"{")
+    else:
+        lock.write_text(json.dumps(dict(json.loads(lock.read_bytes()), profile="fixture-edited")))
+    assert verify() == expected._replace(detached_peers=(str(root),))
+
+
+@POSIX
+def test_detached_converted_prior_does_not_open_persisted_peer_lock(guarded_peer, monkeypatch):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parent.parent
+    prior["registry"]["consumers"][str(root)]["detached"] = True
+    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
+    parent = lock.parent.stat()
+    open_fd, probe = os.open, os.stat
+
+    def no_peer_open(path, *args, **kwargs):
+        fd = kwargs.get("dir_fd")
+        assert Path(path) not in (root, lock) and Path(path).name != root.name
+        assert not (path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent))
+        return open_fd(path, *args, **kwargs)
+
+    def no_absolute_peer_probe(path, *args, **kwargs):
+        assert path != str(root)
+        return probe(path, *args, **kwargs)
+
+    def select(_verified, captures, _recheck, *, read_selected_peers):
+        read_selected_peers(ACTIVE, captures=captures)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", no_peer_open)
+        patch.setattr(os, "stat", no_absolute_peer_probe)
+        assert verify(continuation=select).detached_peers == (str(root),)
+
+
+@POSIX
+@pytest.mark.parametrize("alias", ["link", "hardlink", "caller-mir"])
+def test_detached_converted_peer_alias_never_enters_history(guarded_peer, alias):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parent.parent
+    caller = state.manager.lock_path
+    if alias == "link":
+        root.rename(root.with_name("fixture-link-target"))
+        root.symlink_to(root.with_name("fixture-link-target"), target_is_directory=True)
+    elif alias == "hardlink":
+        lock.unlink()
+        os.link(caller, lock)
+    else:
+        peer = str(caller.parent / "fixture-absent-peer")
+        for rows in (prior["registry"]["consumers"], prior["bindings"]):
+            rows[peer] = rows.pop(str(root))
+        state.manager.registry_path.write_text(json.dumps(prior["registry"]))
+        state.manager.consumer_bindings_path.write_text(
+            json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
+        )
+    assert_peer_path_refused(verify)
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["ancestor", "absent", "transient-link"])
+def test_guarded_converted_peer_rechecks_named_directories(guarded_peer, monkeypatch, fault):
+    _, _, lock, verify = guarded_peer
+    root = lock.parent.parent
+    moved = root.with_name("fixture-original-peer")
+    open_fd, probe = os.open, os.stat
+    if fault == "absent":
+        shutil.rmtree(root)
+    fired = []
+
+    def change(path, *args, **kwargs):
+        if path == root.name and kwargs.get("dir_fd") is not None and not fired:
+            fired.append(path)
+            try:
+                return probe(path, *args, **kwargs)
+            finally:
+                if fault != "absent":
+                    root.rename(moved)
+                if fault == "transient-link":
+                    root.symlink_to(moved, target_is_directory=True)
+                else:
+                    root.mkdir()
+
+        return probe(path, *args, **kwargs)
+
+    def restore(path, flags, *args, **kwargs):
+        try:
+            return open_fd(path, flags, *args, **kwargs)
+        finally:
+            if fault == "transient-link" and path == root.name and fired:
+                root.unlink()
+                moved.rename(root)
+
+    monkeypatch.setattr(os, "stat", change)
+    monkeypatch.setattr(os, "open", restore)
+    assert_peer_path_refused(verify)
+    assert fired == [root.name]
+
+
+@POSIX
+def test_guarded_converted_peer_checks_new_protected_home(guarded_peer, monkeypatch):
+    state, _, lock, verify = guarded_peer
+    manager = state.manager
+    home = lock.parents[2] / "fixture-new-host-home"
+    monkeypatch.setattr(manager, "_host_state_root", home)
+    monkeypatch.setattr(manager, "_host_state_identity", None)
+    home.mkdir()
+    actual = home.stat()
+    root = lock.parent.parent
+    probe, fstat = os.stat, os.fstat
+    original = root.stat()
+
+    def alias(info):
+        if os.path.samestat(info, original):
+            fields = list(info)
+            fields[1:3] = [actual.st_ino, actual.st_dev]
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: alias(probe(*args, **kwargs)))
+    monkeypatch.setattr(os, "fstat", lambda fd: alias(fstat(fd)))
+    assert_peer_path_refused(verify)
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "errors",
+    [
+        (RuntimeError("fixture close detail"),),
+        (KeyboardInterrupt(),),
+        (KeyboardInterrupt(), SystemExit("fixture second control")),
+        (KeyboardInterrupt(), RuntimeError("fixture second ordinary")),
+        (RuntimeError("fixture first ordinary"), KeyboardInterrupt()),
+    ],
+    ids=["ordinary", "control", "two-control", "control-ordinary", "ordinary-control"],
+)
+def test_guarded_converted_peer_closes_all_descriptors(guarded_peer, monkeypatch, errors):
+    state, _, lock, verify = guarded_peer
+    root = lock.parent.parent
+    open_fd, close, active = os.open, os.close, state.client.active
+    opened, sampled = set(), set()
+    failed = []
+    ready = False
+    origin = None
+
+    def prove(*args):
+        nonlocal ready
+        result = active(*args)
+        ready = True
+        return result
+
+    def record(path, *args, **kwargs):
+        nonlocal origin
+        fd = open_fd(path, *args, **kwargs)
+        parent = kwargs.get("dir_fd")
+        if ready and path == "/" and origin is None:
+            origin = fd
+        if fd == origin or parent in opened:
+            opened.add(fd)
+        if path == root.name or parent in sampled:
+            sampled.add(fd)
+        return fd
+
+    def fail(fd):
+        close(fd)
+        opened.discard(fd)
+        if fd in sampled:
+            sampled.remove(fd)
+            if len(failed) < len(errors):
+                error = errors[len(failed)]
+                failed.append(error)
+                raise error
+
+    monkeypatch.setattr(state.client, "active", prove)
+    monkeypatch.setattr(os, "open", record)
+    monkeypatch.setattr(os, "close", fail)
+    control = next((error for error in errors if not isinstance(error, Exception)), None)
+    if control is not None:
+        with pytest.raises(type(control)) as caught:
+            verify()
+        assert caught.value is control
+    else:
+        assert_peer_path_refused(verify)
+    assert origin is not None and failed == list(errors)
+    assert not opened and not sampled
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["runtime", "fingerprint", "marketplace"])
+def test_guarded_converted_peer_waits_for_shared_proof(guarded_peer, monkeypatch, fault):
+    state, prior, lock, verify = guarded_peer
+    manager = state.manager
+    if fault == "runtime":
+        monkeypatch.setattr(manager, "_observe_prior_runtime", lambda *_args, **_kwargs: {})
+        expected = ("mismatch", "runtime-registration")
+    elif fault == "fingerprint":
+        active = state.client.active
+
+        def change(*args):
+            receipt = manager.active_receipt_path
+            receipt.write_bytes(receipt.read_bytes() + b" ")
+            return active(*args)
+
+        monkeypatch.setattr(state.client, "active", change)
+        expected = ("mismatch", "prior-state")
+    else:
+        from test_capability_host_approval import restrict_prior_marketplaces
+
+        plugins = {CORE: prior["materialized_plugins"][CORE]}
+        prior["registry"]["active_plugins"] = plugins
+        peer = prior["registry"]["consumers"][str(lock.parents[1])]
+        peer["plugins"] = plugins
+        project_lock = json.loads(lock.read_bytes())
+        project_lock["plugins"] = {CORE: {"path": f"plugins/{CORE}", "sha256": plugins[CORE]}}
+        lock.write_text(json.dumps(project_lock))
+        manager.registry_path.write_text(json.dumps(prior["registry"]))
+        receipt = dict(json.loads(prior["receipt"]), plugins=plugins)
+        manager.active_receipt_path.write_text(json.dumps(receipt))
+        prior["runtime_registration"] = {
+            runtime: (name, root, (CORE,))
+            for runtime, (name, root, _) in prior["runtime_registration"].items()
+        }
+        restrict_prior_marketplaces(manager, {PEER})
+        expected = ("invalid", module._MARKETPLACE_PATHS[0])
+    open_fd = os.open
+    peer_opens = []
+
+    def record_peer_open(path, *args, **kwargs):
+        if Path(path).name == lock.parents[1].name:
+            peer_opens.append(path)
+        return open_fd(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch, pytest.raises(module.CapabilityError) as caught:
+        patch.setattr(os, "open", record_peer_open)
+        verify()
+    assert (caught.value.reason, caught.value.member) == expected
+    assert not peer_opens
+    if fault == "marketplace":
+        assert str(caught.value) == "unregistered plugin"
+        assert len(state.calls) == 1
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "edit", ["format", "material", "type", "irrelevant", "absent-then-present"]
+)
+def test_guarded_converted_peer_checks_lock_reread(guarded_peer, monkeypatch, edit):
+    state, prior, lock, verify = guarded_peer
+    expected = state.verify(prior)
+    contents = json.loads(lock.read_bytes())
+    parent = lock.parent.stat()
+    probe = os.stat
+    probes = []
+
+    if edit == "absent-then-present":
+        lock.unlink()
+
+    def rewrite(path, *args, **kwargs):
+        fd = kwargs.get("dir_fd")
+        if path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent):
+            probes.append(path)
+            if len(probes) == 2:
+                if edit == "material":
+                    contents["profile"] = "fixture-changed"
+                if edit == "type":
+                    contents["schema_version"] = float(contents["schema_version"])
+                if edit == "irrelevant":
+                    contents["fixture_note"] = "irrelevant"
+                lock.write_text(json.dumps(contents, indent=2))
+        return probe(path, *args, **kwargs)
+
+    captured = {}
+
+    def capture(_verified, captures, _recheck, **_kwargs):
+        key = str(lock.parents[1])
+        for field in ("project_locks", "verified_project_paths"):
+            captured[field] = captures[field][key]
+
+    monkeypatch.setattr(os, "stat", rewrite)
+    if edit == "absent-then-present":
+        assert_peer_path_refused(verify)
+        assert len(probes) == 2
+    else:
+        detached = () if edit in {"format", "irrelevant"} else (str(lock.parents[1]),)
+        assert verify(continuation=capture) == expected._replace(detached_peers=detached)
+        assert len(probes) == 3
+        if not detached:
+            rewritten = json.dumps(contents, indent=2).encode("utf-8")
+            assert captured == dict(project_locks=rewritten, verified_project_paths=rewritten)
+
+
+def save_guarded_peer_rows(state, prior, old, new, *, persisted=False):
+    manager = state.manager
+    rows = prior["registry"]["consumers"]
+    rows[new] = rows.pop(old)
+    if persisted:
+        rows[new]["detached"] = True
+    prior["bindings"][new] = prior["bindings"].pop(old)
+    manager.registry_path.write_text(json.dumps(prior["registry"]))
+    manager.consumer_bindings_path.write_text(
+        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
+    )
+
+
+def replace_stat_identity(info, target):
+    fields = list(info)
+    fields[1:3] = [target.st_ino, target.st_dev]
+    return os.stat_result(fields)
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "anchor",
+    [
+        "caller",
+        "caller-mir",
+        "capability",
+        "codex",
+        "claude",
+        "host",
+        "shared-config",
+        "materialized-package",
+    ],
+)
+def test_guarded_persisted_peer_checks_every_protected_identity(guarded_peer, monkeypatch, anchor):
+    state, prior, lock, verify = guarded_peer
+    manager = state.manager
+    root = lock.parents[1]
+    protected = {
+        "caller": manager.project_root,
+        "caller-mir": manager.lock_path.parent,
+        "capability": manager._capability_home_anchor,
+        "codex": manager._codex_home_anchor,
+        "claude": manager.user_home / ".claude",
+        "host": manager._host_state_root,
+        "shared-config": manager.active_path / "config",
+        "materialized-package": manager.active_path / manager.config.plugins[CORE],
+    }[anchor]
+    protected.mkdir(parents=True, exist_ok=True)
+    info, probe = protected.stat(), os.stat
+    save_guarded_peer_rows(state, prior, str(root), str(root), persisted=True)
+
+    def alias(path, *args, **kwargs):
+        observed = probe(path, *args, **kwargs)
+        if path == root.name and kwargs.get("dir_fd") is not None:
+            return replace_stat_identity(observed, info)
+        return observed
+
+    open_fd, peer_opens = os.open, []
+
+    def record_peer_open(path, *args, **kwargs):
+        if Path(path).name == root.name:
+            peer_opens.append(path)
+        return open_fd(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", alias)
+    monkeypatch.setattr(os, "open", record_peer_open)
+    assert_peer_path_refused(verify)
+    assert not peer_opens
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["symlink", "ancestor", "non-directory", "appeared"])
+def test_guarded_persisted_peer_refuses_ambiguous_metadata(guarded_peer, monkeypatch, fault):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parents[1]
+    path = root / "fixture-nested-peer" if fault == "ancestor" else root
+    save_guarded_peer_rows(state, prior, str(root), str(path), persisted=True)
+    shutil.rmtree(root)
+    fired = []
+    if fault == "symlink":
+        root.symlink_to(state.manager._codex_home_anchor, target_is_directory=True)
+    elif fault == "non-directory":
+        root.touch()
+    elif fault == "ancestor":
+        path.mkdir(parents=True)
+
+    probe = os.stat
+
+    def change(name, *args, **kwargs):
+        if (
+            fault in {"ancestor", "appeared"}
+            and name == path.name
+            and kwargs.get("dir_fd") is not None
+            and not fired
+        ):
+            fired.append(name)
+            try:
+                return probe(name, *args, **kwargs)
+            finally:
+                if fault == "ancestor":
+                    root.rename(root.with_name("fixture-moved-ancestor"))
+                else:
+                    path.mkdir()
+        return probe(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", change)
+    assert_peer_path_refused(verify)
+    if fault in {"ancestor", "appeared"}:
+        assert fired == [path.name]
+
+
+@POSIX
+@pytest.mark.parametrize("persisted", [False, True], ids=["sampled", "persisted"])
+@pytest.mark.parametrize("spelling", ["literal", "normalized"])
+def test_guarded_peer_checks_lexical_overlap_when_both_names_are_absent(
+    guarded_peer, monkeypatch, persisted, spelling
+):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parents[1]
+    shutil.rmtree(root)
+    anchor = root / "fixture-missing-home"
+    peer = root if spelling == "literal" else root.with_name(root.name.upper())
+    monkeypatch.setattr(state.manager, "_host_state_root", anchor)
+    monkeypatch.setattr(state.manager, "_host_state_identity", None)
+    save_guarded_peer_rows(state, prior, str(root), str(peer), persisted=persisted)
+    if persisted and spelling == "literal":
+        with pytest.raises(module.CapabilityError, match="invalid detached consumer row") as caught:
+            verify()
+        assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
+    else:
+        assert_peer_path_refused(verify)
+
+
+@POSIX
+@pytest.mark.parametrize("alias", ["protected-ancestor", "captured-directory", "materialized-tree"])
+def test_guarded_sampled_peer_refuses_directory_alias_before_missing_lock(
+    guarded_peer, monkeypatch, alias
+):
+    state, _, lock, verify = guarded_peer
+    root = lock.parents[1]
+    manager = state.manager
+    if alias == "protected-ancestor":
+        protected = root.with_name("fixture-other-spelling")
+        protected.mkdir()
+        monkeypatch.setattr(manager, "_host_state_root", protected / "fixture-missing-home")
+        monkeypatch.setattr(manager, "_host_state_identity", None)
+    elif alias == "captured-directory":
+        protected = manager.active_path / "config"
+    else:
+        protected = manager.active_path / manager.config.plugins[CORE]
+    original, target = root.stat(), protected.stat()
+    probe, fstat = os.stat, os.fstat
+    shutil.rmtree(lock.parent)
+
+    def changed(info):
+        if os.path.samestat(info, original):
+            return replace_stat_identity(info, target)
+        return info
+
+    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: changed(probe(*args, **kwargs)))
+    monkeypatch.setattr(os, "fstat", lambda fd: changed(fstat(fd)))
+    assert_peer_path_refused(verify)
+
+
+@POSIX
+def test_guarded_peer_refuses_changed_protected_pin(guarded_peer, monkeypatch):
+    state, _, lock, verify = guarded_peer
+    home = lock.parents[2] / "fixture-protected-state"
+    home.mkdir()
+    monkeypatch.setattr(state.manager, "_host_state_root", home)
+    monkeypatch.setattr(state.manager, "_host_state_identity", (-1, -1))
+    assert_peer_path_refused(verify)
+
+
+@POSIX
+@pytest.mark.parametrize("entry", ["directory", "leaf"])
+def test_guarded_peer_binds_open_descriptor_to_named_probe(guarded_peer, monkeypatch, entry):
+    _, _, lock, verify = guarded_peer
+    target = lock if entry == "leaf" else lock.parents[1]
+    original, fstat = target.stat(), os.fstat
+    fired = []
+
+    def changed(fd):
+        info = fstat(fd)
+        if os.path.samestat(info, original):
+            fired.append(fd)
+            fields = list(info)
+            fields[1] += 1
+            return os.stat_result(fields)
+        return info
+
+    monkeypatch.setattr(os, "fstat", changed)
+    assert_peer_path_refused(verify)
+    assert fired
+
+
+@POSIX
+@pytest.mark.parametrize("first_leaf", ["stable", "removed", "replaced"])
+def test_guarded_peer_checks_every_sampled_leaf_for_cross_peer_alias(
+    guarded_peer, monkeypatch, first_leaf
+):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parents[1]
+    other = root.with_name("fixture-second-peer")
+    rows = prior["registry"]["consumers"]
+    rows[str(other)] = dict(rows[str(root)])
+    prior["bindings"][str(other)] = prior["bindings"][str(root)]
+    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
+    state.manager.consumer_bindings_path.write_text(
+        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
+    )
+    other_lock = other / ".mir" / lock.name
+    other_lock.parent.mkdir(parents=True)
+    os.link(lock, other_lock)
+    replacement = lock.with_name("fixture-replacement-lock")
+    replacement.write_bytes(lock.read_bytes())
+    parent, probe = lock.parent.stat(), os.stat
+    probes = []
+
+    def change(path, *args, **kwargs):
+        fd = kwargs.get("dir_fd")
+        if path == lock.name and fd is not None and os.path.samestat(os.fstat(fd), parent):
+            probes.append(path)
+            if len(probes) == 2 and first_leaf != "stable":
+                if first_leaf == "removed":
+                    lock.unlink()
+                else:
+                    replacement.rename(lock)
+        return probe(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", change)
+    assert_peer_path_refused(verify)
+    assert len(probes) == (2 if first_leaf == "stable" else 3)
+
+
+@POSIX
+def test_guarded_peer_preserves_shared_root_drift_during_walk(guarded_peer, monkeypatch):
+    state, _, _, verify = guarded_peer
+    project = state.manager.project_root
+    open_fd = os.open
+    fired = []
+
+    def change(path, *args, **kwargs):
+        if path == project.name and state.calls and not fired:
+            fired.append(path)
+            project.rename(project.with_name("fixture-displaced-caller"))
+        return open_fd(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", change)
+    with pytest.raises(module.CapabilityError) as caught:
+        verify()
+    assert (caught.value.reason, caught.value.member) == ("mismatch", "prior-state")
+    assert fired
+
+
+@POSIX
+def test_guarded_peer_rechecks_shared_proof_after_verifier_without_samples(
+    guarded_peer, monkeypatch
+):
+    state, prior, lock, verify = guarded_peer
+    root = str(lock.parents[1])
+    save_guarded_peer_rows(state, prior, root, root, persisted=True)
+    manager = state.manager
+    verify_prior = manager._verify_converted_prior
+
+    def change(*args, **kwargs):
+        plan = verify_prior(*args, **kwargs)
+        receipt = manager.active_receipt_path
+        receipt.write_bytes(receipt.read_bytes() + b" ")
+        return plan
+
+    monkeypatch.setattr(manager, "_verify_converted_prior", change)
+    with pytest.raises(module.CapabilityError) as caught:
+        verify()
+    assert (caught.value.reason, caught.value.member) == ("mismatch", "prior-state")
+
+
+@POSIX
+def test_guarded_peer_refuses_directory_alias_after_first_lock_is_absent(guarded_peer, monkeypatch):
+    state, prior, lock, verify = guarded_peer
+    root = lock.parents[1]
+    other = root.with_name("fixture-second-peer")
+    other_mir = other / ".mir"
+    other_mir.mkdir(parents=True)
+    lock.unlink()
+    rows = prior["registry"]["consumers"]
+    rows[str(other)] = dict(rows[str(root)])
+    prior["bindings"][str(other)] = prior["bindings"][str(root)]
+    state.manager.registry_path.write_text(json.dumps(prior["registry"]))
+    state.manager.consumer_bindings_path.write_text(
+        json.dumps({"schema_version": 1, "consumers": prior["bindings"]})
+    )
+    aliases = [(other.stat(), root.stat()), (other_mir.stat(), lock.parent.stat())]
+    probe, fstat = os.stat, os.fstat
+
+    def alias(info):
+        for original, target in aliases:
+            if os.path.samestat(info, original):
+                return replace_stat_identity(info, target)
+        return info
+
+    monkeypatch.setattr(os, "stat", lambda *args, **kwargs: alias(probe(*args, **kwargs)))
+    monkeypatch.setattr(os, "fstat", lambda fd: alias(fstat(fd)))
+    assert_peer_path_refused(verify)

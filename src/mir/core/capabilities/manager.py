@@ -1278,7 +1278,11 @@ def _converted_lock_teardown(stack, member, describe, *, typed, preserve=lambda 
             try:
                 action(*args)
             except BaseException as exc:
-                if first is not None and preserve(first):
+                if describe is None:
+                    control = not isinstance(exc, Exception)
+                    if first is None or control and isinstance(first, Exception):
+                        raise
+                elif first is not None and preserve(first):
                     add_note(first, exc)
                 elif typed():
                     error = CapabilityError("lock teardown failed", reason="invalid", member=member)
@@ -1442,12 +1446,14 @@ def _converted_file_parent(
         yield fd
 
 
-def _converted_entry_identity(parent: int, name: str) -> tuple[int, int] | None:
+def _converted_entry_identity(parent: int, name: str, *, fingerprint=None, directory=False):
     try:
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
         return None
-    return info.st_dev, info.st_ino
+    if directory and not stat.S_ISDIR(info.st_mode):
+        raise NotADirectoryError(name)
+    return fingerprint(info) if fingerprint is not None else (info.st_dev, info.st_ino)
 
 
 def _converted_path_key(path: Path) -> Path:
@@ -4594,11 +4600,20 @@ class CapabilityManager:
             current_key = current_key or _consumer_key(self.project_root)
             current_path_key = _converted_path_key(self.project_root)
             current_identity = parents[self.project_root]
-            rows = registry.get("consumers")
+            rows, schema = registry.get("consumers"), registry.get("schema_version")
+            guarded_peers = captured.get("host_mode") == "converted" and schema == 3
+            peer_keys = rows.keys() if guarded_peers and isinstance(rows, dict) else ()
+            persisted_peers = {
+                key
+                for key in peer_keys
+                if isinstance(rows[key], dict) and rows[key].get("detached") is True
+            } - {current_key}
             lock_fields = ("project_locks", "verified_project_paths")
             lock_source = captured if continuation is None else {}
             locks = {
-                field: lock_source[field]
+                field: {
+                    key: data for key, data in lock_source[field].items() if key not in peer_keys
+                }
                 for field in lock_fields
                 if field in lock_source and isinstance(lock_source[field], Mapping)
             }
@@ -4613,7 +4628,13 @@ class CapabilityManager:
                     try:
                         normalized = _converted_path_key(Path(os.path.abspath(key)))
                         aliased = normalized == current_path_key
-                        if not aliased:
+                        row = rows.get(key) if key in peer_keys else None
+                        sampled = (
+                            isinstance(row, dict)
+                            and row.get("commit") == registry.get("active_commit")
+                            and "detached" not in row
+                        )
+                        if not aliased and not sampled and key not in persisted_peers:
                             info = os.stat(key)
                             aliased = (info.st_dev, info.st_ino) == current_identity
                     except (FileNotFoundError, NotADirectoryError):
@@ -4674,25 +4695,20 @@ class CapabilityManager:
                 return saved[0] if saved is not None else None
 
             project_locks = {current_key: body(self.lock_path)}
-            if continuation is not None and isinstance(rows, dict):
+            if continuation is not None and isinstance(rows, dict) and not guarded_peers:
                 for key, row in rows.items():
                     if key == current_key or not isinstance(row, dict):
-                        continue
-                    if (
-                        captured["host_mode"] == "converted"
-                        and registry.get("schema_version") == 3
-                        and row.get("commit") != registry.get("active_commit")
-                    ):
                         continue
                     project_locks[key] = read_peer_lock(key)
 
             def read_selected_peers(commit, *, captures):
-                if captured["host_mode"] == "converted" and registry.get("schema_version") == 3:
+                if guarded_peers:
                     for key, row in rows.items():
-                        if key not in project_locks and row.get("commit") == commit:
-                            data = read_peer_lock(key, allow_missing_root=True)
-                            for field in lock_fields:
-                                captures[field][key] = data
+                        if key in project_locks or "detached" in row or row.get("commit") != commit:
+                            continue
+                        data = read_peer_lock(key, allow_missing_root=True)
+                        for field in lock_fields:
+                            captures[field][key] = data
 
             prior = dict(
                 captured,
@@ -4837,13 +4853,147 @@ class CapabilityManager:
                     raise CapabilityError(str(exc), reason="invalid", member=member) from exc
                 return runtime
 
+            peer_ids = set()
+
+            def check_prior(plugins):
+                recheck()
+                for member, names in markets.items():
+                    if names - plugins.keys():
+                        raise CapabilityError(
+                            "unregistered plugin", reason="invalid", member=member
+                        )
+
+            def inspect_peer(key, *, persisted=False):
+                plugins = registry.get("active_plugins", {})
+                if not persisted:
+                    check_prior(plugins)
+                invalid = CapabilityError(
+                    "invalid peer lock path", reason="invalid", member="project-lock"
+                )
+
+                try:
+                    path = Path(key)
+                    footprint = {
+                        self.project_root: current_identity,
+                        self.lock_path.parent: None,
+                        self._capability_home_anchor: self._capability_home_identity,
+                        self._codex_home_anchor: self._codex_home_identity,
+                        self.user_home / ".claude": None,
+                        self._host_state_root: self._host_state_identity,
+                    }
+                    canonical = path.anchor == "/" and path.name and str(path) == key
+                    if os.name != "posix" or not canonical or ".." in path.parts:
+                        raise invalid
+                    with contextlib.ExitStack() as opened:
+                        flags = os.O_RDONLY | os.O_NOFOLLOW
+                        defer = _converted_lock_teardown(
+                            opened, "project-lock", None, typed=lambda: False
+                        )
+                        checked = []
+                        origin = os.open("/", flags | os.O_DIRECTORY)
+                        defer(os.close, origin)
+
+                        def walk(parts, blocked=(), fd=origin, *, metadata_only=False):
+                            identity = None
+                            for index, name in enumerate(parts, 1):
+                                identity = _converted_entry_identity(fd, name, directory=True)
+                                checked.append((fd, name, identity))
+                                if identity is None:
+                                    return None, None
+                                if identity in blocked:
+                                    raise invalid
+                                if metadata_only and index == len(parts):
+                                    break
+                                fd = os.open(name, flags | os.O_DIRECTORY, dir_fd=fd)
+                                defer(os.close, fd)
+                                if fingerprint(os.fstat(fd))[:2] != identity:
+                                    raise invalid
+                            return fd, identity
+
+                        blocked = peer_ids | {fingerprint(os.fstat(origin))[:2], *parents.values()}
+                        blocked.update(pin[:2] for pin in leaves.values() if pin)
+                        path_key = _converted_path_key(path)
+                        for anchor, pin in footprint.items():
+                            anchor_key = _converted_path_key(anchor)
+                            if path_key.is_relative_to(anchor_key) or anchor_key.is_relative_to(
+                                path_key
+                            ):
+                                raise invalid
+                            _, identity = walk(anchor.parts[1:])
+                            if pin is not None and pin != identity:
+                                raise invalid
+                            blocked.add(identity)
+                        ancestors = {pin for _, _, pin in checked if pin is not None}
+                        fd, peer_root = walk(path.parts[1:], blocked, metadata_only=persisted)
+                        if peer_root in ancestors:
+                            raise invalid
+                        peer_dir = None
+                        if fd is not None and not persisted:
+                            fd, peer_dir = walk((".mir",), blocked | {peer_root}, fd)
+                        else:
+                            fd = None
+                        blocked.update((peer_root, peer_dir))
+                        name = self.lock_path.name
+
+                        def probe():
+                            if fd is not None:
+                                return _converted_entry_identity(fd, name, fingerprint=fingerprint)
+
+                        def sample(pin):
+                            if pin is None:
+                                return None, None
+                            if pin[:2] in blocked or not stat.S_ISREG(pin[2]):
+                                raise invalid
+                            leaf = os.open(name, flags | os.O_NONBLOCK, dir_fd=fd)
+                            defer(os.close, leaf)
+                            stream = os.fdopen(leaf, "rb", closefd=False)
+                            defer(stream.close)
+                            if fingerprint(os.fstat(leaf)) != pin:
+                                raise invalid
+                            data = stream.read()
+                            try:
+                                lock = json.loads(data.decode("utf-8"))
+                            except (ValueError, RecursionError):
+                                lock = None
+                            return data, lock if isinstance(lock, dict) else None
+
+                        first = probe()
+                        data, lock = sample(first)
+                        final = probe()
+                        if final != first:
+                            if first is None:
+                                raise invalid
+                            data, reread = sample(final)
+                            if probe() != final:
+                                raise invalid
+                            encoding = json.dumps(lock, sort_keys=True)
+                            if encoding != json.dumps(reread, sort_keys=True):
+                                lock = reread
+                        for parent, name, pin in reversed(checked):
+                            if _converted_entry_identity(parent, name, directory=True) != pin:
+                                raise invalid
+                    if persisted:
+                        return None
+                    peer_ids.update(pin for pin in (peer_root, peer_dir) if pin is not None)
+                    peer_ids.update(pin[:2] for pin in (first, final) if pin is not None)
+                    project_locks[key] = data
+                    for field in lock_fields:
+                        prior[field][key] = data
+                    return _ConvertedPeerObservation(lock)
+                except Exception:
+                    pass
+                check_prior(plugins)
+                raise invalid
+
+            peer_options = {"current_key": current_key}
+            if guarded_peers:
+                peer_options["observe_peer"] = inspect_peer
             plan = self._verify_converted_prior(
-                prior, client=client, observe=observe, derive=derive, current_key=current_key
+                prior, client=client, observe=observe, derive=derive, **peer_options
             )
-            recheck()
-            for member, names in markets.items():
-                if names - dict(plan.plugins).keys():
-                    raise CapabilityError("unregistered plugin", reason="invalid", member=member)
+            check_prior(dict(plan.plugins))
+            for key in sorted(persisted_peers):
+                inspect_peer(key, persisted=True)
             state.file_identities = {
                 path: leaves[path][:2] if leaves.get(path) else None for path in state.files
             }
