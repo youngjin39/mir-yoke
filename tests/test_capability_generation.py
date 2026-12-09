@@ -7,6 +7,16 @@ import os
 from contextlib import contextmanager
 
 import pytest
+from test_capability_host_approval import (
+    apply_public_transaction,
+    public_transaction_manager,
+)
+from test_capability_host_approval import converted_guard as converted_guard
+from test_capability_host_approval import converted_plan as converted_plan
+from test_capability_host_approval import guarded_prior as guarded_prior
+from test_capability_host_approval import prepared_candidate as prepared_candidate
+from test_capability_host_approval import prior_checkpoint as prior_checkpoint
+from test_capability_host_approval import private_transaction as private_transaction
 
 from mir.core.capabilities import manager
 
@@ -2590,3 +2600,473 @@ def test_generation_writer_rechecks_lease_before_payload_sync(edge_writer, monke
     assert caught.value.__cause__ is lease_error
     assert transition.parent not in synced
     assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+
+
+@pytest.fixture
+def legacy_apply(tmp_path, monkeypatch):
+    from mir.core.capabilities import config
+
+    if not manager._generation_supported():
+        pytest.skip("checked POSIX directory descriptors")
+
+    class FixedDatetime(manager.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, tzinfo=tz)
+
+    monkeypatch.setattr(manager, "datetime", FixedDatetime)
+    for names in manager._SESSION_ENV.values():
+        for name in names:
+            monkeypatch.delenv(name, raising=False)
+
+    project = tmp_path / "project"
+    provider = tmp_path / "provider"
+    checkout = tmp_path / "checkout"
+    provider.mkdir()
+    source = "config/capability-sources.json"
+    plugin = "plugins/mir-core"
+    command = ".claude/commands/fixture.md"
+    profiles = ("code_app", "hybrid_pipeline", "infra_runtime", "content_workspace")
+    agents = [f".claude/agents/fixture-{index}.md" for index in range(len(profiles))]
+    document = {
+        "schema_version": 3,
+        "source": {"url": "https://example.invalid/fixture.git", "ref": "main"},
+        "plugins": {"mir-core": {"path": plugin, "package_kind": "skills", "skills": ["fixture"]}},
+        "profiles": {
+            "packs": {
+                profile: {"plugins": ["mir-core"], "agents": [agent], "commands": [command]}
+                for profile, agent in zip(profiles, agents, strict=True)
+            }
+        },
+        "agents": {"allowlist": agents},
+        "commands": {
+            "delivery": config._COMMAND_DELIVERY,
+            "allowlist": {command: "mir-core:fixture"},
+        },
+        "plugin_component_policy": config._SKILLS_ONLY_COMPONENT_POLICY,
+        "project_integrations": config._PROJECT_INTEGRATIONS,
+        "required_project_paths": [
+            "config/project-hooks.json",
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            ".codex/config.toml",
+        ],
+        "runtime_support": {
+            "supported": ["claude-code", "codex-cli", "codex-desktop"],
+            "unsupported": {"codex-ide-extension": "fixture"},
+        },
+        "policy": {"activation_required_runtimes": ["claude-code", "codex-cli-desktop"]},
+    }
+    manager._atomic_write_json(project / source, document)
+    manager._atomic_write_json(checkout / source, document)
+    manifest = {"name": "mir-core", "version": "1.0.0"}
+    manager._atomic_write_json(checkout / plugin / ".claude-plugin/plugin.json", manifest)
+    manager._atomic_write_json(
+        checkout / plugin / ".codex-plugin/plugin.json", dict(manifest, skills="./skills/")
+    )
+    claude = dict(manifest, source=f"./{plugin}")
+    codex = {
+        "name": "mir-core",
+        "source": {"source": "local", "path": f"./{plugin}"},
+        "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    }
+    for directory, entry in ((".claude-plugin", claude), (".agents/plugins", codex)):
+        manager._atomic_write_json(
+            checkout / directory / "marketplace.json", {"name": "mir-yoke", "plugins": [entry]}
+        )
+    for path in (f"{plugin}/skills/fixture/SKILL.md", agents[0], command):
+        manager._atomic_write_bytes(checkout / path, b"# Fixture\n")
+
+    home = manager.CapabilityManager(
+        project,
+        capability_home=provider,
+        user_home=tmp_path / "user",
+        account_home=tmp_path / "account",
+        codex_home=tmp_path / "codex",
+        which=lambda _: None,
+    )
+    monkeypatch.setattr(home, "_install_and_verify", lambda *_: {"status": "restart-required"})
+    monkeypatch.setattr(home, "_regenerate_agent_derivatives", lambda **_: True)
+
+    def apply():
+        return home._apply(
+            checkout=checkout,
+            native_artifacts={},
+            commit="a" * 40,
+            profile=profiles[0],
+            selected_plugins=["mir-core"],
+            selected_agents=[agents[0]],
+            selected_commands=[command],
+            plugin_hashes={"mir-core": manager._tree_digest(checkout / plugin)},
+            marketplace_hashes=manager._validate_marketplaces(checkout, home.config),
+            agent_hashes={agents[0]: manager._file_digest(checkout / agents[0])},
+            command_hashes={command: manager._file_digest(checkout / command)},
+        )
+
+    return home, apply
+
+
+def legacy_apply_documents(home):
+    return home.active_receipt_path, home.registry_path, home.consumer_bindings_path, home.lock_path
+
+
+def is_legacy_apply_stage(home, path):
+    return (
+        path.name == "active"
+        and path.parent.name.startswith("apply-")
+        and path.parent.parent == home.capability_home / "tmp"
+    )
+
+
+def test_generation_unmarked_legacy_apply_unchanged(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unmarked legacy apply used a generation writer helper")
+
+    def snapshot():
+        return home_bytes(home.capability_home), home_bytes(home.project_root)
+
+    directory_identity = manager._directory_identity
+
+    def observe_identity(path):
+        if is_legacy_apply_stage(home, path):
+            forbidden()
+        return directory_identity(path)
+
+    for name in ("_generation_pins", "_generation_read_bytes", "_generation_readback"):
+        monkeypatch.setattr(home, name, forbidden)
+    monkeypatch.setattr(manager, "_directory_identity", observe_identity)
+    monkeypatch.setattr(manager, "_replace_generation", forbidden)
+    with monkeypatch.context() as patch:
+        patch.setattr(manager, "_generation_supported", lambda: False)
+        control = apply(), snapshot()
+    assert (apply(), snapshot()) == control
+    assert not edge_marker(home).exists()
+
+
+@pytest.mark.parametrize("drift", [False, True], ids=["restored", "drift"])
+def test_generation_legacy_apply_failure_without_seal_blocks(legacy_apply, monkeypatch, drift):
+    home, apply = legacy_apply
+    start = guard_stable(home)
+    replace = os.replace
+    failure = OSError(errno.EIO, "fixture rename fault")
+    phase_at_rename = []
+
+    def fail_candidate(src, dst, *args, **kwargs):
+        if dst == home.active_path:
+            phase_at_rename.append(json.loads(edge_marker(home).read_bytes())["phase"])
+            if drift:
+                home.active_path.mkdir()
+            raise failure
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", fail_candidate)
+    with pytest.raises(manager.CapabilityError, match="local rollback was complete") as caught:
+        apply()
+    assert caught.value.__cause__ is failure
+    blocked = json.loads(edge_marker(home).read_bytes())
+    if drift or phase_at_rename == ["busy"]:
+        assert blocked["phase"] == "interrupted"
+        assert blocked["prior_epoch"] == start["epoch"]
+        assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
+        with pytest.raises(manager.CapabilityError, match="another capability apply is active"):
+            apply()
+    else:
+        assert phase_at_rename == ["stable"]
+        assert blocked == start
+
+
+@pytest.mark.parametrize("replace_active", [False, True], ids=["first-install", "replace"])
+def test_generation_legacy_apply_busy_before_both_rename_forms(
+    legacy_apply, monkeypatch, replace_active
+):
+    home, apply = legacy_apply
+    if replace_active:
+        apply()
+    start = guard_stable(home)
+    replace = os.replace
+    fsync = os.fsync
+    home_info = home.capability_home.stat()
+    flushed_busy = []
+    renames = []
+
+    def observe_fsync(fd):
+        fsync(fd)
+        if os.path.samestat(os.fstat(fd), home_info):
+            marker = json.loads(edge_marker(home).read_bytes())
+            if marker["phase"] == "busy":
+                flushed_busy.append(marker)
+
+    def observe(src, dst, *args, **kwargs):
+        if src == home.active_path or dst == home.active_path:
+            busy = json.loads(edge_marker(home).read_bytes())
+            assert busy["phase"] == "busy"
+            assert busy["prior_epoch"] == start["epoch"]
+            assert busy in flushed_busy
+            renames.append(dst.name)
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", observe_fsync)
+    monkeypatch.setattr(os, "replace", observe)
+    apply()
+    assert renames == ([".active.previous", "active"] if replace_active else ["active"])
+
+
+def test_generation_legacy_apply_busy_through_four_writes_and_locator(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    guard_stable(home)
+    documents = legacy_apply_documents(home)
+    write = manager._atomic_write_json
+    pointer = home._publish_account_pointer
+    observed = []
+
+    def observe_write(path, payload):
+        if path in documents:
+            observed.append(path)
+            assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+        write(path, payload)
+
+    def observe_pointer():
+        assert observed == list(documents)
+        assert json.loads(edge_marker(home).read_bytes())["phase"] == "busy"
+        observed.append("locator")
+        return pointer()
+
+    monkeypatch.setattr(manager, "_atomic_write_json", observe_write)
+    monkeypatch.setattr(home, "_publish_account_pointer", observe_pointer)
+    result = apply()
+    assert observed == [*documents, "locator"]
+    assert result["account_pointer"] == {"status": "skipped", "reason": "different-user-home"}
+
+
+def test_generation_legacy_apply_preserves_tree_and_four_document_bytes(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    control = apply()
+    documents = legacy_apply_documents(home)
+
+    def payload():
+        return home_bytes(home.active_path), [path.read_bytes() for path in documents]
+
+    expected_payload = payload()
+    start = guard_stable(home)
+    capture = home._generation_pins
+    fsync = os.fsync
+    replace = manager._replace_generation
+    compared = []
+    events = []
+    directories = {
+        home.capability_home.stat().st_ino: "home",
+        home.lock_path.parent.stat().st_ino: "project-lock-parent",
+    }
+    pointer = home._publish_account_pointer
+
+    def observe_pointer():
+        events.append("locator")
+        return pointer()
+
+    def observe_pins():
+        pins = capture()
+        if json.loads(edge_marker(home).read_bytes())["phase"] == "busy":
+            compared.append(pins)
+        return pins
+
+    def observe_sync(fd):
+        if events:
+            label = directories.get(os.fstat(fd).st_ino)
+            if label is not None:
+                events.append(label)
+        return fsync(fd)
+
+    def observe_publication(*args, **kwargs):
+        if args[2].get("phase") == "stable":
+            events.append("stable")
+        return replace(*args, **kwargs)
+
+    monkeypatch.setattr(home, "_publish_account_pointer", observe_pointer)
+    monkeypatch.setattr(home, "_generation_pins", observe_pins)
+    monkeypatch.setattr(manager, "_replace_generation", observe_publication)
+    monkeypatch.setattr(os, "fsync", observe_sync)
+    assert apply() == control
+    assert payload() == expected_payload
+    stable = json.loads(edge_marker(home).read_bytes())
+    assert stable["phase"] == "stable"
+    assert stable["epoch"] != start["epoch"]
+    assert stable["pins"] == capture()
+    assert compared == [stable["pins"]]
+    assert events[: events.index("stable")] == ["locator", "project-lock-parent", "home"]
+
+
+@pytest.mark.parametrize("cleanup", ["deferred", "blocked"])
+def test_generation_legacy_committed_cleanup_survivor_preserves_stable(
+    legacy_apply, monkeypatch, cleanup
+):
+    home, apply = legacy_apply
+    apply()
+    start = guard_stable(home)
+    backup = home.capability_home / ".active.previous"
+    remove = manager._rmtree
+    replace = os.replace
+
+    def retain_backup(path):
+        if path == backup:
+            raise PermissionError("fixture cleanup fault")
+        return remove(path)
+
+    def maybe_retain_name(src, dst, *args, **kwargs):
+        if src == backup and cleanup == "blocked":
+            raise PermissionError("fixture rename fault")
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(manager, "_rmtree", retain_backup)
+    monkeypatch.setattr(os, "replace", maybe_retain_name)
+    assert apply()["previous_capability_cleanup"] == cleanup
+    stable = json.loads(edge_marker(home).read_bytes())
+    assert stable["phase"] == "stable"
+    assert stable["epoch"] != start["epoch"]
+    assert stable["pins"] == home._generation_pins()
+    if cleanup == "blocked":
+        assert backup.is_dir()
+    else:
+        (stale,) = home.capability_home.glob(".active.stale-*")
+        assert stale.is_dir()
+
+
+@pytest.mark.parametrize("fault", ["active", "receipt", "registry", "ledger", "lock", "read"])
+def test_generation_legacy_apply_seal_mismatch_blocks(legacy_apply, monkeypatch, fault):
+    home, apply = legacy_apply
+    start = guard_stable(home)
+    paths = legacy_apply_documents(home)
+    changed = dict(zip(("receipt", "registry", "ledger", "lock"), paths, strict=True))
+    pointer = home._publish_account_pointer
+    read = manager._recovery_file
+    fault_armed = False
+    failure = OSError(errno.EIO, "fixture verification read")
+
+    def after_pointer():
+        nonlocal fault_armed
+        result = pointer()
+        if fault == "active":
+            home.active_path.rename(home.capability_home / "fixture-original")
+            home.active_path.mkdir()
+        elif fault in changed:
+            path = changed[fault]
+            path.write_bytes(path.read_bytes() + b"\n")
+        fault_armed = True
+        return result
+
+    def fail_read(path, **kwargs):
+        if fault == "read" and fault_armed and path.name == home.lock_path.name:
+            raise failure
+        return read(path, **kwargs)
+
+    monkeypatch.setattr(home, "_publish_account_pointer", after_pointer)
+    monkeypatch.setattr(manager, "_recovery_file", fail_read)
+    with pytest.raises(manager.CapabilityError, match="verification failed") as caught:
+        apply()
+    assert (caught.value.reason, caught.value.member) == ("interrupted", "generation")
+    assert caught.value.__cause__ is (failure if fault == "read" else None)
+    blocked = json.loads(edge_marker(home).read_bytes())
+    assert blocked["phase"] == "interrupted"
+    assert blocked["prior_epoch"] == start["epoch"]
+    assert (home.capability_home / ".apply.lock" / LEAVES[1]).is_file()
+    assert home.active_path.is_dir()
+    assert all(path.is_file() for path in paths)
+
+
+def test_generation_legacy_apply_refuses_unreadable_stage_identity(legacy_apply, monkeypatch):
+    home, apply = legacy_apply
+    apply()
+    guard_stable(home)
+    marker = edge_marker(home)
+    before = home_bytes(home.active_path), marker.read_bytes()
+    directory_identity = manager._directory_identity
+    stage_reads = []
+
+    def unreadable_stage(path):
+        if is_legacy_apply_stage(home, path):
+            stage_reads.append(path)
+            return None
+        return directory_identity(path)
+
+    def forbid_begin(transition):
+        pytest.fail("generation began without a staged directory identity")
+
+    monkeypatch.setattr(manager, "_directory_identity", unreadable_stage)
+    monkeypatch.setattr(manager._GenerationTransition, "_generation_begin", forbid_begin)
+    with pytest.raises(manager.CapabilityError, match="invalid staged active directory") as caught:
+        apply()
+    assert (caught.value.reason, caught.value.member) == ("invalid", "generation")
+    assert len(stage_reads) == 1
+    assert (home_bytes(home.active_path), marker.read_bytes()) == before
+    assert not (home.capability_home / ".apply.lock").exists()
+
+
+@pytest.mark.skipif(
+    not manager._generation_supported(), reason="checked POSIX directory descriptors"
+)
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "unmarked"])
+def test_generation_converted_public_apply_fence(private_transaction, monkeypatch, marked):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture())
+    bound = case.configure(prior)
+    home = public_transaction_manager(case, prior, bound)
+    marker = edge_marker(home)
+    if marked:
+        stable = guard_stable(home)
+        marker_before = marker.read_bytes()
+
+    def snapshot():
+        return home_bytes(home.active_path), [
+            path.read_bytes() for path in legacy_apply_documents(home)
+        ]
+
+    before = snapshot()
+    publish = manager.CapabilityManager._converted_publish_candidate
+    replace = os.replace
+    refusals = []
+    renames = []
+
+    def observe_publish(owner, *args, lease, **kwargs):
+        assert owner is lease.owner and owner is not home
+        assert home._generation_transition is None
+        transition = lease.owner._generation_transition
+        assert transition is not None
+        assert transition.marker == (stable if marked else None)
+        try:
+            return publish(owner, *args, lease=lease, **kwargs)
+        except manager.CapabilityError as error:
+            refusals.append(error)
+            raise
+
+    def observe_replace(src, dst, *args, **kwargs):
+        if home.active_path in (src, dst):
+            renames.append((src, dst))
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(manager.CapabilityManager, "_converted_publish_candidate", observe_publish)
+    monkeypatch.setattr(os, "replace", observe_replace)
+    result = apply_public_transaction(home, "update")
+    if marked:
+        assert not renames
+        (error,) = refusals
+        assert str(error) == "converted writer has no generation edge"
+        assert (error.reason, error.member) == ("interrupted", "generation")
+        assert (result["applied"], result["reason"], result["member"]) == (
+            False,
+            "interrupted",
+            "generation",
+        )
+        assert result["recovery"].complete
+        assert snapshot() == before
+        assert marker.read_bytes() == marker_before
+        assert json.loads(marker.read_bytes())["epoch"] == stable["epoch"]
+        assert home._generation_pins() == stable["pins"]
+    else:
+        assert result["applied"] and result["cleanup"].complete, result
+        assert not refusals and len(renames) == 2
+        assert not marker.exists()
+        tree, documents = snapshot()
+        assert tree != before[0]
+        assert all(old != new for old, new in zip(before[1], documents, strict=True))
+    assert not (home.capability_home / ".apply.lock").exists()

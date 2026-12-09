@@ -2149,7 +2149,9 @@ class CapabilityManager:
         transition._generation_begin()
         return start, caller
 
-    def _generation_writer_finish(self, transition, start, receipt, lock):
+    def _generation_writer_finish(
+        self, transition, start, receipt, lock, *, registry=None, ledger=None
+    ):
         def intended(payload):
             return (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode()
 
@@ -2157,6 +2159,10 @@ class CapabilityManager:
         try:
             receipt_digest = hashlib.sha256(intended(receipt)).hexdigest()
             expected_pins = dict(start, receipt_sha256=receipt_digest)
+            if registry is not None:
+                expected_pins["registry_sha256"] = hashlib.sha256(intended(registry)).hexdigest()
+            if ledger is not None:
+                expected_pins["ledger_sha256"] = hashlib.sha256(intended(ledger)).hexdigest()
             finalize = not isinstance(lock, bytes)
             expected_lock = intended(lock) if finalize else lock
             if self._generation_readback(self.lock_path, expected_lock, sync_parent=finalize) and (
@@ -7003,6 +7009,15 @@ class CapabilityManager:
                 registration_attempted = False
                 derivatives_attempted = False
                 candidate_active_plugins = tuple(selected_plugins)
+                transition = self._generation_transition
+                if transition is not None and transition.marker is not None:
+                    identity = _directory_identity(staged_active)
+                    if identity is None:
+                        raise CapabilityError(
+                            "invalid staged active directory", reason="invalid", member="generation"
+                        )
+                    active = {"device": identity[0], "inode": identity[1]}
+                    transition._generation_begin()
                 try:
                     if self.active_path.exists():
                         os.replace(self.active_path, backup)
@@ -7276,6 +7291,15 @@ class CapabilityManager:
                             else:
                                 registration["previous_capability_cleanup"] = "deferred"
             registration["account_pointer"] = self._publish_account_pointer()
+            if transition is not None and transition.marker is not None:
+                self._generation_writer_finish(
+                    transition,
+                    {"active": active},
+                    active_receipt,
+                    lock,
+                    registry=registry,
+                    ledger={"schema_version": 1, "consumers": pending_bindings},
+                )
             return registration
 
     def _publish_account_pointer(self) -> dict[str, str]:
@@ -7834,6 +7858,11 @@ class CapabilityManager:
         current_key=None,
     ):
         """Publish an admitted fixture tree and retain the backup for the transaction owner."""
+        transition = lease.owner._generation_transition
+        if transition is not None and transition.marker is not None:
+            raise CapabilityError(
+                "converted writer has no generation edge", reason="interrupted", member="generation"
+            )
         candidate, records, checkpoint = evidence
         active, backup = self.active_path, self.capability_home / ".active.previous"
         member, attempted = "active-backup", None
