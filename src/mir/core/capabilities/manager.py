@@ -2631,6 +2631,60 @@ class CapabilityManager:
         ):
             raise CapabilityError("unverified prior state", reason="invalid", member="registry")
 
+    def _detached_plugin_names(
+        self, root: object, row: dict, bindings: dict[str, str], inventory: Mapping[str, str]
+    ) -> set[str]:
+        invalid = CapabilityError(
+            "invalid detached consumer row", reason="invalid", member="registry"
+        )
+        if row["detached"] is not True or not isinstance(root, str) or "\0" in root:
+            raise invalid
+        self._converted_check_consumer_row(row)
+        if not _SHA.fullmatch(row["commit"]) or any(
+            not _CONSUMER_BINDING.fullmatch(digest) for digest in row["plugins"].values()
+        ):
+            raise invalid
+        binding = bindings.get(root)
+        if (
+            not isinstance(binding, str)
+            or not _CONSUMER_BINDING.fullmatch(binding)
+            or row.get("binding") != binding
+        ):
+            raise CapabilityError(
+                "invalid detached consumer binding", reason="invalid", member="bindings"
+            )
+        path = Path(root)
+        if (
+            not path.is_absolute()
+            or path == path.parent
+            or path.anchor == "//"
+            or ".." in path.parts
+            or os.path.normcase(str(path)) != root
+            or os.name != "posix"
+        ):
+            raise invalid
+        parts = path.parts
+        for anchor in (
+            self.project_root,
+            self._capability_home_anchor,
+            self._codex_home_anchor,
+            self.user_home / ".claude",
+            self._host_state_root,
+        ):
+            if anchor is None:
+                continue
+            protected = Path(os.path.normcase(str(anchor))).parts
+            if parts[: len(protected)] == protected or protected[: len(parts)] == parts:
+                raise invalid
+        return row["plugins"].keys() & inventory.keys()
+
+    @staticmethod
+    def _without_detached_markers(rows: dict) -> dict:
+        return {
+            key: {field: value for field, value in row.items() if field != "detached"}
+            for key, row in rows.items()
+        }
+
     def _converted_registration_plan(
         self,
         candidate: CapabilityConfig,
@@ -2662,6 +2716,10 @@ class CapabilityManager:
             raise CapabilityError("invalid registry capture", reason="invalid", member="registry")
         if any(not isinstance(row, dict) for row in rows.values()):
             raise CapabilityError("invalid consumer rows", reason="invalid", member="registry")
+        if schema == 3 and any("detached" in row for row in rows.values()):
+            raise CapabilityError(
+                "unverified detached consumer row", reason="invalid", member="registry"
+            )
         pin = registry.get("active_commit")
         if schema == 3 and rows and (not isinstance(pin, str) or not _SHA.fullmatch(pin)):
             raise CapabilityError("invalid active commit", reason="invalid", member="registry")
@@ -2763,7 +2821,7 @@ class CapabilityManager:
                         )
                 lagging_names = self._converted_lagging_names(rows, commit)
             dropped = tuple(sorted(lagging_names - plugin_hashes.keys()))
-            names = pending._registered_plugin_names(participating, bindings)
+            names = pending._registered_plugin_names(participating, bindings, schema=schema)
             names |= peer_names | (lagging_names & plugin_hashes.keys())
             active = {name: plugin_hashes[name] for name in sorted(names)}
         else:
@@ -2772,6 +2830,8 @@ class CapabilityManager:
             )
         if not active:
             raise CapabilityError("invalid registration", reason="invalid", member="registry")
+        if migrated and schema in (1, 2):
+            rows = self._without_detached_markers(rows)
         prospective = dict(registry, schema_version=3 if migrated else 2, consumers=rows)
         prospective.update(active_commit=commit, active_plugins=active)
         return _ConvertedRegistrationPlan(
@@ -3057,6 +3117,8 @@ class CapabilityManager:
         if type(schema) is not int or schema not in (1, 2, 3):
             raise refusal("registry")
         check_mapping("registry", rows, dict)
+        if schema == 3 and any("detached" in row for row in rows.values()):
+            raise refusal("registry")
         lagging = {
             key
             for key, row in rows.items()
@@ -3261,7 +3323,7 @@ class CapabilityManager:
         else:
             participating = {key: row for key, row in rows.items() if key not in lagging}
             try:
-                names = prior._registered_plugin_names(participating, bindings)
+                names = prior._registered_plugin_names(participating, bindings, schema=schema)
             except CapabilityError as exc:
                 raise refusal("bindings") from exc
             names |= self._converted_lagging_names(rows, commit) & hashes.keys()
@@ -5106,6 +5168,13 @@ class CapabilityManager:
                 return None
         if registry.get("schema_version") == 3:
             try:
+                if any(isinstance(row, dict) and "detached" in row for row in consumers.values()):
+                    names = self._registered_plugin_names(
+                        consumers, bindings, inventory=actual_plugin_hashes
+                    )
+                    if set(active_plugins) != names:
+                        return None
+                    return {name: actual_plugin_hashes[name] for name in active_plugins}
                 registered_names = self._registered_plugin_names(consumers, bindings)
             except CapabilityError:
                 return None
@@ -6806,6 +6875,12 @@ class CapabilityManager:
         if schema_version not in {1, 2, 3} or not isinstance(consumers, dict):
             raise CapabilityError("global consumer registry is invalid")
         if self.config.source_schema_version < 3:
+            if schema_version == 3 and any(
+                isinstance(row, dict) and "detached" in row for row in consumers.values()
+            ):
+                raise CapabilityError(
+                    "unverified detached consumer row", reason="invalid", member="registry"
+                )
             return registry
         if schema_version in {1, 2} and consumers:
             active_receipt = _read_json(self.active_receipt_path)
@@ -6863,11 +6938,25 @@ class CapabilityManager:
         self._registered_plugin_names(consumers, bindings)
         return registry
 
-    def _registered_plugin_names(self, consumers: object, bindings: dict[str, str]) -> set[str]:
+    def _registered_plugin_names(
+        self,
+        consumers: object,
+        bindings: dict[str, str],
+        *,
+        inventory: Mapping[str, str] | None = None,
+        schema: int = 3,
+    ) -> set[str]:
         if not isinstance(consumers, dict):
             raise CapabilityError("global consumer registry is invalid")
         names: set[str] = set()
         for root, entry in consumers.items():
+            if schema == 3 and isinstance(entry, dict) and "detached" in entry:
+                if inventory is None:
+                    raise CapabilityError(
+                        "unverified detached consumer row", reason="invalid", member="registry"
+                    )
+                names.update(self._detached_plugin_names(root, entry, bindings, inventory))
+                continue
             if not isinstance(root, str) or not isinstance(entry, dict):
                 raise CapabilityError("global consumer registry is invalid")
             commit_value = entry.get("commit")
@@ -7251,7 +7340,9 @@ class CapabilityManager:
                         if active_hashes is None:
                             raise CapabilityError("global consumer registry entry is invalid")
                     else:
-                        active_names = self._registered_plugin_names(consumers, pending_bindings)
+                        active_names = self._registered_plugin_names(
+                            consumers, pending_bindings, schema=registry["schema_version"]
+                        )
                         if not active_names:
                             raise CapabilityError("global consumer registry entry is invalid")
                         active_hashes = {plugin: plugin_hashes[plugin] for plugin in active_names}
@@ -7270,6 +7361,8 @@ class CapabilityManager:
                                 "MCP native Windows activation is not admitted for "
                                 f"{machine} with {bits}-bit Python"
                             )
+                    if can_migrate and registry["schema_version"] in (1, 2):
+                        registry["consumers"] = self._without_detached_markers(consumers)
                     registry["schema_version"] = 3 if can_migrate else 2
                     registry["active_commit"] = commit
                     registry["active_plugins"] = active_hashes
