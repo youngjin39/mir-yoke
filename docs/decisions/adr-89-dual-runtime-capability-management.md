@@ -161,6 +161,12 @@ candidate commit, not a newer remote revision. A legacy registry moves to schema
 legacy peer has passed its existing lock and binding validation. Missing or renamed peer-selected
 plugin names remain a visible fail-closed incompatibility.
 
+A schema-3 consumer row may be detached. The row stays as enrollment history: its plugin names are
+the only part still used, and its project path is never opened again. Its receipt discovery and
+session evidence are not used. `status` reports that consumer as `integration: "detached"` and never
+ready. Status, attest and finalize cannot return it; only that project's own authenticated apply
+does.
+
 ## 3. Consequences
 
 - Yoke is the versioned central source for the five managed surface classes without becoming a

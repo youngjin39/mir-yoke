@@ -1739,7 +1739,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-89-dual-runtime-capability-management.md",
-      "sha256": "0e8e144c071716b3ea1b62cf576471e7ae2e98584b5e7dbc4608bef9517b9011"
+      "sha256": "2fca0ce0a5bce2dabc7b1af046fbee35c256e292da717acdc6e6fd37664d43b2"
     },
     {
       "classification": "reference",
@@ -10595,7 +10595,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "ea8b4a9bb2aad4c46489e70916a36054c78c6f73208f49618eebe4f961450ed0"
+      "sha256": "b94bd018f8ee360629d0feafe6b8f33e48c08dd9460d733f67d9e0986023a0f0"
     },
     {
       "classification": "optional-consumer-tool",
@@ -11783,7 +11783,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_peer_detach.py",
-      "sha256": "434b78f9e6076e7de07dc1e2f859ec13c5e440aeb0f77fbe0ef696a47a660021"
+      "sha256": "825ff8d785d8b7e584f1de47547dab87d3d46502821d97e90653b1ff4435e226"
     },
     {
       "classification": "template-maintainer-tool",

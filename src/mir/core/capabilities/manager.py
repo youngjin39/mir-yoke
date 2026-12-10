@@ -2697,6 +2697,25 @@ class CapabilityManager:
         return row["plugins"].keys() & inventory.keys()
 
     @staticmethod
+    def _receipt_evidence_without_detached(
+        previous: object, commit: object, rows: dict, current: str
+    ) -> tuple[list[str], dict, dict]:
+        """Keep same-commit receipt evidence except detached rows and the caller's discovery."""
+        discovery: dict = {}
+        installed: dict = {}
+        if isinstance(previous, dict) and previous.get("commit") == commit:
+            if isinstance(saved := previous.get("discovery"), dict):
+                discovery = dict(saved)
+            if isinstance(saved := previous.get("installation_sessions"), dict):
+                installed = dict(saved)
+        detached = sorted(key for key, row in rows.items() if row.get("detached") is True)
+        for key in detached:
+            discovery.pop(key, None)
+            installed.pop(key, None)
+        discovery.pop(current, None)
+        return detached, discovery, installed
+
+    @staticmethod
     def _without_detached_markers(rows: dict) -> dict:
         return {
             key: {field: value for field, value in row.items() if field != "detached"}
@@ -2961,23 +2980,15 @@ class CapabilityManager:
         operation = copy(self)
         operation.config = candidate
         hashes = checkpoint["plugins"]
-        discovery, installed = {}, {}
-        if previous_receipt and previous_receipt.get("commit") == commit:
-            if isinstance(saved := previous_receipt.get("discovery"), dict):
-                discovery = saved.copy()
-            if isinstance(saved := previous_receipt.get("installation_sessions"), dict):
-                installed = saved.copy()
         rows = registry["consumers"]
-        detached = sorted(key for key, row in rows.items() if row.get("detached") is True)
-        for key in detached:
-            discovery.pop(key, None)
-            installed.pop(key, None)
+        detached, discovery, installed = self._receipt_evidence_without_detached(
+            previous_receipt, commit, rows, current
+        )
         if detached and detachment is not None:
             names = {name for key in detached for name in rows[key]["plugins"]}
             detachment.update(
                 detached_peers=detached, detached_plugins_dropped=sorted(names - hashes.keys())
             )
-        discovery.pop(current, None)
         installed[current] = {name: sessions[name] for name in _RUNTIMES if sessions.get(name)}
         receipt = {
             "schema_version": 3,
@@ -4003,6 +4014,8 @@ class CapabilityManager:
             integration = "not-enrolled"
         elif not binding_valid:
             integration = "invalid"
+        elif registry.get("schema_version") == 3 and "detached" in consumer:
+            integration = "detached" if consumer["detached"] is True else "invalid"
         elif consumer.get("commit") != active_provider_commit:
             integration = "pending-local-update"
         elif consumer_integrity:
@@ -4023,6 +4036,7 @@ class CapabilityManager:
             and all(value == "unchanged" for value in command_status.values())
             and activation.get("status") == "active"
             and discovery.get("status") == "verified"
+            and integration != "detached"
         )
         return {
             "operation": "status",
@@ -6044,6 +6058,11 @@ class CapabilityManager:
         self._assert_capability_home_safe(allow_missing=True)
         active_receipt = _read_json(self.active_receipt_path)
         consumer_key = consumer_key or _consumer_key(self.project_root)
+        registry = _read_json(self.registry_path) or {}
+        rows = registry.get("consumers")
+        row = rows.get(consumer_key) if isinstance(rows, dict) else None
+        if registry.get("schema_version") == 3 and isinstance(row, dict) and "detached" in row:
+            active_receipt = None  # A detached row never claims stale receipt evidence.
         source = lock.get("source")
         plugins = lock.get("plugins")
         commit = source.get("commit") if isinstance(source, dict) else None
@@ -8115,24 +8134,11 @@ class CapabilityManager:
                         changed = changed or (path.read_bytes() if path.is_file() else None) != body
                     if changed:
                         raise CapabilityError("state changed", reason="mismatch", member="registry")
-                    detached = sorted(rows) if schema3 else []
-                    detached = [key for key in detached if rows[key].get("detached") is True]
-                    preserved_discovery: dict[str, object] = {}
-                    preserved_installation_sessions: dict[str, object] = {}
-                    if (
-                        isinstance(previous_active_receipt, dict)
-                        and previous_active_receipt.get("commit") == commit
-                    ):
-                        prior_discovery = previous_active_receipt.get("discovery")
-                        if isinstance(prior_discovery, dict):
-                            preserved_discovery = dict(prior_discovery)
-                        prior_sessions = previous_active_receipt.get("installation_sessions")
-                        if isinstance(prior_sessions, dict):
-                            preserved_installation_sessions = dict(prior_sessions)
-                    for key in detached:
-                        preserved_discovery.pop(key, None)
-                        preserved_installation_sessions.pop(key, None)
-                    preserved_discovery.pop(consumer_key, None)
+                    detached, preserved_discovery, preserved_installation_sessions = (
+                        self._receipt_evidence_without_detached(
+                            previous_active_receipt, commit, rows if schema3 else {}, consumer_key
+                        )
+                    )
                     preserved_installation_sessions[consumer_key] = {
                         runtime: value
                         for runtime in _RUNTIMES

@@ -2304,6 +2304,7 @@ def detached_publication(guarded_prior, monkeypatch):
         same_commit=True,
         second_peer=False,
         prior_origin=None,
+        returning=False,
     ):
         state = case.state
         prior = state.capture()
@@ -2359,6 +2360,9 @@ def detached_publication(guarded_prior, monkeypatch):
             rows[retained]["detached"] = True
         receipt["discovery"] = {key: {"fixture": "discovered"} for key in rows}
         receipt["installation_sessions"] = {key: {"claude": "fixture-peer-session"} for key in rows}
+        if returning:
+            prior["registry"]["consumers"][current]["detached"] = True
+            receipt["discovery"][current] = {"fixture": "stale-caller-discovery"}
         prior["receipt"] = json.dumps(receipt).encode()
         prepared.enroll(prior)
         if prior_origin is not None:
@@ -4870,3 +4874,447 @@ def test_detached_legacy_peer_sample_types_anchor_and_key_faults(
         home._legacy_peer_faults(rows, bindings, commits)
 
     assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+
+
+def attestation(home, lock, *, mcp=False):
+    entry = dict(
+        commit=lock["source"]["commit"],
+        plugins={name: metadata["sha256"] for name, metadata in lock["plugins"].items()},
+        session_id="fixture-attested-session",
+        observed_skills=sorted(home._expected_runtime_skills(lock)),
+        observed_hooks=sorted(home._expected_runtime_hooks(lock)),
+        attestation_kind="operator-observed-runtime-catalog-and-hooks",
+    )
+    if mcp:
+        tools = {"tools_list": {"sha256": "c" * 64, "bytes": 2}}
+        entry.update(
+            attestation_kind="operator-observed-runtime-catalog-hooks-and-mcp",
+            observed_mcp={name: tools for name in entry["plugins"]},
+        )
+    return {runtime: dict(entry) for runtime in module._RUNTIMES}
+
+
+def save_discovery(home, discovery):
+    receipt = module._read_json(home.active_receipt_path)
+    receipt["discovery"] = discovery
+    home.active_receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    return receipt
+
+
+def mark_rows(home, registry, *keys, schema=3):
+    registry = json.loads(json.dumps(registry))
+    registry["schema_version"] = schema
+    for key in keys:
+        registry["consumers"][key]["detached"] = True
+    module._atomic_write_json(home.registry_path, registry)
+    return registry
+
+
+def record_peer_opens(monkeypatch, peer_lock):
+    import io
+
+    # Path.open and dir_fd-relative component opens come from the candidate observer.
+    opened = observe_candidate_peer(monkeypatch, peer_lock)
+    watched = (peer_lock, peer_lock.parent, peer_lock.parents[1])
+
+    def record(original):
+        def observe(path, *args, **kwargs):
+            if isinstance(path, str | os.PathLike) and Path(path) in watched:
+                opened.append(path)
+            return original(path, *args, **kwargs)
+
+        return observe
+
+    monkeypatch.setattr(os, "open", record(os.open))
+    monkeypatch.setattr(io, "open", record(io.open))
+    monkeypatch.setattr(Path, "read_bytes", record(Path.read_bytes))
+    monkeypatch.setattr(Path, "read_text", record(Path.read_text))
+    return opened
+
+
+def runtime_observations(home):
+    lock = home._load_lock()
+    return sorted(home._expected_runtime_skills(lock)), sorted(home._expected_runtime_hooks(lock))
+
+
+@POSIX
+def test_detached_discovery_ignores_receipt_entries_without_attached_claimant(
+    direct_legacy_apply, monkeypatch
+):
+    from dataclasses import replace
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    monkeypatch.setattr(home, "config", replace(home.config, plugin_mcp={CORE: {}}))
+    monkeypatch.setattr(home, "_mcp_observations_valid", lambda *_args, **_kwargs: True)
+    lock = home._load_lock()
+    attested = attestation(home, lock, mcp=True)
+    receipt = save_discovery(home, {fixture.peer: attested})
+    registry = home._load_registry()
+
+    def discovered(rows):
+        return (
+            home._discovery_evidence(lock, consumer_key=fixture.peer)["status"],
+            home._provider_mcp_discovered(receipt, rows),
+        )
+
+    assert discovered(registry) == ("verified", True)
+    detached = mark_rows(home, registry, fixture.peer)
+    # The caller still selects the package but has not attested: no claimant is borrowed.
+    assert discovered(detached) == ("incomplete", False)
+    receipt = save_discovery(home, {fixture.peer: attested, fixture.caller: attested})
+    assert discovered(detached) == ("incomplete", True)
+    # A package registered only through detached history has no verified claimant.
+    history = dict(detached, consumers={fixture.peer: detached["consumers"][fixture.peer]})
+    module._atomic_write_json(home.registry_path, history)
+    assert discovered(history) == ("incomplete", False)
+
+
+@POSIX
+def test_detached_status_reports_persisted_row_without_borrowed_discovery(
+    direct_legacy_apply, monkeypatch
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    lock = home._load_lock()
+    attested = attestation(home, lock)
+    save_discovery(home, {fixture.caller: attested, fixture.peer: attested})
+    registry = home._load_registry()
+    control = home.status()
+    assert control["consumer"] == {"status": "enrolled", "integration": "active"}
+    assert control["discovery"]["status"] == "verified"
+    assert control["active_integrity"] is True
+    opened = record_peer_opens(monkeypatch, fixture.peer_lock)
+    mark_rows(home, registry, fixture.peer)
+
+    # Intact caller evidence is unchanged by a persisted detached peer.
+    assert home.status() == control
+    assert home._discovery_evidence(lock, consumer_key=fixture.peer)["status"] == "incomplete"
+    mark_rows(home, registry, fixture.caller)
+    committed = direct_documents(home)
+    status = home.status()
+
+    assert status["consumer"] == {"status": "enrolled", "integration": "detached"}
+    assert (status["ready"], status["active_integrity"]) == (False, False)
+    assert status["discovery"]["status"] == "incomplete"
+    assert {item["status"] for item in status["discovery"]["runtimes"].values()} == {"missing"}
+    assert direct_documents(home) == committed
+    assert not opened
+    # Positive controls: descriptor-relative and Path.open reads of the peer lock are seen.
+    parent = os.open(fixture.peer_lock.parent, os.O_RDONLY)
+    opened.clear()
+    os.close(os.open(fixture.peer_lock.name, os.O_RDONLY, dir_fd=parent))
+    os.close(parent)
+    fixture.peer_lock.open("rb").close()
+    assert opened[:2] == [fixture.peer_lock.name, fixture.peer_lock]
+
+
+@POSIX
+def test_detached_attest_and_finalize_refuse_to_borrow_detached_attestation(
+    direct_legacy_apply,
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    skills, hooks = runtime_observations(home)
+    save_discovery(home, {fixture.caller: attestation(home, home._load_lock())})
+    registry = home._load_registry()
+    for rows in (registry, mark_rows(home, registry, fixture.peer)):
+        module._atomic_write_json(home.registry_path, rows)
+        assert home.attest("claude-code", skills, hooks)["missing_skills"] == []
+        assert home.finalize()["discovery"]["status"] == "verified"
+    mark_rows(home, registry, fixture.caller)
+    committed = direct_documents(home)
+    for call in (
+        lambda: home.attest("claude-code", skills, hooks),
+        lambda: home.attest("claude-code", skills, hooks, apply=True),
+        lambda: home.finalize(),
+        lambda: home.finalize(apply=True, after_restart=True),
+    ):
+        with pytest.raises(module.CapabilityError, match="failed current validation"):
+            call()
+    assert direct_documents(home) == committed
+
+
+@POSIX
+@pytest.mark.parametrize("fault", [None, "binding", "missing"])
+def test_detached_peer_can_return_only_through_own_authenticated_apply(direct_legacy_apply, fault):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    skills, hooks = runtime_observations(home)
+    save_discovery(home, {fixture.caller: attestation(home, home._load_lock())})
+    mark_rows(home, home._load_registry(), fixture.caller)
+    committed = direct_documents(home)
+    binding = fixture.bindings[fixture.caller]
+    # Status, attest and finalize never return the detached caller.
+    assert home.status()["consumer"]["integration"] == "detached"
+    for call in (lambda: home.attest("claude-code", skills, hooks), home.finalize):
+        with pytest.raises(module.CapabilityError, match="failed current validation"):
+            call()
+    assert direct_documents(home) == committed
+    if fault is not None:
+        lock = json.loads(committed[home.lock_path])
+        if fault == "binding":
+            module._atomic_write_json(home.lock_path, dict(lock, consumer_binding="d" * 64))
+        else:
+            home.lock_path.unlink()
+        state = {path: body for path, body in committed.items() if path != home.lock_path}
+        with pytest.raises(module.CapabilityError, match="current consumer enrollment is invalid"):
+            fixture.apply()
+        assert {path: path.read_bytes() for path in state} == state
+        return
+
+    fixture.apply()
+
+    after = direct_json(home)
+    row = after[home.registry_path]["consumers"][fixture.caller]
+    assert "detached" not in row and row["binding"] == binding
+    assert after[home.lock_path]["consumer_binding"] == binding
+    assert fixture.caller not in after[home.active_receipt_path]["discovery"]
+    status = home.status()
+    assert status["consumer"] == {"status": "enrolled", "integration": "active"}
+    assert status["discovery"]["status"] == "incomplete"
+    assert home.attest("claude-code", skills, hooks)["missing_skills"] == []
+
+
+@POSIX
+@pytest.mark.parametrize("cohort", ["legacy", "converted"])
+def test_detached_host_mutants_preserve_intact_outputs_and_legacy_refusals(
+    request, monkeypatch, capsys, cohort
+):
+    if cohort == "converted":
+        from test_capability_generation import run_converted
+
+        case = request.getfixturevalue("detached_publication")(history=True)
+        home = case.home
+        result = run_converted(home)
+        assert result["applied"] and result["cleanup"].complete, result
+        rows = json.loads(home.registry_path.read_bytes())["consumers"]
+        retained = [key for key, row in rows.items() if row.get("detached") is True]
+        receipt = json.loads(home.active_receipt_path.read_bytes())
+        assert retained and not set(retained) & receipt["discovery"].keys()
+        assert receipt["discovery"][case.peer] == case.receipt["discovery"][case.peer]
+        lock = home._load_lock()
+        current = str(home.project_root)
+        stale = dict.fromkeys([*retained, current], attestation(home, lock))
+        save_discovery(home, receipt["discovery"] | stale)
+        assert home._discovery_evidence(lock)["status"] == "verified"
+        for key in retained:
+            assert home._discovery_evidence(lock, consumer_key=key)["status"] == "incomplete"
+        return
+
+    from mir.cli import capability as cli
+
+    fixture = request.getfixturevalue("direct_legacy_apply")
+    home = fixture.home
+    # Every peer intact: base result and receipt evidence, including the peer's.
+    result = fixture.apply()
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    receipt = module._read_json(home.active_receipt_path)
+    assert receipt["discovery"] == fixture.receipt["discovery"]
+    # Persisted detachment, then the peer returns without calling apply.
+    lock_bytes = fixture.peer_lock.read_bytes()
+    fixture.peer_lock.unlink()
+    assert fixture.apply()["detached_peers"] == [fixture.peer]
+    receipt = module._read_json(home.active_receipt_path)
+    assert fixture.peer not in receipt["discovery"].keys() | receipt["installation_sessions"].keys()
+    fixture.peer_lock.write_bytes(lock_bytes)
+    lock = home._load_lock()
+    attested = attestation(home, lock)
+    save_discovery(home, {fixture.caller: attested, fixture.peer: attested})
+    registry = home._load_registry()
+    opened = record_peer_opens(monkeypatch, fixture.peer_lock)
+    status = home.status()
+    assert status["consumer"] == {"status": "enrolled", "integration": "active"}
+    assert status["discovery"]["status"] == "verified" and status["active_integrity"] is True
+    assert home._discovery_evidence(lock, consumer_key=fixture.peer)["status"] == "incomplete"
+    assert registry["consumers"][fixture.peer]["detached"] is True
+    assert not opened
+    # The CLI renders the manager's payload for a detached caller unchanged.
+    mark_rows(home, registry, fixture.caller)
+    monkeypatch.setattr(cli, "CapabilityManager", lambda *_args, **_kwargs: home)
+    assert cli.main(["status", "--json", "--project-root", str(home.project_root)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["consumer"] == {"status": "enrolled", "integration": "detached"}
+    assert payload["ready"] is False and payload["discovery"]["status"] == "incomplete"
+    # A reserved marker in a schema-2 registry stays ignored by every reader.
+    mark_rows(home, registry, fixture.caller, fixture.peer, schema=2)
+    assert home._discovery_evidence(lock, consumer_key=fixture.peer)["status"] == "verified"
+    assert home.status()["consumer"] == {"status": "enrolled", "integration": "active"}
+
+
+@POSIX
+@pytest.mark.parametrize("marker", [True, False, "true"])
+def test_detached_status_marker_is_exact_and_never_ready(direct_legacy_apply, monkeypatch, marker):
+    from dataclasses import replace
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    # Only the caller row decides here: the other readiness gates are held open.
+    monkeypatch.setattr(home, "config", replace(home.config, required_runtimes=()))
+    monkeypatch.setattr(home, "_active_integrity", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(home, "_missing_project_paths", lambda: [])
+    monkeypatch.setattr(home, "_activation_evidence", lambda _lock: {"status": "active"})
+    registry = home._load_registry()
+    control = home.status()
+    assert control["consumer"] == {"status": "enrolled", "integration": "active"}
+    assert control["ready"] is True
+    registry["schema_version"] = 3
+    registry["consumers"][fixture.caller]["detached"] = marker
+    module._atomic_write_json(home.registry_path, registry)
+
+    status = home.status()
+
+    expected = "detached" if marker is True else "invalid"
+    assert status["consumer"] == {"status": "enrolled", "integration": expected}
+    if marker is not True:
+        # A malformed marker is not detachment; the integrity reader refuses it.
+        monkeypatch.delattr(home, "_active_integrity")
+        status = home.status()
+        assert status["consumer"]["integration"] == "invalid"
+        assert status["active_integrity"] is False
+    assert status["ready"] is False
+
+
+@POSIX
+@pytest.mark.parametrize("cohort", ["legacy", "converted"])
+def test_detached_receipt_evidence_never_crosses_a_commit(request, cohort):
+    if cohort == "converted":
+        from test_capability_generation import run_converted
+
+        source = "https://github.com/fixture-lab/fixture-prior.git"
+        case = request.getfixturevalue("detached_publication")(
+            same_commit=False, prior_origin=source
+        )
+        assert case.receipt["commit"] != REMOTE and case.receipt["discovery"]
+        result = run_converted(case.home)
+        assert result["applied"] and result["cleanup"].complete, result
+        receipt = json.loads(case.home.active_receipt_path.read_bytes())
+        assert receipt["export_commit"] == REMOTE
+        assert receipt["discovery"] == {}
+        assert receipt["installation_sessions"].keys() == {str(case.home.project_root)}
+        return
+
+    fixture = request.getfixturevalue("direct_legacy_apply")
+    home = fixture.home
+    previous = dict(fixture.receipt, commit="9" * 40)
+    previous["discovery"] = dict(previous["discovery"], **{fixture.caller: {"claude": "stale"}})
+    module._atomic_write_json(home.active_receipt_path, previous)
+
+    result = fixture.apply()
+
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    receipt = module._read_json(home.active_receipt_path)
+    assert receipt["commit"] == "a" * 40
+    assert receipt["discovery"] == {}
+    assert receipt["installation_sessions"].keys() == {fixture.caller}
+
+
+@POSIX
+@pytest.mark.parametrize("source", [2, 3])
+def test_detached_reserved_marker_below_schema3_keeps_receipt_evidence(
+    direct_legacy_apply, monkeypatch, source
+):
+    from dataclasses import replace
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    if source < 3:
+        monkeypatch.setattr(home, "config", replace(home.config, source_schema_version=source))
+    mark_rows(home, home._load_registry(), fixture.peer, schema=2)
+
+    result = fixture.apply()
+
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    receipt = module._read_json(home.active_receipt_path)
+    assert receipt["discovery"] == fixture.receipt["discovery"]
+    assert receipt["installation_sessions"][fixture.peer] == {"claude": "fixture-peer-session"}
+
+
+@POSIX
+def test_detached_converted_caller_returns_through_its_own_apply(detached_publication):
+    from test_capability_generation import run_converted
+
+    case = detached_publication(returning=True)
+    home = case.home
+    current = str(home.project_root)
+    before = json.loads(home.registry_path.read_bytes())["consumers"][current]
+    assert before["detached"] is True
+    assert json.loads(home.active_receipt_path.read_bytes())["discovery"][current]
+
+    result = run_converted(home)
+
+    assert result["applied"] and result["cleanup"].complete, result
+    assert "detached_peers" not in result
+    receipt, registry, ledger, caller = [json.loads(path.read_bytes()) for path in case.case.paths]
+    row = registry["consumers"][current]
+    assert "detached" not in row and row["binding"] == before["binding"]
+    assert ledger["consumers"][current] == caller["consumer_binding"] == before["binding"]
+    assert current not in receipt["discovery"]
+    assert receipt["discovery"][case.peer] == case.receipt["discovery"][case.peer]
+
+
+@POSIX
+def test_detached_converted_status_and_cli_report_persisted_rows(
+    detached_publication, monkeypatch, capsys
+):
+    from test_capability_generation import run_converted
+
+    from mir.cli import capability as cli
+
+    case = detached_publication(history=True)
+    home = case.home
+    assert run_converted(home)["applied"]
+    monkeypatch.setattr(home, "which", lambda _executable: None)
+    registry = home._load_registry()
+    retained = sorted(key for key, row in registry["consumers"].items() if row.get("detached"))
+    assert retained
+    receipt = json.loads(home.active_receipt_path.read_bytes())
+    receipt["discovery"][str(home.project_root)] = attestation(home, home._load_lock())
+    home.active_receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    control = home.status()
+    assert control["consumer"] == {"status": "enrolled", "integration": "active"}
+    assert control["discovery"]["status"] == "verified"
+    registry["consumers"][str(home.project_root)]["detached"] = True
+    home.registry_path.write_text(json.dumps(registry), encoding="utf-8")
+    monkeypatch.setattr(cli, "CapabilityManager", lambda *_args, **_kwargs: home)
+
+    status = home.status()
+    assert cli.main(["status", "--json", "--project-root", str(home.project_root)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+
+    for report in (status, payload):
+        assert report["consumer"] == {"status": "enrolled", "integration": "detached"}
+        assert report["ready"] is False
+        assert report["discovery"]["status"] == "incomplete"
+    assert {key: payload[key] for key in status} == json.loads(json.dumps(status))
+
+
+@POSIX
+@pytest.mark.parametrize("cohort", ["legacy", "converted"])
+def test_detached_result_fields_reach_the_cli_payload(request, monkeypatch, capsys, cohort):
+    from mir.cli import capability as cli
+
+    if cohort == "converted":
+        case = request.getfixturevalue("detached_publication")(history=True)
+        home, command = case.home, "update"
+        expected = dict(
+            detached_peers=[str(case.case.state.work.root / "fixture-history")],
+            detached_plugins_dropped=["fixture-retired"],
+        )
+    else:
+        fixture = request.getfixturevalue("direct_legacy_apply")
+        home, command = fixture.home, "sync"
+        fixture.peer_lock.unlink()
+        # The CLI sync entry reaches the real legacy apply; sync forwarding has its own test.
+        monkeypatch.setattr(home, "sync", lambda *_args, **_kwargs: fixture.apply())
+        expected = dict(detached_peers=[fixture.peer], detached_plugins_dropped=[])
+    monkeypatch.setattr(cli, "CapabilityManager", lambda *_args, **_kwargs: home)
+
+    argv = [command, "--apply", "--json", "--project-root", str(home.project_root)]
+    assert cli.main(argv) == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert {key: payload[key] for key in expected} == expected
+    registry = home._load_registry()
+    detached = sorted(key for key, row in registry["consumers"].items() if row.get("detached"))
+    assert detached == expected["detached_peers"]
