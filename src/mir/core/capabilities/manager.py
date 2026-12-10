@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from subprocess import SubprocessError
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 from mir.core.adoption.runtime import _is_transient
@@ -246,6 +246,9 @@ _CODEX_MARKETPLACE_PLUGIN_KEYS = {"name", "source", "policy", "category"}
 _PLUGIN_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$")
 _CONSUMER_BINDING = re.compile(r"^[0-9a-f]{64}$")
+_WINDOWS_NAME = re.compile(
+    r'(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$))[^<>:"|?*\0-\x1f]*[^<>:"|?*\0-\x1f .]', re.I
+)
 _RUNTIMES = ("claude-code", "codex-cli-desktop")
 # Active package kinds whose digest approval only the consumer-owned config can supply.
 _CONSUMER_ACKNOWLEDGED_KINDS = frozenset({"mcp-stdio", "skills-hooks"})
@@ -3546,9 +3549,16 @@ class CapabilityManager:
             }
         )
 
-    def _load_lock(self) -> dict[str, object] | None:
+    def _load_lock(self, *, regular: bool = False) -> dict[str, object] | None:
         self._assert_project_lock_path_safe()
-        lock = _read_json(self.lock_path)
+        try:
+            mode = self.lock_path.lstat().st_mode if regular else stat.S_IFREG
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(mode):
+            raise CapabilityError("project capability lock is not a regular file")
+        options = dict(contents=self.lock_path.read_bytes()) if regular else {}
+        lock = _read_json(self.lock_path, **options)
         if lock is not None:
             self._native_records(lock)
         return lock
@@ -3688,7 +3698,9 @@ class CapabilityManager:
             raise CapabilityError("global consumer registry active commit is invalid")
         return registry
 
-    def _load_consumer_bindings(self, *, preview: bool = False, read=None) -> dict[str, str]:
+    def _load_consumer_bindings(
+        self, *, preview: bool = False, read=None, strict_schema: bool = False
+    ) -> dict[str, str]:
         if preview:
             contents = (read or self._read_preview_file)(
                 self.consumer_bindings_path, optional=True, private=True
@@ -3711,6 +3723,8 @@ class CapabilityManager:
             ):
                 raise CapabilityError("consumer binding ledger is invalid")
             payload = _read_json(self.consumer_bindings_path)
+        if strict_schema and (payload is None or type(payload.get("schema_version")) is not int):
+            raise CapabilityError("consumer binding ledger is invalid")
         entries = payload.get("consumers")
         if payload.get("schema_version") != 1 or not isinstance(entries, dict):
             raise CapabilityError("consumer binding ledger is invalid")
@@ -7361,6 +7375,133 @@ class CapabilityManager:
         self._registered_plugin_names(consumers, bindings)
         return registry
 
+    def _verify_legacy_schema3_prior(self) -> dict[str, str]:
+        """Prove the prior registration under the legacy apply guard without sampling peers."""
+
+        def read_document(path):
+            if path.is_symlink():
+                raise ValueError("unsafe prior document")
+            return _read_json(path)
+
+        def same(value, expected):
+            return json.dumps(value, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+        member = "prior-state"
+        try:
+            self._assert_capability_home_safe(allow_missing=False)
+            active = _directory_identity(self.active_path)
+            if active is None or os.path.isjunction(self.active_path):
+                raise ValueError("unsafe active directory")
+            member = "registry"
+            registry = read_document(self.registry_path) or {}
+            schema, rows = registry.get("schema_version"), registry.get("consumers")
+            if type(schema) is not int or schema != 3 or not isinstance(rows, dict) or not rows:
+                raise ValueError("invalid prior registry")
+            for key in rows:
+                path = Path(key)
+                canonical = os.path.normcase(os.path.normpath(_strip_verbatim_prefix(key)))
+                absolute = path.is_absolute() and path.anchor not in (key, "//")
+                names = not path.drive or all(map(_WINDOWS_NAME.fullmatch, path.parts[1:]))
+                names = names and path.drive[:3] not in ("\\\\.", "\\\\?")
+                if not absolute or not names or "\0" in key or key != canonical:
+                    raise ValueError("invalid consumer key")
+            member = "active-receipt"
+            receipt = read_document(self.active_receipt_path) or {}
+            if type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 2:
+                raise ValueError("invalid prior receipt")
+            member = "bindings"
+            bindings = self._load_consumer_bindings(strict_schema=True)
+            if rows.keys() != bindings.keys() or any(
+                not isinstance(row, dict) or row.get("binding") != bindings[key]
+                for key, row in rows.items()
+            ):
+                raise ValueError("unbound consumer registry")
+            member = "active-config"
+            prior = copy(self)
+            prior._use_receipt_bound_active_config()
+            member = "active-receipt"
+            prior._provider_only = True
+            verify_inventory = prior._provider_active_integrity
+            if prior.config.source_schema_version < 3 or not verify_inventory(receipt):
+                raise ValueError("unverified active inventory")
+            member = "registry"
+            union = prior._schema2_active_union(
+                registry, receipt, receipt["materialized_plugins"], bindings=bindings
+            )
+            if union is None or any(
+                row["plugins"].items() - union.items()
+                for row in rows.values()
+                if row["commit"] == registry["active_commit"] and "detached" not in row
+            ):
+                raise ValueError("unverified consumer union")
+            member = "current-enrollment"
+            key, lock = _consumer_key(self.project_root), prior._load_lock(regular=True)
+            if lock is not None or key in rows:
+                row = rows.get(key, {})
+                binding = prior._converted_caller_binding(lock, row, bindings.get(key))
+                enrolled = prior._converted_lock_with_export_ref(lock)
+                commit, config = row["commit"], prior.config
+                expected = dict(url=config.source_url, ref=config.source_ref, commit=commit)
+                if enrolled["source"] != expected or (
+                    commit == registry["active_commit"]
+                    and not prior._consumer_lock_fields_match(
+                        enrolled, row, commit, binding, None, enrolled
+                    )
+                ):
+                    raise ValueError("unverified caller source or selections")
+            member = "runtime-registration"
+            if not prior._legacy_prior_registration_matches(union):
+                raise ValueError("unverified runtime registration")
+            member = "prior-state"
+            self._assert_capability_home_safe(allow_missing=False)
+            if (
+                not same(read_document(self.registry_path), registry)
+                or not same(read_document(self.active_receipt_path), receipt)
+                or self._load_consumer_bindings(strict_schema=True) != bindings
+                or not same(prior._load_lock(regular=True), lock)
+                or _directory_identity(self.active_path) != active
+                or self._active_config_path() != prior.config_path
+                or _file_digest(prior.config_path) != receipt["config_sha256"]
+                or not verify_inventory(receipt)
+            ):
+                raise ValueError("prior state changed during observation")
+            return union
+        except Exception as exc:
+            if isinstance(exc, CapabilityError) and exc.member in _RUNTIMES:
+                member = exc.member
+        raise CapabilityError("unverified legacy prior", reason="mismatch", member=member) from None
+
+    def _legacy_prior_registration_matches(self, union: dict[str, str]) -> bool:
+        inputs = SimpleNamespace(homes={_RUNTIMES[0]: self.user_home / ".claude"})
+
+        def read_config():
+            path = self.codex_home / "config.toml"
+            if not self._codex_home_identity_current() or path.is_symlink():
+                raise ValueError("unsafe Codex config")
+            return self._codex_config() or {}
+
+        def read_list(runtime, *args):
+            executable = "claude" if runtime == _RUNTIMES[0] else "codex"
+            if (resolved := self.which(executable)) is None:
+                raise ValueError("runtime CLI missing")
+            result = self.command_runner(
+                [resolved, *args],
+                cwd=self._runtime_cwd(executable),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                encoding="utf-8",
+                check=False,
+            )
+            if result.returncode != 0:
+                raise ValueError("runtime list failed")
+            return json.loads(result.stdout)
+
+        reads = read_list, read_config
+        expected = ("mir-yoke", str(self.active_path), tuple(sorted(union)))
+        return self._observe_prior_runtime(
+            _RUNTIMES, inputs=inputs, config=self.config, reads=reads, legacy=True
+        ) == dict.fromkeys(_RUNTIMES, expected)
+
     def _registered_plugin_names(
         self,
         consumers: object,
@@ -9246,7 +9387,7 @@ class CapabilityManager:
         reads = read_list, read_config
         return reads if read_only else (operation, list_runtime, check_runtime_paths, refuse)
 
-    def _observe_prior_runtime(self, runtimes, *, inputs, config, reads=None):
+    def _observe_prior_runtime(self, runtimes, *, inputs, config, reads=None, legacy=False):
         read_list, read_codex_config = reads or self._converted_runtime_binding(
             runtimes, inputs, read_only=True
         )
@@ -9271,6 +9412,8 @@ class CapabilityManager:
                         raise ValueError("invalid runtime plugin enablement")
                     if market is not None and market != "mir-yoke":
                         continue
+                    if legacy and market is None:
+                        raise ValueError("ambiguous runtime plugin marketplace")
                     cache = None
                     if runtime == _RUNTIMES[0]:
                         cache = inputs.homes[runtime] / "plugins" / "cache" / "mir-yoke" / name
@@ -9297,6 +9440,15 @@ class CapabilityManager:
                     }
                     market = marketplaces.get("mir-yoke")
                     source = None
+                    if legacy:
+                        scopes = [market or {}, *(plugins[f"{name}@mir-yoke"] for name in keys)]
+                        scoped = all(
+                            isinstance(item, dict) and item.get("scope", "user") == "user"
+                            for item in scopes
+                        )
+                        named = all(key.count("@") == 1 and all(key.split("@")) for key in plugins)
+                        if not scoped or not named:
+                            raise ValueError("incompatible or ambiguous Codex persistence")
                     if market is not None:
                         source = dict(sourceType=market["source_type"], source=market["source"])
                     listed_source = row["marketplaceSource"] if row is not None else None
@@ -9328,8 +9480,16 @@ class CapabilityManager:
                     claude and any(entry.get("scope") != "user" for _, entry in entries)
                 ):
                     source = ""
+                if legacy and (
+                    row.get("scope", "user") != "user"
+                    or any(entry.get("scope", "user") != "user" for _, entry in entries)
+                ):
+                    source = ""
                 registration[runtime] = ("mir-yoke", source, tuple(sorted(n for n, _ in entries)))
-            except errors as exc:
+            except Exception as exc:
+                aggregate = getattr(exc, "member", None) == "runtime-registration"
+                if not isinstance(exc, errors) and (aggregate or not legacy):
+                    raise
                 raise CapabilityError(str(exc), reason="invalid", member=runtime) from exc
         return registration
 

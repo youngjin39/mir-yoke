@@ -3083,3 +3083,873 @@ def test_detached_converted_late_sampler_requires_bound_lock_under_schema2_selec
 
     assert result["applied"], result
     assert result.get("detached_peers") == [case.peer], result
+
+
+@pytest.fixture
+def direct_legacy_prior(legacy_apply, tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    home, apply = legacy_apply
+    assert apply()["status"] == "restart-required"
+    published = with_peer(
+        home,
+        home._load_registry(),
+        module._read_json(home.active_receipt_path),
+        home._load_consumer_bindings(),
+        home._load_lock(),
+        tmp_path,
+    )
+    _, registry, receipt, bindings, peer, peer_lock = published
+    assert read_union(published) == receipt["plugins"]
+    root = str(home.active_path)
+    markets = {
+        "claude": dict(name="mir-yoke", source="directory", path=root, installLocation=root),
+        "codex": dict(
+            name="mir-yoke", root=root, marketplaceSource=dict(sourceType="local", source=root)
+        ),
+    }
+    plugins = {
+        "claude": [dict(id=f"{CORE}@mir-yoke", enabled=True, scope="user")],
+        "codex": [dict(pluginId=f"{CORE}@mir-yoke", enabled=True)],
+    }
+    calls = []
+    for path in (home.user_home, home.codex_home):
+        path.mkdir(exist_ok=True)
+    assert home._codex_home_identity_current(adopt=True)
+
+    def persist_codex():
+        source = markets["codex"]["marketplaceSource"]
+        contents = [
+            "[marketplaces.mir-yoke]",
+            'source_type = "local"',
+            f"source = {json.dumps(source['source'])}",
+        ]
+        for row in plugins["codex"]:
+            contents.extend([f"[plugins.{json.dumps(row['pluginId'])}]", "enabled = true"])
+        (home.codex_home / "config.toml").write_text("\n".join(contents) + "\n", encoding="utf-8")
+
+    def run(argv, **options):
+        executable = Path(argv[0]).name
+        args = tuple(argv[1:])
+        calls.append((executable, args))
+        assert argv[0] == f"/fixture-runtime/{executable}"
+        assert options["cwd"] == (home.user_home if executable == "claude" else home.codex_home)
+        assert "env" not in options
+        assert options["check"] is False
+        if args == ("plugin", "marketplace", "list", "--json"):
+            rows = [markets[executable]]
+            payload = rows if executable == "claude" else {"marketplaces": rows}
+        else:
+            assert args == ("plugin", "list", "--json"), f"unexpected runtime command: {args}"
+            rows = plugins[executable]
+            payload = rows if executable == "claude" else {"installed": rows}
+        return CompletedProcess(argv, 0, json.dumps(payload), "")
+
+    persist_codex()
+    monkeypatch.setattr(home, "which", lambda name: f"/fixture-runtime/{name}")
+    monkeypatch.setattr(home, "command_runner", run)
+    return SimpleNamespace(
+        home=home,
+        registry=registry,
+        receipt=receipt,
+        bindings=bindings,
+        peer=peer,
+        peer_lock=peer_lock,
+        calls=calls,
+        markets=markets,
+        plugins=plugins,
+        persist_codex=persist_codex,
+    )
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+@pytest.mark.parametrize("fault", [None, "missing", "extra"])
+def test_detached_legacy_schema3_prior_requires_exact_both_runtime_registrations(
+    direct_legacy_prior, monkeypatch, runtime, fault
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    fixture.peer_lock.unlink()
+    read_json = module._read_json
+
+    def reject_peer_read(path, **kwargs):
+        assert path != fixture.peer_lock
+        return read_json(path, **kwargs)
+
+    monkeypatch.setattr(module, "_read_json", reject_peer_read)
+    if fault == "missing":
+        fixture.plugins[runtime].clear()
+    if fault == "extra":
+        extra = "fixture-extra@mir-yoke"
+        fixture.plugins[runtime].append(
+            dict(id=extra, enabled=True, scope="user")
+            if runtime == "claude"
+            else dict(pluginId=extra, enabled=True)
+        )
+    fixture.persist_codex()
+    with home._capability_apply_guard():
+        if fault is None:
+            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        else:
+            with pytest.raises(module.CapabilityError):
+                home._verify_legacy_schema3_prior()
+    assert sorted(fixture.calls) == sorted(
+        (runtime, args)
+        for runtime in ("claude", "codex")
+        for args in (("plugin", "marketplace", "list", "--json"), ("plugin", "list", "--json"))
+    )
+
+
+@pytest.mark.parametrize(
+    ("fault", "member"),
+    [
+        ("receipt-config", "active-config"),
+        ("receipt-root", "active-receipt"),
+        ("receipt-inventory", "active-receipt"),
+        ("receipt-marketplace", "active-receipt"),
+        ("ledger-missing", "bindings"),
+        ("ledger-extra", "bindings"),
+        ("ledger-binding", "bindings"),
+        ("active-row-digest", "registry"),
+        ("tree", "active-receipt"),
+        ("caller-profile", "current-enrollment"),
+    ],
+)
+def test_detached_legacy_schema3_prior_refuses_receipt_or_ledger_drift(
+    direct_legacy_prior, tmp_path, fault, member
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    if fault == "receipt-config":
+        fixture.receipt["config_sha256"] = "0" * 64
+    elif fault == "receipt-root":
+        fixture.receipt["materialized_root"] = str(tmp_path)
+    elif fault == "receipt-inventory":
+        fixture.receipt["materialized_plugins"] = {CORE: "0" * 64}
+    elif fault == "receipt-marketplace":
+        fixture.receipt["marketplaces"] = {}
+    elif fault == "ledger-missing":
+        del fixture.bindings[fixture.peer]
+    elif fault == "ledger-extra":
+        fixture.bindings[str(tmp_path / "fixture-extra")] = "c" * 64
+    elif fault == "ledger-binding":
+        fixture.bindings[fixture.peer] = "c" * 64
+    elif fault == "active-row-digest":
+        fixture.registry["consumers"][fixture.peer]["plugins"] = {CORE: "0" * 64}
+    elif fault == "caller-profile":
+        module._atomic_write_json(
+            home.lock_path, dict(home._load_lock(), profile="hybrid_pipeline")
+        )
+    else:
+        skill = home.active_path / home.config.plugins[CORE] / "skills/fixture/SKILL.md"
+        skill.write_text("# Changed fixture\n", encoding="utf-8")
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(home.active_receipt_path, fixture.receipt)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    fixture.peer_lock.unlink()
+
+    with home._capability_apply_guard(), pytest.raises(module.CapabilityError) as caught:
+        home._verify_legacy_schema3_prior()
+    assert caught.value.member == member
+    assert not fixture.calls
+
+
+@pytest.mark.parametrize(
+    "fault", [None, "claude-source", "claude-scope", "codex-source", "codex-scope"]
+)
+def test_detached_legacy_scope_and_runtime_sources_remain_authoritative(
+    direct_legacy_prior, tmp_path, fault
+):
+    from dataclasses import replace
+
+    fixture = direct_legacy_prior
+    home = fixture.home
+    if fault == "claude-source":
+        fixture.markets["claude"]["path"] = str(tmp_path / "fixture-other")
+    elif fault == "claude-scope":
+        fixture.plugins["claude"][0]["scope"] = "project"
+    elif fault == "codex-source":
+        other = str(tmp_path / "fixture-other")
+        fixture.markets["codex"].update(
+            root=other, marketplaceSource=dict(sourceType="local", source=other)
+        )
+        fixture.persist_codex()
+    elif fault == "codex-scope":
+        fixture.plugins["codex"][0]["scope"] = "project"
+    candidate = replace(home.config, plugins={}, source_ref="fixture-candidate")
+    home.config = candidate
+
+    with home._capability_apply_guard():
+        if fault is None:
+            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        else:
+            with pytest.raises(module.CapabilityError) as caught:
+                home._verify_legacy_schema3_prior()
+            assert caught.value.member == "runtime-registration"
+    assert home.config is candidate
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+def test_direct_legacy_schema12_preflight_still_requires_peer_lock(direct_legacy_prior, schema):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    fixture.registry["schema_version"] = schema
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    commit = fixture.registry["active_commit"]
+    hashes = fixture.receipt["plugins"]
+    args = (commit, tuple(hashes), hashes, fixture.bindings, None)
+
+    with home._capability_apply_guard():
+        assert home._assert_global_version(*args) == fixture.registry
+        fixture.peer_lock.unlink()
+        with pytest.raises(module.CapabilityError, match="global consumer registry is invalid"):
+            home._assert_global_version(*args)
+    assert not fixture.calls
+
+
+def test_detached_legacy_prior_rechecks_receipt_after_observing_both_runtimes(
+    direct_legacy_prior, monkeypatch
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    run = home.command_runner
+
+    def change_receipt(argv, **options):
+        result = run(argv, **options)
+        if len(fixture.calls) == 4:
+            module._atomic_write_json(
+                home.active_receipt_path, dict(fixture.receipt, updated_at="fixture-new-state")
+            )
+        return result
+
+    monkeypatch.setattr(home, "command_runner", change_receipt)
+    with home._capability_apply_guard(), pytest.raises(module.CapabilityError) as caught:
+        home._verify_legacy_schema3_prior()
+    assert caught.value.member == "prior-state"
+    assert len(fixture.calls) == 4
+
+
+def assert_direct_prior_refusal(home, member):
+    with pytest.raises(module.CapabilityError) as caught:
+        home._verify_legacy_schema3_prior()
+    assert caught.value.member == member
+    assert caught.value.reason == "mismatch"
+    assert caught.value.args == ("unverified legacy prior",)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ or caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex"])
+@pytest.mark.parametrize(
+    "fault", ["bare", "bare-duplicate", "market-scope", "plugin-scope", "missing", "extra"]
+)
+def test_direct_prior_requires_runtime_membership_witnesses(direct_legacy_prior, runtime, fault):
+    fixture = direct_legacy_prior
+    row = fixture.plugins[runtime][0]
+    identity = "id" if runtime == "claude" else "pluginId"
+    member = "runtime-registration"
+    if fault.startswith("bare"):
+        bare = {key: value for key, value in row.items() if key != identity} | {"name": CORE}
+        if fault == "bare":
+            fixture.plugins[runtime][:] = [bare]
+        else:
+            fixture.plugins[runtime].append(bare)
+        member = module._RUNTIMES[0 if runtime == "claude" else 1]
+    elif fault == "market-scope":
+        fixture.markets[runtime]["scope"] = "project"
+    elif fault == "plugin-scope":
+        row["scope"] = "project"
+    else:
+        if fault == "missing":
+            fixture.plugins[runtime].clear()
+        else:
+            fixture.plugins[runtime].append(row | {identity: "fixture-extra@mir-yoke"})
+        fixture.persist_codex()
+    with fixture.home._capability_apply_guard():
+        assert_direct_prior_refusal(fixture.home, member)
+
+
+@pytest.mark.parametrize("qualified", [False, True])
+def test_direct_prior_runtime_observer_keeps_default_membership_rules(
+    direct_legacy_prior, qualified
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    for runtime, identity in (("claude", "id"), ("codex", "pluginId")):
+        row = fixture.plugins[runtime][0]
+        del row[identity]
+        row["name"] = CORE
+        if qualified:
+            row["marketplaceName"] = "mir-yoke"
+
+    def read_list(runtime, *args):
+        executable = "claude" if runtime == module._RUNTIMES[0] else "codex"
+        result = home.command_runner(
+            [home.which(executable), *args], cwd=home._runtime_cwd(executable), check=False
+        )
+        return json.loads(result.stdout)
+
+    with home._capability_apply_guard():
+        if qualified:
+            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        else:
+            observed = home._observe_prior_runtime(
+                module._RUNTIMES,
+                inputs=SimpleNamespace(homes={module._RUNTIMES[0]: home.user_home / ".claude"}),
+                config=home.config,
+                reads=(read_list, home._codex_config),
+            )
+            assert observed == dict.fromkeys(
+                module._RUNTIMES, ("mir-yoke", str(home.active_path), (CORE,))
+            )
+
+
+@pytest.mark.parametrize("fault", ["scope-market", "scope-plugin", "bare-key", "symlink"])
+def test_direct_prior_requires_safe_codex_persistence(direct_legacy_prior, tmp_path, fault):
+    home = direct_legacy_prior.home
+    config = home.codex_home / "config.toml"
+    contents = config.read_bytes()
+    member = module._RUNTIMES[1]
+    if fault == "symlink":
+        target = tmp_path / "fixture-codex.toml"
+        target.write_bytes(contents)
+        config.unlink()
+        config.symlink_to(target)
+    elif fault == "scope-market":
+        config.write_bytes(contents.replace(b"[plugins.", b'scope = "project"\n[plugins.'))
+    elif fault == "scope-plugin":
+        config.write_bytes(contents + b'scope = "project"\n')
+    else:
+        config.write_bytes(contents + f'[plugins."{CORE}"]\nenabled = true\n'.encode("ascii"))
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, member)
+
+
+@pytest.mark.parametrize(
+    "pin", ["inventory", "claude-market", "codex-market", "config", "caller-lock", "active"]
+)
+def test_direct_prior_rechecks_each_pin_after_runtime_sample(
+    direct_legacy_prior, monkeypatch, tmp_path, pin
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    run = home.command_runner
+
+    def mutate_after_sample(argv, **options):
+        result = run(argv, **options)
+        if len(fixture.calls) != 4:
+            return result
+        if pin == "active":
+            previous = home.active_path.rename(tmp_path / "previous")
+            shutil.copytree(previous, home.active_path)
+        else:
+            relative = {
+                "inventory": f"{home.config.plugins[CORE]}/skills/fixture/SKILL.md",
+                "claude-market": ".claude-plugin/marketplace.json",
+                "codex-market": ".agents/plugins/marketplace.json",
+                "config": "config/capability-sources.json",
+            }
+            if pin == "caller-lock":
+                module._atomic_write_json(home.lock_path, dict(home._load_lock(), fixture="drift"))
+            else:
+                path = home.active_path / relative[pin]
+                path.write_bytes(path.read_bytes() + b"\n")
+        return result
+
+    monkeypatch.setattr(home, "command_runner", mutate_after_sample)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "prior-state")
+    assert len(fixture.calls) == 4
+
+
+@pytest.mark.parametrize(
+    "spelling", ["relative", "traversal", "doubled", "trailing", "root", "nul"]
+)
+def test_direct_prior_refuses_noncanonical_shared_keys(direct_legacy_prior, spelling):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    key = {
+        "relative": "fixture-peer",
+        "traversal": fixture.peer + os.sep + "..",
+        "doubled": fixture.peer + os.sep * 2 + "fixture",
+        "trailing": fixture.peer + os.sep,
+        "root": Path(fixture.peer).anchor,
+        "nul": fixture.peer + "\0",
+    }[spelling]
+    rows = fixture.registry["consumers"]
+    rows[key] = rows.pop(fixture.peer)
+    fixture.bindings[key] = fixture.bindings.pop(fixture.peer)
+    read_union((home, fixture.registry, fixture.receipt, fixture.bindings, key, fixture.peer_lock))
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "registry")
+    assert not fixture.calls
+
+
+@pytest.mark.parametrize(
+    ("document", "marker", "member"),
+    [
+        ("registry", 3.0, "registry"),
+        ("registry", 2, "registry"),
+        ("receipt", 2.0, "active-receipt"),
+        ("ledger", 1.0, "bindings"),
+        ("ledger", True, "bindings"),
+    ],
+)
+def test_direct_prior_requires_exact_integer_markers(direct_legacy_prior, document, marker, member):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    documents = {
+        "registry": (home.registry_path, fixture.registry),
+        "receipt": (home.active_receipt_path, fixture.receipt),
+        "ledger": (home.consumer_bindings_path, {"consumers": fixture.bindings}),
+    }
+    path, payload = documents[document]
+    module._atomic_write_json(path, dict(payload, schema_version=marker))
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, member)
+    assert not fixture.calls
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing-ref",
+        "numeric-ref",
+        "empty-ref",
+        "wrong-url",
+        "lagging-url",
+        "extra-field",
+        "sync-ref",
+    ],
+)
+def test_direct_prior_requires_full_caller_source(direct_legacy_prior, fault):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    lock = home._load_lock()
+    source = lock["source"]
+    if fault == "missing-ref":
+        del source["ref"]
+    elif fault == "numeric-ref":
+        source["ref"] = 1
+    elif fault == "empty-ref":
+        source["ref"] = ""
+    elif fault in ("wrong-url", "lagging-url"):
+        source["url"] = "https://example.invalid/different.git"
+        if fault == "lagging-url":
+            source["commit"] = "b" * 40
+            fixture.registry["consumers"][module._consumer_key(home.project_root)]["commit"] = (
+                source["commit"]
+            )
+            module._atomic_write_json(home.registry_path, fixture.registry)
+    elif fault == "extra-field":
+        source["fixture"] = "unexpected"
+    else:
+        source["ref"] = "fixture-sync-ref"
+    module._atomic_write_json(home.lock_path, lock)
+    with home._capability_apply_guard():
+        if fault == "sync-ref":
+            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        else:
+            assert_direct_prior_refusal(home, "current-enrollment")
+            assert not fixture.calls
+
+
+def test_direct_prior_refuses_nonregular_fresh_caller_lock(direct_legacy_prior):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    key = module._consumer_key(home.project_root)
+    del fixture.registry["consumers"][key]
+    del fixture.bindings[key]
+    read_union(
+        (home, fixture.registry, fixture.receipt, fixture.bindings, fixture.peer, fixture.peer_lock)
+    )
+    home.lock_path.unlink()
+    with home._capability_apply_guard():
+        assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        fixture.calls.clear()
+        home.lock_path.mkdir()
+        assert_direct_prior_refusal(home, "current-enrollment")
+        assert not fixture.calls
+
+
+@pytest.mark.parametrize(
+    ("fault", "member"),
+    [
+        ("registry-json", "registry"),
+        ("receipt-json", "active-receipt"),
+        ("ledger-json", "bindings"),
+        ("ledger-vanished", "bindings"),
+        ("lock-json", "current-enrollment"),
+        ("config-unbound", "active-config"),
+        ("final-digest", "prior-state"),
+        ("missing-cli", "claude-code"),
+        ("runtime-json", "claude-code"),
+        ("runtime-io", "claude-code"),
+        ("interrupt", None),
+        ("system-exit", None),
+    ],
+)
+def test_direct_prior_normalizes_only_ordinary_failures(
+    direct_legacy_prior, monkeypatch, fault, member
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    documents = {
+        "registry-json": home.registry_path,
+        "receipt-json": home.active_receipt_path,
+        "ledger-json": home.consumer_bindings_path,
+        "lock-json": home.lock_path,
+    }
+    error = OSError("fixture path /fixture-private/member")
+    if fault in documents:
+        documents[fault].write_bytes(b"{")
+    elif fault == "config-unbound":
+        module._atomic_write_json(
+            home.active_receipt_path, dict(fixture.receipt, config_sha256="0" * 64)
+        )
+    elif fault == "ledger-vanished":
+        read_json = module._read_json
+
+        def remove_ledger(path, **options):
+            if path == home.consumer_bindings_path:
+                path.unlink()
+            return read_json(path, **options)
+
+        monkeypatch.setattr(module, "_read_json", remove_ledger)
+    elif fault == "final-digest":
+        digest = module._file_digest
+
+        def unreadable_after_sample(path):
+            if len(fixture.calls) == 4 and path.name == "capability-sources.json":
+                raise error
+            return digest(path)
+
+        monkeypatch.setattr(module, "_file_digest", unreadable_after_sample)
+    elif fault == "missing-cli":
+        monkeypatch.setattr(home, "which", lambda _: None)
+    else:
+
+        def runtime_fault(argv, **options):
+            if fault == "runtime-json":
+                return SimpleNamespace(returncode=0, stdout="{")
+            if fault == "interrupt":
+                raise KeyboardInterrupt
+            if fault == "system-exit":
+                raise SystemExit(29)
+            raise error
+
+        monkeypatch.setattr(home, "command_runner", runtime_fault)
+
+    with home._capability_apply_guard():
+        if fault == "interrupt":
+            with pytest.raises(KeyboardInterrupt):
+                home._verify_legacy_schema3_prior()
+        elif fault == "system-exit":
+            with pytest.raises(SystemExit) as caught:
+                home._verify_legacy_schema3_prior()
+            assert caught.value.code == 29
+        else:
+            assert_direct_prior_refusal(home, member)
+
+
+@POSIX
+@pytest.mark.parametrize("detached", [False, True])
+def test_direct_prior_proves_peer_only_membership_without_reading_an_intact_lock(
+    direct_legacy_prior, tmp_path, monkeypatch, detached
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    catalog = tmp_path / "fixture-catalog"
+    provider(catalog)
+    shutil.copytree(catalog / "plugins" / PEER, home.active_path / "plugins" / PEER)
+    config = home.active_path / "config/capability-sources.json"
+    payload = json.loads(config.read_bytes())
+    payload["plugins"][PEER] = dict(path=f"plugins/{PEER}", package_kind="skills", skills=[PEER])
+    module._atomic_write_json(config, payload)
+    fixture.receipt["config_sha256"] = module._file_digest(config)
+    for relative in module._MARKETPLACE_PATHS:
+        path = home.active_path / relative
+        rows = json.loads(path.read_bytes())
+        extra = json.loads((catalog / relative).read_bytes())["plugins"]
+        rows["plugins"].extend(row for row in extra if row["name"] == PEER)
+        module._atomic_write_json(path, rows)
+        fixture.receipt["marketplaces"][relative]["sha256"] = module._file_digest(path)
+    digest = module._tree_digest(home.active_path / "plugins" / PEER)
+    fixture.receipt["materialized_plugins"][PEER] = digest
+    expected = fixture.receipt["plugins"] | {PEER: digest}
+    fixture.receipt["plugins"] = fixture.registry["active_plugins"] = expected
+    row = fixture.registry["consumers"][fixture.peer]
+    row["plugins"] = {PEER: digest}
+    if detached:
+        row.update(detached=True, plugins={PEER: "c" * 64})
+    fixture.plugins["claude"].append(dict(id=f"{PEER}@mir-yoke", enabled=True, scope="user"))
+    fixture.plugins["codex"].append(dict(pluginId=f"{PEER}@mir-yoke", enabled=True))
+    fixture.persist_codex()
+    read_union(
+        (home, fixture.registry, fixture.receipt, fixture.bindings, fixture.peer, fixture.peer_lock)
+    )
+    assert fixture.peer_lock.is_file()
+    read_json = module._read_json
+
+    def reject_peer_read(path, **options):
+        assert path != fixture.peer_lock
+        return read_json(path, **options)
+
+    monkeypatch.setattr(module, "_read_json", reject_peer_read)
+    with home._capability_apply_guard():
+        assert home._verify_legacy_schema3_prior() == expected
+        fixture.plugins["claude"].pop()
+        assert_direct_prior_refusal(home, "runtime-registration")
+
+
+@pytest.mark.parametrize(
+    "document", ["registry", "receipt", "caller-lock", "detached", "registry-value"]
+)
+def test_direct_prior_rechecks_document_snapshots_type_sensitively(
+    direct_legacy_prior, monkeypatch, document
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    if document == "detached":
+        fixture.registry["consumers"][fixture.peer].update(detached=True, plugins={CORE: "c" * 64})
+        read_union((home, fixture.registry, fixture.receipt, fixture.bindings, fixture.peer, None))
+        with home._capability_apply_guard():
+            assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+        assert home._load_registry()["consumers"][fixture.peer]["detached"] is True
+        fixture.calls.clear()
+    path = {
+        "receipt": home.active_receipt_path,
+        "caller-lock": home.lock_path,
+    }.get(document, home.registry_path)
+    run = home.command_runner
+
+    def change_type_after_sample(argv, **options):
+        result = run(argv, **options)
+        if len(fixture.calls) == 4:
+            payload = json.loads(path.read_bytes())
+            if document == "detached":
+                payload["consumers"][fixture.peer]["detached"] = 1
+            elif document == "registry-value":
+                payload["fixture"] = "drift"
+            else:
+                payload["schema_version"] = float(payload["schema_version"])
+            module._atomic_write_json(path, payload)
+        return result
+
+    monkeypatch.setattr(home, "command_runner", change_type_after_sample)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "prior-state")
+    assert len(fixture.calls) == 4
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [f"{CORE}@", "@mir-yoke", f"{CORE}@fixture@other", f"fixture@{CORE}@mir-yoke"],
+)
+def test_direct_prior_requires_one_named_marketplace_per_codex_key(direct_legacy_prior, spelling):
+    home = direct_legacy_prior.home
+    config = home.codex_home / "config.toml"
+    added = f'[plugins."{spelling}"]\nenabled = true\n'
+    config.write_bytes(config.read_bytes() + added.encode("ascii"))
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, module._RUNTIMES[1])
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["scalar-plugin", "scalar-market", "claude-run", "codex-run", "claude-which", "codex-which"],
+)
+def test_direct_prior_keeps_runtime_member_for_malformed_metadata_and_callbacks(
+    direct_legacy_prior, monkeypatch, fault
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    config = home.codex_home / "config.toml"
+    plugin = f'[plugins."{CORE}@mir-yoke"]\nenabled = true\n'
+    executable = fault.partition("-")[0]
+    member = module._RUNTIMES[0 if executable == "claude" else 1]
+    error = RuntimeError("fixture callback /fixture-private/runtime")
+    if fault == "scalar-plugin":
+        contents = config.read_text(encoding="utf-8")
+        assert plugin in contents
+        scalar = f'[plugins]\n"{CORE}@mir-yoke" = true\n'
+        config.write_text(contents.replace(plugin, scalar), encoding="utf-8")
+    elif fault == "scalar-market":
+        config.write_text('[marketplaces]\n"mir-yoke" = "fixture"\n' + plugin, encoding="utf-8")
+    elif fault.endswith("-run"):
+        run = home.command_runner
+
+        def fail_run(argv, **options):
+            if Path(argv[0]).name == executable:
+                raise error
+            return run(argv, **options)
+
+        monkeypatch.setattr(home, "command_runner", fail_run)
+    else:
+
+        def fail_which(name):
+            if name == executable:
+                raise error
+            return f"/fixture-runtime/{name}"
+
+        monkeypatch.setattr(home, "which", fail_which)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, member)
+
+
+def test_direct_prior_reads_a_fresh_caller_lock_once_observed_as_regular(
+    direct_legacy_prior, monkeypatch
+):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    key = module._consumer_key(home.project_root)
+    contents = home.lock_path.read_bytes()
+    del fixture.registry["consumers"][key]
+    del fixture.bindings[key]
+    read_union(
+        (home, fixture.registry, fixture.receipt, fixture.bindings, fixture.peer, fixture.peer_lock)
+    )
+    home.lock_path.unlink()
+    run, read_json = home.command_runner, module._read_json
+
+    def create_lock_after_sample(argv, **options):
+        result = run(argv, **options)
+        if len(fixture.calls) == 4:
+            home.lock_path.write_bytes(contents)
+        return result
+
+    def replace_during_read(path, **options):
+        if path == home.lock_path and path.is_file():
+            path.unlink()
+            path.mkdir()
+        return read_json(path, **options)
+
+    monkeypatch.setattr(home, "command_runner", create_lock_after_sample)
+    monkeypatch.setattr(module, "_read_json", replace_during_read)
+    with home._capability_apply_guard():
+        assert_direct_prior_refusal(home, "prior-state")
+    assert len(fixture.calls) == 4
+    assert home.lock_path.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("spelling", "valid"),
+    [
+        ("C:\\Work\\Peer", True),
+        ("C:\\Work\\Peer.Data\\Con-Peer", True),
+        ("\\\\Fixture-Server\\Share\\Work\\Peer", True),
+        ("C:\\Work\\Peer:stream", False),
+        ("C:\\Work\\Peer::$DATA", False),
+        ("\\\\Fixture-Server\\Share\\Peer:stream", False),
+        ("C:\\Work\\Peer.", False),
+        ("C:\\Work\\Peer \\Nested", False),
+        ("C:\\Work\\Pe*er", False),
+        ("C:\\Work\\A<B", False),
+        ("C:\\Work\\A\x01B", False),
+        ("C:\\Work\\NUL", False),
+        ("C:\\Work\\COM1.txt\\Peer", False),
+        ("\\\\?\\C:\\Work\\Peer", False),
+        ("\\\\.\\C:\\Work\\Peer", False),
+        ("\\\\.\\UNC\\Fixture-Server\\Share\\Peer", False),
+    ],
+)
+def test_direct_prior_applies_windows_component_syntax_to_shared_keys(
+    direct_legacy_prior, monkeypatch, spelling, valid
+):
+    import ntpath
+    from pathlib import PureWindowsPath
+
+    fixture = direct_legacy_prior
+    home = fixture.home
+    key = ntpath.normcase(spelling)
+    rows = fixture.registry["consumers"]
+    # Fresh caller: the Windows-spelled peer is the only shared key.
+    del rows[module._consumer_key(home.project_root)]
+    del fixture.bindings[module._consumer_key(home.project_root)]
+    home.lock_path.unlink()
+    rows[key] = rows.pop(fixture.peer)
+    fixture.bindings[key] = fixture.bindings.pop(fixture.peer)
+    read_union((home, fixture.registry, fixture.receipt, fixture.bindings, key, None))
+    host_os, host_path, read_json = module.os, module.Path, module._read_json
+    windows_os = SimpleNamespace(**{**vars(os), "path": ntpath})
+    seen = []
+
+    def host_flavor():
+        monkeypatch.setattr(module, "os", host_os)
+        monkeypatch.setattr(module, "Path", host_path)
+
+    def windows_between_reads(path, **options):
+        # Windows flavor covers exactly the key predicate: after the registry read,
+        # until the receipt read that follows it.
+        if path == home.active_receipt_path:
+            host_flavor()
+        result = read_json(path, **options)
+        if path == home.registry_path and not seen:
+            monkeypatch.setattr(module, "os", windows_os)
+            monkeypatch.setattr(module, "Path", PureWindowsPath)
+        seen.append(path)
+        return result
+
+    monkeypatch.setattr(module, "_read_json", windows_between_reads)
+    with home._capability_apply_guard():
+        try:
+            if valid:
+                assert home._verify_legacy_schema3_prior() == fixture.receipt["plugins"]
+            else:
+                assert_direct_prior_refusal(home, "registry")
+        finally:
+            host_flavor()
+    assert seen[0] == home.registry_path
+    assert (home.active_receipt_path in seen) is valid
+    assert bool(fixture.calls) is valid
+
+
+def test_direct_prior_keeps_the_aggregate_member_for_a_codex_comparison_failure(
+    direct_legacy_prior,
+):
+    fixture = direct_legacy_prior
+    fixture.plugins["codex"].append(dict(pluginId="fixture-extra@mir-yoke", enabled=True))
+    with fixture.home._capability_apply_guard():
+        assert_direct_prior_refusal(fixture.home, "runtime-registration")
+
+
+def test_direct_prior_runtime_observer_default_keeps_callback_exceptions(direct_legacy_prior):
+    home = direct_legacy_prior.home
+
+    def read_list(runtime, *args):
+        raise RuntimeError("fixture callback")
+
+    with pytest.raises(RuntimeError) as caught:
+        home._observe_prior_runtime(
+            module._RUNTIMES,
+            inputs=SimpleNamespace(homes={module._RUNTIMES[0]: home.user_home / ".claude"}),
+            config=home.config,
+            reads=(read_list, home._codex_config),
+        )
+    assert type(caught.value) is RuntimeError
+
+
+@POSIX
+def test_direct_prior_refuses_a_fifo_caller_lock_without_opening_it(direct_legacy_prior):
+    import signal
+
+    class Blocked(BaseException):
+        pass
+
+    def blocked(*_):
+        raise Blocked
+
+    home = direct_legacy_prior.home
+    home.lock_path.unlink()
+    os.mkfifo(home.lock_path)
+    previous = signal.signal(signal.SIGALRM, blocked)
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    try:
+        with home._capability_apply_guard():
+            assert_direct_prior_refusal(home, "current-enrollment")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+    assert not direct_legacy_prior.calls
