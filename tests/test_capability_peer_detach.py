@@ -305,6 +305,7 @@ def test_converted_prior_refuses_marked_lagging_peer(prior_checkpoint, marker):
     assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
 
 
+@POSIX
 @pytest.mark.parametrize("marker", [False, True])
 def test_old_source_preflight_refuses_marked_schema3_registry(published, marker):
     home, registry, receipt, bindings, peer, _ = published
@@ -314,9 +315,108 @@ def test_old_source_preflight_refuses_marked_schema3_registry(published, marker)
     assert home._assert_global_version(*args) == registry
     registry["consumers"][peer]["detached"] = marker
     module._atomic_write_json(home.registry_path, registry)
+    if marker:
+        # A bound, well-formed marker passes; the legacy union verifies the peer later.
+        assert home._assert_global_version(*args) == registry
+        return
     with pytest.raises(module.CapabilityError) as caught:
         home._assert_global_version(*args)
     assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
+
+
+@POSIX
+@pytest.mark.parametrize("layout", ["returned", "absent", "lagging", "none"])
+def test_old_source_apply_on_detached_schema3_registry_keeps_base_outcome(
+    direct_legacy_apply, monkeypatch, layout
+):
+    from dataclasses import replace
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    monkeypatch.setattr(home, "config", replace(home.config, source_schema_version=2))
+    registry = home._load_registry()
+    assert registry["schema_version"] == 3
+    row = registry["consumers"][fixture.peer]
+    if layout != "none":
+        row["detached"] = True
+    if layout == "lagging":
+        row["commit"] = "b" * 40
+    module._atomic_write_json(home.registry_path, registry)
+    if layout == "absent":
+        fixture.peer_lock.unlink()
+    before, active = direct_documents(home), module._directory_identity(home.active_path)
+    if layout in ("absent", "lagging"):
+        refusal = "rollback was complete: global consumer registry entry is invalid"
+        with pytest.raises(module.CapabilityError, match=refusal):
+            fixture.apply()
+        assert direct_documents(home) == before
+        assert module._directory_identity(home.active_path) == active
+        return
+    result = fixture.apply()
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    assert module._read_json(home.registry_path)["schema_version"] == 2
+    assert b'"detached"' not in home.registry_path.read_bytes()
+
+
+@POSIX
+@pytest.mark.parametrize(
+    ("marker", "member"),
+    [(False, "registry"), ("true", "registry"), (None, "bindings")],
+    ids=["false", "string", "unbound"],
+)
+def test_old_source_preflight_refuses_unbound_or_malformed_marker(published, marker, member):
+    home, registry, receipt, bindings, peer, _ = published
+    registry["consumers"][peer]["detached"] = True if marker is None else marker
+    module._atomic_write_json(home.registry_path, registry)
+    if marker is None:
+        # The row keeps its binding; the ledger no longer holds one for it.
+        bindings = {key: value for key, value in bindings.items() if key != peer}
+    with pytest.raises(module.CapabilityError) as caught:
+        home._assert_global_version(receipt["commit"], [CORE], receipt["plugins"], bindings, None)
+    assert (caught.value.reason, caught.value.member) == ("invalid", member)
+
+
+@POSIX
+def test_old_source_schema2_reserved_marker_bytes_unchanged(direct_legacy_apply, monkeypatch):
+    from dataclasses import replace
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    monkeypatch.setattr(home, "config", replace(home.config, source_schema_version=2))
+    registry = mark_rows(home, home._load_registry(), fixture.peer, schema=2)
+
+    assert fixture.apply()["status"] == "restart-required"
+    written = module._read_json(home.registry_path)
+    assert written["schema_version"] == 2
+    assert written["consumers"][fixture.peer] == registry["consumers"][fixture.peer]
+
+
+@POSIX
+def test_old_source_preflight_checks_every_marked_schema3_row(published):
+    home, registry, receipt, bindings, peer, _ = published
+    second = peer + "-second"
+    registry["consumers"][second] = dict(registry["consumers"][peer])
+    bindings = bindings | {second: bindings[peer]}
+    args = (receipt["commit"], [CORE], receipt["plugins"], bindings, None)
+    both = mark_rows(home, registry, peer, second)
+    assert home._assert_global_version(*args) == both
+    for good, bad in ((peer, second), (second, peer)):
+        rows = mark_rows(home, registry, good)
+        rows["consumers"][bad]["detached"] = "true"
+        module._atomic_write_json(home.registry_path, rows)
+        with pytest.raises(module.CapabilityError) as caught:
+            home._assert_global_version(*args)
+        assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
+
+
+@POSIX
+def test_old_source_preflight_ignores_reserved_marker_in_schema2_registry(published):
+    home, registry, receipt, bindings, peer, _ = published
+    rows = mark_rows(home, registry, schema=2)
+    rows["consumers"][peer]["detached"] = "true"
+    module._atomic_write_json(home.registry_path, rows)
+    args = (receipt["commit"], [CORE], receipt["plugins"], bindings, None)
+    assert home._assert_global_version(*args) == rows
 
 
 def test_schema2_names_ignore_marker_even_with_inventory(published):
@@ -4023,6 +4123,134 @@ def test_direct_legacy_schema3_defers_unused_prior_refusal_on_intact_path(direct
     assert (fixture.apply(), direct_documents(home)) == control
     assert isinstance(fixture.proofs[-1], module.CapabilityError)
     assert fixture.proofs[-1].member == "runtime-registration"
+
+
+def test_direct_legacy_runtime_list_is_bounded(direct_legacy_apply, monkeypatch):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    run, timeouts = home.command_runner, []
+
+    def bounded(argv, **options):
+        timeouts.append(options.get("timeout"))
+        return run(argv, **options)
+
+    monkeypatch.setattr(home, "command_runner", bounded)
+    # The reader matrix switches generation support off; peer sampling must not follow it.
+    monkeypatch.setattr(module, "_generation_supported", lambda: False)
+    result = fixture.apply()
+
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    assert timeouts == [30] * 4
+    assert fixture.proofs == [fixture.receipt["plugins"]]
+    assert module._peer_detach_supported() is True
+
+
+def test_direct_legacy_single_consumer_apply_runs_no_runtime_list(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    peer = fixture.registry["consumers"].pop(fixture.peer)
+    del fixture.bindings[fixture.peer]
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    result = fixture.apply()
+
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    assert fixture.calls == [] and fixture.proofs == []
+    registry = json.loads(home.registry_path.read_bytes())
+    assert registry["consumers"].keys() == {fixture.caller}
+    # Control: a persisted marker alone still runs the proof, though no peer is sampled.
+    registry["consumers"][fixture.peer] = peer
+    module._atomic_write_json(
+        home.consumer_bindings_path,
+        {"schema_version": 1, "consumers": fixture.bindings | {fixture.peer: peer["binding"]}},
+    )
+    mark_rows(home, registry, fixture.peer)
+    fixture.apply()
+    assert len(fixture.calls) == 4 and fixture.proofs == [fixture.receipt["plugins"]]
+
+
+def test_direct_legacy_lagging_only_peer_runs_no_runtime_list(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["consumers"][fixture.peer]["commit"] = "c" * 40
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    result = fixture.apply()
+
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    assert fixture.calls == [] and fixture.proofs == []
+    rows = json.loads(home.registry_path.read_bytes())["consumers"]
+    assert rows[fixture.peer]["commit"] == "c" * 40 and "detached" not in rows[fixture.peer]
+
+
+@POSIX
+@pytest.mark.parametrize("layout", ["intact", "absent", "nested"])
+def test_direct_legacy_unsupported_platform_keeps_base_outcome(
+    direct_legacy_apply, monkeypatch, layout
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    control = fixture.apply()
+    if layout == "absent":
+        fixture.peer_lock.unlink()
+    elif layout == "nested":
+        nested = os.path.normcase(str(Path(fixture.caller).parent))
+        fixture.registry["consumers"][nested] = fixture.registry["consumers"].pop(fixture.peer)
+        fixture.bindings[nested] = fixture.bindings.pop(fixture.peer)
+        module._atomic_write_json(home.registry_path, fixture.registry)
+        module._atomic_write_json(
+            home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+        )
+    before = direct_documents(home)
+    fixture.calls.clear()
+    fixture.proofs.clear()
+    opened = record_peer_opens(monkeypatch, fixture.peer_lock)
+    # Keep generation support on: only the peer-detach predicate is switched off.
+    monkeypatch.setattr(os, "supports_dir_fd", os.supports_dir_fd | {os.open})
+    monkeypatch.setattr(module, "_peer_detach_supported", lambda: False)
+    result = fixture.apply()
+
+    assert result == control
+    assert direct_documents(home) == before
+    assert fixture.calls == [] and fixture.proofs == [] and not opened
+    rows = json.loads(home.registry_path.read_bytes())["consumers"]
+    assert not any("detached" in row for row in rows.values())
+    # Positive control: a path open of the peer lock is seen.
+    if layout != "absent":
+        fixture.peer_lock.open("rb").close()
+        assert opened[:1] == [fixture.peer_lock]
+
+
+@POSIX
+@pytest.mark.parametrize("fault", [False, True], ids=["intact", "fault"])
+def test_direct_legacy_runtime_list_timeout_defers_or_refuses(
+    direct_legacy_apply, monkeypatch, fault
+):
+    import subprocess
+
+    fixture = direct_legacy_apply
+    home = fixture.home
+    control = fixture.apply(), direct_documents(home)
+
+    def hung(argv, **options):
+        raise subprocess.TimeoutExpired(argv, options.get("timeout"))
+
+    monkeypatch.setattr(home, "command_runner", hung)
+    if not fault:
+        assert (fixture.apply(), direct_documents(home)) == control
+    else:
+        fixture.peer_lock.unlink()
+        with pytest.raises(module.CapabilityError) as caught:
+            fixture.apply()
+        assert caught.value.args == ("unverified legacy prior",)
+        assert caught.value.reason == "mismatch"
+        assert caught.value is fixture.proofs[-1]
+        assert direct_documents(home) == control[1]
+    assert isinstance(fixture.proofs[-1], module.CapabilityError)
+    assert fixture.proofs[-1].member == "claude-code"
+    rows = json.loads(home.registry_path.read_bytes())["consumers"]
+    assert not any("detached" in row for row in rows.values())
 
 
 def test_detached_legacy_schema3_apply_commits_history_and_exact_candidate_union(

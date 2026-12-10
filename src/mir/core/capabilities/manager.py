@@ -636,6 +636,13 @@ def _generation_supported() -> bool:
     return os.name == "posix" and os.open in os.supports_dir_fd
 
 
+_PEER_DETACH_DIR_FD = os.open in os.supports_dir_fd  # Read once, from the platform's own os.open.
+
+
+def _peer_detach_supported() -> bool:
+    return os.name == "posix" and _PEER_DETACH_DIR_FD
+
+
 def _read_generation(parent: int, home: tuple[int, int], *, owner: bool = False) -> dict | None:
     def fingerprint(info):
         return info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink, info.st_ctime_ns
@@ -4057,7 +4064,13 @@ class CapabilityManager:
                 result[source_path] = "mapping-mismatch"
         return result
 
-    def status(self, profile: str | None = None) -> dict[str, object]:
+    def status(self, profile: str | None = None, *, _bracketed: bool = False) -> dict[str, object]:
+        if not _bracketed:  # Consumer and provider-only status share one bracketed read.
+            return self._status_scope(
+                self._consistent_read(
+                    "status", lambda r: r.status(profile, _bracketed=True), "ready"
+                )
+            )
         self._assert_capability_home_safe(allow_missing=True)
         if self._provider_only:
             return self._provider_status()
@@ -4155,6 +4168,13 @@ class CapabilityManager:
             "activation": activation,
             "discovery": discovery,
         }
+
+    def _status_scope(self, result: dict[str, object]) -> dict[str, object]:
+        """A busy or interrupted status names the scope an accepted status of this manager has."""
+        if "scope" in result:  # Every accepted status, consumer or provider, carries its scope.
+            return result
+        scope = "provider" if self._provider_only else "consumer"
+        return {**result, "provider_ready": False, "scope": scope}
 
     def _provider_status(self) -> dict[str, object]:
         active_receipt = _read_json(self.active_receipt_path)
@@ -7498,12 +7518,10 @@ class CapabilityManager:
         if schema_version not in {1, 2, 3} or not isinstance(consumers, dict):
             raise CapabilityError("global consumer registry is invalid")
         if self.config.source_schema_version < 3:
-            if schema_version == 3 and any(
-                isinstance(row, dict) and "detached" in row for row in consumers.values()
-            ):
-                raise CapabilityError(
-                    "unverified detached consumer row", reason="invalid", member="registry"
-                )
+            for key, row in consumers.items() if schema_version == 3 else ():
+                if isinstance(row, dict) and "detached" in row:
+                    # Bound and well formed; the legacy union then verifies the lock by path.
+                    self._detached_plugin_names(key, row, bindings, {})
             return registry
         if schema_version in {1, 2} and consumers:
             active_receipt = _read_json(self.active_receipt_path)
@@ -7682,6 +7700,7 @@ class CapabilityManager:
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 encoding="utf-8",
+                timeout=30,
                 check=False,
             )
             if result.returncode != 0:
@@ -7986,7 +8005,13 @@ class CapabilityManager:
             schema3 = self.config.source_schema_version >= 3 and registry["schema_version"] == 3
             rows, proof = registry["consumers"], None
             commits = registry.get("active_commit"), commit
-            if schema3:
+            worth = (  # A marker, or a peer _legacy_peer_faults would sample.
+                "detached" in row
+                or (key != consumer_key and "detached" not in row and row["commit"] in commits)
+                for key, row in rows.items()
+            )
+            sampled = schema3 and _peer_detach_supported() and any(worth)
+            if sampled:
                 # Prove the live prior registration before any effect; defer an unused refusal.
                 try:
                     proof = self._verify_legacy_schema3_prior()
@@ -8219,7 +8244,10 @@ class CapabilityManager:
                                 "MCP native Windows activation is not admitted for "
                                 f"{machine} with {bits}-bit Python"
                             )
-                    if can_migrate and registry["schema_version"] in (1, 2):
+                    if (can_migrate and registry["schema_version"] in (1, 2)) or (
+                        # An old-source downgrade to schema 2 keeps no marker it cannot read.
+                        self.config.source_schema_version < 3 and registry["schema_version"] == 3
+                    ):
                         registry["consumers"] = self._without_detached_markers(consumers)
                     registry["schema_version"] = 3 if can_migrate else 2
                     registry["active_commit"] = commit
@@ -8288,7 +8316,7 @@ class CapabilityManager:
                     if native_artifacts:
                         lock["native_artifacts"] = native_artifacts
                     # Last peer sample before the documents; a late detachment keeps the union.
-                    late = self._legacy_peer_faults(rows, bindings, commits) if schema3 else ()
+                    late = self._legacy_peer_faults(rows, bindings, commits) if sampled else ()
                     if late and isinstance(proof, Exception):
                         raise proof
                     for key in late:
