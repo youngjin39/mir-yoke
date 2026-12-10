@@ -3953,3 +3953,920 @@ def test_direct_prior_refuses_a_fifo_caller_lock_without_opening_it(direct_legac
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
     assert not direct_legacy_prior.calls
+
+
+@pytest.fixture
+def direct_legacy_apply(direct_legacy_prior, legacy_apply):
+    fixture = direct_legacy_prior
+    home = fixture.home
+    receipt = module._read_json(home.active_receipt_path)
+    receipt["discovery"] = {fixture.peer: {"claude": "fixture-peer-discovery"}}
+    receipt["installation_sessions"] = {fixture.peer: {"claude": "fixture-peer-session"}}
+    module._atomic_write_json(home.active_receipt_path, receipt)
+    fixture.receipt = receipt
+    fixture.apply = legacy_apply[1]
+    fixture.caller = module._consumer_key(home.project_root)
+    fixture.proofs = []
+    prove = home._verify_legacy_schema3_prior
+
+    def record_proof():
+        try:
+            fixture.proofs.append(prove())
+        except module.CapabilityError as exc:
+            fixture.proofs.append(exc)
+            raise
+        return fixture.proofs[-1]
+
+    home._verify_legacy_schema3_prior = record_proof
+    return fixture
+
+
+def direct_documents(home):
+    paths = (home.active_receipt_path, home.registry_path, home.consumer_bindings_path)
+    return {path: path.read_bytes() for path in (*paths, home.lock_path)}
+
+
+def direct_json(home):
+    return {path: json.loads(body) for path, body in direct_documents(home).items()}
+
+
+def test_direct_legacy_schema3_intact_apply_keeps_base_result_and_writes(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    before = direct_json(home)
+
+    result = fixture.apply()
+
+    after = direct_json(home)
+    assert result == {"status": "restart-required", "account_pointer": result["account_pointer"]}
+    rows = after[home.registry_path]["consumers"]
+    assert rows[fixture.peer] == before[home.registry_path]["consumers"][fixture.peer]
+    assert not any("detached" in row for row in rows.values())
+    assert after[home.consumer_bindings_path] == before[home.consumer_bindings_path]
+    receipt = after[home.active_receipt_path]
+    assert receipt["discovery"] == fixture.receipt["discovery"]
+    assert receipt["installation_sessions"][fixture.peer] == {"claude": "fixture-peer-session"}
+    assert fixture.peer_lock.is_file()
+
+
+def test_direct_legacy_schema3_defers_unused_prior_refusal_on_intact_path(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    control = fixture.apply(), direct_documents(home)
+    assert fixture.proofs == [fixture.receipt["plugins"]]
+    fixture.plugins["claude"].clear()
+
+    assert (fixture.apply(), direct_documents(home)) == control
+    assert isinstance(fixture.proofs[-1], module.CapabilityError)
+    assert fixture.proofs[-1].member == "runtime-registration"
+
+
+def test_detached_legacy_schema3_apply_commits_history_and_exact_candidate_union(
+    direct_legacy_apply, monkeypatch
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    # A persisted detached row whose name the candidate no longer ships.
+    retired = module._consumer_key(fixture.peer_lock.parents[2] / "fixture-retired")
+    fixture.registry["consumers"][retired] = dict(
+        fixture.registry["consumers"][fixture.peer],
+        plugins={"fixture-retired-plugin": "e" * 64},
+        binding="f" * 64,
+        detached=True,
+    )
+    fixture.bindings[retired] = "f" * 64
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    before = direct_json(home)
+    fixture.peer_lock.unlink()
+    # The caller now selects nothing, so the peer alone selects the candidate's plugin.
+    apply = home._apply
+    monkeypatch.setattr(home, "_apply", lambda **kwargs: apply(**dict(kwargs, selected_plugins=[])))
+    published, order = [], []
+    replace = os.replace
+
+    def record_replace(src, dst, *args, **kwargs):
+        if Path(dst) == home.active_path:
+            published.append(True)
+        return replace(src, dst, *args, **kwargs)
+
+    prove = home._verify_legacy_schema3_prior
+
+    def record_order():
+        order.append(bool(published))
+        return prove()
+
+    monkeypatch.setattr(os, "replace", record_replace)
+    home._verify_legacy_schema3_prior = record_order
+    result = fixture.apply()
+
+    after = direct_json(home)
+    assert order == [False]
+    assert fixture.proofs == [fixture.receipt["plugins"]]
+    assert result["detached_peers"] == sorted([fixture.peer, retired])
+    assert result["detached_plugins_dropped"] == ["fixture-retired-plugin"]
+    registry = after[home.registry_path]
+    peer_row = before[home.registry_path]["consumers"][fixture.peer]
+    assert registry["consumers"][fixture.peer] == dict(peer_row, detached=True)
+    assert registry["consumers"][retired] == before[home.registry_path]["consumers"][retired]
+    caller_fields = {"commit", "plugins", "profile", "binding"}
+    assert registry["consumers"][fixture.caller].keys() == caller_fields
+    assert registry["consumers"][fixture.caller]["plugins"] == {}
+    assert after[home.consumer_bindings_path] == before[home.consumer_bindings_path]
+    candidate = {CORE: module._tree_digest(home.active_path / home.config.plugins[CORE])}
+    receipt = after[home.active_receipt_path]
+    assert registry["active_plugins"] == receipt["plugins"] == candidate
+    assert receipt["discovery"] == {}
+    assert receipt["installation_sessions"].keys() == {fixture.caller}
+    assert not fixture.peer_lock.exists()
+
+
+@pytest.mark.parametrize("point", ["runtime", "derivatives"])
+def test_detached_legacy_schema3_late_peer_change_preserves_runtime_plan(
+    direct_legacy_apply, monkeypatch, point
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    plans = []
+
+    def install(plan, expected):
+        plans.append((plan, expected))
+        if point == "runtime" and len(plans) == 2:
+            fixture.peer_lock.unlink()
+        return {"status": "restart-required"}
+
+    def derivatives(**_):
+        if point == "derivatives" and len(plans) == 2:
+            fixture.peer_lock.unlink()
+        return True
+
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    monkeypatch.setattr(home, "_regenerate_agent_derivatives", derivatives)
+    control = fixture.apply()
+    registry = module._read_json(home.registry_path)
+
+    result = fixture.apply()
+
+    assert plans[0] == plans[1]
+    assert result["detached_peers"] == [fixture.peer]
+    after = module._read_json(home.registry_path)
+    assert after["active_plugins"] == registry["active_plugins"]
+    assert after["consumers"][fixture.peer] == dict(
+        registry["consumers"][fixture.peer], detached=True
+    )
+    assert {k: v for k, v in result.items() if not k.startswith("detached_")} == control
+
+
+def test_detached_legacy_schema3_late_union_change_is_refused(direct_legacy_apply, monkeypatch):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    before = direct_documents(home)
+
+    def install(plan, expected):
+        fixture.peer_lock.unlink(missing_ok=True)
+        monkeypatch.setattr(home, "_detached_plugin_names", lambda *_: {"fixture-extra"})
+        return {"status": "restart-required"}
+
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    with pytest.raises(module.CapabilityError, match="rollback was complete: state changed"):
+        fixture.apply()
+    assert direct_documents(home) == before
+
+
+def test_detached_legacy_schema3_rollback_uses_prior_receipt_and_rows(
+    direct_legacy_apply, monkeypatch
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    before = direct_documents(home)
+    fixture.peer_lock.unlink()
+    attempted, rollbacks = [], []
+    write = module._atomic_write_json
+    rollback = home._rollback_runtime_registration
+
+    def fail_registry(path, payload, **kwargs):
+        if path == home.registry_path:
+            attempted.append(json.loads(json.dumps(payload)))
+            raise OSError("fixture registry write fault")
+        return write(path, payload, **kwargs)
+
+    def record_rollback(selected, receipt):
+        rollbacks.append((selected, receipt, module._read_json(home.registry_path)))
+        return rollback(selected, receipt)
+
+    monkeypatch.setattr(module, "_atomic_write_json", fail_registry)
+    monkeypatch.setattr(home, "_rollback_runtime_registration", record_rollback)
+    with pytest.raises(module.CapabilityError, match="local rollback was complete"):
+        fixture.apply()
+
+    assert attempted[0]["consumers"][fixture.peer]["detached"] is True
+    assert direct_documents(home) == before
+    ((selected, receipt, restored),) = rollbacks
+    assert receipt == fixture.receipt
+    assert restored == json.loads(before[home.registry_path])
+    assert "detached" not in restored["consumers"][fixture.peer]
+
+
+@pytest.mark.parametrize("fault", [None, "peer", "rollback"])
+def test_detached_returning_legacy_caller_reuses_binding(direct_legacy_apply, monkeypatch, fault):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["consumers"][fixture.caller]["detached"] = True
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    before = direct_json(home)
+    binding = fixture.bindings[fixture.caller]
+    if fault == "peer":
+        fixture.peer_lock.unlink()
+    if fault == "rollback":
+        failure = OSError("fixture lock write fault")
+        write = module._atomic_write_json
+
+        def fail_lock(path, payload, **kwargs):
+            if path == home.lock_path:
+                raise failure
+            return write(path, payload, **kwargs)
+
+        monkeypatch.setattr(module, "_atomic_write_json", fail_lock)
+        with pytest.raises(module.CapabilityError, match="local rollback was complete"):
+            fixture.apply()
+        assert direct_json(home) == before
+        return
+
+    result = fixture.apply()
+
+    after = direct_json(home)
+    rows = after[home.registry_path]["consumers"]
+    assert "detached" not in rows[fixture.caller]
+    assert rows[fixture.caller]["binding"] == binding
+    assert after[home.consumer_bindings_path]["consumers"][fixture.caller] == binding
+    assert after[home.lock_path]["consumer_binding"] == binding
+    assert isinstance(fixture.proofs[0], dict)
+    if fault == "peer":
+        assert result["detached_peers"] == [fixture.peer]
+        assert rows[fixture.peer]["detached"] is True
+    else:
+        assert "detached_peers" not in result
+        assert rows[fixture.peer] == before[home.registry_path]["consumers"][fixture.peer]
+
+
+@pytest.mark.parametrize("fault", ["runtime", "windows-source"])
+def test_detached_legacy_new_detachment_requires_prior_proof(direct_legacy_apply, fault):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    if fault == "runtime":
+        fixture.plugins["codex"].clear()
+    else:
+        # Codex for Windows reports its local source with the verbatim prefix.
+        verbatim = "\\\\?\\" + str(home.active_path)
+        fixture.markets["codex"].update(
+            root=verbatim, marketplaceSource=dict(sourceType="local", source=verbatim)
+        )
+    fixture.persist_codex()
+    control = fixture.apply(), direct_documents(home)
+    assert isinstance(fixture.proofs[-1], module.CapabilityError)
+    fixture.peer_lock.unlink()
+    active = module._directory_identity(home.active_path)
+
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.apply()
+
+    assert caught.value.args == ("unverified legacy prior",)
+    assert caught.value.member == "runtime-registration"
+    assert direct_documents(home) == control[1]
+    assert module._directory_identity(home.active_path) == active
+
+
+@POSIX
+@pytest.mark.parametrize(
+    ("fault", "detached"),
+    [
+        ("deleted-root", True),
+        ("moved-root", True),
+        ("removed-mir", True),
+        ("malformed", True),
+        ("edited-binding", True),
+        ("reformatted", False),
+        ("symlinked-root", None),
+        ("hardlinked-caller-lock", None),
+    ],
+)
+def test_detached_legacy_peer_sample_classifies_local_faults(direct_legacy_apply, fault, detached):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    peer_root = fixture.peer_lock.parents[1]
+    lock = json.loads(fixture.peer_lock.read_text(encoding="utf-8"))
+    if fault == "deleted-root":
+        shutil.rmtree(peer_root)
+    elif fault == "moved-root":
+        peer_root.rename(peer_root.with_name("fixture-peer-moved"))
+    elif fault == "removed-mir":
+        shutil.rmtree(fixture.peer_lock.parent)
+    elif fault == "malformed":
+        fixture.peer_lock.write_text("{", encoding="utf-8")
+    elif fault == "edited-binding":
+        module._atomic_write_json(fixture.peer_lock, dict(lock, consumer_binding="c" * 64))
+    elif fault == "reformatted":
+        fixture.peer_lock.write_text(json.dumps(lock, indent=4), encoding="utf-8")
+    elif fault == "symlinked-root":
+        shutil.rmtree(peer_root)
+        peer_root.symlink_to(home.project_root, target_is_directory=True)
+    else:
+        fixture.peer_lock.unlink()
+        os.link(home.lock_path, fixture.peer_lock)
+    before = direct_documents(home)
+
+    if detached is None:
+        with pytest.raises(module.CapabilityError) as caught:
+            fixture.apply()
+        assert caught.value.member == "project-lock"
+        assert direct_documents(home) == before
+        return
+    result = fixture.apply()
+
+    row = module._read_json(home.registry_path)["consumers"][fixture.peer]
+    assert ("detached" in row) is detached
+    assert ("detached_peers" in result) is detached
+
+
+def test_direct_legacy_result_forwards_committed_detachment_fields(tmp_path, monkeypatch):
+    from test_capability_cli import CopyGit, make_project, runtime_runner
+
+    home, codex_home = tmp_path / "capability-home", tmp_path / "codex-home"
+    project = make_project(tmp_path)
+    (project / "scripts" / "generate_codex_derivatives.py").write_text(
+        "# Synthetic derivative entrypoint; handled by runtime_runner.\n", encoding="utf-8"
+    )
+    manager = module.CapabilityManager(
+        project,
+        capability_home=home,
+        user_home=tmp_path / "user",
+        codex_home=codex_home,
+        git=CopyGit(),
+        command_runner=runtime_runner(home / "active", codex_home),
+        which=lambda executable: f"/fake/{executable}",
+    )
+    control = manager.sync("code_app", apply=True)
+    apply = manager._apply
+    fields = dict(detached_peers=["/fixture-peer"], detached_plugins_dropped=["fixture-old"])
+    monkeypatch.setattr(manager, "_apply", lambda **kwargs: dict(apply(**kwargs), **fields))
+
+    result = manager.sync("code_app", apply=True)
+
+    assert not control.keys() & fields.keys()
+    assert {key: result[key] for key in fields} == fields
+    assert result["applied"] is True
+
+
+@POSIX
+def test_detached_legacy_refuses_protected_overlap_before_publication(
+    direct_legacy_apply, monkeypatch
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    # An ancestor of the caller: the walk meets no protected identity, so the lexical check refuses.
+    nested = os.path.normcase(str(Path(fixture.caller).parent))
+    fixture.registry["consumers"][nested] = fixture.registry["consumers"].pop(fixture.peer)
+    fixture.bindings[nested] = fixture.bindings.pop(fixture.peer)
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    before = direct_documents(home)
+    published = []
+    replace = os.replace
+
+    def record_replace(src, dst, *args, **kwargs):
+        published.append(Path(dst) == home.active_path)
+        return replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", record_replace)
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.apply()
+
+    assert caught.value.args == ("invalid detached consumer row",)
+    assert caught.value.member == "registry"
+    assert isinstance(fixture.proofs[0], dict)
+    assert not any(published)
+    assert direct_documents(home) == before
+
+
+@pytest.mark.parametrize("late", [True, False], ids=["late-detachment", "intact-control"])
+def test_detached_legacy_late_detachment_rechecks_shared_state(
+    direct_legacy_apply, monkeypatch, late
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    before = direct_documents(home)
+    calls = []
+
+    def install(plan, expected):
+        calls.append(plan)
+        if len(calls) == 1:
+            if late:
+                fixture.peer_lock.unlink()
+            module._atomic_write_json(
+                home.active_receipt_path, dict(fixture.receipt, updated_at="fixture-changed")
+            )
+        return {"status": "restart-required"}
+
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    if not late:
+        assert fixture.apply()["status"] == "restart-required"
+        assert "detached" not in module._read_json(home.registry_path)["consumers"][fixture.peer]
+        return
+    with pytest.raises(module.CapabilityError, match="rollback was complete: state changed"):
+        fixture.apply()
+    assert direct_documents(home) == before
+
+
+@pytest.mark.parametrize("proved", [True, False], ids=["proved", "unproved"])
+def test_detached_legacy_persisted_peer_stays_detached_without_lock_open(
+    direct_legacy_apply, monkeypatch, proved
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    lock_bytes = fixture.peer_lock.read_bytes()
+    fixture.peer_lock.unlink()
+    first = fixture.apply()
+    assert first["detached_peers"] == [fixture.peer]
+    fixture.peer_lock.write_bytes(lock_bytes)
+    committed = direct_documents(home)
+    opened = []
+    os_open, read_bytes, read_text = os.open, Path.read_bytes, Path.read_text
+
+    def record(original):
+        def observe(path, *args, **kwargs):
+            if Path(path) in (fixture.peer_lock, fixture.peer_lock.parent):
+                opened.append(path)
+            return original(path, *args, **kwargs)
+
+        return observe
+
+    monkeypatch.setattr(os, "open", record(os_open))
+    monkeypatch.setattr(Path, "read_bytes", record(read_bytes))
+    monkeypatch.setattr(Path, "read_text", record(read_text))
+    registry = module._read_json(home.registry_path)
+    attached = {k: v for k, v in registry["consumers"][fixture.peer].items() if k != "detached"}
+    commits = (registry["active_commit"],) * 2
+    assert not home._legacy_peer_faults({fixture.peer: attached}, fixture.bindings, commits)
+    assert opened
+    opened.clear()
+    if not proved:
+        fixture.plugins["claude"].clear()
+        with pytest.raises(module.CapabilityError) as caught:
+            fixture.apply()
+        assert caught.value.member == "runtime-registration"
+        assert direct_documents(home) == committed
+    else:
+        assert fixture.apply() == first
+        row = module._read_json(home.registry_path)["consumers"][fixture.peer]
+        assert row["detached"] is True
+    assert not opened
+
+
+def rekey_direct_peer(fixture, root):
+    home = fixture.home
+    root.parent.mkdir(parents=True, exist_ok=True)
+    fixture.peer_lock.parents[1].rename(root)
+    key = module._consumer_key(root)
+    fixture.registry["consumers"][key] = fixture.registry["consumers"].pop(fixture.peer)
+    fixture.bindings[key] = fixture.bindings.pop(fixture.peer)
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    fixture.peer, fixture.peer_lock = key, root / ".mir" / "capability-lock.json"
+
+
+def assert_direct_peer_refused(fixture):
+    home = fixture.home
+    paths = (home.active_receipt_path, home.registry_path, home.consumer_bindings_path)
+    paths += (home.lock_path,)
+
+    def documents():
+        return {path: path.read_bytes() if path.exists() else None for path in paths}
+
+    before, active = documents(), module._directory_identity(home.active_path)
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.apply()
+    assert caught.value.args == ("invalid peer lock path",)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+    assert isinstance(fixture.proofs[-1], dict)
+    assert documents() == before
+    assert module._directory_identity(home.active_path) == active
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "alias",
+    ["project", "capability", "codex", "claude", "registry", "ledger", "receipt", "lock-mir"],
+)
+def test_detached_legacy_peer_walk_refuses_protected_identity(
+    direct_legacy_apply, monkeypatch, alias
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    peer_root = fixture.peer_lock.parents[1]
+    fixture.peer_lock.unlink()
+    if alias in ("registry", "ledger", "receipt"):
+        shared = dict(
+            registry=home.registry_path,
+            ledger=home.consumer_bindings_path,
+            receipt=home.active_receipt_path,
+        )[alias]
+        os.link(shared, fixture.peer_lock)
+    else:
+        target, component = home.project_root, peer_root
+        if alias == "lock-mir":
+            component = fixture.peer_lock.parent
+        elif alias != "project":
+            target = dict(
+                capability=home._capability_home_anchor,
+                codex=home._codex_home_anchor,
+                claude=home.user_home / ".claude",
+            )[alias]
+        target.mkdir(parents=True, exist_ok=True)
+        info, probe = target.stat(), os.lstat
+
+        def aliased(path, *args, **kwargs):
+            observed = probe(path, *args, **kwargs)
+            if Path(path) == component:
+                return replace_stat_identity(observed, info)
+            return observed
+
+        monkeypatch.setattr(os, "lstat", aliased)
+    assert_direct_peer_refused(fixture)
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "fault",
+    ["dangling-symlinked-ancestor", "file-ancestor", "file-mir", "fifo-lock", "directory-lock"],
+)
+def test_detached_legacy_peer_walk_refuses_ambiguous_entries(direct_legacy_apply, fault):
+    import signal
+
+    class Blocked(BaseException):
+        pass
+
+    def blocked(*_):
+        raise Blocked
+
+    fixture = direct_legacy_apply
+    links = fixture.peer_lock.parents[2] / "fixture-links"
+    rekey_direct_peer(fixture, links / "fixture-peer")
+    if fault.endswith("-ancestor"):
+        shutil.rmtree(links)
+        if fault == "file-ancestor":
+            links.write_text("fixture\n", encoding="utf-8")
+        else:
+            links.symlink_to(links.with_name("fixture-missing"), target_is_directory=True)
+    elif fault == "file-mir":
+        shutil.rmtree(fixture.peer_lock.parent)
+        fixture.peer_lock.parent.write_text("fixture\n", encoding="utf-8")
+    else:
+        fixture.peer_lock.unlink()
+        (os.mkfifo if fault == "fifo-lock" else os.mkdir)(fixture.peer_lock)
+    previous = signal.signal(signal.SIGALRM, blocked)
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    try:
+        assert_direct_peer_refused(fixture)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+@POSIX
+@pytest.mark.parametrize("fault", ["unreadable", "swapped", "not-a-directory"])
+def test_detached_legacy_peer_lock_open_faults_refuse(direct_legacy_apply, monkeypatch, fault):
+    fixture = direct_legacy_apply
+    if fault == "not-a-directory":
+        probe = os.lstat
+
+        def raced(path, *args, **kwargs):
+            if Path(path) == fixture.peer_lock:
+                raise NotADirectoryError(path)
+            return probe(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "lstat", raced)
+    elif fault == "unreadable":
+        fixture.peer_lock.chmod(0)
+        if os.access(fixture.peer_lock, os.R_OK):
+            pytest.skip("file modes do not restrict this user")
+    else:
+        open_fd, swapped = os.open, []
+
+        def swap(path, *args, **kwargs):
+            if Path(path) == fixture.peer_lock and not swapped:
+                body = fixture.peer_lock.read_bytes()
+                fixture.peer_lock.unlink()
+                fixture.peer_lock.write_bytes(body)
+                swapped.append(path)
+            return open_fd(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", swap)
+    try:
+        assert_direct_peer_refused(fixture)
+    finally:
+        fixture.peer_lock.chmod(0o600)
+
+
+@POSIX
+def test_detached_legacy_fresh_caller_refuses_case_alias_of_its_root(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    alias = home.project_root.with_name(home.project_root.name.upper())
+    if not alias.is_dir():
+        pytest.skip("case-sensitive filesystem")
+    home.lock_path.unlink()
+    caller = fixture.registry["consumers"].pop(fixture.caller)
+    fixture.bindings.pop(fixture.caller)
+    key = str(alias)
+    fixture.registry["consumers"][key] = dict(caller, binding=PEER_BINDING)
+    fixture.registry["consumers"].pop(fixture.peer)
+    fixture.bindings[key] = fixture.bindings.pop(fixture.peer)
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    module._atomic_write_json(
+        home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+    )
+    assert_direct_peer_refused(fixture)
+
+
+@pytest.mark.parametrize("member", ["registry", "bindings"])
+def test_detached_legacy_proof_is_tied_to_written_rows(direct_legacy_apply, member):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["fixture-flag"] = 1
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    fixture.peer_lock.unlink()
+    prove = home._verify_legacy_schema3_prior
+
+    def drift():
+        if member == "registry":
+            # Equal under ==, different on disk: the match must be type-sensitive.
+            fixture.registry["fixture-flag"] = True
+        else:
+            fixture.registry["consumers"][fixture.peer]["binding"] = "d" * 64
+            fixture.bindings[fixture.peer] = "d" * 64
+            module._atomic_write_json(
+                home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+            )
+        module._atomic_write_json(home.registry_path, fixture.registry)
+        return prove()
+
+    home._verify_legacy_schema3_prior = drift
+    before, active = direct_documents(home), module._directory_identity(home.active_path)
+
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.apply()
+
+    assert caught.value.args == ("state changed",)
+    assert (caught.value.reason, caught.value.member) == ("mismatch", member)
+    assert isinstance(fixture.proofs[-1], dict)
+    after = direct_documents(home)
+    assert after[home.lock_path] == before[home.lock_path]
+    assert "detached" not in module._read_json(home.registry_path)["consumers"][fixture.peer]
+    assert module._directory_identity(home.active_path) == active
+
+
+def test_detached_legacy_late_fault_with_refused_proof_refuses(direct_legacy_apply, monkeypatch):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.plugins["claude"].clear()
+    before = direct_documents(home)
+
+    def install(plan, expected):
+        fixture.peer_lock.unlink(missing_ok=True)
+        return {"status": "restart-required"}
+
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    with pytest.raises(module.CapabilityError, match="rollback was complete: unverified legacy"):
+        fixture.apply()
+
+    assert fixture.proofs[-1].member == "runtime-registration"
+    assert direct_documents(home) == before
+
+
+@pytest.mark.parametrize("edit", ["source", "fields", "profile", "lagging-binding"])
+def test_detached_legacy_changed_peer_enrollment_detaches(direct_legacy_apply, edit):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    lock = json.loads(fixture.peer_lock.read_text(encoding="utf-8"))
+    if edit == "source":
+        lock["source"] = dict(lock["source"], url="https://example.invalid/fixture-other.git")
+    elif edit == "fields":
+        lock["plugins"][CORE] = dict(lock["plugins"][CORE], path="plugins/fixture-other")
+    elif edit == "profile":
+        lock["profile"] = "hybrid_pipeline"
+    else:
+        lock["consumer_binding"] = "c" * 64
+    module._atomic_write_json(fixture.peer_lock, lock)
+    if edit == "lagging-binding":
+        # A peer at the active commit when the candidate moves on: only its binding is checked.
+        registry = module._read_json(home.registry_path)
+        commits = registry["active_commit"], "c" * 40
+        rows = registry["consumers"]
+        assert rows[fixture.peer]["commit"] == commits[0]
+        assert home._legacy_peer_faults(rows, fixture.bindings, commits) == {fixture.peer}
+        return
+
+    result = fixture.apply()
+
+    assert result["detached_peers"] == [fixture.peer]
+    assert module._read_json(home.registry_path)["consumers"][fixture.peer]["detached"] is True
+
+
+def test_detached_legacy_malformed_persisted_marker_refuses_before_proof(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["consumers"][fixture.peer]["detached"] = 1
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    before = direct_documents(home)
+
+    with pytest.raises(module.CapabilityError) as caught:
+        fixture.apply()
+
+    assert caught.value.args == ("invalid detached consumer row",)
+    assert (caught.value.reason, caught.value.member) == ("invalid", "registry")
+    assert fixture.proofs == []
+    assert direct_documents(home) == before
+
+
+def test_detached_returning_legacy_caller_rollback_leaves_manager_unchanged(
+    direct_legacy_apply, monkeypatch
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["consumers"][fixture.caller]["detached"] = True
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    before = direct_documents(home)
+    write = module._atomic_write_json
+
+    def fail_lock(path, payload, **kwargs):
+        if path == home.lock_path:
+            raise OSError("fixture lock write fault")
+        return write(path, payload, **kwargs)
+
+    monkeypatch.setattr(module, "_atomic_write_json", fail_lock)
+    with pytest.raises(module.CapabilityError, match="local rollback was complete"):
+        fixture.apply()
+
+    assert "_returning_caller" not in vars(home)
+    assert direct_documents(home) == before
+
+
+@POSIX
+def test_detached_legacy_peer_key_needs_canonical_spelling(direct_legacy_apply):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    (fixture.peer_lock.parents[2] / "fixture-links").mkdir()
+    dotted = str(fixture.peer_lock.parents[2] / "fixture-links" / ".." / "fixture-peer")
+    registry = module._read_json(home.registry_path)
+    rows = {dotted: registry["consumers"][fixture.peer]}
+    commits = (registry["active_commit"],) * 2
+
+    with pytest.raises(module.CapabilityError) as caught:
+        home._legacy_peer_faults(rows, {dotted: fixture.bindings[fixture.peer]}, commits)
+
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")
+
+
+@pytest.mark.parametrize("late", [True, False], ids=["late-fault", "intact-control"])
+@pytest.mark.parametrize("member", ["registry", "bindings"])
+def test_detached_legacy_late_fault_is_tied_to_written_rows(
+    direct_legacy_apply, monkeypatch, member, late
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    fixture.registry["fixture-flag"] = 1
+    module._atomic_write_json(home.registry_path, fixture.registry)
+    prove, drifted = home._verify_legacy_schema3_prior, []
+
+    def drift():
+        if member == "registry":
+            # Equal under ==, different on disk: the match must be type-sensitive.
+            fixture.registry["fixture-flag"] = True
+        else:
+            fixture.registry["consumers"][fixture.peer]["binding"] = "d" * 64
+            fixture.bindings[fixture.peer] = "d" * 64
+            module._atomic_write_json(
+                home.consumer_bindings_path, {"schema_version": 1, "consumers": fixture.bindings}
+            )
+        module._atomic_write_json(home.registry_path, fixture.registry)
+        drifted.append(direct_documents(home))
+        return prove()
+
+    def install(plan, expected):
+        if late:
+            fixture.peer_lock.unlink(missing_ok=True)
+        return {"status": "restart-required"}
+
+    home._verify_legacy_schema3_prior = drift
+    monkeypatch.setattr(home, "_install_and_verify", install)
+    if not late:
+        # An unused mismatch on the intact path stays deferred.
+        assert fixture.apply()["status"] == "restart-required"
+        assert "detached" not in module._read_json(home.registry_path)["consumers"][fixture.peer]
+        return
+    with pytest.raises(module.CapabilityError, match="rollback was complete: state changed"):
+        fixture.apply()
+
+    assert isinstance(fixture.proofs[-1], dict)
+    assert direct_documents(home) == drifted[-1]
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "alias", ["project-parent", "project-grandparent", "claude-parent", "caller-mir"]
+)
+def test_detached_legacy_faulted_peer_refuses_alias_of_protected_ancestor(
+    direct_legacy_apply, monkeypatch, alias
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    if alias == "caller-mir":
+        # A bind-mount spelling of the caller's .mir reached through the peer's .mir.
+        target, component = home.lock_path.parent, fixture.peer_lock.parent
+        fixture.peer_lock.unlink()
+    else:
+        target = {
+            "project-parent": home.project_root.parent,
+            "project-grandparent": home.project_root.parents[1],
+            "claude-parent": home.user_home,
+        }[alias]
+        component = fixture.peer_lock.parents[1]
+        shutil.rmtree(fixture.peer_lock.parent)
+    info, probe = target.stat(), os.lstat
+
+    def aliased(path, *args, **kwargs):
+        observed = probe(path, *args, **kwargs)
+        if Path(path) == component:
+            return replace_stat_identity(observed, info)
+        return observed
+
+    monkeypatch.setattr(os, "lstat", aliased)
+    assert_direct_peer_refused(fixture)
+
+
+@POSIX
+@pytest.mark.parametrize(
+    "case", ["state-parent", "nul-key", "unreadable-anchor", "root-lstat-error", "absent-root"]
+)
+def test_detached_legacy_peer_sample_types_anchor_and_key_faults(
+    direct_legacy_apply, monkeypatch, case
+):
+    fixture = direct_legacy_apply
+    home = fixture.home
+    registry = module._read_json(home.registry_path)
+    key, row = fixture.peer, registry["consumers"][fixture.peer]
+    peer_root, stat_path = fixture.peer_lock.parents[1], os.stat
+    if case == "state-parent":
+        state = peer_root.with_name("fixture-state")
+        (state / "root").mkdir(parents=True)
+        monkeypatch.setattr(home, "_host_state_root", state / "root")
+        shutil.rmtree(fixture.peer_lock.parent)
+        info, probe = state.stat(), os.lstat
+
+        def aliased(path, *args, **kwargs):
+            observed = probe(path, *args, **kwargs)
+            return replace_stat_identity(observed, info) if Path(path) == peer_root else observed
+
+        monkeypatch.setattr(os, "lstat", aliased)
+    elif case == "nul-key":
+        key = str(peer_root.with_name("fixture\0peer"))
+    elif case == "unreadable-anchor":
+
+        def denied(path, *args, **kwargs):
+            if Path(path) == home.user_home / ".claude":
+                raise PermissionError(path)
+            return stat_path(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "stat", denied)
+    elif case == "root-lstat-error":
+        shutil.rmtree(fixture.peer_lock.parent)
+        probe, seen = os.lstat, []
+
+        def racing(path, *args, **kwargs):
+            # The walk reads the root; the identity check's second read then fails.
+            if Path(path) == peer_root:
+                seen.append(path)
+                if len(seen) > 1:
+                    raise PermissionError(path)
+            return probe(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "lstat", racing)
+    else:
+        shutil.rmtree(peer_root)
+    rows, bindings = {key: row}, {key: fixture.bindings[fixture.peer]}
+    commits = (registry["active_commit"],) * 2
+    if case == "absent-root":
+        # A root that is absent aliases nothing: it still detaches.
+        assert home._legacy_peer_faults(rows, bindings, commits) == {key}
+        return
+
+    with pytest.raises(module.CapabilityError) as caught:
+        home._legacy_peer_faults(rows, bindings, commits)
+
+    assert (caught.value.reason, caught.value.member) == ("invalid", "project-lock")

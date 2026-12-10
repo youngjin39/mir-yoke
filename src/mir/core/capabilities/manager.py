@@ -7184,6 +7184,7 @@ class CapabilityManager:
             result["account_pointer"] = registration["account_pointer"]
             if "previous_capability_cleanup" in registration:
                 result["previous_capability_cleanup"] = registration["previous_capability_cleanup"]
+            result.update((k, v) for k, v in registration.items() if k.startswith("detached_"))
             if registration["status"] != "restart-required":
                 raise CapabilityError(
                     "runtime plugin registration failed; inspect capability status evidence"
@@ -7372,6 +7373,11 @@ class CapabilityManager:
             ):
                 raise CapabilityError("global consumer registry is invalid")
             return registry
+        if any(isinstance(row, dict) and "detached" in row for row in consumers.values()):
+            reader = copy(self)
+            reader._returning_caller = _consumer_key(self.project_root)
+            reader._registered_plugin_names(consumers, bindings, inventory=plugin_hashes)
+            return registry
         self._registered_plugin_names(consumers, bindings)
         return registry
 
@@ -7421,6 +7427,7 @@ class CapabilityManager:
             prior._use_receipt_bound_active_config()
             member = "active-receipt"
             prior._provider_only = True
+            prior._returning_caller = _consumer_key(self.project_root)
             verify_inventory = prior._provider_active_integrity
             if prior.config.source_schema_version < 3 or not verify_inventory(receipt):
                 raise ValueError("unverified active inventory")
@@ -7502,6 +7509,76 @@ class CapabilityManager:
             _RUNTIMES, inputs=inputs, config=self.config, reads=reads, legacy=True
         ) == dict.fromkeys(_RUNTIMES, expected)
 
+    def _legacy_peer_faults(self, rows, bindings, commits) -> set[str]:
+        """Sample attached peers under the apply guard; only verified local faults detach."""
+        invalid = CapabilityError("invalid peer lock path", reason="invalid", member="project-lock")
+        caller, faults, seen = _consumer_key(self.project_root), set(), set()
+        homes = self._capability_home_anchor, self._codex_home_anchor, self.user_home / ".claude"
+        shared = self.registry_path, self.consumer_bindings_path, self.active_receipt_path
+        anchors = self.project_root, *homes, self._host_state_root
+        for path in (*anchors, *shared, self.lock_path, self.lock_path.parent):
+            try:
+                seen.add(os.stat(path)[1:3])
+            except (FileNotFoundError, TypeError):
+                pass
+            except OSError:
+                raise invalid from None
+        for key, row in rows.items():
+            if key == caller or "detached" in row or row["commit"] not in commits:
+                continue
+            root = Path(_strip_verbatim_prefix(key))
+            path = Path(root.anchor)
+            try:
+                for name in (*root.parts[1:], ".mir"):
+                    path /= name
+                    info = os.lstat(path)
+                    if not stat.S_ISDIR(info.st_mode) or info[1:3] in seen:
+                        raise invalid
+                if self._registry_consumer_root(key) is None:
+                    raise invalid
+                path /= self.lock_path.name
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode):
+                    raise invalid
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                with open(os.open(path, flags), "rb") as stream:
+                    if os.fstat(stream.fileno())[1:3] != info[1:3] or info[1:3] in seen:
+                        raise invalid
+                    seen.add(info[1:3])
+                    data = stream.read()
+            except FileNotFoundError:
+                faults.add(key)
+                continue
+            except (OSError, ValueError):
+                raise invalid from None
+            try:
+                lock = json.loads(data.decode("utf-8"))
+                lock = lock if isinstance(lock, dict) else None
+                binding = self._converted_caller_binding(lock, row, bindings.get(key))
+                lock, commit = self._converted_lock_with_export_ref(lock), commits[1]
+                source = dict(url=self.config.source_url, ref=self.config.source_ref, commit=commit)
+                if row["commit"] == commit and (
+                    lock["source"] != source
+                    or not self._consumer_lock_fields_match(lock, row, commit, binding, None, lock)
+                ):
+                    raise CapabilityError("peer enrollment changed")
+            except (ValueError, RecursionError, CapabilityError):
+                faults.add(key)
+        above = set()
+        for parent in (p for a in anchors if a and faults for p in Path(a).parents):
+            with contextlib.suppress(OSError):
+                above.add(os.stat(parent)[1:3])
+        for key in faults:
+            self._detached_plugin_names(key, dict(rows[key], detached=True), bindings, {})
+            try:  # A faulted root must not alias an ancestor of a protected path.
+                if os.lstat(_strip_verbatim_prefix(key))[1:3] in above:
+                    raise invalid
+            except FileNotFoundError:
+                continue
+            except OSError:
+                raise invalid from None
+        return faults
+
     def _registered_plugin_names(
         self,
         consumers: object,
@@ -7519,6 +7596,10 @@ class CapabilityManager:
                     raise CapabilityError(
                         "unverified detached consumer row", reason="invalid", member="registry"
                     )
+                if root == getattr(self, "_returning_caller", None) and entry["detached"] is True:
+                    self._converted_check_consumer_row(entry)
+                    names.update(entry["plugins"].keys() & inventory.keys())
+                    continue
                 names.update(self._detached_plugin_names(root, entry, bindings, inventory))
                 continue
             if not isinstance(root, str) or not isinstance(entry, dict):
@@ -7717,6 +7798,31 @@ class CapabilityManager:
                 bindings,
                 pending_binding,
             )
+            schema3 = self.config.source_schema_version >= 3 and registry["schema_version"] == 3
+            rows, proof = registry["consumers"], None
+            commits = registry.get("active_commit"), commit
+            if schema3:
+                # Prove the live prior registration before any effect; defer an unused refusal.
+                try:
+                    proof = self._verify_legacy_schema3_prior()
+                    # The proof read its own documents: tie it to the rows this attempt writes.
+                    for member, held, read in (
+                        ("bindings", bindings, self._load_consumer_bindings),
+                        ("registry", registry, lambda: _read_json(self.registry_path)),
+                    ):
+                        with contextlib.suppress(Exception):
+                            disk = json.dumps(read(), sort_keys=True)
+                            if disk == json.dumps(held, sort_keys=True):
+                                continue
+                        raise CapabilityError("state changed", reason="mismatch", member=member)
+                except CapabilityError as exc:
+                    proof = exc
+                early = self._legacy_peer_faults(rows, bindings, commits)
+                if early or any("detached" in row for row in rows.values()):
+                    if isinstance(proof, Exception):
+                        raise proof
+                for key in early:
+                    rows[key]["detached"] = True
             managed_file_snapshots = {
                 self._project_target(path): (
                     self._project_target(path).read_bytes()
@@ -7905,7 +8011,10 @@ class CapabilityManager:
                             raise CapabilityError("global consumer registry entry is invalid")
                     else:
                         active_names = self._registered_plugin_names(
-                            consumers, pending_bindings, schema=registry["schema_version"]
+                            consumers,
+                            pending_bindings,
+                            schema=registry["schema_version"],
+                            inventory=plugin_hashes,
                         )
                         if not active_names:
                             raise CapabilityError("global consumer registry entry is invalid")
@@ -7993,6 +8102,21 @@ class CapabilityManager:
                     }
                     if native_artifacts:
                         lock["native_artifacts"] = native_artifacts
+                    # Last peer sample before the documents; a late detachment keeps the union.
+                    late = self._legacy_peer_faults(rows, bindings, commits) if schema3 else ()
+                    if late and isinstance(proof, Exception):
+                        raise proof
+                    for key in late:
+                        rows[key]["detached"] = True
+                    changed = late and set(active_hashes) != self._registered_plugin_names(
+                        rows, pending_bindings, inventory=plugin_hashes
+                    )
+                    for path, body in state_snapshots.items() if late else ():
+                        changed = changed or (path.read_bytes() if path.is_file() else None) != body
+                    if changed:
+                        raise CapabilityError("state changed", reason="mismatch", member="registry")
+                    detached = sorted(rows) if schema3 else []
+                    detached = [key for key in detached if rows[key].get("detached") is True]
                     preserved_discovery: dict[str, object] = {}
                     preserved_installation_sessions: dict[str, object] = {}
                     if (
@@ -8005,6 +8129,9 @@ class CapabilityManager:
                         prior_sessions = previous_active_receipt.get("installation_sessions")
                         if isinstance(prior_sessions, dict):
                             preserved_installation_sessions = dict(prior_sessions)
+                    for key in detached:
+                        preserved_discovery.pop(key, None)
+                        preserved_installation_sessions.pop(key, None)
                     preserved_discovery.pop(consumer_key, None)
                     preserved_installation_sessions[consumer_key] = {
                         runtime: value
@@ -8044,6 +8171,11 @@ class CapabilityManager:
                     )
                     self._assert_project_root_identity()
                     _atomic_write_json(self.lock_path, lock)
+                    if detached:
+                        names = {name for key in detached for name in rows[key]["plugins"]}
+                        names -= plugin_hashes.keys()
+                        registration["detached_peers"] = detached
+                        registration["detached_plugins_dropped"] = sorted(names)
                 except BaseException as exc:
                     try:
                         self._assert_capability_home_safe(allow_missing=False)
@@ -8088,8 +8220,10 @@ class CapabilityManager:
                         candidate_config = self._use_previous_config_for_rollback(
                             previous_active_receipt
                         )
+                        restorer = copy(self)
+                        restorer._returning_caller = consumer_key
                         try:
-                            runtime_rollback = self._rollback_runtime_registration(
+                            runtime_rollback = restorer._rollback_runtime_registration(
                                 candidate_active_plugins, previous_active_receipt
                             )
                         finally:
