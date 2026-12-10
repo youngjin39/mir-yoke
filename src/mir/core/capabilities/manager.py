@@ -2877,6 +2877,38 @@ class CapabilityManager:
             dropped,
         )
 
+    def _converted_refresh_plan(self, plan, detached, inventory, registration=None):
+        registry = json.loads(plan.registry)
+        rows, commit = registry["consumers"], registry["active_commit"]
+        active = registry["active_plugins"]
+        added = inventory.keys() - active.keys()
+        if (
+            tuple(sorted(active)) != plan.registration_union
+            or any(inventory.get(name) != digest for name, digest in active.items())
+            or (registration is not None and registration.get("plugins") != active)
+            or not added.isdisjoint(plan.lagging_dropped)
+            or any(not added.isdisjoint(rows[key]["plugins"]) for key in detached)
+        ):
+            raise CapabilityError("registration changed", reason="mismatch", member="registry")
+        if all(rows[key].get("detached") is True for key in detached):
+            return plan
+        for key in detached:
+            rows[key]["detached"] = True
+        attached = {key: row for key, row in rows.items() if key not in detached}
+        lagging = self._converted_lagging_names(attached, commit)
+        names = lagging & inventory.keys()
+        for key, row in rows.items():
+            if key in detached:
+                names.update(row["plugins"].keys() & inventory.keys())
+            elif row["commit"] == commit:
+                names.update(row["plugins"])
+        if tuple(sorted(names)) != plan.registration_union:
+            raise CapabilityError("registration changed", reason="mismatch", member="registry")
+        return plan._replace(
+            registry=json.dumps(registry).encode(),
+            lagging_dropped=tuple(sorted(lagging - inventory.keys())),
+        )
+
     def _converted_apply_documents(
         self,
         *,
@@ -2889,6 +2921,7 @@ class CapabilityManager:
         timestamp: datetime,
         sessions: Mapping[str, str | None],
         current_key: str | None = None,
+        detachment: dict | None = None,
     ) -> dict[str, bytes]:
         """Project verified facts for the admitted approval before the state writes."""
         if provenance.approval_id != admission.approval_id:
@@ -2931,6 +2964,16 @@ class CapabilityManager:
                 discovery = saved.copy()
             if isinstance(saved := previous_receipt.get("installation_sessions"), dict):
                 installed = saved.copy()
+        rows = registry["consumers"]
+        detached = sorted(key for key, row in rows.items() if row.get("detached") is True)
+        for key in detached:
+            discovery.pop(key, None)
+            installed.pop(key, None)
+        if detached and detachment is not None:
+            names = {name for key in detached for name in rows[key]["plugins"]}
+            detachment.update(
+                detached_peers=detached, detached_plugins_dropped=sorted(names - hashes.keys())
+            )
         discovery.pop(current, None)
         installed[current] = {name: sessions[name] for name in _RUNTIMES if sessions.get(name)}
         receipt = {
@@ -4758,26 +4801,46 @@ class CapabilityManager:
                         continue
                     project_locks[key] = read_peer_lock(key)
 
-            def read_selected_peers(commit, *, captures):
-                with contextlib.ExitStack() as candidate_scope:
+            def read_selected_peers(commit, *, captures, candidate=None, published=None):
+                locks = captures.get("project_locks", {})
+                options = dict(published=published, late=candidate is not None)
+                with contextlib.ExitStack() as scope:
                     checks = []
+                    for key in sorted(detached) if candidate is not None else ():
+                        sample = inspect_peer(key, persisted=True, scope=scope, **options)
+                        checks.append(sample.recheck)
+                    sampled = bool(checks)
                     for key, row in rows.items() if guarded_peers else ():
-                        if key == current_key or key in detached or row.get("commit") != commit:
+                        eligible = key in locks if candidate else row.get("commit") == commit
+                        if key == current_key or key in detached or not eligible:
                             continue
-                        sample = inspect_peer(
-                            key, captures=captures, candidate_scope=candidate_scope
-                        )
+                        sampled = True
+                        sample = inspect_peer(key, captures=captures, scope=scope, **options)
                         try:
-                            self._converted_caller_binding(sample.lock, row, bindings.get(key))
+                            if candidate is None:
+                                self._converted_caller_binding(sample.lock, row, bindings.get(key))
+                            else:
+                                owner = candidate if row["commit"] == commit else prior_operation
+                                lock = owner._converted_lock_with_export_ref(sample.lock or {})
+                                self._converted_caller_binding(lock, row, bindings[key])
+                                if lock["source"] != dict(
+                                    url=owner.config.source_url,
+                                    ref=owner.config.source_ref,
+                                    commit=row["commit"],
+                                ) or not owner._consumer_lock_fields_match(
+                                    lock, row, row["commit"], bindings[key], None, lock
+                                ):
+                                    raise CapabilityError("peer enrollment changed")
                         except CapabilityError:
                             detached.add(key)
-                        else:
+                        if candidate is not None or key not in detached:
                             if sample.recheck is None:
                                 raise CapabilityError(
                                     "unverified peer lock", reason="invalid", member="project-lock"
                                 )
                             checks.append(sample.recheck)
-                    recheck()
+                    if sampled or candidate is None:
+                        recheck(published=published)
                     for check in checks:
                         check()
                 if guarded_peers:
@@ -4806,10 +4869,13 @@ class CapabilityManager:
                     if continuation is not None or field in locks
                 }
             )
-            markets = {}
+            markets, prior_operation = {}, None
 
             def derive(operation, receipt, *, current_records):
                 from .native import NativeArtifactError, _entries, disposable_native_tree
+
+                nonlocal prior_operation
+                prior_operation = operation
 
                 def save(path, target, *, anchor):
                     saved = state.files.get(path)
@@ -4932,20 +4998,22 @@ class CapabilityManager:
                     raise CapabilityError(str(exc), reason="invalid", member=member) from exc
                 return runtime
 
-            peer_ids = {}
+            peer_ids, peer_paths = {}, {}
 
-            def check_prior(plugins):
-                recheck()
+            def check_prior(plugins, *, published=None):
+                recheck(published=published)
                 for member, names in markets.items():
                     if names - plugins.keys():
                         raise CapabilityError(
                             "unregistered plugin", reason="invalid", member=member
                         )
 
-            def inspect_peer(key, *, persisted=False, captures=prior, candidate_scope=None):
+            def inspect_peer(
+                key, *, persisted=False, captures=prior, scope=None, published=None, late=False
+            ):
                 plugins = registry.get("active_plugins", {})
                 if not persisted:
-                    check_prior(plugins)
+                    check_prior(plugins, published=published)
                 invalid = CapabilityError(
                     "invalid peer lock path", reason="invalid", member="project-lock"
                 )
@@ -4990,6 +5058,7 @@ class CapabilityManager:
                             return fd, identity
 
                         blocked = {fingerprint(os.fstat(origin))[:2], *parents.values()}
+                        blocked.add(state.published)
                         for other, pins in peer_ids.items():
                             if other != key:
                                 blocked.update(pins)
@@ -5030,7 +5099,8 @@ class CapabilityManager:
                             defer(os.close, leaf)
                             stream = os.fdopen(leaf, "rb", closefd=False)
                             defer(stream.close)
-                            if fingerprint(os.fstat(leaf)) != pin:
+                            info = os.fstat(leaf)
+                            if fingerprint(info) != pin or (late and info.st_nlink != 1):
                                 raise invalid
                             data = stream.read()
                             try:
@@ -5063,11 +5133,21 @@ class CapabilityManager:
                                 raise invalid from exc
 
                         check_named(leaf=False)
+                        if not persisted:
+                            # Pin identity across samples while allowing in-place reformatting.
+                            leaf_ids = [pin[:2] for pin in (first, final) if pin is not None]
+                            observed = (peer_root, peer_dir, final[:2] if final else None)
+                            previous = peer_paths.setdefault(key, observed)
+                            if any(
+                                old is not None and new is not None and old != new
+                                for old, new in zip(previous, observed, strict=True)
+                            ) or any(previous[2] not in (None, leaf) for leaf in leaf_ids):
+                                raise invalid
                         resample = None
-                        if candidate_scope is not None and final is not None:
+                        if scope is not None and (late or final is not None):
                             descriptors = opened.pop_all()
 
-                            @candidate_scope.push
+                            @scope.push
                             def close_candidate(kind, error, trace):
                                 try:
                                     descriptors.__exit__(kind, error, trace)
@@ -5076,7 +5156,7 @@ class CapabilityManager:
 
                             resample = check_named
                     if persisted:
-                        return None
+                        return _ConvertedPeerObservation(None, resample)
                     pins = peer_ids.setdefault(key, set())
                     pins.update(pin for pin in (peer_root, peer_dir) if pin is not None)
                     pins.update(pin[:2] for pin in (first, final) if pin is not None)
@@ -5085,7 +5165,7 @@ class CapabilityManager:
                     return _ConvertedPeerObservation(lock, resample)
                 except Exception:
                     pass
-                check_prior(plugins)
+                check_prior(plugins, published=published)
                 raise invalid
 
             peer_options = {"current_key": current_key}
@@ -6387,6 +6467,7 @@ class CapabilityManager:
         )
         tracked: dict[Path, tuple[int, int] | None] = {}
         prepared = []
+        detachment = {}
         marked = False
 
         def mark_generation():
@@ -6420,9 +6501,10 @@ class CapabilityManager:
                     outcome=result,
                 ) as mark_committed:
                     bound["recheck"](published=checkpoint)
+                    pending = bound["refresh_plan"](published=checkpoint)
                     documents = owner._converted_apply_documents(
                         candidate=candidate,
-                        admission=admission,
+                        admission=pending,
                         provenance=provenance,
                         checkpoint=checkpoint,
                         native_records=records,
@@ -6430,6 +6512,7 @@ class CapabilityManager:
                         timestamp=timestamp,
                         sessions=inputs.sessions,
                         current_key=current_key,
+                        detachment=detachment,
                     )
                     for member, path in paths.items():
                         try:
@@ -6535,6 +6618,8 @@ class CapabilityManager:
         pending = tuple(dict.fromkeys((*report.pending, *tracked)))
         result[status] = report._replace(complete=report.complete and not pending, pending=pending)
         applied = (prepared[0] if prepared else {}) | result
+        if result["applied"]:
+            applied.update(detachment)
         applied.pop("ready_to_apply", None)
         return applied
 
@@ -6644,7 +6729,24 @@ class CapabilityManager:
                         lease=lease, evidence=(selection[0], *exported), source_commit=source_commit
                     )
                     if tracked is not None:
+                        peer_candidate = copy(self)
+                        peer_candidate.config = selection[0]
+
+                        def refresh_plan(*, published=None):
+                            detached = read_selected_peers(
+                                proof[1],
+                                captures=selected,
+                                candidate=peer_candidate,
+                                published=published,
+                            )
+                            registration = (published or {}).get("registration")
+                            plan = peer_candidate._converted_refresh_plan(
+                                admission.plan, detached, exported[1]["plugins"], registration
+                            )
+                            return admission._replace(plan=plan)
+
                         bound.update(prior=prior, recheck=recheck, inputs=inputs)
+                        bound["refresh_plan"] = refresh_plan
                     continuation(verified, admission, checkout, **bound)
 
                 result = self._execute(
@@ -8446,6 +8548,7 @@ class CapabilityManager:
         source_commit,
         prior=None,
         recheck=None,
+        refresh_plan=None,
         finalize=None,
         outcome=None,
         tracked=None,
@@ -8462,8 +8565,13 @@ class CapabilityManager:
         active, backup = self.active_path, self.capability_home / ".active.previous"
         member, attempted = "active-backup", None
         runtime_inputs = dict(client=self._preview_verifier, inputs=inputs)
-        check = recheck or (lambda **_: lease.check())
+        check_shared = recheck or (lambda **_: lease.check())
         report, partial, runtime_pending = None, None, ()
+
+        def check(**options):
+            check_shared(**options)
+            if refresh_plan is not None:
+                refresh_plan(**options)
 
         def compensate():
             nonlocal partial, runtime_pending
@@ -8701,8 +8809,8 @@ class CapabilityManager:
                         prior=prior,
                         **runtime_inputs,
                     )
-                    check(published=checkpoint)
                     checkpoint = dict(checkpoint, registration=registration)
+                    check(published=checkpoint)
                     if regenerate is not None:
                         member = "managed"
                         state.derivative_runner = regenerate
