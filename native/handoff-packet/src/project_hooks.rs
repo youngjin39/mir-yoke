@@ -5,6 +5,10 @@ mod compact_snapshot;
 mod digest;
 mod post_edit_check;
 mod pre_commit_verification;
+mod pre_merge_checks;
+mod pre_merge_child;
+mod pre_merge_classify;
+mod pre_merge_gate;
 mod pre_tool_use;
 mod prompt_submit;
 mod python_decimal;
@@ -267,6 +271,9 @@ fn main() -> ExitCode {
     }
     if args.len() == 1 && args[0] == "pre-commit-verification" {
         return ExitCode::from(pre_commit_verification::run());
+    }
+    if args.len() == 1 && args[0] == "pre-merge-gate" {
+        return ExitCode::from(pre_merge_gate::run());
     }
     if args.len() == 1 && args[0] == "session-start" {
         let project = std::path::PathBuf::from(

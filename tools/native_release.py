@@ -35,6 +35,7 @@ BINARIES = {
     "delegation-gate": "mir-lifecycle-hooks",
     "project-hooks": "mir-lifecycle-hooks",
     "mir-init": "mir-lifecycle-hooks",
+    "guard-launcher": "mir-lifecycle-hooks",
     "mir-mcp": "mir-mcp",
 }
 

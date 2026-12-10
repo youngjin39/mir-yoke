@@ -82,6 +82,8 @@ mod relations_reader;
 #[forbid(unsafe_code)]
 pub mod session_start;
 #[forbid(unsafe_code)]
+pub mod session_start_memory;
+#[forbid(unsafe_code)]
 mod session_upfront;
 // Windows Job Objects must own a suspended child before target code can run.
 // The reviewed platform FFI boundary is isolated like account_home.

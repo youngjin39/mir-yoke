@@ -19,7 +19,7 @@ TARGETS = (
 )
 NAMES = (
     'handoff-packet', 'runtime-continuity', 'bootstrap-gate', 'runtime-verify', 'executor-query',
-    'delegation-gate', 'project-hooks', 'mir-init', 'mir-mcp',
+    'delegation-gate', 'project-hooks', 'mir-init', 'guard-launcher', 'mir-mcp',
 )
 SOURCE = 'a' * 40
 TAG = 'native-' + SOURCE[:12]
@@ -499,7 +499,7 @@ gh() {
     return output, calls, run
 
 
-@pytest.mark.parametrize(('mac_only', 'count'), [(False, 52), (True, 22)])
+@pytest.mark.parametrize(('mac_only', 'count'), [(False, 57), (True, 24)])
 @pytest.mark.parametrize('delta', [-1, 0, 1])
 def test_publish_requires_exact_asset_count(staged_publish, count, delta):
     output, calls, run = staged_publish

@@ -973,3 +973,59 @@ fn supervisor_read_cutoff_is_silent() {
         io::ErrorKind::BrokenPipe
     );
 }
+
+// Runs `guard-launcher --mir-warmup` on a readable event with a decoy worker and
+// recording provider stubs first on PATH (or no worker at all); returns the scratch.
+fn run_warmup(admitted: bool, worker: bool) -> Scratch {
+    let protocol = protocol();
+    let scratch = Scratch::new();
+    if admitted {
+        scratch.admit(&protocol);
+    }
+    if worker {
+        install_decoy(&scratch);
+    }
+    let stubs = scratch.bin.with_file_name("stubs");
+    fs::create_dir(&stubs).unwrap();
+    for name in ["codex", "claude"] {
+        let path = stubs.join(name);
+        fs::write(&path, "#!/bin/sh\n: > \"$HOME/provider-ran\"\nexit 97\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let event = protocol
+        .cases
+        .iter()
+        .find(|case| case.id == "delegation-denial")
+        .unwrap();
+    let mut input = tempfile::tempfile().unwrap();
+    input.write_all(event.stdin.as_bytes()).unwrap();
+    input.rewind().unwrap();
+    let output = invoke_source(
+        scratch
+            .command("guard-launcher")
+            .arg("--mir-warmup")
+            .env("PATH", &stubs),
+        input.try_clone().unwrap(),
+    );
+    assert_eq!(input.stream_position().unwrap(), 0, "stdin consumed");
+    assert_eq!(
+        (output.status.code(), output.stdout, output.stderr),
+        (Some(0), vec![], vec![])
+    );
+    for marker in ["worker-started", "provider-ran"] {
+        assert!(!scratch.project.join(marker).exists(), "{marker}");
+    }
+    scratch
+}
+
+#[test]
+fn guard_launcher_warmup_exits_zero_without_reading() {
+    run_warmup(true, true);
+    run_warmup(true, false);
+}
+
+#[test]
+fn guard_launcher_warmup_silent_unadmitted() {
+    let scratch = run_warmup(false, true);
+    assert!(fs::read_dir(&scratch.project).unwrap().next().is_none());
+}
