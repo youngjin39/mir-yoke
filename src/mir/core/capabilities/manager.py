@@ -771,8 +771,8 @@ def _codex_source_path(source: str) -> Path:
     return Path(_strip_verbatim_prefix(source)).expanduser().resolve()
 
 
-def _codex_provider_home(codex_home: Path) -> Path | None:
-    """Locate a real active provider before its source configuration is known."""
+def _codex_provider_home(codex_home: Path, *, named: bool = False) -> Path | None:
+    """Locate a real active provider (or, if named, the home the record names) before config."""
     config_path = codex_home / "config.toml"
     if not config_path.is_file():
         return None
@@ -788,9 +788,31 @@ def _codex_provider_home(codex_home: Path) -> Path | None:
     if not isinstance(raw_source, str):
         return None
     source = _codex_source_path(raw_source)
-    if source.name != "active" or source.is_symlink() or not source.is_dir():
+    if source.name != "active" or not named and (source.is_symlink() or not source.is_dir()):
         return None
     return source.parent
+
+
+def _home_publishing(path: Path) -> str | None:
+    """Return 'busy' or 'interrupted' while a guarded writer may be publishing the home."""
+    if not _generation_supported():
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        with contextlib.suppress(CapabilityError):
+            marker = _read_generation(fd, (info.st_dev, info.st_ino))
+            if marker is not None and marker["phase"] != "stable":
+                return marker["phase"]
+        os.stat(".apply.lock", dir_fd=fd, follow_symlinks=False)
+        return "busy"
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, object]) -> None:
@@ -1676,6 +1698,10 @@ class CapabilityManager:
 
     _generation_expected = False
     _generation_transition: _GenerationTransition | None = None
+    _reader_bound = 2.0
+    _reader_busy: str | None = None
+    _reader_clock = staticmethod(time.monotonic)
+    _reader_sleep = staticmethod(time.sleep)
 
     def __init__(
         self,
@@ -1694,6 +1720,8 @@ class CapabilityManager:
         converted_operations: _ConvertedOperationsFixture | None = None,
         legacy_mode_resolver: _LegacyModeResolver | None = None,
     ) -> None:
+        self._init_args = dict(locals())  # A retried reader rebuilds from the same arguments.
+        del self._init_args["self"]
         self._converted_operations = converted_operations
         self._legacy_mode_resolver = None
         self._preview_verifier = self._host_state_root = None
@@ -1769,52 +1797,80 @@ class CapabilityManager:
             self._capability_home_anchor = configured_capability_home
             self._capability_home_identity = _directory_identity(configured_capability_home)
             self._host_state_identity = _directory_identity(self._host_state_root)
-        codex_provider_candidate = None
-        if capability_home is None and "MIR_CAPABILITY_HOME" not in os.environ:
-            codex_provider_candidate = _codex_provider_home(self.codex_home)
-            configured_capability_home = codex_provider_candidate or configured_capability_home
-        local_config = self.project_root / "config" / "capability-sources.json"
-        provider_config = (
-            configured_capability_home / "active" / "config" / "capability-sources.json"
-        )
-        self._provider_only = False
-        if config_path is not None:
-            self.config_path = config_path
-        elif local_config.exists() or local_config.is_symlink():
-            self.config_path = local_config
-        elif provider_config.is_file() and not provider_config.is_symlink():
-            self.config_path = provider_config
-            self._provider_only = True
-        else:
-            bundled_config = Path(files("mir").joinpath("resources/capability-sources.json"))
-            self.config_path = (
-                bundled_config
-                if bundled_config.is_file()
-                else Path(__file__).resolve().parents[4] / "config" / "capability-sources.json"
+        lookup = capability_home is None and "MIR_CAPABILITY_HOME" not in os.environ
+        named = _codex_provider_home(self.codex_home, named=True) if lookup else None
+        default_home = configured_capability_home
+
+        def locate(publishing):
+            """The base provider lookup; a home still publishing at the bound is never read."""
+            codex_provider_candidate, configured_capability_home = None, default_home
+            if lookup and not publishing:
+                codex_provider_candidate = _codex_provider_home(self.codex_home)
+                configured_capability_home = codex_provider_candidate or configured_capability_home
+            local_config = self.project_root / "config" / "capability-sources.json"
+            provider_config = (
+                configured_capability_home / "active" / "config" / "capability-sources.json"
             )
-            self._provider_only = True
-        self.config = self._load_source_config(self.config_path)
-        # An approval is host-local consumer state: no capability-sources.json ever carries one.
-        self._acknowledgements_path = (
-            self.project_root / "config" / "capability-acknowledgements.local.json"
-        )
-        self._consumer_config_path = self.config_path
-        self._enrollment_config = self.config
-        self._config_declared_acknowledgements = (
-            {} if converted or self._provider_only else self.config.declared_digest_acknowledgements
-        )
-        if not converted:
-            self.config = self._with_consumer_acknowledgements(
-                self.config,
-                load_consumer_acknowledgements(self._acknowledgements_path),
+            self._provider_only = False
+            if config_path is not None:
+                self.config_path = config_path
+            elif local_config.exists() or local_config.is_symlink():
+                self.config_path = local_config
+            elif not publishing and provider_config.is_file() and not provider_config.is_symlink():
+                self.config_path = provider_config
+                self._provider_only = True
+            else:
+                bundled_config = Path(files("mir").joinpath("resources/capability-sources.json"))
+                self.config_path = (
+                    bundled_config
+                    if bundled_config.is_file()
+                    else Path(__file__).resolve().parents[4] / "config" / "capability-sources.json"
+                )
+                self._provider_only = True
+            self.config = self._load_source_config(self.config_path)
+            # An approval is host-local consumer state: no capability-sources.json ever carries one.
+            self._acknowledgements_path = (
+                self.project_root / "config" / "capability-acknowledgements.local.json"
             )
-        if capability_home is None and "MIR_CAPABILITY_HOME" not in os.environ:
-            verified_provider_home = _configured_provider_home(
-                self.codex_home, self.config.source_url
+            self._consumer_config_path = self.config_path
+            self._enrollment_config = self.config
+            self._config_declared_acknowledgements = (
+                {}
+                if converted or self._provider_only
+                else self.config.declared_digest_acknowledgements
             )
-            if codex_provider_candidate is not None and verified_provider_home is None:
-                raise CapabilityError("configured Codex provider is invalid")
-            configured_capability_home = verified_provider_home or configured_capability_home
+            if not converted:
+                self.config = self._with_consumer_acknowledgements(
+                    self.config,
+                    load_consumer_acknowledgements(self._acknowledgements_path),
+                )
+            if lookup and not publishing:
+                verified_provider_home = _configured_provider_home(
+                    self.codex_home, self.config.source_url
+                )
+                if codex_provider_candidate is not None and verified_provider_home is None:
+                    raise CapabilityError("configured Codex provider is invalid")
+                configured_capability_home = verified_provider_home or configured_capability_home
+            return configured_capability_home, codex_provider_candidate
+
+        # A home its Codex record names is waited on while a guarded writer publishes it.
+        deadline, delay = self._reader_clock() + self._reader_bound, 0.01
+        while True:
+            publishing = named and _home_publishing(named)
+            remaining = deadline - self._reader_clock()
+            if publishing == "busy" and remaining > 0:
+                self._reader_sleep(min(delay, remaining))
+                delay = min(delay * 2, 0.1)
+                continue
+            try:
+                configured_capability_home, candidate = locate(publishing)
+            except Exception:
+                if publishing or not (named and _home_publishing(named)):
+                    raise
+                continue
+            if publishing or candidate or not (named and _home_publishing(named)):
+                break
+        configured_capability_home = named if publishing else configured_capability_home
         self.capability_home = (
             configured_capability_home
             if converted
@@ -1849,6 +1905,7 @@ class CapabilityManager:
         self.active_receipt_path = self.capability_home / "active.json"
         if not converted and (self.capability_home.exists() or self.capability_home.is_symlink()):
             self._assert_capability_home_safe(allow_missing=False, adopt=True)
+        self._reader_busy = publishing or None
 
     @property
     def provider_only(self) -> bool:
@@ -1876,6 +1933,8 @@ class CapabilityManager:
         adopt: bool = False,
     ) -> None:
         """Keep capability state anchored to its initialization-time directory."""
+        if self._reader_busy:  # Located while publishing: the home was never verified.
+            raise CapabilityError("capability home is busy", reason="busy", member="generation")
         anchor = self._capability_home_anchor
         current = Path(anchor.anchor)
         for component in anchor.parts[1:]:
@@ -2124,6 +2183,36 @@ class CapabilityManager:
                 raise CapabilityError("unsafe pin", reason="invalid", member="generation") from exc
             recheck()
             return pins
+
+    def _generation_observe(self):
+        """Return (phase, epoch, pins, guard) read-only; an ordinary failure is 'unobservable'."""
+        if not _generation_supported():
+            return "unsupported", None, None, None
+        guard = None
+        try:
+            home = self._capability_home_identity
+            if home is None:
+                try:
+                    os.lstat(self._capability_home_anchor)
+                except FileNotFoundError:
+                    return "absent-home", None, None, None
+                raise OSError("capability home appeared after initialization")
+            with self._generation_home_fd() as (parent, recheck):
+                try:
+                    os.stat(".apply.lock", dir_fd=parent, follow_symlinks=False)
+                    guard = True
+                except FileNotFoundError:
+                    guard = False
+                marker = _read_generation(parent, home)
+                phase = "unmarked" if marker is None else marker["phase"]
+                # A busy or interrupted marker decides alone; its pins may be mid-swap.
+                pins = self._generation_pins() if phase in ("unmarked", "stable") else None
+                recheck()
+        except Exception:
+            return "unobservable", None, None, guard
+        if phase == "stable" and marker["pins"] != pins:
+            phase = "drift"
+        return phase, None if marker is None else marker["epoch"], pins, guard
 
     def _generation_read_bytes(self, path: Path, *, sync_parent: bool = False) -> bytes:
         leaf_fd = before = None
@@ -5809,18 +5898,78 @@ class CapabilityManager:
                 return False
         return True
 
-    def check(self, profile: str | None = None, *, mcp: bool | None = None) -> dict[str, object]:
-        return self._execute("check", profile=profile, apply=False, mcp=mcp)
+    def _consistent_read(self, operation, call, ready_key="ready_to_apply"):
+        """Accept one preview only between equal quiescent generation observations."""
+        deadline, delay, reader = self._reader_clock() + self._reader_bound, 0.01, self
+        phase, faults = self._reader_busy, 0  # Its constructor found the home publishing.
+        while not self._reader_busy:
+            try:
+                reader = reader or type(self)(**self._init_args)
+            except Exception:  # A rebuild during publication is retried like a torn body.
+                phase = None
+            else:
+                before = reader._generation_observe()
+                home = reader._capability_home_anchor == self._capability_home_anchor
+                phase = (reader._reader_busy or before[0]) if home else None  # Another home: retry.
+                if phase == "unsupported":
+                    return call(reader)
+                if phase == "interrupted":
+                    break
+                # A guard-free fault is persistent only when the next observation repeats it.
+                faults = faults + 1 if phase == "unobservable" and not before[3] else 0
+                if faults == 2:
+                    return {**call(reader), "generation": phase}
+                if not faults:
+                    try:
+                        result, error = call(reader), None
+                    except Exception as exc:
+                        result, error = None, exc
+                    quiescent = phase in ("unmarked", "stable", "drift", "absent-home")
+                    if quiescent and not before[3] and before == reader._generation_observe():
+                        if error is not None:
+                            raise error
+                        return {**result, "generation": phase} if phase == "drift" else result
+            remaining = deadline - self._reader_clock()
+            if remaining <= 0:
+                break
+            self._reader_sleep(min(delay, remaining))
+            delay, reader = min(delay * 2, 0.1), reader if faults == 1 else None
+        reason = "interrupted" if phase == "interrupted" else "busy"
+        neutral = {"operation": operation, "dry_run": True, ready_key: False, "reason": reason}
+        return {**neutral, "member": "generation", "retryable": reason == "busy"}
+
+    def check(
+        self, profile: str | None = None, *, mcp: bool | None = None, _bracketed: bool = False
+    ) -> dict[str, object]:
+        if _bracketed:
+            return self._execute("check", profile=profile, apply=False, mcp=mcp)
+        return self._consistent_read("check", lambda r: r.check(profile, mcp=mcp, _bracketed=True))
 
     def sync(
-        self, profile: str | None = None, *, apply: bool = False, mcp: bool | None = None,
+        self,
+        profile: str | None = None,
+        *,
+        apply: bool = False,
+        mcp: bool | None = None,
+        _bracketed: bool = False,
     ) -> dict[str, object]:
-        return self._execute("sync", profile=profile, apply=apply, mcp=mcp)
+        if apply or _bracketed:
+            return self._execute("sync", profile=profile, apply=apply, mcp=mcp)
+        return self._consistent_read("sync", lambda r: r.sync(profile, mcp=mcp, _bracketed=True))
 
     def update(
-        self, profile: str | None = None, *, apply: bool = False, mcp: bool | None = None,
+        self,
+        profile: str | None = None,
+        *,
+        apply: bool = False,
+        mcp: bool | None = None,
+        _bracketed: bool = False,
     ) -> dict[str, object]:
-        return self._execute("update", profile=profile, apply=apply, mcp=mcp)
+        if apply or _bracketed:
+            return self._execute("update", profile=profile, apply=apply, mcp=mcp)
+        return self._consistent_read(
+            "update", lambda r: r.update(profile, mcp=mcp, _bracketed=True)
+        )
 
     def _expected_runtime_skills(self, lock: dict[str, object]) -> set[str]:
         plugins = lock.get("plugins")
@@ -5859,6 +6008,7 @@ class CapabilityManager:
         *,
         observed_mcp: dict[str, object] | None = None,
         apply: bool = False,
+        _bracketed: bool = False,
     ) -> dict[str, object]:
         if runtime not in _RUNTIMES:
             raise CapabilityError(f"unsupported runtime attestation: {runtime}")
@@ -5866,8 +6016,16 @@ class CapabilityManager:
             with self._capability_apply_guard():
                 return self._attest(runtime, observed_skills, observed_hooks,
                                     observed_mcp=observed_mcp, apply=True)
-        return self._attest(runtime, observed_skills, observed_hooks,
-                            observed_mcp=observed_mcp, apply=False)
+        if _bracketed:
+            return self._attest(runtime, observed_skills, observed_hooks,
+                                observed_mcp=observed_mcp, apply=False)
+        return self._consistent_read(
+            "attest",
+            lambda r: r.attest(
+                runtime, observed_skills, observed_hooks, observed_mcp=observed_mcp, _bracketed=True
+            ),
+            "ready_to_attest",
+        )
 
     def _attest(
         self,
@@ -6176,11 +6334,19 @@ class CapabilityManager:
             "runtimes": evidence,
         }
 
-    def finalize(self, *, apply: bool = False, after_restart: bool = False) -> dict[str, object]:
+    def finalize(
+        self, *, apply: bool = False, after_restart: bool = False, _bracketed: bool = False
+    ) -> dict[str, object]:
         if apply:
             with self._capability_apply_guard():
                 return self._finalize(apply=True, after_restart=after_restart)
-        return self._finalize(apply=False, after_restart=after_restart)
+        if _bracketed:
+            return self._finalize(apply=False, after_restart=after_restart)
+        return self._consistent_read(
+            "finalize",
+            lambda r: r.finalize(after_restart=after_restart, _bracketed=True),
+            "ready_to_finalize",
+        )
 
     def _finalize(self, *, apply: bool, after_restart: bool) -> dict[str, object]:
         self._assert_capability_home_safe(allow_missing=True)

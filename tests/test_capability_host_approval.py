@@ -1134,9 +1134,13 @@ def test_converted_write_snapshot_detects_changes(preview, fault):
     assert result["ready_to_apply"]
 
 
-def test_converted_registry_snapshot_survives_live_change(preview):
+@pytest.mark.parametrize("guard", [False, True], ids=["live-change", "guard-held"])
+def test_converted_registry_snapshot_survives_live_change(preview, monkeypatch, guard):
+    """D-062/D-067: a live change mid-preview yields one consistent verdict, or busy."""
     registry = preview.peer_registry()
     helper = preview.client(union=(CORE, PEER))
+    if guard:
+        (preview.capability / ".apply.lock").mkdir(mode=0o700)
     before = preview.snapshot()
     changed = '{"schema_version": 3, "consumers": {}}'
     path = registry.relative_to(preview.root.parent)
@@ -1146,9 +1150,30 @@ def test_converted_registry_snapshot_survives_live_change(preview):
         before[path] = preview.snapshot()[path]
 
     preview.after_fetch = change_live_registry
-    result = preview.manager(helper).check()
+    manager = preview.manager(helper)
+    now = [0.0]
+    monkeypatch.setattr(manager, "_reader_clock", lambda: now[0], raising=False)
+    sleep = lambda _: now.__setitem__(0, now[0] + 1)  # noqa: E731
+    monkeypatch.setattr(manager, "_reader_sleep", sleep, raising=False)
+    result = manager.check()
     assert preview.snapshot() == before
-    assert result["ready_to_apply"] is True
+    if guard:
+        assert result == {
+            "operation": "check",
+            "dry_run": True,
+            "ready_to_apply": False,
+            "reason": "busy",
+            "member": "generation",
+            "retryable": True,
+        }
+    else:
+        preview.after_fetch = lambda: None
+        assert result.get("reason") != "busy" and now[0] >= 1
+        assert result == preview.manager(helper).check()
+        # Positive: the refusal is the new registry's union; scripted for it, the helper approves.
+        assert (result["reason"], result["member"]) == ("nonzero_exit", "helper")
+        preview.client(union=(CORE,))
+        assert preview.manager(helper).check()["ready_to_apply"] is True
 
 
 def test_converted_preview_does_not_authorize_apply(preview, monkeypatch):
