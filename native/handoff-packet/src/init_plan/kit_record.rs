@@ -27,6 +27,8 @@ const HOOK_PARITY: &[&str] = &[
 ];
 const CENTRAL_DELIVERY: &str = "\"plugin\"";
 const CENTRAL_LIFECYCLE: &str = "[\n        \"harness/project-hooks.json\"\n      ]";
+const LOCAL_DEFINITION: &str = "harness/local-hooks.json";
+const PARTIAL_LIFECYCLE: &[&str] = &["harness/project-hooks.json", LOCAL_DEFINITION];
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RecordRefusal {
@@ -41,18 +43,23 @@ pub(crate) enum RecordRefusal {
 
 const CONSOLE_DELIVERY: &str = "console_delivery";
 const ACCOUNT_DELIVERY: &str = "\"account\"";
+const PROJECT_DELIVERY: &str = "\"project\"";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Form {
     Local,
     Central,
     Account,
+    Partial,
 }
 
 pub(super) struct KitRecord<'a> {
     record: Object<'a>,
     provider: Object<'a>,
     pub(super) form: Form,
+    // A partial record whose project keeps its own console wrapper.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) project_console: bool,
 }
 
 impl<'a> KitRecord<'a> {
@@ -70,7 +77,7 @@ impl<'a> KitRecord<'a> {
         let version = record
             .raw("schema_version")
             .ok_or(RecordRefusal::Content("schema_version"))?;
-        let form = match serde_json::from_str::<i128>(version) {
+        let mut form = match serde_json::from_str::<i128>(version) {
             Ok(3) => Form::Local,
             Ok(4) => Form::Central,
             Ok(5) => Form::Account,
@@ -84,6 +91,10 @@ impl<'a> KitRecord<'a> {
                 return Err(RecordRefusal::Content("schema_version"));
             }
         };
+        if form == Form::Account && is_partial(&record) {
+            check_partial(&record)?;
+            form = Form::Partial;
+        }
         let provider = record
             .raw("provider")
             .filter(|text| text.starts_with('{'))
@@ -91,7 +102,13 @@ impl<'a> KitRecord<'a> {
         let provider = Object::parse(provider, "provider")?;
         let revision = provider.raw("revision");
         let delivery = provider.raw(CONSOLE_DELIVERY);
-        if form == Form::Account {
+        let project_console = form == Form::Partial && delivery == Some(PROJECT_DELIVERY);
+        if project_console {
+            // The project's own wrapper still pins the provider revision.
+            if !revision.is_some_and(|text| text.starts_with('"')) {
+                return Err(RecordRefusal::Content("revision"));
+            }
+        } else if matches!(form, Form::Account | Form::Partial) {
             if revision.is_some() {
                 return Err(RecordRefusal::Content("revision"));
             }
@@ -111,6 +128,7 @@ impl<'a> KitRecord<'a> {
             record,
             provider,
             form,
+            project_console,
         })
     }
 
@@ -121,6 +139,46 @@ impl<'a> KitRecord<'a> {
         if self.form == Form::Local {
             rewrite_hooks(&mut self.record)?;
         }
+        self.into_console().map(Some)
+    }
+
+    pub(super) fn into_partial(mut self) -> Result<Option<Vec<u8>>, RecordRefusal> {
+        match self.form {
+            Form::Partial => return Ok(None),
+            Form::Local => rewrite_partial(&mut self.record)?,
+            // Only form 3 still holds the legacy lifecycle members a partial Kit keeps.
+            Form::Central | Form::Account => {
+                return Err(RecordRefusal::Content("lifecycle_sources"));
+            }
+        }
+        self.into_console().map(Some)
+    }
+
+    // The partial form for a project that keeps its own console wrapper keeps the revision.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn into_partial_project(mut self) -> Result<Option<Vec<u8>>, RecordRefusal> {
+        match self.form {
+            Form::Partial if self.project_console => return Ok(None),
+            Form::Partial => return Err(RecordRefusal::Content(CONSOLE_DELIVERY)),
+            Form::Local => rewrite_partial(&mut self.record)?,
+            Form::Central | Form::Account => {
+                return Err(RecordRefusal::Content("lifecycle_sources"));
+            }
+        }
+        let revision = self
+            .provider
+            .0
+            .iter()
+            .position(|(key, _)| key == "revision")
+            .ok_or(RecordRefusal::Content("revision"))?;
+        self.provider.0.insert(
+            revision + 1,
+            (CONSOLE_DELIVERY.into(), Field::Source(PROJECT_DELIVERY)),
+        );
+        self.into_schema5().map(Some)
+    }
+
+    fn into_console(mut self) -> Result<Vec<u8>, RecordRefusal> {
         let member = self
             .provider
             .0
@@ -128,10 +186,77 @@ impl<'a> KitRecord<'a> {
             .find(|(key, _)| key == "revision")
             .ok_or(RecordRefusal::Content("revision"))?;
         *member = (CONSOLE_DELIVERY.into(), Field::Source(ACCOUNT_DELIVERY));
+        self.into_schema5()
+    }
+
+    fn into_schema5(mut self) -> Result<Vec<u8>, RecordRefusal> {
         *self.record.field_mut("provider")? = Field::Object(self.provider);
         *self.record.field_mut("schema_version")? = Field::Source("5");
-        Ok(Some(self.record.emit_record()?.into_bytes()))
+        Ok(self.record.emit_record()?.into_bytes())
     }
+}
+
+// A schema-5 record that keeps any local hook member is the partial form.
+fn is_partial(record: &Object<'_>) -> bool {
+    let common = record.object("common_harness");
+    let kept = |scope: &str, member: &str| {
+        common
+            .and_then(|common| common.object(scope))
+            .is_some_and(|object| object.raw(member).is_some())
+    };
+    kept("paths", "generated_hooks")
+        || kept("commands", "hook_render")
+        || kept("commands", "hook_parity")
+}
+
+fn local_command(stock: &[&'static str]) -> Vec<&'static str> {
+    [stock, &["--definition", LOCAL_DEFINITION]].concat()
+}
+
+fn check_partial(record: &Object<'_>) -> Result<(), RecordRefusal> {
+    let common = record
+        .object("common_harness")
+        .ok_or(RecordRefusal::Content("common_harness"))?;
+    if common.raw("delivery") != Some(CENTRAL_DELIVERY) {
+        return Err(RecordRefusal::Content("delivery"));
+    }
+    let paths = common
+        .object("paths")
+        .ok_or(RecordRefusal::Content("paths"))?;
+    paths.require_list("lifecycle_sources", PARTIAL_LIFECYCLE)?;
+    paths.require_list("generated_hooks", GENERATED_HOOKS)?;
+    let commands = common
+        .object("commands")
+        .ok_or(RecordRefusal::Content("commands"))?;
+    commands.require_list("hook_render", &local_command(HOOK_RENDER))?;
+    commands.require_list("hook_parity", &local_command(HOOK_PARITY))
+}
+
+fn rewrite_partial(record: &mut Object<'_>) -> Result<(), RecordRefusal> {
+    let common = record.object_mut("common_harness")?;
+    if common.raw("delivery").is_some() {
+        return Err(RecordRefusal::Content("delivery"));
+    }
+    let paths = common.object_mut("paths")?;
+    paths.require_list("lifecycle_sources", LIFECYCLE_SOURCES)?;
+    paths.require_list("generated_hooks", GENERATED_HOOKS)?;
+    *paths.field_mut("lifecycle_sources")? = list_field(PARTIAL_LIFECYCLE)?;
+
+    let commands = common.object_mut("commands")?;
+    for (member, stock) in [("hook_render", HOOK_RENDER), ("hook_parity", HOOK_PARITY)] {
+        commands.require_list(member, stock)?;
+        *commands.field_mut(member)? = list_field(&local_command(stock))?;
+    }
+    common
+        .0
+        .insert(0, ("delivery".into(), Field::Source(CENTRAL_DELIVERY)));
+    Ok(())
+}
+
+fn list_field<'a>(items: &[&str]) -> Result<Field<'a>, RecordRefusal> {
+    let text = serde_json::to_string_pretty(items).map_err(|_| RecordRefusal::Json)?;
+    // Members of paths and commands sit three levels deep.
+    Ok(Field::Owned(text.replace('\n', "\n      ")))
 }
 
 fn rewrite_hooks(record: &mut Object<'_>) -> Result<(), RecordRefusal> {
@@ -161,6 +286,7 @@ struct Object<'a>(Vec<(String, Field<'a>)>);
 
 enum Field<'a> {
     Source(&'a str),
+    Owned(String),
     Object(Object<'a>),
 }
 
@@ -194,6 +320,13 @@ impl<'a> Object<'a> {
         })
     }
 
+    fn object(&self, member: &str) -> Option<&Self> {
+        self.0.iter().find_map(|(key, field)| match field {
+            Field::Object(object) if key == member => Some(object),
+            _ => None,
+        })
+    }
+
     fn field_mut(&mut self, member: &'static str) -> Result<&mut Field<'a>, RecordRefusal> {
         self.0
             .iter_mut()
@@ -205,7 +338,7 @@ impl<'a> Object<'a> {
     fn object_mut(&mut self, member: &'static str) -> Result<&mut Self, RecordRefusal> {
         match self.field_mut(member)? {
             Field::Object(object) => Ok(object),
-            Field::Source(_) => Err(RecordRefusal::Content(member)),
+            Field::Source(_) | Field::Owned(_) => Err(RecordRefusal::Content(member)),
         }
     }
 
@@ -239,6 +372,7 @@ impl<'a> Object<'a> {
             output.push_str(": ");
             match field {
                 Field::Source(text) => output.push_str(text),
+                Field::Owned(text) => output.push_str(text),
                 Field::Object(object) => object.emit(output, depth + 1)?,
             }
         }
@@ -510,5 +644,126 @@ mod tests {
         }
         let record = KitRecord::read(FORM5.as_bytes()).unwrap();
         assert_eq!(record.into_account().unwrap(), None);
+    }
+
+    const PARTIAL: &str = include_str!("../../tests/fixtures/kit-record/partial.json");
+    const LOCAL_PATH: &str = "\"harness/local-hooks.json\"";
+
+    #[test]
+    fn partial_form_round_trips_byte_for_byte() {
+        let kit = KitRecord::read(PARTIAL.as_bytes()).unwrap();
+        assert_eq!(kit.form, Form::Partial);
+        assert_eq!(kit.record.emit_record().unwrap(), PARTIAL);
+        let kit = KitRecord::read(PARTIAL.as_bytes()).unwrap();
+        assert_eq!(kit.into_partial().unwrap(), None);
+    }
+
+    #[test]
+    fn rewrites_form3_to_exact_partial_fixture() {
+        let kit = KitRecord::read(FORM3.as_bytes()).unwrap();
+        assert_eq!(
+            kit.into_partial().unwrap().as_deref(),
+            Some(PARTIAL.as_bytes())
+        );
+        for source in [FORM4, FORM5] {
+            let kit = KitRecord::read(source.as_bytes()).unwrap();
+            assert_eq!(
+                kit.into_partial().err(),
+                Some(RecordRefusal::Content("lifecycle_sources"))
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_partial_with_forged_owned_fields() {
+        let other = "\"harness/other-hooks.json\"";
+        let lifecycle = format!("        \"harness/project-hooks.json\",\n        {LOCAL_PATH}");
+        let parity = format!("\"--check\",\n        \"--definition\",\n        {LOCAL_PATH}");
+        let cases = [
+            (PARTIAL.replace(LOCAL_PATH, other), "lifecycle_sources"),
+            (PARTIAL.replacen(&format!("\"--definition\",\n        {LOCAL_PATH}"), "\"--definition\",\n        \"harness/other-hooks.json\"", 1), "hook_render"),
+            (PARTIAL.replacen(&parity, &parity.replace(LOCAL_PATH, other), 1), "hook_parity"),
+            (PARTIAL.replacen(GENERATED_MEMBER, "", 1), "generated_hooks"),
+            (PARTIAL.replacen("\n    \"console_delivery\"", "\n    \"revision\": \"0123456789abcdef0123456789abcdef01234567\",\n    \"console_delivery\"", 1), "revision"),
+            (PARTIAL.replacen(&lifecycle, &format!("        {LOCAL_PATH},\n        \"harness/project-hooks.json\""), 1), "lifecycle_sources"),
+            (PARTIAL.replacen("    \"delivery\": \"plugin\",\n", "", 1), "delivery"),
+        ];
+        for (source, member) in cases {
+            assert_ne!(source, PARTIAL, "{member}: the forgery did not apply");
+            assert_eq!(
+                KitRecord::read(source.as_bytes()).err(),
+                Some(RecordRefusal::Content(member)),
+                "{member}"
+            );
+        }
+    }
+
+    const PARTIAL_PROJECT: &str =
+        include_str!("../../tests/fixtures/kit-record/partial-project.json");
+    const PROJECT_REVISION: &str = "\"0123456789abcdef0123456789abcdef01234567\"";
+
+    #[test]
+    fn partial_project_form_round_trips_and_keeps_revision() {
+        let kit = KitRecord::read(PARTIAL_PROJECT.as_bytes()).unwrap();
+        assert_eq!(kit.form, Form::Partial);
+        assert!(kit.project_console);
+        assert_eq!(kit.provider.raw("revision"), Some(PROJECT_REVISION));
+        assert_eq!(kit.record.emit_record().unwrap(), PARTIAL_PROJECT);
+        let kit = KitRecord::read(PARTIAL_PROJECT.as_bytes()).unwrap();
+        assert_eq!(kit.into_partial_project().unwrap(), None);
+        for source in [FORM3, FORM4, FORM5, PARTIAL] {
+            assert!(!KitRecord::read(source.as_bytes()).unwrap().project_console);
+        }
+    }
+
+    #[test]
+    fn rewrites_form3_to_exact_partial_project_fixture() {
+        let kit = KitRecord::read(FORM3.as_bytes()).unwrap();
+        assert_eq!(
+            kit.into_partial_project().unwrap().as_deref(),
+            Some(PARTIAL_PROJECT.as_bytes())
+        );
+        for source in [FORM4, FORM5] {
+            let kit = KitRecord::read(source.as_bytes()).unwrap();
+            assert_eq!(
+                kit.into_partial_project().err(),
+                Some(RecordRefusal::Content("lifecycle_sources"))
+            );
+        }
+        let kit = KitRecord::read(PARTIAL.as_bytes()).unwrap();
+        assert_eq!(
+            kit.into_partial_project().err(),
+            Some(RecordRefusal::Content(CONSOLE_DELIVERY))
+        );
+    }
+
+    #[test]
+    fn rejects_project_console_outside_partial_or_without_revision() {
+        let revision_member = format!("\n    \"revision\": {PROJECT_REVISION},");
+        let cases = [
+            (
+                FORM5,
+                FORM5.replace(ACCOUNT_DELIVERY, PROJECT_DELIVERY),
+                CONSOLE_DELIVERY,
+            ),
+            (
+                PARTIAL_PROJECT,
+                PARTIAL_PROJECT.replacen(&revision_member, "", 1),
+                "revision",
+            ),
+            (
+                PARTIAL_PROJECT,
+                PARTIAL_PROJECT.replacen(PROJECT_REVISION, "1", 1),
+                "revision",
+            ),
+        ];
+        for (original, source, member) in cases {
+            assert_ne!(source, original, "{member}: the forgery did not apply");
+            assert_eq!(
+                KitRecord::read(source.as_bytes()).err(),
+                Some(RecordRefusal::Content(member)),
+                "{member}"
+            );
+        }
     }
 }

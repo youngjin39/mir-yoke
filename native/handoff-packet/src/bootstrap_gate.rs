@@ -6,6 +6,9 @@ mod bootstrap_enforce;
 mod bootstrap_json;
 mod bootstrap_state;
 mod digest;
+// The central receipt's declaration check; this binary uses only the parser.
+#[allow(dead_code)]
+mod plugin_declaration;
 
 use std::io::{self, Read, Write};
 

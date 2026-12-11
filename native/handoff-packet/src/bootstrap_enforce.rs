@@ -1,6 +1,6 @@
 //! Protocol 1 port of the pinned incomplete-bootstrap shell policy.
 //! External payload/manifest objects tolerate unknown fields, as jq does.
-use crate::bootstrap_state::{linked, logical_directory, read_json, regular};
+use crate::bootstrap_state::{central_context, linked, logical_directory, read_json, regular};
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -23,6 +23,8 @@ fn raw(value: &Value, default: &str) -> String {
     text.replace('\0', "").trim_end_matches('\n').into()
 }
 
+const CENTRAL: &str = "central_form: conversion incomplete; run mir-init plan <root>, then mir-init apply <root>, outside this session\n";
+
 pub fn instructions(state: &str, root: &Path) -> String {
     let mut output = format!(
         "bootstrap_gate: required (state={state})\nnormal_mutation: blocked until .mir/bootstrap-receipt.json has status=ready\n"
@@ -39,6 +41,8 @@ pub fn instructions(state: &str, root: &Path) -> String {
             &pin
         };
         output.push_str(&format!("existing_repository: complete tracked adoption evidence, then reissue the receipt\nrecovery_command: uv run --project <provider worktree> mir bootstrap-adoption --apply\nrecovery_source: detached provider worktree at {pin}, with a clean tree\n"));
+    } else if central_context(root) {
+        output.push_str(CENTRAL);
     } else {
         output.push_str("phase_1: run setup.sh with --profile, --purpose, and --stack (inside WSL on Windows hosts)\nphase_2: restart, run mir-core:design then mir-core:spec-architect, write coverage/gap evidence, and finalize\n");
     }
@@ -411,6 +415,7 @@ pub fn enforce(payload: &[u8], root: &Path) -> (String, i32) {
     if code == 0 {
         return (String::new(), 0);
     }
+    let central = state["mode"] == "central_form";
     let state = raw(&state["state"], "invalid");
     // jq selects only the fields below; other payload fields are immaterial.
     let payload: Value = serde_json::from_slice(payload).unwrap_or(Value::Null);
@@ -425,6 +430,14 @@ pub fn enforce(payload: &[u8], root: &Path) -> (String, i32) {
             && uv_project_allowed(&command, root)
         {
             return (String::new(), 0);
+        }
+        if central {
+            return (
+                format!(
+                    "[BootstrapGate BLOCK] bootstrap is invalid\n[BootstrapGate BLOCK] {CENTRAL}"
+                ),
+                2,
+            );
         }
         return ("[BootstrapGate BLOCK] bootstrap is invalid; repair the receipt-bound runtime with setup.sh\n".into(), 2);
     }
@@ -451,6 +464,9 @@ pub fn enforce(payload: &[u8], root: &Path) -> (String, i32) {
     );
     if state == "invalid" && adoption {
         error.push_str("[BootstrapGate BLOCK] restore the drifted declared evidence, then reissue with uv run --project <provider worktree> mir bootstrap-adoption --apply\n");
+    }
+    if central {
+        error.push_str(&format!("[BootstrapGate BLOCK] {CENTRAL}"));
     }
     (error, 2)
 }

@@ -16,7 +16,11 @@ pub fn record_reserve(budget: Duration) -> Duration {
     (budget / 4).min(Duration::from_millis(500))
 }
 
-/// Callers supply verified account and release facts. The CLI supplies none.
+/// The longest the private record writer may run before it is killed.
+pub const WRITER_ALLOWANCE: Duration = Duration::from_millis(250);
+
+/// Callers supply verified account and release facts. Without one, the CLI
+/// resolves its own facts on a supply failure.
 pub struct Record<'a> {
     pub facts: Facts<'a>,
     pub key: ScopeKey,
@@ -48,8 +52,14 @@ pub struct Failure {
 /// Admit the project and consume at most one event from the supplied input.
 pub fn supervise(input: File, budget: Duration, record: Option<Record<'_>>) -> Outcome {
     #[cfg(unix)]
-    return unix::supervise_current(|| Ok(input), budget, std::time::Instant::now(), record)
-        .unwrap_or_else(Outcome::Verdict);
+    return unix::supervise_current(
+        || Ok(input),
+        budget,
+        std::time::Instant::now(),
+        record,
+        |_| None,
+    )
+    .unwrap_or_else(Outcome::Verdict);
     #[cfg(not(unix))]
     {
         let _ = (input, budget, record);
@@ -65,11 +75,16 @@ pub fn run_cli() -> ExitCode {
 }
 
 #[cfg(unix)]
+pub(crate) use unix::{launch_once, worker_command};
+
+#[cfg(unix)]
 mod unix {
     use super::*;
     use crate::{
         executor_process_unix::{available, nonblocking, poll},
-        guard_supply_state::{self, FailureSource, MarkerVersion, Observation},
+        guard_record_facts::{self, Resolved},
+        guard_record_writer::{ARGUMENT, Request},
+        guard_supply_state::{FailureSource, MarkerVersion, Observation},
         plugin_pre_tool_entry::{
             EVENT_READ_REFUSAL, admit_current_project, delegation_decision, extract_tool_name,
             read_event,
@@ -82,7 +97,7 @@ mod unix {
             fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
             unix::{fs::FileTypeExt, process::CommandExt},
         },
-        path::PathBuf,
+        path::{Path, PathBuf},
         process::{Child, Command, ExitStatus, Stdio},
         thread,
         time::{Instant, SystemTime},
@@ -92,6 +107,9 @@ mod unix {
     const STREAM_BYTES: usize = 1_048_576;
     const CHUNK_BYTES: usize = 8192;
     const POLL_INTERVAL: Duration = Duration::from_millis(1);
+    const REAP_LIMIT: Duration = Duration::from_millis(20);
+    // An empty pipe holds at least this much, so writing the request never blocks.
+    const REQUEST_LIMIT: usize = 16 * 1024;
 
     impl Failure {
         fn new(class: LauncherFailure, stage: ProbeStage, handshake_seen: bool) -> Self {
@@ -635,15 +653,40 @@ mod unix {
         }
     }
 
-    fn start_worker() -> io::Result<Child> {
-        let own_exe = env::current_exe()?.canonicalize()?;
-        Command::new(own_exe.with_file_name("project-hooks"))
+    /// The one worker launch shape: three pipes and the worker's own group.
+    pub(crate) fn worker_command(worker: &Path) -> Command {
+        let mut command = Command::new(worker);
+        command
             .args(["plugin", "pre-tool-use-worker-v1"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
+            .process_group(0);
+        command
+    }
+
+    fn start_worker() -> io::Result<Child> {
+        let own_exe = env::current_exe()?.canonicalize()?;
+        worker_command(&own_exe.with_file_name("project-hooks")).spawn()
+    }
+
+    // The writer is always the installed sibling `guard-launcher`, whatever
+    // the running executable is called. It prints nothing anywhere.
+    fn start_writer() -> io::Result<Child> {
+        let own_exe = env::current_exe()?.canonicalize()?;
+        Command::new(own_exe.with_file_name("guard-launcher"))
+            .arg(ARGUMENT)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
+    }
+
+    /// The instant the record writer must end by: `WRITER_ALLOWANCE`
+    /// from `now`, and never after `start + budget - record_reserve(budget) / 2`.
+    fn writer_cutoff(start: Instant, budget: Duration, now: Instant) -> Option<Instant> {
+        let end = start.checked_add(budget - record_reserve(budget) / 2)?;
+        Some(end.min(now.checked_add(WRITER_ALLOWANCE)?))
     }
 
     fn run_with_launch(
@@ -672,26 +715,129 @@ mod unix {
         collect(&mut worker, input, start, budget, exited)
     }
 
+    /// One supervised launch whose budget starts now.
+    pub(crate) fn launch_once(
+        input: &[u8],
+        total: Duration,
+        launch: impl FnOnce() -> io::Result<Child>,
+    ) -> Result<Verdict, Failure> {
+        run_with_launch(input, Instant::now(), total, launch)
+    }
+
     fn record_failure(record: Record<'_>, failure: &Failure, start: Instant, budget: Duration) {
-        let Some(lock_wait) = remaining(start, budget).checked_sub(record_reserve(budget)) else {
+        if let Some(cutoff) = writer_cutoff(start, budget, Instant::now()) {
+            dispatch(record, failure, start, cutoff, start_writer);
+        }
+    }
+
+    /// Resolve the facts once within the time left before the record cutoff and
+    /// dispatch them. No time left, or no facts, records nothing.
+    fn record_resolved(
+        resolve: impl FnOnce(Duration) -> Option<Resolved>,
+        failure: &Failure,
+        start: Instant,
+        budget: Duration,
+        start_writer: impl FnOnce() -> io::Result<Child>,
+    ) {
+        let left = remaining(start, budget - record_reserve(budget) / 2);
+        if left.is_zero() {
+            return;
+        }
+        let Some(Resolved {
+            state_root,
+            account_uid,
+            host_id,
+            account_id,
+            key,
+            pins,
+        }) = resolve(left)
+        else {
             return;
         };
-        let facts = Facts {
-            lock_wait: record.facts.lock_wait.min(lock_wait),
-            ..record.facts
+        let record = Record {
+            facts: Facts {
+                state_root: &state_root,
+                account_uid,
+                host_id,
+                account_id,
+                lock_wait: WRITER_ALLOWANCE,
+            },
+            key,
+            pins,
         };
-        let observation = Observation {
-            failure: FailureSource::Launcher(failure.class),
-            stage: Some(failure.stage),
-            os_error: failure.os_error,
-            utc_ms: milliseconds(SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default()),
-            timing_ms: milliseconds(start.elapsed()),
-            observed_package: None,
-            observed_native: None,
-            observed_registration: None,
-            observed_marker_version: failure.handshake_seen.then_some(MarkerVersion::V1),
+        // The writer's time counts from the end of the resolution.
+        if let Some(cutoff) = writer_cutoff(start, budget, Instant::now()) {
+            dispatch(record, failure, start, cutoff, start_writer);
+        }
+    }
+
+    /// Send the record to a writer process and end that process by `cutoff`.
+    /// Nothing starts once the cutoff has passed; the writer's result is
+    /// never read, so it cannot change the verdict.
+    fn dispatch(
+        record: Record<'_>,
+        failure: &Failure,
+        start: Instant,
+        cutoff: Instant,
+        start_writer: impl FnOnce() -> io::Result<Child>,
+    ) {
+        let left = cutoff.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        let request = Request {
+            state_root: record.facts.state_root.to_path_buf(),
+            account_uid: record.facts.account_uid,
+            host_id: record.facts.host_id,
+            account_id: record.facts.account_id,
+            lock_wait_ms: milliseconds(record.facts.lock_wait.min(left)),
+            key: record.key,
+            pins: record.pins,
+            observation: Observation {
+                failure: FailureSource::Launcher(failure.class),
+                stage: Some(failure.stage),
+                os_error: failure.os_error,
+                utc_ms: milliseconds(SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default()),
+                timing_ms: milliseconds(start.elapsed()),
+                observed_package: None,
+                observed_native: None,
+                observed_registration: None,
+                observed_marker_version: failure.handshake_seen.then_some(MarkerVersion::V1),
+            },
+            budget_ms: milliseconds(left),
         };
-        let _ = guard_supply_state::record_failure(&facts, &record.key, &record.pins, observation);
+        let Ok(bytes) = serde_json::to_vec(&request) else {
+            return;
+        };
+        if bytes.len() > REQUEST_LIMIT {
+            return;
+        }
+        let Ok(mut writer) = start_writer() else {
+            return;
+        };
+        if let Some(mut stdin) = writer.stdin.take() {
+            let _ = stdin.write_all(&bytes);
+            // The writer reads to EOF: close its stdin before waiting.
+            drop(stdin);
+        }
+        while Instant::now() < cutoff {
+            match writer.try_wait() {
+                Ok(None) => thread::sleep(
+                    cutoff
+                        .saturating_duration_since(Instant::now())
+                        .min(POLL_INTERVAL),
+                ),
+                Ok(Some(_)) => return,
+                Err(_) => break,
+            }
+        }
+        // A killed writer has no result. Reap it without blocking: a writer stuck in an
+        // uninterruptible disk wait outlives the kill, and the answer must not wait for it.
+        let _ = writer.kill();
+        let reaped = Instant::now() + REAP_LIMIT;
+        while matches!(writer.try_wait(), Ok(None)) && Instant::now() < reaped {
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn milliseconds(duration: Duration) -> u64 {
@@ -703,6 +849,7 @@ mod unix {
         budget: Duration,
         start: Instant,
         record: Option<Record<'_>>,
+        resolve: impl FnOnce(Duration) -> Option<Resolved>,
     ) -> Result<Outcome, Verdict> {
         supervise(
             || admit_current_project().map(|(project, _)| project),
@@ -711,6 +858,7 @@ mod unix {
             budget,
             start,
             record,
+            resolve,
         )
     }
 
@@ -722,6 +870,7 @@ mod unix {
         budget: Duration,
         start: Instant,
         record: Option<Record<'_>>,
+        resolve: impl FnOnce(Duration) -> Option<Resolved>,
     ) -> Result<Outcome, Verdict> {
         let Some(project) = admit() else {
             return Ok(Outcome::Verdict(entry_verdict((0, ""))));
@@ -746,8 +895,9 @@ mod unix {
         match run_with_launch(&input, start, budget, launch) {
             Ok(verdict) => Ok(Outcome::Verdict(verdict)),
             Err(failure) => {
-                if let Some(record) = record {
-                    record_failure(record, &failure, start, budget);
+                match record {
+                    Some(record) => record_failure(record, &failure, start, budget),
+                    None => record_resolved(resolve, &failure, start, budget, start_writer),
                 }
                 if let Some(refusal) = delegation_decision(&input, &project, extract_tool_name)
                     .filter(|(status, _)| *status != 0)
@@ -770,7 +920,13 @@ mod unix {
     pub(super) fn run_cli() -> ExitCode {
         let start = Instant::now();
         let input = || io::stdin().as_fd().try_clone_to_owned().map(File::from);
-        let outcome = supervise_current(input, DEFAULT_BUDGET, start, None);
+        let outcome = supervise_current(
+            input,
+            DEFAULT_BUDGET,
+            start,
+            None,
+            guard_record_facts::resolve,
+        );
         ExitCode::from(relay(
             outcome,
             io::stdout().as_fd(),
@@ -874,8 +1030,9 @@ mod unix {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::plugin_pre_tool_entry::admit_project;
+        use crate::{guard_supply_state::Token, plugin_pre_tool_entry::admit_project};
         use std::{
+            cell::Cell,
             fs,
             io::Seek,
             os::{fd::OwnedFd, unix::net::UnixStream},
@@ -909,6 +1066,7 @@ mod unix {
                 DEFAULT_BUDGET,
                 Instant::now(),
                 None,
+                |_| None,
             )
             .expect_err("input setup error must produce a supervisor refusal");
             assert_eq!(refusal.status, 2);
@@ -945,6 +1103,7 @@ mod unix {
                         DEFAULT_BUDGET,
                         Instant::now(),
                         None,
+                        |_| None,
                     )
                 };
                 let stdout = tempfile::tempfile().unwrap();
@@ -1353,6 +1512,240 @@ mod unix {
             assert_eq!(failure.class, LauncherFailure::Timeout);
             assert!(!failure.handshake_seen);
             assert_reaped(pid.unwrap());
+        }
+
+        #[test]
+        fn guard_writer_cutoff_default_7250() {
+            assert_eq!(WRITER_ALLOWANCE, Duration::from_millis(250));
+            let start = Instant::now();
+            let cutoff = |budget: Duration, now: u64| {
+                writer_cutoff(start, budget, start + Duration::from_millis(now))
+                    .map(|cutoff| cutoff - start)
+            };
+            let at = |millis| Some(Duration::from_millis(millis));
+            assert_eq!(cutoff(DEFAULT_BUDGET, 7_000), at(7_250));
+            assert_eq!(cutoff(DEFAULT_BUDGET, 5), at(255));
+            assert_eq!(cutoff(DEFAULT_BUDGET, 7_400), at(7_250));
+            // The fixture budget: 1,600 ms with a 400 ms reserve ends at 1,400 ms.
+            assert_eq!(cutoff(Duration::from_millis(1_600), 1_300), at(1_400));
+            assert_eq!(cutoff(Duration::from_millis(1_600), 0), at(250));
+        }
+
+        fn synthetic_record(state: &Path) -> Record<'_> {
+            Record {
+                facts: Facts {
+                    state_root: state,
+                    account_uid: 0,
+                    host_id: Token::new("test-host").unwrap(),
+                    account_id: Token::new("test-account").unwrap(),
+                    lock_wait: Duration::from_secs(5),
+                },
+                key: serde_json::from_value(serde_json::json!({
+                    "cli": "codex", "entry_class": "clean-settings", "release_id": "test-release"
+                }))
+                .unwrap(),
+                pins: serde_json::from_value(serde_json::json!({
+                    "target": "test-target", "cli_version": "1.0.0",
+                    "release_commit": "1".repeat(40), "expected_package": "2".repeat(64),
+                    "expected_native": "3".repeat(64), "registration": "4".repeat(64),
+                    "marker_version": "v1"
+                }))
+                .unwrap(),
+            }
+        }
+
+        #[test]
+        fn guard_writer_skips_dispatch_after_cutoff() {
+            let state = tempfile::tempdir().unwrap();
+            let start = Instant::now();
+            // 8 ms keeps a 2 ms reserve, so the writer had to end by 7 ms.
+            let budget = Duration::from_millis(8);
+            thread::sleep(budget);
+            let cutoff = writer_cutoff(start, budget, Instant::now()).unwrap();
+            assert_eq!(cutoff - start, Duration::from_millis(7));
+            dispatch(
+                synthetic_record(state.path()),
+                &Failure::timeout(false),
+                start,
+                cutoff,
+                || panic!("a writer started after the cutoff"),
+            );
+            assert!(fs::read_dir(state.path()).unwrap().next().is_none());
+        }
+
+        fn synthetic_resolved(state: &Path) -> Resolved {
+            let Record { facts, key, pins } = synthetic_record(state);
+            Resolved {
+                state_root: facts.state_root.to_path_buf(),
+                account_uid: facts.account_uid,
+                host_id: facts.host_id,
+                account_id: facts.account_id,
+                key,
+                pins,
+            }
+        }
+
+        // One `{}` event, which an admitted project lets through on a supply
+        // failure. The resolver counts its calls and answers `None`.
+        fn supervise_resolving(
+            admit: impl FnOnce() -> Option<PathBuf>,
+            launch: impl FnOnce() -> io::Result<Child>,
+            budget: Duration,
+            calls: &Cell<u32>,
+        ) -> Result<Outcome, Verdict> {
+            let input = || {
+                let mut file = tempfile::tempfile()?;
+                file.write_all(b"{}")?;
+                file.rewind()?;
+                Ok(file)
+            };
+            supervise(admit, input, launch, budget, Instant::now(), None, |wait| {
+                calls.set(calls.get() + 1);
+                let limit = budget - record_reserve(budget) / 2;
+                assert!(!wait.is_zero() && wait <= limit, "{wait:?}");
+                None
+            })
+        }
+
+        #[test]
+        fn guard_resolver_not_called_on_verdict() {
+            let project = admitted_project();
+            let root = project.path();
+            for status in [0, 2] {
+                let calls = Cell::new(0);
+                let outcome = supervise_resolving(
+                    || admit_project(Some(root.as_os_str()), root),
+                    || {
+                        shell(&format!("printf '%s' \"$1\"; exit {status}"))
+                            .arg(std::str::from_utf8(MARKER).unwrap())
+                            .spawn()
+                    },
+                    DEFAULT_BUDGET,
+                    &calls,
+                );
+                assert!(
+                    matches!(&outcome, Ok(Outcome::Verdict(verdict)) if verdict.status == status),
+                    "{outcome:?}"
+                );
+                assert_eq!(calls.get(), 0);
+            }
+        }
+
+        #[test]
+        fn guard_resolver_not_called_in_undeclared_repo() {
+            let project = tempfile::tempdir().unwrap();
+            let root = project.path();
+            let calls = Cell::new(0);
+            let outcome = supervise_resolving(
+                || admit_project(Some(root.as_os_str()), root),
+                || panic!("an undeclared project started a worker"),
+                DEFAULT_BUDGET,
+                &calls,
+            );
+            assert!(
+                matches!(&outcome, Ok(Outcome::Verdict(verdict)) if verdict.status == 0),
+                "{outcome:?}"
+            );
+            assert_eq!(calls.get(), 0);
+        }
+
+        #[test]
+        fn guard_resolver_called_once_on_supply_failure() {
+            let project = admitted_project();
+            let root = project.path();
+            let calls = Cell::new(0);
+            let outcome = supervise_resolving(
+                || admit_project(Some(root.as_os_str()), root),
+                || Err(io::ErrorKind::NotFound.into()),
+                DEFAULT_BUDGET,
+                &calls,
+            );
+            assert!(
+                matches!(&outcome, Ok(Outcome::SupplyFailure(_))),
+                "{outcome:?}"
+            );
+            assert_eq!(calls.get(), 1);
+        }
+
+        #[test]
+        fn guard_resolver_not_called_after_cutoff() {
+            let project = admitted_project();
+            let root = project.path();
+            let calls = Cell::new(0);
+            // 80 ms keeps a 20 ms reserve: the launch ends after 60 ms and the
+            // record had to start by 70 ms.
+            let outcome = supervise_resolving(
+                || admit_project(Some(root.as_os_str()), root),
+                || {
+                    thread::sleep(Duration::from_millis(75));
+                    Err(io::ErrorKind::NotFound.into())
+                },
+                Duration::from_millis(80),
+                &calls,
+            );
+            assert!(
+                matches!(&outcome, Ok(Outcome::SupplyFailure(failure))
+                    if failure.class == LauncherFailure::Timeout),
+                "{outcome:?}"
+            );
+            assert_eq!(calls.get(), 0);
+        }
+
+        #[test]
+        fn guard_unresolved_facts_keep_fallback_bytes() {
+            let project = admitted_project();
+            let root = project.path();
+            let calls = Cell::new(0);
+            let outcome = supervise_resolving(
+                || admit_project(Some(root.as_os_str()), root),
+                || Err(io::ErrorKind::NotFound.into()),
+                DEFAULT_BUDGET,
+                &calls,
+            );
+            assert_eq!(calls.get(), 1);
+            let stdout = tempfile::tempfile().unwrap();
+            let stderr = tempfile::tempfile().unwrap();
+            let status = relay(
+                outcome,
+                stdout.as_fd(),
+                stderr.as_fd(),
+                Instant::now(),
+                DEFAULT_BUDGET,
+            );
+            assert_eq!(status, 0);
+            assert_eq!(stdout.metadata().unwrap().len(), 0);
+            assert_eq!(stderr.metadata().unwrap().len(), 0);
+            // Unresolved facts start no writer.
+            record_resolved(
+                |_| None,
+                &Failure::spawn(io::ErrorKind::NotFound.into()),
+                Instant::now(),
+                DEFAULT_BUDGET,
+                || panic!("a writer started without facts"),
+            );
+        }
+
+        #[test]
+        fn guard_writer_cutoff_counts_from_resolution() {
+            let state = tempfile::tempdir().unwrap();
+            let started = Cell::new(false);
+            // A resolution longer than the writer allowance still leaves the
+            // writer its own time.
+            record_resolved(
+                |_| {
+                    thread::sleep(WRITER_ALLOWANCE + Duration::from_millis(20));
+                    Some(synthetic_resolved(state.path()))
+                },
+                &Failure::spawn(io::ErrorKind::NotFound.into()),
+                Instant::now(),
+                DEFAULT_BUDGET,
+                || {
+                    started.set(true);
+                    Err(io::ErrorKind::NotFound.into())
+                },
+            );
+            assert!(started.get());
+            assert!(fs::read_dir(state.path()).unwrap().next().is_none());
         }
 
         fn worker_fixture(dir: &Path, mode: &str) -> Command {

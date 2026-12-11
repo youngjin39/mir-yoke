@@ -17,7 +17,7 @@ def test_repo_maintenance_skill_keeps_the_twenty_two_item_checklist() -> None:
     checklist = text.split("## Checklist", 1)[1].split("## Workflow", 1)[0]
     numbers = [int(match) for match in re.findall(r"^(\d+)\. ", checklist, re.MULTILINE)]
     assert numbers == list(range(1, 23))
-    assert "twenty-two fixed items" in text.split("\n---", 1)[0]
+    assert "all twenty-two items" in text.split("\n---", 1)[1]
 
 
 def test_repo_maintenance_skill_never_fabricates_provenance_or_weakens_guards() -> None:

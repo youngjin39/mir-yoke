@@ -1,7 +1,6 @@
 ---
 name: code-review
 description: "Diff and PR review, code quality and merge checks. Trigger: code review, pull request review, quality check, merge check, repository audit. Completion evidence and spec compliance route to verify; architecture analysis routes to bluebricks."
-context: fork
 allowed-tools: Read, Grep, Glob, Bash
 ---
 
@@ -12,6 +11,8 @@ Routing precedence: diff and PR review → code-review; completion evidence and 
 Audit precedence: code-quality, debt and risk audit of code → code-review; periodic multi-item repository checkup → repo-maintenance; instruction-document and registry governance → governance; AI-readiness review → efficiency.
 
 ## Review policy
+
+A review by a reader who did not write the change is worth delegating when the change is large or risky.
 
 - Review the bounded diff directly; use an independent reviewer when uncertainty, blast radius, or self-approval risk justifies it.
 - Primary correctness evidence is the smallest executed check that can fail for the changed behavior.
@@ -58,8 +59,8 @@ On re-review, classify prior findings as **closed** when evidence shows the fix 
 a governing ruling resolves them, and as **recurring** while they remain open
 or if they reappear. Mark newly identified defects **new** and give them new IDs.
 Report counts by status. For a fix, cite the executed check and observed result as
-closure evidence. A fix to a finding gets rows for the flow it changes and is
-reviewed again when it changes state or asynchronous behaviour. Repair ownership
+closure evidence. A fix to a finding gets rows for the flow it changes and gets
+the finish check again when it changes state or asynchronous behaviour. Repair ownership
 and the round limit follow the `mir-lifecycle-hooks:runtime-continuity` default work method.
 Keep the reviewer's submitted severity unchanged; the orchestrator records its ruling separately and cites the rubric clause when lowering or rejecting a finding.
 Close a finding from reading only after its check has run; record the result.

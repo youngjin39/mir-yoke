@@ -430,7 +430,7 @@ def test_should_enumerate_change_reach_before_editing():
     assert "fix the root cause once in shared code" in text
     assert "Finish every reached site before reporting" in text
     assert "Tiny local edits need only a quick search" in text
-    assert text.index("Before editing, enumerate") < text.index("3. Answer WHAT")
+    assert text.index("Before editing, enumerate") < text.index("Decide whether the work is local")
     for source in ("DietrichGebert/ponytail at 09c434a", "fn-opt/dryforge at f5aa6d7"):
         assert f"Inspired by {source}." in text
 
@@ -518,7 +518,8 @@ def test_should_include_grill_requests_in_design_triggers():
 def test_should_split_spec_audit_from_repository_audit_triggers():
     verify = read("mir-core/verify").split("---")[1]
     review = read("mir-code/code-review").split("---")[1]
-    verify_triggers = verify.split("Trigger: ", 1)[1].split(r"\n", 1)[0].split(", ")
+    description = json.loads(verify.split("description: ", 1)[1].strip())
+    verify_triggers = description.split("Trigger: ", 1)[1].split("\n", 1)[0].split(", ")
     assert "self-audit" in verify_triggers and "spec audit" in verify_triggers
     assert "audit" not in verify_triggers
     assert (
@@ -737,7 +738,7 @@ def test_should_describe_native_lifecycle_reminder_and_pretooluse_handoff_guard(
     assert "UserPromptSubmit/Stop hooks" not in text
     assert "four common handlers" in text
     assert "silent without a valid plugin-form declaration" in text
-    assert "nine opt-in project entries" in text
+    assert "twelve opt-in project entries" in text
     assert "read and write its handoff file, logs and memory index" in text
     assert "it does not discover state, grant authority, or mutate files" not in text
     hooks = json.loads(
@@ -765,8 +766,8 @@ def test_should_share_whole_repository_audit_precedence(target):
 
 def test_should_write_back_verified_change_intent_only_to_affected_existing_docs():
     text = " ".join(read("mir-code/bluebricks").split())
-    step = text.split("9. Record a newly discovered hazard", 1)[1].split(
-        "## Bluebrick Checklist", 1,
+    step = text.split("Record a newly discovered hazard", 1)[1].split(
+        "## Context Hygiene", 1,
     )[0]
     for term in (
         "After verifying a feature or fix, and only with write authority",

@@ -106662,7 +106662,7 @@
       "text": "@REPO@/plugins/mir-lifecycle-hooks/hooks/runtime_continuity.py"
     },
     "33d5f9c0c2745714ce5f75bc67cd0da50116d89ed2235dcf572b77f2146e980a": {
-      "text": "Mir lifecycle continuity: preserve the active task intent and verify state before continuing. Default work method: 1 Method/intent -> 2 Design (+scenarios) -> 3 TDD -> 4 Eval -> 5 Develop -> 6 Repeat 3-5 until tests pass -> 7 Finish; done only when every request-matrix cell has evidence checked now, otherwise report N/M and open cells (details: runtime-continuity skill, references/default-work-method.md). Handoffs: qualified target; four status axes; full pins; evidence provenance+time; unknowns; owner may/may-not only. If commands allowed, paste `python3 scripts/mir_ontology.py mapping --handoff <source paths>` unchanged; else inventory unavailable pins. Recipients label each pin verified-in-repo or parent-supplied. Self-check each gap; scope the whole envelope. See ontology Handoff.\n"
+      "text": "Mir lifecycle continuity: preserve the active task intent and verify state before continuing. Done only when every request-matrix cell has evidence checked now, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff.\n"
     },
     "7b4642403ace8c2df8bb45fea71d3e78be2d127d13749ec85585e7c8b45c7bc7": {
       "text": "import subprocess, sys, time\nsubprocess.Popen([sys.executable, \"-c\", \"import time; from pathlib import Path; time.sleep(5.7); Path('@TMP@/descendant-survived').touch()\"])\ntime.sleep(6)\n"

@@ -1,13 +1,13 @@
 # Default Work Method
 
-Use this order proportionally to the task and role. Apply each step or record it
-as not applicable with a reason; never skip a step silently. This is guidance,
-not a gate: block only for safety, authority, conflicts or required verification.
+Use the steps that help the task. A failing test is written before its fix, and
+the finish check (step 7) always applies. This is guidance, not a gate: block
+only for safety, authority, conflicts or required verification.
 Keep repository policy, state and write authority with the repository.
 
 | Step | Method | Action |
 | --- | --- | --- |
-| 1 | Method and intent | Record the user's intent in the repository's single active cursor only when the request authorizes writes; always re-check this method. Read-only reviews record nothing and add no approval detour. |
+| 1 | Method and intent | Record the user's intent in the repository's single active cursor only when the request authorizes writes. Read-only reviews record nothing and add no approval detour. |
 | 2 | Design | Use a decision record, spec, phase, plan or architecture at the depth the task needs. Also produce [Behaviour scenarios](#behaviour-scenarios) for changed flows. |
 | 3 | TDD | Run a failing test or check before the change. |
 | 4 | Eval | Define judging criteria and the request matrix: each requested target × item; scenario rows are request-matrix cells. |
@@ -21,18 +21,13 @@ Throughout, keep the request matrix current; maintain recorded intent only when 
 repository-declared relation graph and memory links/embeddings current through
 its documented lifecycle. Surface conflicting new instructions with both sides.
 
-Roles: a reviewer applies steps 1, 4 and 7 to the work under review; a delegated
-writer receives steps 1–2 in its brief and performs 3–6; the orchestrator owns
-1, 2, 4 and 7 and accepts 3–6 only on evidence from checks it re-runs.
-The writer's brief carries the scenario rows; the reviewer checks missing or
-unreachable rows, wrong expected outcomes and mocks that disagree with their real
-producer.
+Accept delegated work only on checks you ran yourself.
 
 ## Behaviour scenarios
 
-1. **When applicable.** Step 2 also produces behaviour scenarios when work adds or
-   changes user-visible or stateful behaviour: a feature, a bug fix, or a fix from
-   a review or audit.
+1. **When applicable.** Step 2 also produces behaviour scenarios when work changes
+   state or asynchronous behaviour: a feature, a bug fix, or a fix from a review
+   or audit.
 2. **Content.** For each changed flow and each existing flow it touches, combine
    what applies: the normal path; failure, retry, cancel, and late or out-of-order
    results; lifecycle and state changes (navigation, tab or screen switch,
@@ -52,8 +47,8 @@ producer.
    producer. A test that expects the defective behaviour is not evidence.
 7. **Findings.** A defect claim states a concrete input, the wrong outcome and
    the requirement it violates; a preference is a suggestion, not a defect.
-8. **Fixes.** A fix to a finding gets rows for the flow it changes. It is reviewed
-   again when it changes state or asynchronous behaviour.
+8. **Fixes.** A fix to a finding gets rows for the flow it changes. A fix that
+   changes state or asynchronous behaviour gets the finish check again.
 9. **Exemption.** Documentation, configuration and behaviour-preserving changes
    record the scenarios as not applicable with a reason.
 
@@ -79,10 +74,9 @@ tools, artifacts or authority. Record inapplicability when relevant.
   Check value-level differences even when the change reduces size or line count.
 - Delegation: size dispatch to measured capacity and routing limits. Record the binding limit and clear only accepted, inactive worktree targets.
 - Briefs: give each child one small slice with a self-contained brief. Use absolute filesystem paths and a quoted heredoc when writing a brief in the shell. Include the repository's required database wording, covering real databases and permitted synthetic fixtures. Tell the child to continue within scope and record routine assumptions.
-- Writer exit: include the host environment and exit checks in the brief. Run the applicable inventory or guardrail, search for tests that read the changed surface, and record the focused results. The orchestrator reruns focused checks per slice and required broad checks once per merge group.
-- Review repairs: the reviewer identifies the exact location and fix where possible. The Main may apply a round only if the repository Profile permits direct execution for that work and every actionable finding names the exact location and change, affects one place, changes at most 10 lines per finding (additions plus deletions), needs no new ruling and is judged by an existing check. A new regression test, fault injection, publication order, path identity, permission or process-state change requires a delegated writer. If any finding needs a writer, send the whole round to one writer and have an independent reviewer check it.
-- Main fixes: show the existing check failing before a product edit and list the edit for final cumulative review. Host-check test and documentation fixes.
-- Review limit: use at most two routine review rounds per slice. After the second, the Main rules remaining P2 and P3 as a narrow repair or a justified class-3 ledger entry. Reopen a writer round for P1 or higher, or for an unsafe write. Preserve independent re-review of state or asynchronous changes in a scoped or cumulative review.
+- Writer exit: include the host environment and exit checks in the brief. Run the applicable inventory or guardrail, search for tests that read the changed surface, and record the focused results. The orchestrator runs required broad checks once per merge group.
+- Review repairs: the reviewer identifies the exact location and fix where possible. Fix directly or delegate, as the change needs, within what the repository Profile permits; list direct product edits in the repair evidence. A fix that changes state or asynchronous behaviour gets the finish check again.
+- Review limit: use at most two routine review rounds per slice. After the second, the Main rules remaining P2 and P3 as a narrow repair or a justified class-3 ledger entry. Reopen a writer round for P1 or higher, or for an unsafe write. A fix to state or asynchronous behaviour made after the second round gets the finish check, not a third routine round.
 - Repair evidence: record the round, attempts, confirmed retry reason, added and removed product/test/documentation lines, and delegated-agent tokens. Mark missing figures as unknown.
 - Long runs: keep progress observable; retry only for a transient cause or a changed approach.
 - State writes: back up first and make side effects resumable.

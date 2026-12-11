@@ -211,6 +211,8 @@ class ReplayManager(CapabilityManager):
   Path('../trace').write_text('initialize\n')
   self.project_root = project_root
   self.active_receipt_path = project_root / 'receipt.json'
+  # Discovery reads the consumer registry (detached rows); the recorded cases have none.
+  self.registry_path = project_root / 'consumers.json'
   self.config = types.SimpleNamespace(required_runtimes=('claude-code',),
    plugin_skills={{'mir-core': ('design',)}}, plugin_hooks={{}}, plugin_mcp={{}})
   self._assert_capability_home_safe = lambda **kw: None

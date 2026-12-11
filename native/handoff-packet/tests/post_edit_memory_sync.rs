@@ -67,6 +67,7 @@ fn frozen_python_memory_sync() {
             .env("CLAUDE_PROJECT_DIR", &project)
             .env("HOME", base.join("home"))
             .env("TMPDIR", &base)
+            .env("MIR_CAPABILITY_HOME", base.join("capabilities"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -163,6 +164,7 @@ fn shell_native_availability_and_exit_policy() {
                 "MIR_NATIVE_HOOKS",
                 if state == "disabled" { "0" } else { "1" },
             )
+            .env("MIR_CAPABILITY_HOME", project.join("capabilities"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -246,6 +248,7 @@ fn live_launcher_large_payload_syncs_and_reports_bound() {
             .current_dir(&project)
             .env("CLAUDE_PROJECT_DIR", &project)
             .env("MIR_NATIVE_HOOKS", "1")
+            .env("MIR_CAPABILITY_HOME", temp.path().join("capabilities"))
             .stdin(fs::File::open(input).unwrap())
             .output()
             .unwrap();
@@ -261,4 +264,208 @@ fn live_launcher_large_payload_syncs_and_reports_bound() {
             assert!(diagnostic.contains("project-hooks install"), "{diagnostic}");
         }
     }
+}
+
+// A recording program: it writes its name and arguments into the working directory.
+fn program(path: &Path, name: &str) -> String {
+    fs::write(
+        path,
+        format!("#!/bin/sh\nprintf '%s %s' {name} \"$*\" > effect.txt\n"),
+    )
+    .unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new("shasum")
+        .args(["-a", "256"])
+        .arg(path)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+// Runs the direct memory-sync job on a project holding the given receipt. Codex and
+// Claude stand-ins on PATH record any launch; none may run.
+fn central_sync(base: &Path, receipt: Value) -> std::process::Output {
+    let project = base.join("project");
+    let tools = base.join("tools");
+    fs::create_dir_all(project.join(".mir")).unwrap();
+    fs::create_dir_all(&tools).unwrap();
+    fs::create_dir_all(base.join("home")).unwrap();
+    for name in ["codex", "claude"] {
+        let path = tools.join(name);
+        fs::write(&path, "#!/bin/sh\nprintf ran > \"$0.ran\"\nexit 97\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::write(project.join("harness_a.toml"), "").unwrap();
+    fs::write(project.join(".mir/memory.db"), "synthetic").unwrap();
+    fs::write(
+        project.join(".mir/bootstrap-receipt.json"),
+        receipt.to_string(),
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_project-hooks"))
+        .arg("post-edit-memory-sync")
+        .env("CLAUDE_PROJECT_DIR", &project)
+        .env("HOME", base.join("home"))
+        .env("TMPDIR", base)
+        .env("MIR_CAPABILITY_HOME", base.join(CAPABILITIES))
+        .env("PATH", format!("{}:/usr/bin:/bin", tools.display()))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"{\"tool_input\":{\"file_path\":\"docs/x.md\"}}")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    for name in ["codex", "claude"] {
+        assert!(!tools.join(format!("{name}.ran")).exists(), "{name} ran");
+    }
+    out
+}
+
+fn central_receipt(console: Value) -> Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "mode": "central_form",
+        "status": "ready",
+        "console": console
+    })
+}
+
+// The scratch capability home each child resolves its account console from.
+const CAPABILITIES: &str = "capabilities";
+
+// The account console the scratch capability home resolves, written as a recording program.
+fn live_console(base: &Path, name: &str) -> (std::path::PathBuf, String) {
+    let console = base
+        .join(CAPABILITIES)
+        .join("active/plugins/mir-lifecycle-hooks/bin/mir");
+    fs::create_dir_all(console.parent().unwrap()).unwrap();
+    let hash = program(&console, name);
+    (console, hash)
+}
+
+fn assert_unavailable(base: &Path, out: std::process::Output) {
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "[mir-memory] durable edit was not indexed: external Mir CLI is unavailable\n"
+    );
+    assert!(!base.join("project/effect.txt").exists());
+}
+
+#[test]
+fn central_console_runs_context_sync() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let (console, hash) = live_console(&base, "console");
+    let out = central_sync(
+        &base,
+        central_receipt(serde_json::json!({"executable": console, "sha256": hash})),
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    let db = base.join("project/.mir/memory.db");
+    assert_eq!(
+        fs::read_to_string(base.join("project/effect.txt")).unwrap(),
+        format!("console context sync --db {}", db.display())
+    );
+}
+
+#[test]
+fn central_console_update_runs_live_console() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let (console, hash) = live_console(&base, "console");
+    // A release update replaced the console after the receipt was issued.
+    program(&console, "updated");
+    let out = central_sync(
+        &base,
+        central_receipt(serde_json::json!({"executable": console, "sha256": hash})),
+    );
+    assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    assert!(
+        fs::read_to_string(base.join("project/effect.txt"))
+            .unwrap()
+            .starts_with("updated context sync --db "),
+    );
+}
+
+#[test]
+fn central_console_other_path_unavailable() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    live_console(&base, "console");
+    // The receipt names another executable, with its correct digest.
+    let other = base.join("other");
+    let hash = program(&other, "other");
+    let out = central_sync(
+        &base,
+        central_receipt(serde_json::json!({"executable": other, "sha256": hash})),
+    );
+    assert_unavailable(&base, out);
+}
+
+#[test]
+fn central_console_without_account_console_unavailable() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    // The named program runs and has its digest, but the capability home holds no console.
+    let console = base.join("console");
+    let hash = program(&console, "console");
+    let out = central_sync(
+        &base,
+        central_receipt(serde_json::json!({"executable": console, "sha256": hash})),
+    );
+    assert_unavailable(&base, out);
+}
+
+#[test]
+fn cli_wins_over_console() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let cli = base.join("cli");
+    let cli_hash = program(&cli, "cli");
+    let (console, console_hash) = live_console(&base, "console");
+    let mut receipt =
+        central_receipt(serde_json::json!({"executable": console, "sha256": console_hash}));
+    receipt["cli"] = serde_json::json!({"executable": cli, "sha256": cli_hash});
+    let out = central_sync(&base, receipt);
+    assert_eq!(out.status.code(), Some(0), "{:?}", out.stderr);
+    assert!(
+        fs::read_to_string(base.join("project/effect.txt"))
+            .unwrap()
+            .starts_with("cli context sync --db "),
+    );
+}
+
+#[test]
+fn cli_hash_change_still_warns() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let cli = base.join("cli");
+    let hash = program(&cli, "cli");
+    program(&cli, "updated");
+    let out = central_sync(
+        &base,
+        serde_json::json!({"cli": {"executable": cli, "sha256": hash}}),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "[mir-memory] durable edit was not indexed: external Mir CLI hash changed\n"
+    );
+    assert!(!base.join("project/effect.txt").exists());
 }

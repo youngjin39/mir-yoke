@@ -176,6 +176,7 @@
       ".claude/commands/verify-against-spec.md": "mir-core:verify"
     }
   },
+  "repo_kinds": "config/repo-kinds",
   "project_integrations": {
     "hooks": {
       "source": "config/project-hooks.json",

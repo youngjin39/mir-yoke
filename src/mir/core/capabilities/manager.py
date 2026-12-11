@@ -148,7 +148,8 @@ _HOOKS_SCHEMA = {
                             "runtime-continuity", "SessionStart"
                         ),
                         "timeout": 2,
-                    }
+                    },
+                    _project_hook("session-start", 30),
                 ]
             },
             {"matcher": "^compact$", "hooks": [_project_hook("compact-resume", 30)]},
@@ -182,9 +183,22 @@ _HOOKS_SCHEMA = {
                             "handoff-packet", "PreToolUse"
                         ),
                         "timeout": 8,
-                    }
+                    },
+                    {
+                        "type": "command",
+                        # The guard supervisor; a plain exit 0 fallback keeps it silent.
+                        "command": _native_hook_command("guard-launcher", "guard").replace(
+                            'exec "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" )',
+                            'exec "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher" PreToolUse )',
+                        ),
+                        "commandWindows": _windows_hook_command(
+                            "guard-launcher", "PreToolUse"
+                        ),
+                        "timeout": 8,
+                    },
                 ]
-            }
+            },
+            {"matcher": "^Bash$", "hooks": [_project_hook("pre-merge-gate", 90)]},
         ],
         "Stop": [
             {
@@ -219,7 +233,7 @@ _HOOKS_SCHEMA = {
     }
 }
 # ADR-90: exact reviewed launch-only Windows glue; native artifacts have lock pins.
-_WINDOWS_LAUNCHER_SHA256 = "0cb3d7f8e798958464ca45b62a8164fd87a6e96e98181be847d1c4b064a27021"
+_WINDOWS_LAUNCHER_SHA256 = "ae970f68a7c8bf59868bca7e5fbf47a1f4ceabc1d7765d624d97a403187f90f9"
 _ACTIVE_PACKAGE_CREDENTIAL_PATTERNS = (
     re.compile(rb"https?://[^\s/@]+@", re.IGNORECASE),
     re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -7169,6 +7183,8 @@ class CapabilityManager:
                 *target_config.agents,
                 *target_config.commands,
             ]
+            if target_config.repo_kinds is not None:
+                export_paths.append(target_config.repo_kinds)
             export_proof = self.git.export(
                 self.config.source_url,
                 self.config.source_ref,
@@ -8076,6 +8092,27 @@ class CapabilityManager:
                 config_target = staged_active / "config" / "capability-sources.json"
                 config_target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(checkout / "config" / "capability-sources.json", config_target)
+                if (repo_kinds := self.config.repo_kinds) is not None:
+                    source = checkout / repo_kinds
+                    try:
+                        if not stat.S_ISDIR(source.lstat().st_mode) or os.path.isjunction(source):
+                            raise CapabilityError(f"{repo_kinds} must be a real directory")
+                        entries = list(source.iterdir())
+                        if not entries:
+                            raise CapabilityError(f"{repo_kinds} must contain JSON files")
+                        for entry in entries:
+                            if not entry.name.endswith(".json") or not stat.S_ISREG(
+                                entry.lstat().st_mode
+                            ):
+                                raise CapabilityError(
+                                    f"unexpected entry in {repo_kinds}: {entry.name}"
+                                )
+                        target = staged_active / repo_kinds
+                        target.mkdir()
+                        for entry in entries:
+                            shutil.copy2(entry, target / entry.name, follow_symlinks=False)
+                    except OSError as exc:
+                        raise CapabilityError(f"cannot stage {repo_kinds}: {exc}") from exc
                 for relative in (
                     ".claude-plugin/marketplace.json",
                     ".agents/plugins/marketplace.json",

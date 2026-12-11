@@ -1,7 +1,6 @@
 ---
 name: testing
 description: "Test writing and execution.\n\nTrigger: test, TDD, unit test, integration test, experiment, benchmark, performance comparison"
-context: fork
 ---
 
 # Testing

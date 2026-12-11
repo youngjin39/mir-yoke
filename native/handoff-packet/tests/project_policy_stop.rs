@@ -101,6 +101,39 @@ fn stop_uses_the_configured_directory_and_stop_failure_keeps_its_own() {
 }
 
 #[test]
+fn stop_failure_uses_its_configured_directory() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    policy(root, json!({"stop_failure_directory": "audit/failure"}));
+    silent(root, FAILURE, "{}");
+    assert!(record(&root.join("audit/failure")).contains("StopFailure"));
+    assert!(!root.join("tasks").exists());
+}
+
+#[test]
+fn stop_failure_directory_leaves_stop_alone() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    policy(root, json!({"stop_failure_directory": "audit/failure"}));
+    silent(root, STOP, "{}");
+    assert!(record(&root.join("tasks/sessions")).contains("timestamp:"));
+    assert!(!root.join("audit").exists());
+}
+
+#[test]
+fn invalid_stop_failure_directory_declines_both_events() {
+    for event in [STOP, FAILURE] {
+        for dir in ["", "/a", "a/../b", "a\\b", &"a".repeat(256)] {
+            let scratch = tempfile::tempdir().unwrap();
+            let root = scratch.path();
+            policy(root, json!({"stop_failure_directory": dir}));
+            declined(root, event, None, "invalid stop_failure_directory");
+            assert_eq!(fs::read_dir(root).unwrap().count(), 1, "{event} {dir:?}");
+        }
+    }
+}
+
+#[test]
 fn stop_omits_the_assistant_field() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();

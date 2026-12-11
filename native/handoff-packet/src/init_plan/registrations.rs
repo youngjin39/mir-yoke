@@ -107,6 +107,11 @@ impl Job {
                 && exact(r#"bash "$CLAUDE_PROJECT_DIR/.claude/hooks/"#, "\""))
     }
 
+    /// The guard runs on both tool events; every other job runs on its own event only.
+    fn on(&self, event: &str) -> bool {
+        event == self.event || (self.name == GUARD.name && event == "PermissionRequest")
+    }
+
     pub(super) fn named_by(&self, command: &str) -> bool {
         fn filename_char(c: char) -> bool {
             c.is_alphanumeric() || matches!(c, '_' | '-' | '.')
@@ -170,6 +175,20 @@ pub(super) const JOBS: [Job; crate::plugin_declaration::PLUGIN_JOBS.len()] = [
     ),
 ];
 
+/// The local guard, outside the nine central jobs: any matcher, and every shipped command form.
+pub(super) const GUARD: Job = Job::new(
+    "pre-tool-use",
+    "PreToolUse",
+    "pre-tool-use.sh",
+    Legacy::RelativeAndUnbraced,
+);
+
+/// The events a local guard registration is recognised on.
+pub(super) const GUARD_EVENTS: [&str; 2] = ["PreToolUse", "PermissionRequest"];
+/// The guard events the plugin's guard job serves: its hooks file registers the guard launcher
+/// on `PreToolUse` only.
+pub(super) const GUARD_SERVED_EVENTS: [&str; 1] = ["PreToolUse"];
+
 const CLAUDE_GUARD_COMMANDS: &[&str] = &[
     // 71149b38
     r#"bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/pre-tool-use.sh""#,
@@ -206,7 +225,7 @@ pub(super) fn published_guard_registered(
     } else {
         CLAUDE_GUARD_COMMANDS
     };
-    Some(["PreToolUse", "PermissionRequest"].iter().any(|event| {
+    Some(GUARD_EVENTS.iter().any(|event| {
         unique_value(&events, event)
             .and_then(|span| reader.entries(span, b'[').ok())
             .is_some_and(|groups| {
@@ -275,7 +294,7 @@ fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
     }
     if jobs
         .iter()
-        .any(|job| !crate::plugin_declaration::PLUGIN_JOBS.contains(job))
+        .any(|job| !crate::plugin_declaration::PLUGIN_JOBS.contains(job) && *job != GUARD.name)
     {
         return Err(Refusal::UnknownJob);
     }
@@ -285,7 +304,11 @@ fn edit<'a>(bytes: &'a [u8], jobs: &[&str]) -> Result<Edit<'a>, Refusal> {
     let duplicate_hooks = duplicate_keys(&root).contains("hooks").then_some("hooks");
     let mut scan = Scan {
         reader,
-        jobs: JOBS.iter().filter(|job| jobs.contains(&job.name)).collect(),
+        jobs: JOBS
+            .iter()
+            .chain([&GUARD])
+            .filter(|job| jobs.contains(&job.name))
+            .collect(),
         removed: Vec::new(),
         unproved: Vec::new(),
         deletions: Vec::new(),
@@ -438,7 +461,7 @@ impl Scan<'_> {
                     .then_some(command.as_deref())
                     .flatten()
             });
-            let reason = if group.event != job.event {
+            let reason = if !job.on(group.event) {
                 UnprovedReason::Event
             } else if group.event == "SessionStart" && group.matcher != Some("^compact$") {
                 UnprovedReason::Matcher
@@ -1240,5 +1263,171 @@ mod tests {
                 "{separator:?}"
             );
         }
+    }
+
+    const GUARD_SCRIPT: &str = "pre-tool-use.sh";
+
+    fn guard_forms() -> [String; 5] {
+        [
+            rendered(GUARD_SCRIPT, false),
+            rendered(GUARD_SCRIPT, true),
+            format!("bash .claude/hooks/{GUARD_SCRIPT}"),
+            format!(".claude/hooks/{GUARD_SCRIPT}"),
+            format!(r#"bash "$CLAUDE_PROJECT_DIR/.claude/hooks/{GUARD_SCRIPT}""#),
+        ]
+    }
+
+    fn guard_group(matcher: Option<&str>, actions: &str) -> String {
+        let matcher = matcher
+            .map(|matcher| format!(r#""matcher":{},"#, json!(matcher)))
+            .unwrap_or_default();
+        format!(r#"{{{matcher}"hooks":[{actions}]}}"#)
+    }
+
+    fn events(members: &[&str]) -> String {
+        format!(r#"{{"hooks":{{{}}}}}"#, members.join(","))
+    }
+
+    #[test]
+    fn guard_removed_on_both_events_in_every_shipped_form() {
+        for command in guard_forms() {
+            for matcher in [Some("^(Bash|apply_patch|Edit|Write)$"), Some("Bash"), None] {
+                let guard = action(&command);
+                let kept = guard_group(matcher, KEEP);
+                let pre = format!(
+                    r#""PreToolUse":[{}]"#,
+                    guard_group(matcher, &format!("{guard},{KEEP}"))
+                );
+                let permission =
+                    format!(r#""PermissionRequest":[{}]"#, guard_group(matcher, &guard));
+                assert_edit(
+                    &events(&[&pre, &permission]),
+                    &[GUARD.name],
+                    &events(&[&format!(r#""PreToolUse":[{kept}]"#)]),
+                    &[
+                        (GUARD.name, "PreToolUse", 0, 0, &command),
+                        (GUARD.name, "PermissionRequest", 0, 0, &command),
+                    ],
+                );
+                for event in ["PreToolUse", "PermissionRequest"] {
+                    let member = format!(r#""{event}":[{}]"#, guard_group(matcher, &guard));
+                    assert_edit(
+                        &events(&[&member]),
+                        &[GUARD.name],
+                        r#"{"hooks":{}}"#,
+                        &[(GUARD.name, event, 0, 0, &command)],
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn guard_unquoted_variable_form_unproved() {
+        let proved = format!(
+            r#""PermissionRequest":[{}]"#,
+            guard_group(None, &action(&rendered(GUARD_SCRIPT, false)))
+        );
+        for command in [
+            format!("bash $CLAUDE_PROJECT_DIR/.claude/hooks/{GUARD_SCRIPT}"),
+            format!("bash ${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{GUARD_SCRIPT}"),
+            format!("$CLAUDE_PROJECT_DIR/.claude/hooks/{GUARD_SCRIPT}"),
+        ] {
+            let member = format!(
+                r#""PreToolUse":[{}]"#,
+                guard_group(Some("Bash"), &action(&command))
+            );
+            assert_unproved(
+                &events(&[&member, &proved]),
+                &[GUARD.name],
+                &[(GUARD.name, "PreToolUse", 0, 0, UnprovedReason::CommandForm)],
+            );
+        }
+    }
+
+    #[test]
+    fn guard_prompt_action_unproved() {
+        for event in ["PreToolUse", "PermissionRequest"] {
+            let hook = action(&rendered(GUARD_SCRIPT, false))
+                .replace(r#""type":"command""#, r#""type":"prompt""#);
+            let member = format!(r#""{event}":[{}]"#, guard_group(None, &hook));
+            assert_unproved(
+                &events(&[&member]),
+                &[GUARD.name],
+                &[(GUARD.name, event, 0, 0, UnprovedReason::ActionType)],
+            );
+        }
+    }
+
+    #[test]
+    fn guard_and_job_removed_atomically() {
+        let guard = rendered(GUARD_SCRIPT, false);
+        let stop = |command: &str| format!(r#""Stop":[{}]"#, group("Stop", &action(command)));
+        let pre =
+            |command: &str| format!(r#""PreToolUse":[{}]"#, guard_group(None, &action(command)));
+        for jobs in [["stop-audit", GUARD.name], [GUARD.name, "stop-audit"]] {
+            assert_edit(
+                &events(&[&stop(STOP), &pre(&guard)]),
+                &jobs,
+                r#"{"hooks":{}}"#,
+                &[
+                    ("stop-audit", "Stop", 0, 0, STOP),
+                    (GUARD.name, "PreToolUse", 0, 0, &guard),
+                ],
+            );
+            let unquoted = format!("bash $CLAUDE_PROJECT_DIR/.claude/hooks/{GUARD_SCRIPT}");
+            assert_unproved(
+                &events(&[&stop(STOP), &pre(&unquoted)]),
+                &jobs,
+                &[(GUARD.name, "PreToolUse", 0, 0, UnprovedReason::CommandForm)],
+            );
+            assert_unproved(
+                &events(&[&stop(&format!("{STOP} --sample")), &pre(&guard)]),
+                &jobs,
+                &[("stop-audit", "Stop", 0, 0, UnprovedReason::CommandForm)],
+            );
+        }
+    }
+
+    #[test]
+    fn existing_jobs_unchanged_by_guard_job() {
+        let guard = format!(
+            r#""PreToolUse":[{}]"#,
+            guard_group(None, &action(&rendered(GUARD_SCRIPT, false)))
+        );
+        for (job, event, script) in JOBS {
+            let command = rendered(script, false);
+            let member = format!(r#""{event}":[{}]"#, group(event, &action(&command)));
+            assert_edit(
+                &events(&[&member, &guard]),
+                &[job],
+                &events(&[&guard]),
+                &[(job, event, 0, 0, &command)],
+            );
+            let only = events(&[&member]);
+            assert_eq!(
+                remove(only.as_bytes(), GUARD.name),
+                Edit::None(only.as_bytes())
+            );
+            let permission = format!(
+                r#""PermissionRequest":[{}]"#,
+                group("PermissionRequest", &action(&command))
+            );
+            assert_unproved(
+                &events(&[&permission]),
+                &[job],
+                &[(job, "PermissionRequest", 0, 0, UnprovedReason::Event)],
+            );
+        }
+        let all: Vec<_> = JOBS.iter().map(|(job, _, _)| *job).collect();
+        let input = events(&[&guard]);
+        assert_eq!(
+            remove_many(input.as_bytes(), &all),
+            Edit::None(input.as_bytes())
+        );
+        assert_eq!(
+            remove(input.as_bytes(), "pre-tool-use-sample"),
+            Edit::Refused(Refusal::UnknownJob)
+        );
     }
 }

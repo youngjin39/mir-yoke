@@ -555,3 +555,109 @@ fn guard_record_lock_wait_is_bounded() {
     assert_eq!(fs::read_dir(state.dir()).unwrap().count(), 1);
     record_failure(&facts, &key("r1"), &pins(), launch_failure()).unwrap();
 }
+
+fn hold(path: &Path) -> File {
+    let lock = File::open(path).unwrap();
+    // SAFETY: lock owns a live descriptor; closing it releases the lock.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    lock
+}
+
+#[test]
+fn guard_record_cutoff_expired_before_open_creates_nothing() {
+    let state = State::new();
+    let result = record_failure_until(
+        &state.facts(),
+        &key("r1"),
+        &pins(),
+        launch_failure(),
+        Instant::now(),
+    );
+    assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+    assert_eq!(fs::read_dir(&state.root).unwrap().count(), 0);
+
+    // A root that answers Unsafe once opened is not opened after the cutoff.
+    let foreign = Facts {
+        account_uid: state.facts().account_uid.wrapping_add(1),
+        ..state.facts()
+    };
+    assert!(matches!(
+        record_failure(&foreign, &key("r1"), &pins(), launch_failure()),
+        Err(Error::Unsafe)
+    ));
+    let result = record_failure_until(
+        &foreign,
+        &key("r1"),
+        &pins(),
+        launch_failure(),
+        Instant::now(),
+    );
+    assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+    assert_eq!(fs::read_dir(&state.root).unwrap().count(), 0);
+}
+
+#[test]
+fn guard_record_cutoff_caps_both_locks() {
+    let cap = Duration::from_millis(100);
+    let margin = Duration::from_millis(250);
+    for child_lock in [false, true] {
+        let state = State::new();
+        let held = if child_lock {
+            state.install(EMPTY.as_bytes());
+            hold(&state.dir())
+        } else {
+            hold(&state.root)
+        };
+        let facts = Facts {
+            lock_wait: Duration::from_secs(2),
+            ..state.facts()
+        };
+        let start = Instant::now();
+        let result =
+            record_failure_until(&facts, &key("r1"), &pins(), launch_failure(), start + cap);
+        let elapsed = start.elapsed();
+        drop(held);
+        assert!(
+            matches!(result, Err(Error::Deadline)),
+            "{child_lock}: {result:?}"
+        );
+        assert!(
+            elapsed >= cap && elapsed < cap + margin,
+            "{child_lock}: {elapsed:?}"
+        );
+        if child_lock {
+            assert_eq!(fs::read(state.file()).unwrap(), EMPTY.as_bytes());
+            assert_eq!(fs::read_dir(state.dir()).unwrap().count(), 1);
+        } else {
+            assert!(!state.dir().exists());
+        }
+    }
+
+    // A shorter relative wait still ends the attempt as Busy.
+    let state = State::new();
+    state.install(EMPTY.as_bytes());
+    let held = hold(&state.dir());
+    let facts = Facts {
+        lock_wait: Duration::from_millis(25),
+        ..state.facts()
+    };
+    let start = Instant::now();
+    let result = record_failure_until(
+        &facts,
+        &key("r1"),
+        &pins(),
+        launch_failure(),
+        start + Duration::from_secs(2),
+    );
+    let elapsed = start.elapsed();
+    drop(held);
+    assert!(matches!(result, Err(Error::Busy)), "{result:?}");
+    assert!(
+        elapsed >= facts.lock_wait && elapsed < Duration::from_millis(350),
+        "{elapsed:?}"
+    );
+    assert_eq!(fs::read(state.file()).unwrap(), EMPTY.as_bytes());
+}

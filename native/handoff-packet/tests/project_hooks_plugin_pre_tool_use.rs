@@ -117,6 +117,7 @@ fn command(cwd: &Path, root: Option<&Path>, plugin: bool) -> Command {
         .env("TZ", "UTC")
         .env("PWD", cwd)
         .env("HOME", cwd)
+        .env("MIR_CAPABILITY_HOME", cwd.join("capabilities"))
         .env("PATH", "");
     if let Some(root) = root {
         command.env("CLAUDE_PROJECT_DIR", root);
@@ -447,7 +448,12 @@ fn plugin_pre_tool_use_is_silent_without_admission() {
             "excepted from explicit list" => {
                 write(&declaration, ONLY.replace("[]", r#"["pre-tool-use"]"#))
             }
-            "no root" => write(&declaration, ALL),
+            "no root" => {
+                write(&declaration, ALL);
+                // A manifest keeps the direct control away from the receipt writer, so it
+                // never resolves an account console, and the gate still blocks it.
+                write(&project.join("config/bootstrap-adoption.json"), "{}");
+            }
             _ => unreachable!(),
         }
         let before = snapshot(&scratch);

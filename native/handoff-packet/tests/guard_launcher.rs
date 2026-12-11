@@ -30,6 +30,9 @@ const WORKER: &str = env!("CARGO_BIN_EXE_project-hooks");
 const WATCHDOG: Duration = Duration::from_secs(12);
 const FIXTURE: &str = include_str!("fixtures/guard-launcher/outcomes.json");
 const DIGEST: &str = "0714800c986f2526ec3737dd61819d9bdac8b0ae9040529e0623f69051a9d232";
+/// The smallest budget whose writer cutoff (budget less half the reserve)
+/// still leaves the record writer its full allowance after a worker timeout.
+const TIMEOUT_BUDGET_MS: u64 = 2_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +107,15 @@ impl Scratch {
         }
         fs::copy(LAUNCHER, bin.join("guard-launcher")).unwrap();
         fs::copy(env::current_exe().unwrap(), bin.join("fixture-runner")).unwrap();
+        // A copied executable pays a one-time start cost the first time it runs, which can use
+        // up the record writer's allowance. The registered command starts the launcher with
+        // this argument before every guard run, so an installed writer never pays it.
+        let warmed = Command::new(bin.join("guard-launcher"))
+            .arg("--mir-warmup")
+            .env_clear()
+            .status()
+            .unwrap();
+        assert!(warmed.success());
         Self {
             _temp: temp,
             project,
@@ -142,7 +154,15 @@ impl Scratch {
         command
             .env_clear()
             .env("HOME", &self.project)
+            .env(
+                "MIR_CAPABILITY_HOME",
+                self.project.with_file_name("capabilities"),
+            )
             .env("TMPDIR", &self.project)
+            .env(
+                "MIR_CAPABILITY_HOME",
+                self.project.with_file_name("capabilities"),
+            )
             .env("CLAUDE_PROJECT_DIR", &self.project)
             .env("LC_ALL", "C")
             .env("PATH", "")
@@ -179,6 +199,8 @@ impl Scratch {
         Duration::from_millis(millis)
     }
 
+    // Timing margin: the writer has the production allowance (250 ms after a
+    // failure) to start, lock, write and sync; tests cannot widen it.
     fn assert_row(&self, case: &Case) {
         let facts = facts(&self.state);
         let snapshot = handoff_packet::guard_supply_state::read(&facts).unwrap();
@@ -293,11 +315,6 @@ fn fixture_runner() {
             None,
         ),
     };
-    fs::write("runner-ready", b"").unwrap();
-    if env::var_os("FIXTURE_RECORD_BARRIER").is_some() {
-        let mut release = [0];
-        io::stdin().read_exact(&mut release).unwrap();
-    }
     let started = Instant::now();
     let (status, stdout, stderr) = match guard_launcher::supervise(input, budget, Some(record)) {
         Outcome::Verdict(verdict) => (verdict.status, verdict.stdout, verdict.stderr),
@@ -307,6 +324,11 @@ fn fixture_runner() {
         }
         Outcome::Unsupported => panic!("Unix fixture run is unsupported"),
     };
+    // -1 (no child at all) once every worker and writer has been reaped; a
+    // child pid or 0 means one is still live or a zombie.
+    // SAFETY: a null status pointer is allowed and WNOHANG never blocks.
+    let unreaped = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
+    fs::write("unreaped", unreaped.to_string()).unwrap();
     if let Some(writer) = &mut writer {
         assert_eq!(
             writer.write(b"x").unwrap_err().kind(),
@@ -354,6 +376,12 @@ fn still_running(pid: libc::pid_t) -> bool {
 }
 
 fn timeouts(fixture: &Fixture) {
+    // From 2 s up the reserve is at its 500 ms cap: the worker's deadline is
+    // 250 ms before the writer cutoff, the full allowance, as at 7.5 s.
+    let budget_ms = fixture.budget_ms.max(TIMEOUT_BUDGET_MS);
+    let reserve_ms =
+        u64::try_from(guard_launcher::record_reserve(Duration::from_millis(budget_ms)).as_millis())
+            .unwrap();
     for case in fixture.cases.iter().filter(|case| case.group == "timeout") {
         let scratch = Scratch::new();
         scratch.admit(&protocol());
@@ -364,7 +392,7 @@ fn timeouts(fixture: &Fixture) {
             b"{}".to_vec()
         };
         let started = Instant::now();
-        let outcome = scratch.run(&input, fixture.budget_ms);
+        let outcome = scratch.run(&input, budget_ms);
         let elapsed = scratch.duration();
         let pid = fs::read_to_string(scratch.project.join("ready")).unwrap();
         let pid = pid.trim().parse::<libc::pid_t>().unwrap();
@@ -381,8 +409,10 @@ fn timeouts(fixture: &Fixture) {
             }
         }
         assert!(!survived, "{} left a live process {pid}", case.id);
+        // The writer ends by the budget less half its reserve.
+        let writer_end = budget_ms - reserve_ms / 2;
         assert!(
-            elapsed < Duration::from_millis(fixture.budget_ms + fixture.handoff_slack_ms),
+            elapsed < Duration::from_millis(writer_end + fixture.handoff_slack_ms),
             "{}: {elapsed:?}",
             case.id
         );
@@ -392,12 +422,12 @@ fn timeouts(fixture: &Fixture) {
             fs::read_to_string(scratch.project.join("failure")).unwrap(),
             "Timeout"
         );
-        assert!(fs::read_dir(&scratch.state).unwrap().next().is_none());
+        scratch.assert_row(case);
     }
 }
 
 #[test]
-fn guard_timeout_reaps_worker() {
+fn guard_timeout_records_within_writer_allocation() {
     timeouts(&fixture());
 }
 
@@ -742,34 +772,124 @@ fn guard_linked_launcher_selects_installed_sibling() {
 }
 
 #[test]
-fn guard_records_with_remaining_lock_budget() {
+fn guard_record_meets_held_lock() {
+    let fixture = fixture();
     let case = recorded_case("record-lock-released");
     let scratch = Scratch::new();
     scratch.admit(&protocol());
+    // Held: the writer waits on the lock until its allowance ends and
+    // writes nothing.
     let root = fs::File::open(&scratch.state).unwrap();
     root.try_lock().unwrap();
-    let mut child = scratch
-        .runner(fixture().budget_ms)
-        .env("FIXTURE_RECORD_BARRIER", "1")
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let until = Instant::now() + WATCHDOG;
-    while !scratch.project.join("runner-ready").exists() && Instant::now() < until {
-        thread::sleep(Duration::from_millis(2));
-    }
-    let ready = scratch.project.join("runner-ready").exists();
-    // Release the fixture while the state lock is still held, so the
-    // supervisor meets a held lock and must wait within its remaining budget.
-    let mut release = child.stdin.take().unwrap();
-    let released = release.write_all(b"x");
-    drop(release);
-    thread::sleep(Duration::from_millis(200));
+    assert_eq!(scratch.run(b"{}", fixture.budget_ms), (0, vec![], vec![]));
+    let held = scratch.duration();
+    assert!(held >= guard_launcher::WRITER_ALLOWANCE / 2, "{held:?}");
+    assert!(fs::read_dir(&scratch.state).unwrap().next().is_none());
+    // Released: the same failure in the same scratch is written.
     drop(root);
-    assert!(watched(&mut child, WATCHDOG).unwrap().success());
-    assert!(ready, "fixture did not reach the recording barrier");
-    released.unwrap();
+    assert_eq!(scratch.run(b"{}", fixture.budget_ms), (0, vec![], vec![]));
     scratch.assert_row(&case);
+}
+
+// Replaces the sibling writer with a script. The fixture runner, not the
+// launcher copy, runs the supervisor, so only the writer changes.
+fn install_writer(scratch: &Scratch, body: &str) {
+    let path = scratch.bin.join("guard-launcher");
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn guard_record_requires_sibling_writer() {
+    let fixture = fixture();
+    let scratch = Scratch::new();
+    scratch.admit(&protocol());
+    scratch.install_case(&recorded_case("absent"));
+    fs::remove_file(scratch.bin.join("guard-launcher")).unwrap();
+    assert_eq!(scratch.run(b"{}", fixture.budget_ms), (0, vec![], vec![]));
+    assert_eq!(
+        fs::read_to_string(scratch.project.join("failure")).unwrap(),
+        "FailedLaunch"
+    );
+    assert!(fs::read_dir(&scratch.state).unwrap().next().is_none());
+}
+
+#[test]
+fn guard_writer_killed_at_cutoff() {
+    let fixture = fixture();
+    let scratch = Scratch::new();
+    scratch.admit(&protocol());
+    install_writer(&scratch, "exec /bin/sleep 5");
+    assert_eq!(scratch.run(b"{}", fixture.budget_ms), (0, vec![], vec![]));
+    let elapsed = scratch.duration();
+    // The supervisor waited for the writer up to its cutoff, then stopped it.
+    assert!(
+        elapsed >= guard_launcher::WRITER_ALLOWANCE / 2
+            && elapsed
+                < guard_launcher::WRITER_ALLOWANCE
+                    + Duration::from_millis(fixture.handoff_slack_ms),
+        "{elapsed:?}"
+    );
+    // The writer was killed and reaped before the supervisor returned: the
+    // fixture process had no child left, live or zombie.
+    assert_eq!(
+        fs::read_to_string(scratch.project.join("unreaped")).unwrap(),
+        "-1"
+    );
+    assert!(fs::read_dir(&scratch.state).unwrap().next().is_none());
+}
+
+#[test]
+fn guard_writer_output_is_private() {
+    let fixture = fixture();
+    let scratch = Scratch::new();
+    scratch.admit(&protocol());
+    install_writer(
+        &scratch,
+        "printf '%s' \"$*\" > writer-args\n/bin/cat > writer-request\n\
+         printf LEAK\nprintf LEAK >&2\n: > writer-done",
+    );
+    let output = invoke(&mut scratch.runner(fixture.budget_ms), b"{}");
+    assert!(output.status.success(), "{output:?}");
+    for stream in [&output.stdout, &output.stderr] {
+        assert!(
+            !stream.windows(4).any(|bytes| bytes == b"LEAK"),
+            "{output:?}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(scratch.project.join("status")).unwrap(),
+        "0"
+    );
+    for name in ["stdout", "stderr"] {
+        assert!(
+            fs::read(scratch.project.join(name)).unwrap().is_empty(),
+            "{name}"
+        );
+    }
+    // Positive control: the writer started, saw EOF on stdin and finished,
+    // within the production allowance of 250 ms that tests cannot widen.
+    assert!(scratch.project.join("writer-done").exists());
+    assert_eq!(
+        fs::read_to_string(scratch.project.join("writer-args")).unwrap(),
+        "--mir-record-failure"
+    );
+    let request: serde_json::Value =
+        serde_json::from_slice(&fs::read(scratch.project.join("writer-request")).unwrap()).unwrap();
+    assert_eq!(request.as_object().unwrap().len(), 9, "{request}");
+    assert_eq!(
+        request["observation"].as_object().unwrap().len(),
+        9,
+        "{request}"
+    );
+    assert_eq!(request["state_root"], json!(scratch.state), "{request}");
+    assert_eq!(request["observation"]["stage"], "launch", "{request}");
+    let budget = request["budget_ms"].as_u64().unwrap();
+    assert!((1..=250).contains(&budget), "{request}");
+    assert!(
+        request["lock_wait_ms"].as_u64().unwrap() <= budget,
+        "{request}"
+    );
 }
 
 #[test]
@@ -1028,4 +1148,59 @@ fn guard_launcher_warmup_exits_zero_without_reading() {
 fn guard_launcher_warmup_silent_unadmitted() {
     let scratch = run_warmup(false, true);
     assert!(fs::read_dir(&scratch.project).unwrap().next().is_none());
+}
+
+#[test]
+fn guard_launcher_warmup_argument_is_exact() {
+    let protocol = protocol();
+    let allow = protocol
+        .cases
+        .iter()
+        .find(|case| case.id == "allow")
+        .unwrap();
+    for args in [["--mir-warmup", "extra"], ["--mir-warmup", "--mir-warmup"]] {
+        let scratch = Scratch::new();
+        scratch.admit(&protocol);
+        install_decoy(&scratch);
+        let mut input = tempfile::tempfile().unwrap();
+        input.write_all(allow.stdin.as_bytes()).unwrap();
+        input.rewind().unwrap();
+        let output = invoke_source(
+            scratch.command("guard-launcher").args(args),
+            input.try_clone().unwrap(),
+        );
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        // Not a warmup: the guard read the event and started the worker.
+        assert!(input.stream_position().unwrap() > 0, "{args:?}");
+        assert!(scratch.project.join("worker-started").exists(), "{args:?}");
+    }
+}
+
+#[test]
+fn guard_launcher_reprobe_unresolved_off_cache_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut child = Command::new(LAUNCHER)
+        .arg("--mir-reprobe")
+        .env_clear()
+        .current_dir(temp.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let status = watched(&mut child, WATCHDOG).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        (
+            status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            output.stderr
+        ),
+        (
+            Some(3),
+            "outcome: unresolved\ncause: facts_unresolved\nremedy: rerun this recheck\n".to_owned(),
+            Vec::new()
+        )
+    );
+    assert!(fs::read_dir(temp.path()).unwrap().next().is_none());
 }

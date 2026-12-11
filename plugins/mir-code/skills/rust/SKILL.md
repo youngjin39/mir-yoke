@@ -1,7 +1,6 @@
 ---
 name: rust
 description: "Rust coding, code analysis, project structure and parity-guided porting.\n\nTrigger: Rust, Cargo.toml, crate, cargo, clippy, rustfmt, native binary in Rust, porting Python (or another language) to Rust"
-context: fork
 ---
 
 # Rust

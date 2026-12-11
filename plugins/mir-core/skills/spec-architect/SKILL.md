@@ -1,6 +1,6 @@
 ---
 name: spec-architect
-description: "Turns requirements or existing code into a machine-readable spec tree under spec/. Finds missing requirements with a four-layer lattice, reports coverage as counts, and links requirements to modules to code as a graph.\n\nTrigger: requirements completeness, clarify requirements, write a spec, generate architecture docs, recover requirements from code, legacy analysis, traceability matrix, spec-driven development, spec-code drift\n\nDeciding the design direction is the design skill's job. This skill turns settled intent into an implementable spec structure.\n\nDo NOT use for: writing or refactoring code, writing tests, CI/CD setup, general project management except drafting issues from an approved spec."
+description: "Turns requirements or existing code into a machine-readable spec tree under spec/. Finds missing requirements with a four-layer lattice, reports coverage as counts, and links requirements to modules to code as a graph.\n\nTrigger: requirements completeness, clarify requirements, write a spec, generate architecture docs, recover requirements from code, legacy analysis, traceability matrix, spec-driven development, spec-code drift\n\nDeciding the design direction is the design skill's job. This skill turns settled intent into an implementable spec structure.\n\nNot for: writing or refactoring code, writing tests, CI/CD setup, general project management except drafting issues from an approved spec."
 ---
 
 # spec-architect
@@ -107,7 +107,8 @@ domain-specific rules. Do not assert a domain by guessing. Per-domain difference
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
 
-The step order is fixed. Do not enter a later step without the earlier output. If only one step is
+Order matters where a step consumes an earlier output (L2 needs the use cases from F5; C4 binds the
+modules from C2); otherwise run the steps the request needs. If only one step is
 requested, run that step but reconstruct the prior output from the input first and then apply that
 step's gate.
 

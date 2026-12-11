@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"app","label":"App development","capability_profile":"code_app","plugins":["mir-code","mir-core","mir-lifecycle-hooks","mir-mcp"],"mcp_tools_off":[],"except":[],"policy":{}}

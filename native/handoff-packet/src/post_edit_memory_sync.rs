@@ -280,28 +280,56 @@ fn sync(root: &Path, timeout: Duration) -> Result<(), String> {
         fs::read(root.join(".mir/bootstrap-receipt.json")).map_err(|_| unavailable())?;
     let receipt_text = std::str::from_utf8(&receipt_bytes).map_err(|_| unavailable())?;
     let receipt = python_json::parse(receipt_text).map_err(|_| unavailable())?;
-    let cli = receipt
-        .get("cli")
-        .filter(|v| v.is_object())
-        .ok_or_else(unavailable)?;
-    let raw = cli
-        .get("executable")
-        .and_then(Value::as_str)
-        .ok_or_else(unavailable)?;
-    let cli_path = absolute(&expanded(Path::new(raw)).map_err(|_| unavailable())?)
-        .map_err(|_| unavailable())?;
+    // A central-form receipt names its program as `console`; `cli` still wins. The console
+    // that runs is the account console resolved now, which the receipt must name; its
+    // recorded digest is not the proof, so a release update does not stop the sync.
+    let (cli, live_console) = match receipt.get("cli").filter(|v| v.is_object()) {
+        Some(cli) => (cli, None),
+        None => {
+            let console = receipt
+                .get("console")
+                .filter(|v| v.is_object())
+                .ok_or_else(unavailable)?;
+            let live = crate::account_console::resolve().ok_or_else(unavailable)?;
+            if console.get("executable").and_then(Value::as_str) != live.to_str() {
+                return Err(unavailable());
+            }
+            (console, Some(live))
+        }
+    };
+    let from_console = live_console.is_some();
+    let cli_path = match live_console {
+        Some(live) => live,
+        None => {
+            let raw = cli
+                .get("executable")
+                .and_then(Value::as_str)
+                .ok_or_else(unavailable)?;
+            absolute(&expanded(Path::new(raw)).map_err(|_| unavailable())?)
+                .map_err(|_| unavailable())?
+        }
+    };
     let resolved_cli = fs::canonicalize(&cli_path).map_err(|_| unavailable())?;
-    let expected = cli.get("sha256").ok_or_else(unavailable)?;
+    let expected = if from_console {
+        None
+    } else {
+        Some(cli.get("sha256").ok_or_else(unavailable)?)
+    };
     if resolved_cli.starts_with(root) {
         return Err(diagnostic("Mir CLI must be outside the project"));
     }
     if !resolved_cli.is_file() || !executable(&cli_path) {
         return Err(diagnostic("Mir CLI is not executable"));
     }
-    if !hash_matches(&cli_path, expected).map_err(|_| unavailable())? {
+    if let Some(expected) = expected
+        && !hash_matches(&cli_path, expected).map_err(|_| unavailable())?
+    {
         return Err(diagnostic("external Mir CLI hash changed"));
     }
-    if let Some(manifest_raw) = cli.get("runtime_manifest").filter(|v| v.truthy()) {
+    if let Some(manifest_raw) = cli
+        .get("runtime_manifest")
+        .filter(|v| !from_console && v.truthy())
+    {
         let changed = || diagnostic("external Mir runtime changed");
         let raw = manifest_raw.py_str();
         let runtime_root = cli_path

@@ -2,17 +2,22 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use handoff_packet::account_console;
-use handoff_packet::init_plan::{apply_conversion, plan_for_host};
-use handoff_packet::plugin_declaration::PLUGIN_JOBS;
+use handoff_packet::central_receipt::{self, Issue};
+use handoff_packet::init_plan::{PlanOptions, apply_conversion, plan_with_options};
+use handoff_packet::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
+use handoff_packet::repo_kind;
 use std::ffi::OsStr;
-use std::io::{self, Write};
+use std::fs;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
-    "       mir-init apply <target> [--except <job>]...\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
 );
+/// The largest extra guard index file read.
+const GUARD_INDEX_BYTES: u64 = 1_048_576;
 
 fn main() -> ExitCode {
     match run() {
@@ -54,13 +59,40 @@ fn run() -> io::Result<ExitCode> {
     let mut provider_revision = None;
     let mut json = false;
     let mut except = Vec::new();
+    let mut kind = None;
+    let mut keep_wrapper = false;
+    let mut guard_index = None;
+    let mut switch_plugins = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--kind") if kind.is_none() => {
+                let Some(id) = args.next().and_then(|value| value.into_string().ok()) else {
+                    return usage_error();
+                };
+                let Some(found) = repo_kind::find(&id) else {
+                    let known: Vec<_> = repo_kind::all()
+                        .iter()
+                        .map(|kind| kind.id.as_str())
+                        .collect();
+                    writeln!(
+                        io::stderr(),
+                        "mir-init: unknown kind '{}' (known: {})",
+                        id.escape_debug(),
+                        known.join(", ")
+                    )?;
+                    return usage_error();
+                };
+                kind = Some(found);
+            }
             Some("--except") => {
                 let Some(job) = args.next().and_then(|value| value.into_string().ok()) else {
                     return except_usage_error("expected a job name");
                 };
-                let Some(name) = PLUGIN_JOBS.into_iter().find(|&name| name == job) else {
+                let Some(name) = PLUGIN_JOBS
+                    .into_iter()
+                    .chain(SIDE_JOBS)
+                    .find(|&name| name == job)
+                else {
                     return except_usage_error(format_args!(
                         "unknown job '{}'",
                         job.escape_debug()
@@ -70,9 +102,19 @@ fn run() -> io::Result<ExitCode> {
                     return except_usage_error(format_args!("repeated job '{name}'"));
                 }
                 except.push(name);
-                if except.len() == PLUGIN_JOBS.len() {
+                // Side jobs leave the plugin jobs served, so only the nine count here.
+                let plugin_jobs = except.iter().filter(|&&job| PLUGIN_JOBS.contains(&job));
+                if plugin_jobs.count() == PLUGIN_JOBS.len() {
                     return except_usage_error("cannot except all jobs");
                 }
+            }
+            Some("--keep-wrapper") if !keep_wrapper => keep_wrapper = true,
+            Some("--switch-plugins") if !switch_plugins => switch_plugins = true,
+            Some("--guard-index") if guard_index.is_none() => {
+                let Some(path) = args.next() else {
+                    return usage_error();
+                };
+                guard_index = Some(path);
             }
             Some("--json") if !applying && !json => json = true,
             Some("--provider-revision") if !applying && provider_revision.is_none() => {
@@ -95,19 +137,40 @@ fn run() -> io::Result<ExitCode> {
         }
     }
 
+    if switch_plugins && kind.is_none() {
+        writeln!(io::stderr(), "mir-init: --switch-plugins needs --kind")?;
+        return usage_error();
+    }
+    let extra_index = match guard_index.as_deref().map(Path::new) {
+        None => Vec::new(),
+        Some(path) => match read_guard_index(path) {
+            Some(bytes) => bytes,
+            None => {
+                writeln!(
+                    io::stderr(),
+                    "mir-init: --guard-index: {}: not a regular file of at most 1 MiB",
+                    path.display()
+                )?;
+                return usage_error();
+            }
+        },
+    };
+    let options = PlanOptions {
+        except: &except,
+        kind,
+        console_available: account_console::resolve().is_some(),
+        extra_index: &extra_index,
+        keep_wrapper,
+        switch_plugins,
+    };
     if applying {
         let Some(target) = target.as_deref() else {
             return usage_error();
         };
-        return apply(Path::new(target), &except);
+        return apply(Path::new(target), &options);
     }
     let target = target.as_deref().unwrap_or_else(|| OsStr::new("."));
-    let result = plan_for_host(
-        Path::new(target),
-        provider_revision.as_deref(),
-        &except,
-        account_console::resolve().is_some(),
-    );
+    let result = plan_with_options(Path::new(target), provider_revision.as_deref(), &options);
     let mut stdout = io::stdout().lock();
     if json {
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
@@ -125,8 +188,40 @@ fn apply_error(message: impl std::fmt::Display, code: u8) -> io::Result<ExitCode
     Ok(ExitCode::from(code))
 }
 
-fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
-    let result = plan_for_host(target, None, except, account_console::resolve().is_some());
+/// The extra guard index: a regular file of at most `GUARD_INDEX_BYTES`, else `None`.
+fn read_guard_index(path: &Path) -> Option<Vec<u8>> {
+    // A link is not a regular file, whatever it points to.
+    if !fs::symlink_metadata(path)
+        .is_ok_and(|entry| entry.is_file() && entry.len() <= GUARD_INDEX_BYTES)
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(GUARD_INDEX_BYTES + 1).read_to_end(&mut bytes))
+        .ok()?;
+    (bytes.len() as u64 <= GUARD_INDEX_BYTES).then_some(bytes)
+}
+
+/// Issues the receipt of the converted target and prints one line; its outcome never changes
+/// the exit code.
+fn receipt(stdout: &mut impl Write, target: &Path) -> io::Result<ExitCode> {
+    let outcome = match central_receipt::issue(target, None, true) {
+        Ok(Issue::Issued) => "issued".to_owned(),
+        Ok(Issue::Unchanged) => "unchanged".to_owned(),
+        Ok(Issue::NotIssued(reason)) => format!("not issued ({reason})"),
+        Err(error) => format!(
+            "not issued ({})",
+            error.to_string().replace(['\r', '\n'], " ")
+        ),
+    };
+    writeln!(stdout, "receipt: {outcome}")?;
+    stdout.flush()?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn apply(target: &Path, options: &PlanOptions) -> io::Result<ExitCode> {
+    let result = plan_with_options(target, None, options);
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);
@@ -149,8 +244,7 @@ fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
         }
         "converted" => {
             writeln!(stdout, "conversion: converted")?;
-            stdout.flush()?;
-            return Ok(ExitCode::SUCCESS);
+            return receipt(&mut stdout, target);
         }
         _ => {}
     }
@@ -183,6 +277,5 @@ fn apply(target: &Path, except: &[&str]) -> io::Result<ExitCode> {
         stdout,
         "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2"
     )?;
-    stdout.flush()?;
-    Ok(ExitCode::SUCCESS)
+    receipt(&mut stdout, target)
 }

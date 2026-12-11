@@ -1600,6 +1600,53 @@ def test_claude_project_scoped_plugin_cannot_satisfy_central_activation(
     } == {"scope-mismatch"}
 
 
+def test_project_switch_is_not_install_record(tmp_path: Path) -> None:
+    """ADR-89 2.2, amendment of 2026-12-12: a repository's plugin switch is no install record.
+
+    Both CLIs report one account row per plugin whose `enabled` value is the effective value of
+    the folder the list command runs in. The verifier therefore lists from the account homes,
+    where a consumer repository's switch is not read.
+    """
+    project = make_project(tmp_path)
+    capability_home = tmp_path / "capability-home"
+    codex_home = tmp_path / "codex-home"
+    user_home = tmp_path / "user"
+    user_home.mkdir()
+    base_runner = runtime_runner(capability_home / "active", codex_home)
+    listed_from: dict[str, set[Path]] = {"claude": set(), "codex": set()}
+
+    def switched_runner(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        listed = base_runner(args, **kwargs)
+        executable = Path(args[0]).name
+        if executable not in listed_from or args[1:3] != ["plugin", "list"]:
+            return listed
+        cwd = Path(str(kwargs["cwd"]))
+        listed_from[executable].add(cwd)
+        if cwd != project:
+            return listed
+        payload = json.loads(listed.stdout)
+        for entry in payload if executable == "claude" else payload["installed"]:
+            entry["enabled"] = False  # As listed inside a repository that switched it off.
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+    manager = CapabilityManager(
+        project,
+        capability_home=capability_home,
+        user_home=user_home,
+        codex_home=codex_home,
+        git=CopyGit(),
+        command_runner=switched_runner,
+        which=lambda executable: f"/fake/{executable}",
+    )
+    manager.sync("content_workspace", apply=True)
+
+    activation = manager.finalize()["activation"]
+
+    assert listed_from == {"claude": {user_home}, "codex": {codex_home}}
+    assert activation["runtimes"]["claude-code"]["verified"] is True
+    assert activation["runtimes"]["codex-cli-desktop"]["verified"] is True
+
+
 def test_codex_source_path_without_persistent_install_is_rejected(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     capability_home = tmp_path / "capability-home"

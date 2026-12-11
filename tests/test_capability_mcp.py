@@ -196,6 +196,7 @@ def provider(tmp_path):
         "",
         [
             "config/capability-sources.json",
+            "config/repo-kinds",
             ".claude-plugin/marketplace.json",
             ".agents/plugins/marketplace.json",
             "plugins",

@@ -1,0 +1,209 @@
+//! The settings catalogue shipped beside the runtime-continuity skill: each setting a repository
+//! can choose for the central jobs, with the class an agent follows for it. `apply`: write it
+//! after the person asks. `confirm`: show the exact line and write it after the person says yes.
+//! `never`: record a request instead of writing. Job names come from the declaration's tables;
+//! events, defaults, values, effects and classes are written here and checked by tests.
+
+use crate::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
+use serde_json::Value;
+
+/// The guard job; excepting it is never automated.
+const GUARD: &str = "pre-tool-use";
+
+/// `job|event|effect` for each central and side job.
+const JOBS: [&str; 12] = [
+    "pre-compact|PreCompact|Refreshes the session handoff before compaction.",
+    "post-compact|PostCompact|Checks the handoff snapshot after compaction.",
+    "compact-resume|SessionStart|Gives the resumed session its handoff after compaction.",
+    "stop-audit|Stop|Writes a record when a turn stops and may start the stop review.",
+    "stop-failure-audit|StopFailure|Writes a record when a turn fails (Claude Code only).",
+    "prompt-submit|UserPromptSubmit|Adds a context retrieval advisory to a prompt.",
+    "session-end|SessionEnd|Refreshes the session handoff when a session ends.",
+    "post-edit-check|PostToolUse|Advises on credentials and debug lines in edited files.",
+    "post-edit-memory-sync|PostToolUse|Indexes edited files into the repository memory.",
+    "pre-tool-use|PreToolUse|The guard: checks commands and file writes, with the deny-list.",
+    "session-start|SessionStart|Adds the repository memory block when a session starts.",
+    "pre-merge-gate|PreToolUse|Gates merge commands run through Bash.",
+];
+
+/// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
+/// `path` or a comma list; a `loosens` value switches a check off.
+const POLICY: [&str; 13] = [
+    "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
+    "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
+    "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
+    "stop_audit|non_object|skip,record|skip||With record, input that is not a JSON object is recorded.",
+    "stop_audit|review|environment,off|environment|off|With off the stop review never starts.",
+    "prompt_submit|command|scripts/mir.sh,uv run mir|scripts/mir.sh||The command the retrieval advisory names.",
+    // Without a recovery file, preserve also makes PostCompact skip its snapshot check.
+    "pre_compact|handoff|refresh,preserve|refresh|preserve|With preserve, PreCompact never changes the handoff.",
+    "pre_compact|recovery_file|path|||File PreCompact replaces with the snapshot; needs handoff preserve.",
+    "session_end|handoff|refresh,preserve|refresh||With preserve, SessionEnd never changes the handoff.",
+    "post_edit_check|credential_detail|first_three,presence|first_three||With presence, the credential advisory omits line numbers.",
+    "post_edit_memory_sync|scope|native,adr_markdown|native||With adr_markdown, only docs/decisions/adr- Markdown is synced.",
+    "merge_gate|mode|off,pr_gate|off|off|With pr_gate the merge gate runs; off switches it off.",
+    "merge_gate|missing_sanitize_list|warn,silent|warn|silent|With silent, a missing restricted-string list is not reported.",
+];
+
+/// What adding a deny-list row, and removing or downgrading one, does.
+const ADD_ROW: &str = "Adds a guard row; a bad POSIX ERE pattern blocks every guarded call.";
+const REMOVE_ROW: &str = "Removing a row or lowering its severity weakens the guard.";
+
+/// The `|`-separated fields of a table line; missing ones are empty.
+fn fields<const N: usize>(line: &'static str) -> [&'static str; N] {
+    let mut parts = line.split('|');
+    std::array::from_fn(|_| parts.next().unwrap_or(""))
+}
+
+/// An empty field is left out of its row.
+fn text(field: &str) -> Value {
+    if field.is_empty() {
+        Value::Null
+    } else {
+        field.into()
+    }
+}
+
+/// One JSON object with the given members in this order; `null` members are left out.
+fn row(members: &[(&str, Value)]) -> String {
+    let members: Vec<String> = members
+        .iter()
+        .filter(|(_, value)| !value.is_null())
+        .map(|(name, value)| format!("{}:{value}", Value::from(*name)))
+        .collect();
+    format!("{{{}}}", members.join(","))
+}
+
+/// The catalogue's bytes: one settings row per line, jobs first, then policy keys, then the
+/// deny-list. `references/settings-catalog.json` holds exactly these bytes.
+pub fn render() -> Vec<u8> {
+    let mut rows = Vec::new();
+    for job in PLUGIN_JOBS.into_iter().chain(SIDE_JOBS) {
+        let [_, event, effect] = JOBS
+            .into_iter()
+            .map(fields::<3>)
+            .find(|[name, ..]| *name == job)
+            .unwrap_or_default();
+        let kind = if PLUGIN_JOBS.contains(&job) {
+            "job"
+        } else {
+            "side-job"
+        };
+        let agent = if job == GUARD { "never" } else { "confirm" };
+        rows.push(row(&[
+            ("id", format!("job:{job}").into()),
+            ("kind", kind.into()),
+            ("event", text(event)),
+            ("default", "served".into()),
+            ("set", "except".into()),
+            ("agent", agent.into()),
+            ("effect", text(effect)),
+        ]));
+    }
+    for line in POLICY {
+        let [family, key, values, default, loosens, effect] = fields::<6>(line);
+        let values = match values {
+            "path" => Value::from(values),
+            _ => Value::from(values.split(',').collect::<Vec<_>>()),
+        };
+        let (loosens, agent) = match loosens {
+            "" => (Value::Null, "apply"),
+            value => (Value::from(vec![value]), "confirm"),
+        };
+        rows.push(row(&[
+            ("id", format!("policy:{family}.{key}").into()),
+            ("kind", "policy".into()),
+            ("family", family.into()),
+            ("key", key.into()),
+            ("values", values),
+            ("default", text(default)),
+            ("loosens", loosens),
+            ("agent", agent.into()),
+            ("effect", text(effect)),
+        ]));
+    }
+    rows.push(row(&[
+        ("id", "deny-list:add-row".into()),
+        ("kind", "deny-list".into()),
+        ("fields", vec!["id", "pattern", "severity", "reason"].into()),
+        ("severity", vec!["block", "warn", "suggest"].into()),
+        ("agent", "confirm".into()),
+        ("effect", text(ADD_ROW)),
+    ]));
+    rows.push(row(&[
+        ("id", "deny-list:remove-or-downgrade".into()),
+        ("kind", "deny-list".into()),
+        ("agent", "never".into()),
+        ("effect", text(REMOVE_ROW)),
+    ]));
+    let files = row(&[
+        ("jobs", "harness/project-hooks.json".into()),
+        ("policy", "harness/project-policy.json".into()),
+        ("deny_list", ".ai-harness/deny-list.yaml".into()),
+        ("requests", "harness/requests.jsonl".into()),
+    ]);
+    let not_selectable = Value::from(vec!["plugins and skills (account scope)"]);
+    format!(
+        "{{\"schema\":\"mir.settings-catalog@1\",\n \"files\":{files},\n \"settings\":[\n  {}],\n \"not_selectable\":{not_selectable}}}\n",
+        rows.join(",\n  ")
+    )
+    .into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render;
+    use crate::init_plan::policy::first_reason;
+    use serde_json::{Value, json};
+
+    /// A minimal valid policy holding one key; `recovery_file` is allowed only with
+    /// `handoff: preserve`.
+    fn policy(family: &str, key: &str, value: &str) -> Value {
+        let mut fields = json!({ key: value });
+        if key == "recovery_file" {
+            fields["handoff"] = json!("preserve");
+        }
+        json!({"schema_version": 1, family: fields})
+    }
+
+    #[test]
+    fn catalog_policy_values_are_accepted_and_others_refused() {
+        let catalog: Value = serde_json::from_slice(&render()).unwrap();
+        let rows: Vec<&Value> = catalog["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["kind"] == "policy")
+            .collect();
+        assert_eq!(rows.len(), 13);
+        for row in rows {
+            let family = row["family"].as_str().unwrap();
+            let key = row["key"].as_str().unwrap();
+            let path = row["values"] == "path";
+            let mut accepted: Vec<&str> = if path {
+                vec!["audit/records"]
+            } else {
+                let values = row["values"].as_array().unwrap();
+                values.iter().map(|value| value.as_str().unwrap()).collect()
+            };
+            assert!(!accepted.is_empty(), "{family}.{key}");
+            if let Some(default) = row["default"].as_str() {
+                assert!(path || accepted.contains(&default), "{family}.{key}");
+                accepted.push(default);
+            }
+            for value in accepted {
+                assert_eq!(
+                    first_reason(&policy(family, key, value)),
+                    None,
+                    "{family}.{key}: {value}"
+                );
+            }
+            let made_up = if path { "audit/../records" } else { "made-up" };
+            assert_eq!(
+                first_reason(&policy(family, key, made_up)),
+                Some(format!("{family}: invalid {key}")),
+                "{family}.{key}: {made_up}"
+            );
+        }
+    }
+}

@@ -24,12 +24,28 @@ SAMPLE = (
 )
 
 
+PLANNER_SOURCES = (
+    "init_plan.rs",
+    *sorted(f"init_plan/{path.name}" for path in (NATIVE / "init_plan").glob("*.rs")),
+    "mir_init.rs",
+    "central_receipt.rs",
+)
+
+
 def _planner_values() -> set[str]:
-    source = (NATIVE / "init_plan.rs").read_text(encoding="utf-8")
-    values = set(VALUE.findall(source))
-    # Input keys and the bare Git entry name are not printed values.
+    values: set[str] = set()
+    for name in PLANNER_SOURCES:
+        source = (NATIVE / name).read_text(encoding="utf-8")
+        # Unit-test modules hold fixture strings, not printed values.
+        values |= set(VALUE.findall(source.split("#[cfg(test)]\nmod tests", 1)[0]))
+    # Input keys and the bare Git entry name are not printed values. The rest are read, never
+    # printed: a generated-document banner key, a wrapper argument matched in Kit record
+    # commands, the compact scripts matched in hook registrations, and the file filter of the
+    # guard helper search in the Git hooks folder.
     return values - {
         "mode", "cli", "source", "provider", "commit", "revision", ".git", "command", "hooks",
+        "description", "run-python", "pre-compact.sh", "post-compact.sh", "compact-resume.sh",
+        "git-hook",
     }
 
 
@@ -121,7 +137,7 @@ def test_guide_describes_opt_in_without_a_kit_record() -> None:
         "writes no instruction file",
         "Without a Kit record, opt-in removes proven registrations for served jobs",
         "deletes served scripts whose exact bytes match a shipped",
-        "Opt-in preserves excepted jobs and shared helpers.",
+        "Opt-in preserves excepted jobs; shared helpers go only in the copy pass of",
     ):
         assert text in guide, text
     removed = "no Project Agent Kit record in"
@@ -188,8 +204,12 @@ def test_guide_names_new_plugin_forms_and_registration_status() -> None:
         "Codex 0.172.0 has no `StopFailure` event",
         "3-second `SessionEnd` timeout is Codex's maximum",
         "Claude Code allows 1.5 seconds total for a plugin's `SessionEnd` hooks",
+        "registers `guard-launcher PreToolUse` on `PreToolUse` without a matcher",
+        "`session-start` on `SessionStart` without a matcher",
+        "`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`",
     ):
         assert expected in registration, expected
+    assert "registers none of them" not in registration
 
 
 def test_guide_names_every_key_and_value_of_the_post_edit_policy_families() -> None:

@@ -41,6 +41,18 @@ def consumer_candidate(tmp_path, monkeypatch):
     lock = json.loads((ROOT / lock_path).read_text())
     cli = json.loads((ROOT / cli_path).read_text())
     lock["source"]["commit"] = cli["source_commit"]
+    # The hooks file registers the guard supervisor; a synthetic pin stands in until the
+    # published lock carries one (the loop below rewrites its digest and size).
+    project_pin = lock["native_artifacts"]["project-hooks"]["targets"][TARGET]
+    lock["native_artifacts"].setdefault("guard-launcher", {
+        "plugin": "mir-lifecycle-hooks",
+        "install_path": "bin/guard-launcher",
+        "targets": {TARGET: {
+            "url": project_pin["url"].replace("project-hooks", "guard-launcher"),
+            "sha256": "0" * 64,
+            "size": 1,
+        }},
+    })
     for pin in lock["plugins"].values():
         shutil.copytree(ROOT / pin["path"], candidate / pin["path"])
     pins = [("mir", cli["targets"][TARGET])]
@@ -72,10 +84,20 @@ def consumer_candidate(tmp_path, monkeypatch):
                 b'  session-end) event=SessionEnd ;;\n'
                 b'  stop-failure-audit) event=StopFailure ;;\n'
                 b'  post-edit-check|post-edit-memory-sync) event=PostToolUse ;;\n'
+                b'  session-start) event=SessionStart ;;\n'
+                b'  pre-merge-gate) event=PreToolUse ;;\n'
                 b'  *) exit 42 ;;\n'
                 b'esac\n'
                 b'grep -q \'"hook_event_name": "\'"$event"\'"\' || exit 42\n'
                 b'printf "%s\\n" "$2" >> project-events\n'
+            )
+        if name == "guard-launcher":
+            # Answers the warmup alone, then takes the registered event argument and payload.
+            blob = (
+                b'#!/bin/sh\n'
+                b'if [ "$#" -eq 1 ] && [ "$1" = "--mir-warmup" ]; then exit 0; fi\n'
+                b'[ "$#" -eq 1 ] && [ "$1" = PreToolUse ] || exit 42\n'
+                b'grep -q \'"hook_event_name": "PreToolUse"\' || exit 42\n'
             )
         artifact.write_bytes(blob)
         artifact.chmod(0o700)
@@ -193,9 +215,11 @@ def test_consumer_contract_passes_candidate_manifests(consumer_candidate, monkey
         '[ -z "${MIR_CAPABILITY_HOME+x}" ] &&\n'
         '[ -x "$1/bin/mir" ] &&\n'
         '[ -x "$1/plugins/mir-lifecycle-hooks/bin/handoff-packet" ] &&\n'
+        '[ -x "$1/plugins/mir-lifecycle-hooks/bin/guard-launcher" ] &&\n'
         '[ -x "$1/plugins/mir-mcp/bin/mir-mcp" ] &&\n'
-        'printf "compact-resume\\nprompt-submit\\nstop-audit\\npre-compact\\npost-compact\\n'
-        'session-end\\nstop-failure-audit\\npost-edit-check\\npost-edit-memory-sync\\n"'
+        'printf "session-start\\ncompact-resume\\nprompt-submit\\npre-merge-gate\\nstop-audit\\n'
+        'pre-compact\\npost-compact\\nsession-end\\nstop-failure-audit\\npost-edit-check\\n'
+        'post-edit-memory-sync\\n"'
         ' | cmp - project-events &&\n'
         'touch "$1/consumer-check-ran"\n'
     )

@@ -159,6 +159,7 @@ class CapabilityConfig:
     required_runtimes: tuple[str, ...]
     runtime_support: dict[str, object]
     policy: dict[str, object]
+    repo_kinds: str | None = None
 
     def resolve_profile(self, requested: str) -> tuple[str, CapabilityPack]:
         profile = requested
@@ -243,6 +244,9 @@ def load_capability_config(
     if not isinstance(raw, dict) or raw.get("schema_version") not in {1, 2, 3, 4, 5}:
         raise CapabilityConfigError("capability source schema_version must be 1, 2, 3, 4, or 5")
     source_schema_version = raw["schema_version"]
+    repo_kinds = raw.get("repo_kinds")
+    if "repo_kinds" in raw and repo_kinds != "config/repo-kinds":
+        raise CapabilityConfigError("repo_kinds must be 'config/repo-kinds'")
 
     source = raw.get("source")
     if not isinstance(source, dict):
@@ -604,6 +608,7 @@ def load_capability_config(
         required_runtimes=tuple(required_runtimes),
         runtime_support=runtime_support,
         policy=policy,
+        repo_kinds=repo_kinds,
     )
     for alias in aliases:
         config.resolve_profile(alias)

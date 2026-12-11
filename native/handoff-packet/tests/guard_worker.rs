@@ -89,6 +89,7 @@ fn command(binary: impl AsRef<Path>, cwd: &Path, root: &Path, home: &Path) -> Co
         .env_clear()
         .env("CLAUDE_PROJECT_DIR", root)
         .env("HOME", home)
+        .env("MIR_CAPABILITY_HOME", home.join("capabilities"))
         .env("PWD", cwd)
         .env("PATH", "")
         .env("LC_ALL", "C")

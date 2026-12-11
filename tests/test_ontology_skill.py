@@ -1800,7 +1800,7 @@ def test_should_name_handoff_pin_command_in_skill():
         (SKILL / "SKILL.md").read_text(encoding="utf-8")
         .split("## Handoff", 1)[1].split("\n## ", 1)[0]
     )
-    assert "`mapping --handoff <paths>`" in handoff
+    assert "`python3 scripts/mir_ontology.py mapping --handoff <paths>`" in handoff
 
 
 @pytest.mark.parametrize("missing_map", [False, True])

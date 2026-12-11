@@ -81,8 +81,8 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
     ]
     for event in original_events:
         groups = hooks["hooks"][event]
-        assert len(groups) == (2 if event == "SessionStart" else 1)
-        assert len(groups[0]["hooks"]) == (2 if event in {"UserPromptSubmit", "Stop"} else 1)
+        assert len(groups) == (2 if event in {"SessionStart", "PreToolUse"} else 1)
+        assert len(groups[0]["hooks"]) == 2
         hook = groups[0]["hooks"][0]
         assert hook["type"] == "command"
         assert hook["timeout"] == (2 if event == "SessionStart" else 8)
@@ -111,9 +111,28 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
             'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
             f'{name} {event} ; exit $LASTEXITCODE'
         )
+    # The guard supervisor: the same guarded form with its event argument and a silent fallback.
+    guard = "${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher"
+    assert hooks["hooks"]["PreToolUse"][0]["hooks"][1] == {
+        "type": "command",
+        "command": (
+            f'if [ "${{MIR_NATIVE_HOOKS:-1}}" != 0 ] && [ -f "{guard}" ] && '
+            f'[ -x "{guard}" ] && [ ! -L "{guard}" ] && '
+            f'"{guard}" --mir-warmup </dev/null >/dev/null 2>&1; then '
+            f'( exec "{guard}" PreToolUse ); _mir_status=$?; '
+            'case "$_mir_status" in 64|126|127) ;; *) exit "$_mir_status" ;; esac; fi; exit 0'
+        ),
+        "commandWindows": (
+            'python3 "${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py" '
+            "guard-launcher PreToolUse ; exit $LASTEXITCODE"
+        ),
+        "timeout": 8,
+    }
     project_command = hooks["hooks"]["SessionStart"][1]["hooks"][0]["command"]
     for event, index, matcher, registrations in (
+        ("SessionStart", 0, None, [(None, 2), ("session-start", 30)]),
         ("SessionStart", 1, "^compact$", [("compact-resume", 30)]),
+        ("PreToolUse", 1, "^Bash$", [("pre-merge-gate", 90)]),
         ("UserPromptSubmit", 0, None, [(None, 8), ("prompt-submit", 30)]),
         ("Stop", 0, None, [(None, 8), ("stop-audit", 30)]),
         ("PreCompact", 0, None, [("pre-compact", 60)]),
@@ -125,7 +144,7 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
         ]),
     ):
         groups = hooks["hooks"][event]
-        assert len(groups) == index + 1
+        assert len(groups) == (2 if event in {"SessionStart", "PreToolUse"} else 1)
         group = groups[index]
         assert list(group) == (["matcher", "hooks"] if matcher else ["hooks"])
         assert group.get("matcher") == matcher
@@ -330,7 +349,7 @@ def test_runtime_marketplace_manifest_shapes_are_distinct() -> None:
     )
 
 
-def test_should_keep_frozen_h1_context_permission_aware():
+def test_should_keep_frozen_h1_context_pointing_at_the_permission_aware_handoff_rule():
     from tests.lifecycle_golden import GOLDEN, unpack
 
     context = next(
@@ -339,8 +358,12 @@ def test_should_keep_frozen_h1_context_permission_aware():
         for record in records
         if any(b"runtime_continuity.py" in unpack(arg) for arg in record["argv"])
     )
-    assert b"If commands allowed" in context
-    assert len(context) < 800
+    # The session line points to the ontology skill, which carries the permission-aware rule.
+    assert b"Handoffs: see ontology Handoff." in context
+    assert len(context) < 400
+    ontology = (ROOT / "plugins/mir-core/skills/ontology/SKILL.md").read_text(encoding="utf-8")
+    rule = "When commands are permitted, use `python3 scripts/mir_ontology.py mapping --handoff"
+    assert rule in ontology
 
 
 def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:

@@ -1,6 +1,6 @@
 ---
 name: automation
-description: "Long-running task control + browser automation.\n\nTrigger: runner, long-running, background, monitor, resume, compact, handoff, browser, scrape, E2E, stuck, going in circles, tried everything\n\nAbsorbs: runner, browser-automation"
+description: "Long-running task control + browser automation.\n\nTrigger: runner, long-running, background, monitor, resume, compact, handoff, browser, scrape, E2E, stuck, going in circles, tried everything"
 ---
 
 # Automation

@@ -50,16 +50,15 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    that hard-code its size or member set. For a bug, fix the root cause once in shared code,
    rather than patching one call site. Finish every reached site before reporting.
    Tiny local edits need only a quick search.
-3. Answer WHAT / HOW / HOW NOT / WHERE / WHY for the relevant boundary.
-4. Decide whether the work is local, cross-module, or orchestration-level.
-5. Decide whether direct execution or delegation is cheaper and safer for this scope.
-6. Follow the Ponytail ladder before adding code: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
+3. Decide whether the work is local, cross-module, or orchestration-level.
+4. Decide whether direct execution or delegation is cheaper and safer for this scope.
+5. Follow the Ponytail ladder before adding code: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
    When implementation deliberately introduces a known limitation, leave a `shortcut:` marker immediately with a ceiling and an observable upgrade trigger using the [existing recipe](../code-review/references/repository-audit-and-debt.md).
-7. For non-trivial logic, run the smallest check that can fail for the changed behavior.
-8. When the repository already owns `tasks/tdd.json`, use it and the full matrix only for broad,
+6. For non-trivial logic, run the smallest check that can fail for the changed behavior.
+7. When the repository already owns `tasks/tdd.json`, use it and the full matrix only for broad,
    high-risk, release, restartable, or explicitly ledger-driven work. Otherwise use the
    repository's existing ledger, if any.
-9. Record a newly discovered hazard only when it is reusable and non-obvious.
+8. Record a newly discovered hazard only when it is reusable and non-obvious.
    After verifying a feature or fix, and only with write authority, re-read the governing
    intent (spec, plan, handoff or cursor). Update only existing durable docs affected by
    the change: architecture, business rules, security and engineering notes. Record
@@ -68,40 +67,14 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    in-scope content instead of overwriting it. Create no new doc tree or layout; skip this
    for tiny local edits.
 
-## Bluebrick Checklist
-For each affected bluebrick, identify:
-- purpose
-- public interface
-- internal rules
-- non-obvious hazards
-- dependencies
-- downstream users
-- composition relationship
-- orchestration flow
-- validation method
-
 ## Context Hygiene
-- One session = one task.
 - Avoid repeated file reads when the file has not changed.
 - Do not dump huge logs or whole diffs into context.
 - Use bounded output and targeted commands.
 - Scope reads/searches: `rg`/`grep` skip huge non-source artifacts (`*.sqlite*`, session/rollout logs, `.git`, `.venv`, `node_modules`) and avoid `--hidden`/`--no-ignore` on large trees; read large generated/data files by slice (`jq`/`grep`/ranged), not whole — override when the logs/data are the target.
 
 ## Sub-agent Policy
-Use sub-agent for:
-- broad codebase search
-- PR review
-- security review
-- performance investigation
-- multi-file dependency analysis
-- test failure investigation
-- architecture comparison
-
-Do not use sub-agent for:
-- single grep
-- reading one known file
-- small local edits
-- small diff review
+Delegate when a part is separable and its reads would crowd your context, such as a broad search or an independent review; work directly for a few known reads or a small edit.
 
 ## Safe Modification Rules
 - Apply repository-declared structure principles when present. Otherwise preserve existing module

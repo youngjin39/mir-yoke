@@ -21,6 +21,7 @@ struct Store {
     created: bool,
     name: OsString,
     uid: u32,
+    cutoff: Option<Instant>,
 }
 
 fn path_error(error: io::Error) -> Error {
@@ -84,8 +85,112 @@ fn try_lock(file: &File, start: Instant, wait: Duration) -> Result<(), Error> {
     }
 }
 
+/// The cutoff instant itself is already past.
+fn expired(now: Instant, cutoff: Option<Instant>) -> bool {
+    cutoff.is_some_and(|cutoff| now >= cutoff)
+}
+
+/// Wait at most the smaller of `wait` and the time left to the cutoff, and
+/// decide expiry after the lock call returns, whether it locked or gave up.
+fn lock_until(
+    file: &File,
+    start: Instant,
+    wait: Duration,
+    cutoff: Option<Instant>,
+) -> Result<(), Error> {
+    let wait = cutoff.map_or(wait, |cutoff| {
+        wait.min(cutoff.saturating_duration_since(start))
+    });
+    let locked = try_lock(file, start, wait);
+    if expired(Instant::now(), cutoff) {
+        return Err(Error::Deadline);
+    }
+    locked
+}
+
+/// Points where a write checks the cutoff before its next phase starts. A
+/// blocking call already in flight can still overrun the cutoff.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Phase {
+    Save,
+    Latch,
+    Stage,
+    Rename,
+    SyncDirectory,
+    SyncRoot,
+}
+
+fn gate(cutoff: Option<Instant>, phase: Phase) -> Result<(), Error> {
+    if expired(seam::now(phase), cutoff) {
+        return Err(Error::Deadline);
+    }
+    Ok(())
+}
+
+#[cfg(not(test))]
+mod seam {
+    pub(super) fn now(_: super::Phase) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+}
+
+/// Test clock: once a gate reaches the armed phase, every later gate on this
+/// thread reads a time one hour ahead. Dropping `Armed` disarms.
+#[cfg(test)]
+mod seam {
+    use super::Phase;
+    use std::{
+        cell::RefCell,
+        time::{Duration, Instant},
+    };
+
+    thread_local! {
+        static STATE: RefCell<(Option<Phase>, bool, Vec<Phase>)> =
+            const { RefCell::new((None, false, Vec::new())) };
+    }
+
+    pub(super) struct Armed;
+
+    impl Drop for Armed {
+        fn drop(&mut self) {
+            STATE.with_borrow_mut(|state| *state = (None, false, Vec::new()));
+        }
+    }
+
+    pub(super) fn arm(phase: Phase) -> Armed {
+        STATE.with_borrow_mut(|state| *state = (Some(phase), false, Vec::new()));
+        Armed
+    }
+
+    /// Gates reached since arming, in order.
+    pub(super) fn reached() -> Vec<Phase> {
+        STATE.with_borrow(|state| state.2.clone())
+    }
+
+    pub(super) fn now(phase: Phase) -> Instant {
+        STATE.with_borrow_mut(|(armed, jumped, log)| {
+            if armed.is_some() {
+                log.push(phase);
+            }
+            *jumped |= *armed == Some(phase);
+            Instant::now() + Duration::from_secs(if *jumped { 3600 } else { 0 })
+        })
+    }
+}
+
 impl Store {
     fn open(facts: &Facts<'_>, write: bool) -> Result<Option<Self>, Error> {
+        Self::open_until(facts, write, None)
+    }
+
+    fn open_until(
+        facts: &Facts<'_>,
+        write: bool,
+        cutoff: Option<Instant>,
+    ) -> Result<Option<Self>, Error> {
+        if expired(Instant::now(), cutoff) {
+            return Err(Error::Deadline);
+        }
         let mut root_entry =
             adoption_fs::parent(facts.state_root, &facts.state_root.join("pre-tool-guard"))
                 .map_err(path_error)?;
@@ -98,7 +203,7 @@ impl Store {
         // Serialize directory creation. A writer holds the root lock through
         // mutation only if it created the child and may need to clean it up.
         if write {
-            try_lock(root, start, facts.lock_wait)?;
+            lock_until(root, start, facts.lock_wait, cutoff)?;
         }
         let (child, created) = match directory(root, facts.account_uid)? {
             Some(child) => (child, false),
@@ -132,7 +237,7 @@ impl Store {
         if write && !created && unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_UN) } != 0 {
             return Err(io::Error::last_os_error().into());
         }
-        if write && let Err(error) = try_lock(&child, start, facts.lock_wait) {
+        if write && let Err(error) = lock_until(&child, start, facts.lock_wait, cutoff) {
             if created && adoption_fs::owns_file(&root_entry, &root_entry.name, &child) {
                 remove_empty_directory(&root_entry);
             }
@@ -144,6 +249,7 @@ impl Store {
             created,
             name: format!("{}.json", facts.host_id.as_str()).into(),
             uid: facts.account_uid,
+            cutoff,
         }))
     }
 
@@ -167,6 +273,9 @@ impl Store {
 
     fn open_file(&self, entry: &Parent) -> Result<Option<File>, Error> {
         for _ in 0..32 {
+            if expired(Instant::now(), self.cutoff) {
+                return Err(Error::Deadline);
+            }
             let file = match entry.open_file() {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -241,6 +350,7 @@ impl Store {
         // a verified private regular file, using the pinned parent throughout.
         self.remove_stale_stage(&stage)?;
 
+        gate(self.cutoff, Phase::Stage)?;
         let mut file = stage.create(&stage.name, 0o600).map_err(|error| {
             if error.kind() == io::ErrorKind::AlreadyExists {
                 Error::UnsafeStage(stage.name.clone())
@@ -257,6 +367,7 @@ impl Store {
             if !adoption_fs::owns_file(&stage, &stage.name, &file) {
                 return Err(Error::Unsafe);
             }
+            gate(self.cutoff, Phase::Rename)?;
             Move {
                 source: self.entry(&stage.name)?,
                 destination,
@@ -268,10 +379,19 @@ impl Store {
             let _ = stage.unlink(&stage.name, false);
         }
         published?;
-        self.directory
-            .sync_all()
-            .and_then(|()| self.root.directory.sync_all())
-            .map_err(Error::Durability)
+        // The rename published the new snapshot, so it is never retried or
+        // rolled back. An expiry from here on skips the remaining syncs and,
+        // like a failed sync, answers Durability.
+        for (directory, phase) in [
+            (&self.directory, Phase::SyncDirectory),
+            (&self.root.directory, Phase::SyncRoot),
+        ] {
+            if gate(self.cutoff, phase).is_err() {
+                return Err(Error::Durability(io::ErrorKind::TimedOut.into()));
+            }
+            directory.sync_all().map_err(Error::Durability)?;
+        }
+        Ok(())
     }
 }
 
@@ -342,7 +462,15 @@ pub(super) fn update(
     facts: &Facts<'_>,
     mutate: impl FnOnce(&mut Snapshot) -> Result<u64, Error>,
 ) -> Result<u64, Error> {
-    let store = Store::open(facts, true)?.ok_or(Error::Unsafe)?;
+    update_until(facts, None, mutate)
+}
+
+pub(super) fn update_until(
+    facts: &Facts<'_>,
+    cutoff: Option<Instant>,
+    mutate: impl FnOnce(&mut Snapshot) -> Result<u64, Error>,
+) -> Result<u64, Error> {
+    let store = Store::open_until(facts, true, cutoff)?.ok_or(Error::Unsafe)?;
     let result = (|| {
         let mut original = store.read(facts)?;
         let mut next = original.clone();
@@ -352,11 +480,13 @@ pub(super) fn update(
         });
         match transition {
             Ok((revision, bytes)) => {
+                gate(store.cutoff, Phase::Save)?;
                 store.save(&bytes)?;
                 Ok(revision)
             }
             Err(Error::Full) => {
                 if !original.overflow {
+                    gate(store.cutoff, Phase::Latch)?;
                     original.overflow = true;
                     store.save(&encode(&original)?)?;
                 }
@@ -426,6 +556,35 @@ mod tests {
             try_lock(&File::open(child).unwrap(), expired, Duration::ZERO),
             Err(Error::Busy)
         ));
+    }
+
+    #[test]
+    fn guard_record_cutoff_stops_snapshot_retries() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let facts = Facts {
+            state_root: &root,
+            account_uid: fs::metadata(&root).unwrap().uid(),
+            host_id: Token::new("host-a").unwrap(),
+            account_id: Token::new("account-a").unwrap(),
+            lock_wait: Duration::from_secs(2),
+        };
+        let later = Instant::now() + Duration::from_secs(5);
+        let mut store = Store::open_until(&facts, true, Some(later))
+            .unwrap()
+            .unwrap();
+        store.save(&encode(&Snapshot::default()).unwrap()).unwrap();
+        assert!(store.read(&facts).is_ok());
+        store.cutoff = Some(Instant::now());
+        assert!(matches!(store.read(&facts), Err(Error::Deadline)));
+    }
+
+    #[test]
+    fn guard_record_cutoff_includes_its_instant() {
+        let now = Instant::now();
+        assert!(expired(now, Some(now)));
+        assert!(!expired(now, Some(now + Duration::from_millis(1))));
+        assert!(!expired(now, None));
     }
 }
 
@@ -1067,6 +1226,91 @@ mod verified_host_checks {
             state.install(&before);
             state.edit(|record| record["scopes"][0]["rows"][0]["closure"][field] = replacement);
             assert!(matches!(read(&facts), Err(Error::Corrupt)), "{field}");
+        }
+    }
+
+    fn later() -> std::time::Instant {
+        std::time::Instant::now() + Duration::from_secs(60)
+    }
+
+    #[test]
+    fn guard_record_cutoff_gate_before_rename_keeps_old_snapshot() {
+        use super::{Phase, seam};
+        let state = State::new();
+        let (facts, key, pins) = (state.facts(), key("r1"), pins());
+        record_failure(&facts, &key, &pins, launch_failure()).unwrap();
+        let old = fs::read(state.file()).unwrap();
+        for phase in [Phase::Save, Phase::Stage, Phase::Rename] {
+            let armed = seam::arm(phase);
+            let result = record_failure_until(&facts, &key, &pins, launch_failure(), later());
+            assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+            assert_eq!(seam::reached().last(), Some(&phase));
+            drop(armed);
+            assert_eq!(fs::read(state.file()).unwrap(), old, "{phase:?}");
+            assert_eq!(fs::read_dir(state.dir()).unwrap().count(), 1, "{phase:?}");
+        }
+        assert_eq!(
+            record_failure_until(&facts, &key, &pins, launch_failure(), later()).unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn guard_record_cutoff_gate_before_overflow_latch() {
+        use super::{Phase, seam};
+        let state = State::new();
+        let (facts, pins) = (state.facts(), pins());
+        for n in 0..32 {
+            record_failure(&facts, &key(&format!("r{n:02}")), &pins, launch_failure()).unwrap();
+        }
+        let full = fs::read(state.file()).unwrap();
+        let extra = key("r32");
+        let armed = seam::arm(Phase::Latch);
+        let result = record_failure_until(&facts, &extra, &pins, launch_failure(), later());
+        assert!(matches!(result, Err(Error::Deadline)), "{result:?}");
+        assert_eq!(seam::reached(), [Phase::Latch]);
+        drop(armed);
+        assert_eq!(fs::read(state.file()).unwrap(), full);
+        assert!(!read(&facts).unwrap().overflow);
+        assert_eq!(fs::read_dir(state.dir()).unwrap().count(), 1);
+        assert!(matches!(
+            record_failure_until(&facts, &extra, &pins, launch_failure(), later()),
+            Err(Error::Full)
+        ));
+        assert!(read(&facts).unwrap().overflow);
+    }
+
+    #[test]
+    fn guard_record_expiry_after_rename_is_not_retried() {
+        use super::{Phase, seam};
+        for (revision, phase) in [(1, Phase::SyncDirectory), (3, Phase::SyncRoot)] {
+            let state = State::new();
+            let (facts, key, pins) = (state.facts(), key("r1"), pins());
+            if revision > 1 {
+                record_failure(&facts, &key, &pins, launch_failure()).unwrap();
+                record_failure(&facts, &key, &pins, launch_failure()).unwrap();
+            }
+            let armed = seam::arm(phase);
+            let result = record_failure_until(&facts, &key, &pins, launch_failure(), later());
+            assert!(
+                matches!(&result, Err(Error::Durability(error))
+                    if error.kind() == std::io::ErrorKind::TimedOut),
+                "{phase:?}: {result:?}"
+            );
+            let reached = seam::reached();
+            drop(armed);
+            let renames = reached.iter().filter(|seen| **seen == Phase::Rename);
+            assert_eq!(renames.count(), 1, "{reached:?}");
+            assert_eq!(reached.last(), Some(&phase), "{reached:?}");
+            // The published snapshot stays: no rollback and no second count.
+            let snapshot = read(&facts).unwrap();
+            assert_eq!(snapshot.scopes[0].revision, revision, "{phase:?}");
+            assert_eq!(u64::from(snapshot.scopes[0].rows[0].count), revision);
+            assert_eq!(fs::read_dir(state.dir()).unwrap().count(), 1, "{phase:?}");
+            assert_eq!(
+                record_failure_until(&facts, &key, &pins, launch_failure(), later()).unwrap(),
+                revision + 1
+            );
         }
     }
 

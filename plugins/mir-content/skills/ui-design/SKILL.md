@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Proportional UI/UX design guidance for flows, wireframes, component specs, and consequential frontend choices.\n\nTrigger: UI, UX, interface, wireframe, component spec, frontend design\n\nAbsorbs: ux-ui-design"
+description: "Proportional UI/UX design guidance for flows, wireframes, component specs, and consequential frontend choices.\n\nTrigger: UI, UX, interface, wireframe, component spec, frontend design"
 ---
 
 # UI Design

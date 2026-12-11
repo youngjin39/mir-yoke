@@ -38,6 +38,13 @@ fn opt_in() -> Value {
     })
 }
 
+// The opt-in conversion with the one receipt note its marker files earn.
+fn opt_in_noted(kind: &str, path: &str) -> Value {
+    let mut conversion = opt_in();
+    conversion["notes"] = json!([{"kind": kind, "path": path}]);
+    conversion
+}
+
 fn write(root: &Path, path: &str, contents: impl AsRef<[u8]>) {
     let path = root.join(path);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -217,7 +224,7 @@ fn adoption_manifest_matches_provider_without_receipt() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-missing", MANIFEST)
         }),
     );
 }
@@ -242,7 +249,7 @@ fn adoption_manifest_precedes_receipt() {
                  "revision": SECOND, "relation": "different"},
                 {"channel": "adoption-receipt", "marker": RECEIPT,
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-not-ready", RECEIPT)
         }),
     );
 }
@@ -284,7 +291,7 @@ fn adoption_manifest_without_revision() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-manifest", "marker": MANIFEST,
                  "revision": null, "relation": "unknown"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-missing", MANIFEST)
         }),
     );
 }
@@ -302,7 +309,7 @@ fn adoption_receipt_matches_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-not-ready", RECEIPT)
         }),
     );
 }
@@ -324,7 +331,7 @@ fn greenfield_receipt_differs_from_provider() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "greenfield-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "different"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-not-ready", RECEIPT)
         }),
     );
 }
@@ -536,7 +543,7 @@ fn target_path_contains_unicode_and_spaces() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-not-ready", RECEIPT)
         }),
     );
 }
@@ -558,7 +565,7 @@ fn adoption_receipt_in_symlinked_directory() {
             "git": host_git(&tree), "route": "update", "channels": [
                 {"channel": "adoption-receipt", "marker": ".mir/bootstrap-receipt.json",
                  "revision": FIRST, "relation": "same"}
-            ], "managed": [], "attention": [], "conversion": opt_in()
+            ], "managed": [], "attention": [], "conversion": opt_in_noted("receipt-not-ready", RECEIPT)
         }),
     );
 }
@@ -913,7 +920,10 @@ fn adopted_non_kit_target_refuses_opt_in_that_would_duplicate_delivery() {
     write(&target, MANIFEST, "{}");
     let initial = serde_json::to_value(plan(&target, None)).unwrap();
     assert_eq!(initial["case"], "adopted");
-    assert_eq!(initial["conversion"], opt_in());
+    assert_eq!(
+        initial["conversion"],
+        opt_in_noted("receipt-missing", MANIFEST)
+    );
 
     let path = ".codex/hooks.json";
     write(&target, path, r#"{"hooks":{"PostCompact":[]}}"#);

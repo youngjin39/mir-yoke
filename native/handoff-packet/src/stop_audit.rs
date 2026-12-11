@@ -240,7 +240,13 @@ pub(crate) fn create_log(
 }
 
 pub const POLICY_FILE: &str = "project-policy.json";
-const STOP_KEYS: &[&str] = &["stop_directory", "assistant_record", "non_object", "review"];
+const STOP_KEYS: &[&str] = &[
+    "stop_directory",
+    "stop_failure_directory",
+    "assistant_record",
+    "non_object",
+    "review",
+];
 
 #[derive(Clone, Copy)]
 enum AssistantRecord {
@@ -284,6 +290,7 @@ impl AssistantRecord {
 
 struct StopPolicy {
     stop_directory: String,
+    stop_failure_directory: String,
     assistant_record: AssistantRecord,
     record_non_object: bool,
     review_from_env: bool,
@@ -291,10 +298,17 @@ struct StopPolicy {
 
 const DEFAULT_DIRECTORY: &str = "tasks/sessions";
 
+fn valid_directory(path: &&str) -> bool {
+    path.len() <= 255
+        && !path.contains(['\\', '\0'])
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
 impl Default for StopPolicy {
     fn default() -> Self {
         Self {
             stop_directory: DEFAULT_DIRECTORY.into(),
+            stop_failure_directory: DEFAULT_DIRECTORY.into(),
             assistant_record: AssistantRecord::Snippet,
             record_non_object: false,
             review_from_env: true,
@@ -306,12 +320,11 @@ impl StopPolicy {
     fn from_object(fields: Map<String, Value>) -> Result<Self, &'static str> {
         let setting = |name, default| fields.get(name).map_or(Some(default), Value::as_str);
         let stop_directory = setting("stop_directory", DEFAULT_DIRECTORY)
-            .filter(|path| {
-                path.len() <= 255
-                    && !path.contains(['\\', '\0'])
-                    && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
-            })
+            .filter(valid_directory)
             .ok_or("invalid stop_directory")?;
+        let stop_failure_directory = setting("stop_failure_directory", DEFAULT_DIRECTORY)
+            .filter(valid_directory)
+            .ok_or("invalid stop_failure_directory")?;
         let assistant_record = match setting("assistant_record", "snippet") {
             Some("snippet") => AssistantRecord::Snippet,
             Some("none") => AssistantRecord::None,
@@ -331,6 +344,7 @@ impl StopPolicy {
         };
         Ok(Self {
             stop_directory: stop_directory.into(),
+            stop_failure_directory: stop_failure_directory.into(),
             assistant_record,
             record_non_object,
             review_from_env,
@@ -402,9 +416,9 @@ fn audit(
     let guarded = plugin_delivery || policy.is_some();
     let policy = policy.unwrap_or(&defaults);
     let sessions = if guarded {
-        // The key moves Stop records only; StopFailure records stay in the default directory.
+        // Each event has its own key; neither follows the other.
         let directory = if failure {
-            DEFAULT_DIRECTORY
+            &policy.stop_failure_directory
         } else {
             &policy.stop_directory
         };

@@ -278,6 +278,7 @@ fn command(binary: &Path, scratch: &Path, cwd: &Path, job: &str) -> Command {
         .current_dir(cwd)
         .env_clear()
         .env("HOME", scratch.join("home"))
+        .env("MIR_CAPABILITY_HOME", scratch.join("capabilities"))
         .env("PWD", cwd)
         .env("PATH", "")
         .env("LC_ALL", "C")

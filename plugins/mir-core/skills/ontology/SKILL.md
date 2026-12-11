@@ -57,7 +57,7 @@ no command when commands are forbidden; no file or scratch write when file chang
 Use full 40-hex HEAD and full digests; never abbreviate. For map and contract, each
 id + version + digest must be present or individually inventoried as unavailable.
 End the brief with a per-field and per-pin inventory: present / missing / abbreviated / unchecked.
-When commands are permitted, use `mapping --handoff <paths>` (also `--json`) and carry
+When commands are permitted, use `python3 scripts/mir_ontology.py mapping --handoff <paths>` (also `--json`) and carry
 its complete pins block unchanged. Otherwise use permitted inherited pins and inventory each
 unavailable pin; do not run a command to fill a gap. A revision is a last-change commit, not a blob.
 Recipients account for every pin as `verified-in-repo` or `parent-supplied`, with provenance/time.

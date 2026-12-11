@@ -284,6 +284,7 @@ fn prepare(case: &Case, scratch: &Path, shell: bool) -> Command {
         .env_clear()
         .env("PATH", scratch.join("tools"))
         .env("HOME", scratch.join("home"))
+        .env("MIR_CAPABILITY_HOME", scratch.join("capabilities"))
         .env("TMPDIR", scratch.join("tmp"))
         .env("CLAUDE_PROJECT_DIR", expand(&case.root, scratch))
         .env("PWD", &cwd)

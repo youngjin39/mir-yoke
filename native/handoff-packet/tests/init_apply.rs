@@ -3,6 +3,7 @@ mod digest;
 
 use handoff_packet::init_plan::{
     Conversion, ConversionOperation, apply_conversion, plan_conversion, plan_conversion_for_host,
+    plan_for_host,
 };
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -35,9 +36,12 @@ const DELETE: &[&str] = &[
 ];
 const PRUNE: &[&str] = &[".claude/hooks/_lib", ".claude/hooks", ".codex", ".claude"];
 const HOST: &str = "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2\n";
+const ISSUED: &str = "receipt: issued\n";
+const UNCHANGED: &str = "conversion: converted\nreceipt: unchanged\n";
+const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
-    "       mir-init apply <target> [--except <job>]...\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
 );
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -113,11 +117,25 @@ fn snapshot(root: &Path) -> Snapshot {
         };
         #[cfg(not(unix))]
         let mode = u32::from(metadata.permissions().readonly());
-        entries.insert(path.strip_prefix(root).unwrap().to_owned(), (entry, mode));
+        let relative = path.strip_prefix(root).unwrap();
+        // The receipt embeds the absolute root and has its own tests (tests/mir_init_options.rs,
+        // tests/central_receipt_issue.rs): leave out only it and its folder entry, not other files.
+        if relative == Path::new("target").join(RECEIPT) || relative == Path::new("target/.mir") {
+            return;
+        }
+        entries.insert(relative.to_owned(), (entry, mode));
     }
     let mut entries = BTreeMap::new();
     collect(root, root, &mut entries);
     entries
+}
+
+// The snapshot leaves the receipt out, so a check that nothing was written asserts its absence.
+fn assert_no_receipt(target: &Path) {
+    assert!(
+        fs::symlink_metadata(target.join(RECEIPT)).is_err(),
+        "a receipt was written"
+    );
 }
 
 fn assert_tree(tree: &TempDir, expected: &Snapshot) {
@@ -213,12 +231,13 @@ fn stock_apply_and_second_run() {
         "conversion: converted\nnote: reference CLAUDE.md:2\nnote: reference HARNESS.md:2\n",
     );
     stdout.push_str(HOST);
+    stdout.push_str(ISSUED);
     check(apply(&tree), 0, &stdout, "");
     assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM5);
     assert_eq!(fs::read(target.join(DECLARATION)).unwrap(), CENTRAL);
     let expected = stock_result();
     assert_tree(&tree, &expected);
-    check(apply(&tree), 0, "conversion: converted\n", "");
+    check(apply(&tree), 0, UNCHANGED, "");
     assert_tree(&tree, &expected);
 }
 
@@ -272,7 +291,7 @@ fn kit_forms_plan_wrapper_and_record_writes_and_repeat_cleanly() {
             .unwrap()
             .0 = Entry::File(declaration.to_vec());
         assert_tree(&tree, &expected);
-        check(apply(&tree), 0, "conversion: converted\n", "");
+        check(apply(&tree), 0, UNCHANGED, "");
         assert_tree(&tree, &expected);
     }
 }
@@ -315,6 +334,7 @@ fn kit_without_console_refuses_plan_and_leaves_tree_unchanged() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_no_receipt(&target);
 }
 
 #[cfg(unix)]
@@ -353,6 +373,7 @@ fn interrupted_kit_conversion_completes_the_missing_write() {
             assert_eq!(without_console.operations[0].path, KIT);
         }
         assert_tree(&tree, &before);
+        assert_no_receipt(&target);
 
         let conversion = kit_conversion(&target);
         assert_eq!(conversion.state, "convertible");
@@ -374,7 +395,12 @@ fn interrupted_kit_conversion_completes_the_missing_write() {
         check(
             run_with_home(&tree, &["apply", "target"], &missing_home),
             0,
-            "conversion: converted\n",
+            // The first apply of the pending wrapper ran with a console, this one without.
+            if pending == KIT {
+                UNCHANGED
+            } else {
+                "conversion: converted\nreceipt: issued\n"
+            },
             "",
         );
     }
@@ -484,6 +510,7 @@ fn rejects_changed_rendered_kit_wrappers_without_writes() {
             "mir-init: apply: conversion refused\n",
         );
         assert_tree(&tree, &before);
+        assert_no_receipt(&target);
     }
 }
 
@@ -499,6 +526,7 @@ fn changed_kit_wrapper_refuses_without_writes() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_no_receipt(&target);
     assert_eq!(fs::read(target.join(KIT)).unwrap(), FORM3);
 }
 
@@ -691,6 +719,7 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
         "mir-init: apply: target is blocked (malformed-marker)\n",
     );
     assert_tree(&tree, &before);
+    assert_eq!(fs::read(target.join(RECEIPT)).unwrap(), b"{");
 
     let (tree, target) = stock();
     fs::remove_dir_all(target.join(".git")).unwrap();
@@ -706,6 +735,7 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
             "mir-init: apply: target is not the root of a Git work tree\n",
         );
         assert_tree(&tree, &before);
+        assert_no_receipt(&target);
     }
 
     let (tree, target) = stock();
@@ -727,6 +757,7 @@ fn preconditions_and_usage_leave_the_tree_untouched() {
     ] {
         check(run(&tree, args), 2, "", USAGE);
         assert_tree(&tree, &before);
+        assert_no_receipt(&target);
     }
 }
 
@@ -856,13 +887,13 @@ fn empty_opt_in_and_second_run() {
     check(
         apply(&tree),
         0,
-        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST + ISSUED),
         "",
     );
     let expected = expected_opt_in(before, true, true);
     assert_tree(&tree, &expected);
     opt_in_operations(&target, &[]);
-    check(apply(&tree), 0, "conversion: converted\n", "");
+    check(apply(&tree), 0, UNCHANGED, "");
     assert_tree(&tree, &expected);
 }
 
@@ -878,7 +909,7 @@ fn existing_opt_in_preserves_content() {
     check(
         apply(&tree),
         0,
-        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST + ISSUED),
         "",
     );
     assert_tree(&tree, &expected);
@@ -919,7 +950,11 @@ fn existing_harness_and_literal_ignore_lines() {
         check(
             apply(&tree),
             0,
-            &(lines("applied", &conversion.operations) + "conversion: converted\n" + note + HOST),
+            &(lines("applied", &conversion.operations)
+                + "conversion: converted\n"
+                + note
+                + HOST
+                + ISSUED),
             "",
         );
         assert_tree(&tree, &expected);
@@ -951,7 +986,11 @@ fn hand_written_handoff_snapshot_note() {
         check(
             apply(&tree),
             0,
-            &(lines("applied", &conversion.operations) + "conversion: converted\n" + note + HOST),
+            &(lines("applied", &conversion.operations)
+                + "conversion: converted\n"
+                + note
+                + HOST
+                + ISSUED),
             "",
         );
         assert_tree(&tree, &expected);
@@ -989,6 +1028,7 @@ fn assert_opt_in_refused(tree: &TempDir, target: &Path, refusals: &[(&str, &str,
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(tree, &before);
+    assert_no_receipt(target);
 }
 
 #[test]
@@ -1032,6 +1072,7 @@ fn former_schema_three_declaration_is_refused_without_writes() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_no_receipt(&target);
 }
 
 #[test]
@@ -1113,7 +1154,7 @@ fn accepts_startup_registration_and_keeps_local_settings() {
     check(
         apply(&tree),
         0,
-        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST + ISSUED),
         "",
     );
     assert_tree(&tree, &expected);
@@ -1153,7 +1194,12 @@ fn central_opt_in_leaves_existing_files_and_reports_duplicates_as_attention() {
                 serde_json::json!([{"kind": "duplicate-delivery", "path": path, "event": "PreCompact"}])
             }),
         );
-        check(apply(&tree), 0, "conversion: converted\n", "");
+        let receipt = if path.is_none() {
+            "conversion: converted\nreceipt: issued\n"
+        } else {
+            UNCHANGED
+        };
+        check(apply(&tree), 0, receipt, "");
         assert_tree(&tree, &expected);
     }
 }
@@ -1255,7 +1301,7 @@ fn declared_opt_in_apply_preserves_the_declaration() {
         check(
             apply(&tree),
             0,
-            &(String::from("applied: write .gitignore\nconversion: converted\n") + HOST),
+            &(String::from("applied: write .gitignore\nconversion: converted\n") + HOST + ISSUED),
             "",
         );
         expected.insert(
@@ -1267,7 +1313,7 @@ fn declared_opt_in_apply_preserves_the_declaration() {
         );
         assert_tree(&tree, &expected);
         opt_in_operations(&target, &[]);
-        check(apply(&tree), 0, "conversion: converted\n", "");
+        check(apply(&tree), 0, UNCHANGED, "");
         assert_tree(&tree, &expected);
     }
 }
@@ -1313,7 +1359,7 @@ fn except_pre_compact_keeps_the_local_registration_and_applies_the_plan() {
     check(
         run(&tree, &["apply", "target", "--except", "pre-compact"]),
         0,
-        &(applied + "conversion: converted\n" + HOST),
+        &(applied + "conversion: converted\n" + HOST + ISSUED),
         "",
     );
     assert_eq!(fs::read(target.join(DECLARATION)).unwrap(), EXCEPT_PRE);
@@ -1325,10 +1371,10 @@ fn except_pre_compact_keeps_the_local_registration_and_applies_the_plan() {
     check(
         run(&tree, &["apply", "target", "--except", "pre-compact"]),
         0,
-        "conversion: converted\n",
+        UNCHANGED,
         "",
     );
-    check(apply(&tree), 0, "conversion: converted\n", "");
+    check(apply(&tree), 0, UNCHANGED, "");
     assert_tree(&tree, &before);
 }
 
@@ -1349,6 +1395,7 @@ fn except_differs_adds_to_refusals_and_preserves_present_declarations() {
             "mir-init: apply: conversion refused\n",
         );
         assert_tree(&tree, &before);
+        assert_no_receipt(&target);
     }
 }
 
@@ -1383,6 +1430,7 @@ fn kit_with_pending_operations_refuses_except() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_no_receipt(&target);
 }
 
 const ADOPTION_JOBS: &[(&str, &str)] = &[
@@ -1402,16 +1450,19 @@ fn adoption_path(script: &str) -> String {
     format!(".claude/hooks/{script}")
 }
 
-fn adoption_settings(codex: bool, copies: &[&str]) -> serde_json::Value {
+// `guard` adds an unmatched registration of the guard script.
+fn adoption_settings(codex: bool, copies: &[&str], guard: bool) -> serde_json::Value {
     use serde_json::json;
     let mut hooks = json!({
         "SessionStart": [{"matcher":"startup", "hooks":[
             {"type":"command", "command":"bash .claude/hooks/session-start.sh"}
-        ]}],
-        "PreToolUse": [{"hooks":[
-            {"type":"command", "command":"bash .claude/hooks/pre-tool-use.sh"}
         ]}]
     });
+    if guard {
+        hooks["PreToolUse"] = json!([{"hooks":[
+            {"type":"command", "command":"bash .claude/hooks/pre-tool-use.sh"}
+        ]}]);
+    }
     for &(event, script) in ADOPTION_JOBS {
         if !copies.contains(&script) || (codex && event == "StopFailure") {
             continue;
@@ -1472,10 +1523,13 @@ fn adoption_fixture() -> (TempDir, PathBuf) {
         write(
             &target,
             path,
-            adoption_settings(index == 1, &scripts).to_string(),
+            adoption_settings(index == 1, &scripts, true).to_string(),
         );
     }
-    for script in ["session-start.sh", "pre-tool-use.sh", "_lib/helper.sh"] {
+    // The unmatched pre-tool-use registration names a script this project does not hold, so it
+    // runs nothing and is no second guard; the conversion that serves the guard removes it with
+    // the served jobs' registrations.
+    for script in ["session-start.sh", "_lib/helper.sh"] {
         write(&target, &adoption_path(script), "#!/bin/sh\nexit 0\n");
     }
     (tree, target)
@@ -1491,7 +1545,11 @@ fn expected_adoption(tree: &TempDir, target: &Path, declaration: &[u8], kept: &[
         expected
             .get_mut(&PathBuf::from("target").join(path))
             .unwrap()
-            .0 = Entry::File(adoption_settings(index == 1, kept).to_string().into_bytes());
+            .0 = Entry::File(
+            adoption_settings(index == 1, kept, false)
+                .to_string()
+                .into_bytes(),
+        );
     }
     for &(_, script) in ADOPTION_JOBS {
         if !kept.contains(&script) {
@@ -1503,11 +1561,22 @@ fn expected_adoption(tree: &TempDir, target: &Path, declaration: &[u8], kept: &[
     expected
 }
 
+// The registration edits follow `mkdir harness` and the declaration write.
 fn adoption_operations() -> Vec<(&'static str, String)> {
-    ADOPTION_SETTINGS
-        .iter()
-        .map(|path| ("write", (*path).to_owned()))
-        .chain(OPT_IN.iter().map(|&(op, path)| (op, path.to_owned())))
+    let opt_in = |operations: &[(&'static str, &str)]| {
+        operations
+            .iter()
+            .map(|&(op, path)| (op, path.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    opt_in(&OPT_IN[..2])
+        .into_iter()
+        .chain(
+            ADOPTION_SETTINGS
+                .iter()
+                .map(|path| ("write", (*path).to_owned())),
+        )
+        .chain(opt_in(&OPT_IN[2..]))
         .chain(
             ADOPTION_JOBS
                 .iter()
@@ -1542,10 +1611,15 @@ fn adoption_converts_both_documents_and_only_shipped_copies() {
         );
     }
     let expected = expected_adoption(&tree, &target, CENTRAL, &[]);
+    // The Codex document's own start group stays beside the declaration.
     check(
         apply(&tree),
         0,
-        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        &(lines("applied", &conversion.operations)
+            + "conversion: converted\n"
+            + "note: own-session-start .codex/hooks.json\n"
+            + HOST
+            + ISSUED),
         "",
     );
     assert_tree(&tree, &expected);
@@ -1582,6 +1656,7 @@ fn adoption_checks_dependencies_of_kept_hooks() {
         "mir-init: apply: conversion refused\n",
     );
     assert_tree(&tree, &before);
+    assert_no_receipt(&target);
 
     let except = ["--except", "session-end", "--except", "pre-compact"];
     let declaration = b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"session-end\"]}\n";
@@ -1615,7 +1690,8 @@ fn adoption_changed_copy_refuses_apply_and_names_job_in_json() {
     assert_eq!(
         plan["conversion"],
         serde_json::json!({
-            "state":"refused", "operations":[], "notes":[],
+            "state":"refused", "operations":[],
+            "notes":[{"kind":"own-session-start","path":".codex/hooks.json"}],
             "refusals":[{"code":"copy-changed","path":path,"detail":"stop-audit"}]
         })
     );
@@ -1673,7 +1749,7 @@ fn adoption_refuses_to_edit_generated_documents() {
         let (tree, target) = unadopted();
         let path = ADOPTION_SETTINGS[1];
         write_shipped(&target, "mir-stop.sh");
-        let mut settings = adoption_settings(true, &["mir-stop.sh"]);
+        let mut settings = adoption_settings(true, &["mir-stop.sh"], true);
         settings[key] = if key == "//" {
             serde_json::json!([mark])
         } else {
@@ -1690,8 +1766,12 @@ fn adoption_refuses_to_edit_generated_documents() {
         );
         settings["hooks"].as_object_mut().unwrap().remove("Stop");
         write(&target, path, settings.to_string());
+        // The generated document keeps the guard registration: no script, no second guard.
         let mut expected = OPT_IN.to_vec();
-        expected.push(("delete", ".claude/hooks/mir-stop.sh"));
+        expected.extend([
+            ("delete", ".claude/hooks/mir-stop.sh"),
+            ("prune", ".claude/hooks"),
+        ]);
         opt_in_operations(&target, &expected);
     }
 }
@@ -1704,13 +1784,13 @@ fn adoption_manual_generated_route_never_writes_the_generated_document() {
         let (tree, target) = unadopted();
         let generated_path = ADOPTION_SETTINGS[1];
         write_shipped(&target, "mir-stop.sh");
-        let mut generated = adoption_settings(true, &[]);
+        let mut generated = adoption_settings(true, &[], true);
         generated["description"] =
             "GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh"
                 .into();
         let generated_bytes = generated.to_string();
         write(&target, generated_path, &generated_bytes);
-        let source = adoption_settings(false, source_copies).to_string();
+        let source = adoption_settings(false, source_copies, true).to_string();
         write(&target, ADOPTION_SETTINGS[0], &source);
 
         let plan = run(&tree, &["plan", "target", "--json"]);
@@ -1722,8 +1802,9 @@ fn adoption_manual_generated_route_never_writes_the_generated_document() {
             fs::read(target.join(generated_path)).unwrap(),
             generated_bytes.as_bytes()
         );
+        // The source loses the registration of the absent guard script either way.
         let after = fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap();
-        assert_eq!(after == source, source_copies.is_empty());
+        assert_eq!(after, adoption_settings(false, &[], false).to_string());
         assert!(!after.contains("mir-stop.sh"));
         assert!(!target.join(".claude/hooks/mir-stop.sh").exists());
         assert_eq!(plan_conversion(&target).unwrap().state, "converted");
@@ -1735,7 +1816,7 @@ fn adoption_refuses_a_registration_in_a_generated_source_document() {
     let (tree, target) = unadopted();
     let path = ADOPTION_SETTINGS[0];
     write_shipped(&target, "mir-stop.sh");
-    let mut settings = adoption_settings(true, &["mir-stop.sh"]);
+    let mut settings = adoption_settings(true, &["mir-stop.sh"], true);
     settings["description"] = "GENERATED FILE: edit third-source.json".into();
     write(&target, path, settings.to_string());
     assert_opt_in_refused(
@@ -1754,21 +1835,25 @@ fn adoption_handles_script_and_registration_independently() {
     write(
         &target,
         ADOPTION_SETTINGS[0],
-        adoption_settings(false, &["mir-stop.sh"]).to_string(),
+        adoption_settings(false, &["mir-stop.sh"], true).to_string(),
     );
-    let mut expected = vec![("write", ADOPTION_SETTINGS[0])];
-    expected.extend(OPT_IN);
+    let mut expected = OPT_IN[..2].to_vec();
+    expected.push(("write", ADOPTION_SETTINGS[0]));
+    expected.extend(&OPT_IN[2..]);
     opt_in_operations(&target, &expected);
     assert!(apply(&tree).status.success());
     assert_eq!(
         fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap(),
-        adoption_settings(false, &[]).to_string()
+        adoption_settings(false, &[], false).to_string()
     );
 
     let (tree, target) = unadopted();
     write_shipped(&target, "mir-stop.sh");
     let mut expected = OPT_IN.to_vec();
-    expected.push(("delete", ".claude/hooks/mir-stop.sh"));
+    expected.extend([
+        ("delete", ".claude/hooks/mir-stop.sh"),
+        ("prune", ".claude/hooks"),
+    ]);
     opt_in_operations(&target, &expected);
     assert!(apply(&tree).status.success());
     assert!(!target.join(".claude/hooks/mir-stop.sh").exists());
@@ -1807,7 +1892,7 @@ fn adoption_catalogue_is_sorted_unique_and_covers_the_current_scripts() {
 #[test]
 fn adoption_keeps_a_script_that_local_settings_still_call() {
     // The route never edits the local settings file, so a script it names must stay.
-    let registration = adoption_settings(false, &["pre-compact.sh"]).to_string();
+    let registration = adoption_settings(false, &["pre-compact.sh"], true).to_string();
     for declared in [false, true] {
         let (tree, target) = unadopted();
         if declared {
@@ -1836,7 +1921,7 @@ fn adoption_edits_a_declared_project_and_leaves_local_only_registrations_as_atte
     let (tree, target) = unadopted();
     write(&target, DECLARATION, CENTRAL);
     write(&target, ".gitignore", ".mir/\n");
-    let registration = adoption_settings(false, &["pre-compact.sh"]).to_string();
+    let registration = adoption_settings(false, &["pre-compact.sh"], true).to_string();
     write(&target, ".claude/settings.local.json", &registration);
     // No script to delete: the local registration is reported, as before this route edited anything.
     let conversion = plan_conversion(&target).unwrap();
@@ -1856,7 +1941,9 @@ fn adoption_edits_a_declared_project_and_leaves_local_only_registrations_as_atte
     check(
         apply(&tree),
         0,
-        &(String::from("applied: write .claude/settings.json\nconversion: converted\n") + HOST),
+        &(String::from("applied: write .claude/settings.json\nconversion: converted\n")
+            + HOST
+            + ISSUED),
         "",
     );
     assert_eq!(plan_conversion(&target).unwrap().state, "converted");
@@ -1937,8 +2024,9 @@ fn adoption_checks_libraries_and_executables_and_reports_prose() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(
         text.ends_with(
-            "operation: delete .claude/hooks/mir-stop.sh\nnote: reference README.md:3\n"
-        )
+            "operation: delete .claude/hooks/mir-stop.sh\noperation: prune .claude/hooks/_lib\noperation: prune .claude/hooks\nnote: reference README.md:3\n"
+        ),
+        "{text}"
     );
 }
 
@@ -1954,7 +2042,7 @@ fn adoption_with_existing_subset_only_converts_served_jobs() {
     write(
         &target,
         ADOPTION_SETTINGS[0],
-        adoption_settings(false, &["mir-stop.sh", "pre-compact.sh"]).to_string(),
+        adoption_settings(false, &["mir-stop.sh", "pre-compact.sh"], true).to_string(),
     );
     let conversion = opt_in_operations(
         &target,
@@ -1967,7 +2055,10 @@ fn adoption_with_existing_subset_only_converts_served_jobs() {
     check(
         apply(&tree),
         0,
-        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST),
+        &(lines("applied", &conversion.operations)
+            + "conversion: converted\n"
+            + HOST
+            + "receipt: not issued (guard-excepted)\n"),
         "",
     );
     assert_eq!(
@@ -1980,6 +2071,468 @@ fn adoption_with_existing_subset_only_converts_served_jobs() {
     );
     assert_eq!(
         fs::read_to_string(target.join(ADOPTION_SETTINGS[0])).unwrap(),
-        adoption_settings(false, &["pre-compact.sh"]).to_string()
+        adoption_settings(false, &["pre-compact.sh"], true).to_string()
     );
+}
+
+const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
+const LOCAL_DEFINITION: &str = "harness/local-hooks.json";
+const PARTIAL: &[u8] = include_bytes!("fixtures/kit-record/partial.json");
+const COMPACT_DECLARATION: &[u8] = b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"post-compact\", \"compact-resume\"]}\n";
+const PARTIAL_ORDER: [&str; 4] = [LOCAL_DEFINITION, WRAPPER, KIT, DECLARATION];
+
+fn flip_last_byte(root: &Path, path: &str) {
+    let mut bytes = fs::read(root.join(path)).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    write(root, path, bytes);
+}
+
+// A Kit copy whose compact scripts are project variants and whose wrapper is rendered from
+// the record's revision: the partial route.
+fn partial_kit() -> (TempDir, PathBuf) {
+    let (tree, target) = stock();
+    let wrapper = STOCK_WRAPPER.replace("{{MIR_YOKE_REVISION}}", REVISION);
+    write(&target, WRAPPER, wrapper);
+    flip_last_byte(&target, ".claude/hooks/pre-compact.sh");
+    flip_last_byte(&target, ".claude/hooks/compact-resume.sh");
+    (tree, target)
+}
+
+fn partial_result() -> Snapshot {
+    let (tree, target) = partial_kit();
+    let legacy = fs::read(target.join(DECLARATION)).unwrap();
+    write(&target, LOCAL_DEFINITION, legacy);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let local = target.join(LOCAL_DEFINITION);
+        fs::set_permissions(local, fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
+    write(&target, KIT, PARTIAL);
+    write(&target, DECLARATION, COMPACT_DECLARATION);
+    snapshot(tree.path())
+}
+
+// Runs mir-init with the three compact exceptions, a disposable home and recording provider
+// stand-ins first on PATH that must stay unused.
+#[cfg(unix)]
+fn run_partial(tree: &TempDir, command: &str, except: &[&str]) -> Output {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().canonicalize().unwrap();
+    let marker = home.join("provider-ran");
+    let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
+    for name in ["bin/codex", "bin/claude"] {
+        write(&home, name, &script);
+        fs::set_permissions(home.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_mir-init"));
+    run.current_dir(tree.path())
+        .env("MIR_CAPABILITY_HOME", tree.path().join("capabilities"))
+        .env("HOME", &home)
+        .env("PATH", path)
+        .args([command, "target"]);
+    for job in except {
+        run.args(["--except", job]);
+    }
+    let output = run.output().unwrap();
+    assert!(!marker.exists(), "a provider stand-in ran");
+    output
+}
+
+fn partial_plan(target: &Path) -> handoff_packet::init_plan::InitPlan {
+    plan_for_host(target, None, &COMPACT, true)
+}
+
+fn refusals(conversion: &Conversion) -> Vec<(&str, Option<&str>)> {
+    conversion
+        .refusals
+        .iter()
+        .map(|refusal| (refusal.code, refusal.path.as_deref()))
+        .collect()
+}
+
+// Adds a Claude registration of the stop-audit job, which the declaration serves.
+fn add_stop_registration(target: &Path) {
+    let path = ".claude/settings.json";
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&fs::read(target.join(path)).unwrap()).unwrap();
+    document["hooks"]["Stop"] = serde_json::json!([{"hooks": [{
+        "type": "command",
+        "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/mir-stop.sh\""
+    }]}]);
+    write(target, path, serde_json::to_vec_pretty(&document).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn kit_partial_apply_changes_planned_paths_only_and_rerun_reads_converted() {
+    let expected = partial_result();
+    let (tree, target) = partial_kit();
+    let before = snapshot(tree.path());
+    let planned = partial_plan(&target);
+    let conversion = planned.conversion().unwrap();
+    let paths: Vec<_> = conversion.operations.iter().map(|op| op.path).collect();
+    assert_eq!(paths, PARTIAL_ORDER);
+    check(
+        run_partial(&tree, "apply", &COMPACT),
+        0,
+        &(lines("applied", &conversion.operations) + "conversion: converted\n" + HOST + ISSUED),
+        "",
+    );
+    assert_tree(&tree, &expected);
+    // The paths whose entry differs from the tree before apply are exactly the planned ones.
+    let changed: Vec<_> = expected
+        .keys()
+        .chain(before.keys())
+        .filter(|path| before.get(*path) != expected.get(*path))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect();
+    let mut planned_paths: Vec<_> = PARTIAL_ORDER
+        .iter()
+        .map(|path| Path::new("target").join(path))
+        .collect();
+    planned_paths.sort();
+    assert_eq!(changed, planned_paths);
+    for except in [&[][..], &COMPACT] {
+        check(run_partial(&tree, "apply", except), 0, UNCHANGED, "");
+        let repeat = plan_for_host(&target, None, except, false);
+        let repeat = repeat.conversion().unwrap();
+        assert_eq!(repeat.state, "converted", "{except:?}");
+        assert!(repeat.operations.is_empty() && repeat.refusals.is_empty());
+    }
+    assert_tree(&tree, &expected);
+
+    // The end replan of apply still runs: a served job registered after planning is reported.
+    let (_tree, target) = partial_kit();
+    let planned = partial_plan(&target);
+    let conversion = planned.conversion().unwrap();
+    add_stop_registration(&target);
+    let error = apply_conversion(&target, conversion).unwrap_err();
+    assert_eq!((error.applied, error.operation), (4, None));
+    assert!(
+        error
+            .cause
+            .to_string()
+            .contains("final plan is not converted")
+    );
+    for (path, bytes) in [(WRAPPER, ACCOUNT_WRAPPER), (KIT, PARTIAL)] {
+        assert_eq!(fs::read(target.join(path)).unwrap(), bytes, "{path}");
+    }
+    let fresh = partial_plan(&target);
+    assert_eq!(
+        refusals(fresh.conversion().unwrap()),
+        [("duplicate-delivery", Some(".claude/settings.json"))]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn kit_partial_apply_resumes_from_each_interrupted_prefix() {
+    let expected = partial_result();
+    for prefix in 0..=PARTIAL_ORDER.len() {
+        let (tree, target) = partial_kit();
+        let planned = partial_plan(&target);
+        let conversion = planned.conversion().unwrap();
+        assert_eq!(conversion.operations.len(), PARTIAL_ORDER.len());
+        execute_prefix(&target, &conversion.operations[..prefix]);
+        let replanned = partial_plan(&target);
+        let after = replanned.conversion().unwrap();
+        assert_eq!(refusals(after), [], "prefix {prefix}");
+        assert_eq!(
+            after.operations,
+            conversion.operations[prefix..],
+            "prefix {prefix}"
+        );
+        // Without exceptions a form-3 record takes the stock route, which refuses the changed
+        // compact copies; a partial record still needs the compact set, which only the written
+        // declaration supplies.
+        let bare = plan_for_host(&target, None, &[], true);
+        let bare = bare.conversion().unwrap();
+        let bare_state = match prefix {
+            0..=2 => "refused",
+            3 => {
+                assert_eq!(
+                    refusals(bare),
+                    [("declaration-jobs", Some(DECLARATION))],
+                    "prefix {prefix}"
+                );
+                "refused"
+            }
+            _ => {
+                assert!(bare.refusals.is_empty(), "prefix {prefix}");
+                "converted"
+            }
+        };
+        assert_eq!(bare.state, bare_state, "prefix {prefix}");
+        assert!(bare.operations.is_empty(), "prefix {prefix}");
+        for (except, state) in [(&COMPACT[..], after.state), (&[][..], bare_state)] {
+            let output = run_partial(&tree, "plan", except);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                text.contains(&format!("conversion: {state}\n")),
+                "prefix {prefix} {except:?}: {text}"
+            );
+        }
+        let stdout = if prefix < PARTIAL_ORDER.len() {
+            lines("applied", &after.operations) + "conversion: converted\n" + HOST + ISSUED
+        } else {
+            "conversion: converted\nreceipt: issued\n".into()
+        };
+        check(run_partial(&tree, "apply", &COMPACT), 0, &stdout, "");
+        assert_tree(&tree, &expected);
+    }
+
+    // A moved definition with other bytes is never taken as done, at any prefix before the
+    // declaration write; a partial record never proves a rendered wrapper.
+    for prefix in 0..PARTIAL_ORDER.len() {
+        for (path, bytes) in [
+            (LOCAL_DEFINITION, "{}\n".to_owned()),
+            (
+                WRAPPER,
+                STOCK_WRAPPER.replace("{{MIR_YOKE_REVISION}}", REVISION),
+            ),
+        ] {
+            if path == WRAPPER && prefix < 3 {
+                continue;
+            }
+            let (tree, target) = partial_kit();
+            let planned = partial_plan(&target);
+            execute_prefix(&target, &planned.conversion().unwrap().operations[..prefix]);
+            write(&target, path, bytes);
+            let before = snapshot(tree.path());
+            let replanned = partial_plan(&target);
+            let after = replanned.conversion().unwrap();
+            assert_eq!(after.state, "refused", "prefix {prefix} {path}");
+            assert_eq!(refusals(after), [("copy-changed", Some(path))]);
+            let output = run_partial(&tree, "apply", &COMPACT);
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert_tree(&tree, &before);
+            assert_no_receipt(&target);
+        }
+    }
+}
+
+// After three of the four operations the record is already in the partial form, which keeps
+// the partial route, while the legacy definition is still in place: only the exact compact
+// set from the command line may write the declaration.
+#[cfg(unix)]
+#[test]
+fn kit_partial_resume_requires_the_compact_exceptions() {
+    let (tree, target) = partial_kit();
+    let legacy = fs::read(target.join(DECLARATION)).unwrap();
+    let planned = partial_plan(&target);
+    let operations = &planned.conversion().unwrap().operations;
+    assert_eq!(operations.len(), PARTIAL_ORDER.len());
+    execute_prefix(&target, &operations[..3]);
+    assert_eq!(fs::read(target.join(KIT)).unwrap(), PARTIAL);
+    assert_eq!(fs::read(target.join(DECLARATION)).unwrap(), legacy);
+    assert_eq!(fs::read(target.join(LOCAL_DEFINITION)).unwrap(), legacy);
+    let before = snapshot(tree.path());
+
+    let jobs = ("declaration-jobs", Some(DECLARATION));
+    let other_sets: [&[&str]; 5] = [
+        &[],
+        &COMPACT[..2],
+        &[
+            "pre-compact",
+            "post-compact",
+            "compact-resume",
+            "stop-audit",
+        ],
+        &["stop-audit"],
+        &["pre-compact", "post-compact", "session-end"],
+    ];
+    for except in other_sets {
+        let planned = plan_for_host(&target, None, except, true);
+        let conversion = planned.conversion().unwrap();
+        assert_eq!(conversion.state, "refused", "{except:?}");
+        assert!(conversion.operations.is_empty(), "{except:?}");
+        // A set given on the command line also differs from the legacy definition.
+        if except.is_empty() {
+            assert_eq!(refusals(conversion), [jobs]);
+        } else {
+            assert_eq!(
+                refusals(conversion),
+                [jobs, ("except-differs", Some(DECLARATION))],
+                "{except:?}"
+            );
+        }
+    }
+    assert_tree(&tree, &before);
+    check(
+        run_partial(&tree, "apply", &[]),
+        1,
+        "conversion: refused\nrefusal: declaration-jobs harness/project-hooks.json\n",
+        "mir-init: apply: conversion refused\n",
+    );
+    assert_tree(&tree, &before);
+    assert_no_receipt(&target);
+
+    // The exact compact set names only the remaining declaration write.
+    let replanned = partial_plan(&target);
+    let after = replanned.conversion().unwrap();
+    assert_eq!(refusals(after), []);
+    assert_eq!(after.operations, operations[3..]);
+    assert_eq!(after.operations.len(), 1);
+    assert_eq!(after.operations[0].path, DECLARATION);
+    assert_eq!(
+        after.operations[0].bytes.as_deref(),
+        Some(COMPACT_DECLARATION)
+    );
+}
+
+#[test]
+fn kit_partial_apply_refuses_stale_preimage_without_writes() {
+    for (index, path) in PARTIAL_ORDER.into_iter().enumerate() {
+        let (tree, target) = partial_kit();
+        let planned = partial_plan(&target);
+        let conversion = planned.conversion().unwrap();
+        assert_eq!(conversion.operations[index].path, path);
+        if path == LOCAL_DEFINITION {
+            write(&target, path, "{}\n");
+        } else {
+            flip_last_byte(&target, path);
+        }
+        let before = snapshot(tree.path());
+        let error = apply_conversion(&target, conversion).unwrap_err();
+        assert_tree(&tree, &before);
+        assert_eq!((error.applied, error.operation), (0, None), "{path}");
+        let cause = error.cause.to_string();
+        assert!(
+            cause.contains("write pre-image changed") && cause.contains(path),
+            "{cause}"
+        );
+    }
+}
+
+#[cfg(unix)]
+const PARTIAL_PROJECT: &[u8] = include_bytes!("fixtures/kit-record/partial-project.json");
+#[cfg(unix)]
+const OWN_WRAPPER: &str = "#!/bin/sh\nexec python3 -B scripts/own_console.py \"$@\"\n";
+#[cfg(unix)]
+const KEEP_APPLY: [&str; 9] = [
+    "apply",
+    "target",
+    "--except",
+    "pre-compact",
+    "--except",
+    "post-compact",
+    "--except",
+    "compact-resume",
+    "--keep-wrapper",
+];
+
+#[test]
+fn mir_init_rejects_repeated_keep_wrapper() {
+    let (tree, target) = stock();
+    let before = snapshot(tree.path());
+    for args in [
+        &["plan", "target", "--keep-wrapper", "--keep-wrapper"][..],
+        &["apply", "target", "--keep-wrapper", "--keep-wrapper"],
+    ] {
+        check(run(&tree, args), 2, "", USAGE);
+        assert_tree(&tree, &before);
+        assert_no_receipt(&target);
+    }
+}
+
+// Runs mir-init with a capability home that holds no console, a disposable HOME and recording
+// provider stand-ins first on PATH that must stay unused.
+#[cfg(unix)]
+fn run_keep(tree: &TempDir, args: &[&str]) -> Output {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().canonicalize().unwrap();
+    let marker = home.join("provider-ran");
+    let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
+    for name in ["bin/codex", "bin/claude"] {
+        write(&home, name, &script);
+        fs::set_permissions(home.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mir-init"))
+        .current_dir(tree.path())
+        .env(
+            "MIR_CAPABILITY_HOME",
+            tree.path().join("missing-capabilities"),
+        )
+        .env("HOME", &home)
+        .env("PATH", path)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!marker.exists(), "a provider stand-in ran");
+    output
+}
+
+// A partial Kit copy that keeps its own console wrapper.
+#[cfg(unix)]
+fn own_wrapper() -> (TempDir, PathBuf) {
+    let (tree, target) = partial_kit();
+    write(&target, WRAPPER, OWN_WRAPPER);
+    (tree, target)
+}
+
+#[cfg(unix)]
+#[test]
+fn apply_project_wrapper_resumes_from_each_prefix() {
+    use handoff_packet::init_plan::plan_with;
+
+    // No console is needed when the project keeps its own wrapper.
+    let keep = |target: &Path| plan_with(target, None, &COMPACT, None, false, b"", true);
+    let (tree, target) = own_wrapper();
+    let planned = keep(&target);
+    let conversion = planned.conversion().unwrap();
+    let paths: Vec<_> = conversion.operations.iter().map(|op| op.path).collect();
+    assert_eq!(paths, [LOCAL_DEFINITION, KIT, DECLARATION]);
+    check(
+        run_keep(&tree, &KEEP_APPLY),
+        0,
+        &(lines("applied", &conversion.operations)
+            + "conversion: converted\nnote: wrapper-kept scripts/mir.sh\n"
+            + HOST
+            + ISSUED),
+        "",
+    );
+    assert_eq!(fs::read(target.join(KIT)).unwrap(), PARTIAL_PROJECT);
+    assert_eq!(
+        fs::read(target.join(WRAPPER)).unwrap(),
+        OWN_WRAPPER.as_bytes()
+    );
+    let expected = snapshot(tree.path());
+    // The record alone carries the choice once it is written.
+    check(run_keep(&tree, &["apply", "target"]), 0, UNCHANGED, "");
+    assert_tree(&tree, &expected);
+
+    let count = conversion.operations.len();
+    for prefix in 0..=count {
+        let (tree, target) = own_wrapper();
+        let planned = keep(&target);
+        let conversion = planned.conversion().unwrap();
+        execute_prefix(&target, &conversion.operations[..prefix]);
+        let resumed = keep(&target);
+        assert_eq!(
+            resumed.conversion().unwrap().operations,
+            conversion.operations[prefix..],
+            "prefix {prefix}"
+        );
+        let output = run_keep(&tree, &KEEP_APPLY);
+        assert_eq!(output.status.code(), Some(0), "prefix {prefix}: {output:?}");
+        assert!(output.stderr.is_empty(), "prefix {prefix}: {output:?}");
+        assert_tree(&tree, &expected);
+    }
 }

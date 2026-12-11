@@ -1,11 +1,12 @@
+use super::guard_copy;
 use super::kit_record::{Form, KitRecord, RecordRefusal};
-use super::registrations::{self, Edit, JOBS, Job};
+use super::registrations::{self, Edit, GUARD, JOBS, Job};
 use super::{
     Conversion, ConversionNote, ConversionOperation, DECLARATION, DELIVERY_SETTINGS, InitPlan, KIT,
     KIT_DIGESTS, LOCAL_SETTINGS, ManagedCopy, Refusal, WRAPPER, duplicate_delivery,
 };
 use crate::digest::sha256;
-use crate::plugin_declaration::{PluginDeclaration, render_plugin_declaration};
+use crate::plugin_declaration::{PluginDeclaration, SIDE_JOBS, render_plugin_declaration};
 use serde_json::Value;
 use std::fs;
 use std::io::{self, Read};
@@ -43,7 +44,28 @@ const COPIES: &[&str] = &[
     ".claude/hooks/compact-resume.sh",
 ];
 pub(super) const GENERATED: &[&str] = &[".claude/settings.json", ".codex/hooks.json"];
-const PRUNES: &[&str] = &[".claude/hooks/_lib", ".claude/hooks", ".codex", ".claude"];
+const PRUNES: &[&str] = &[
+    ".claude/hooks/_lib",
+    ".claude/hooks/lib",
+    ".claude/hooks",
+    ".codex",
+    ".claude",
+];
+// The places the job-reference scan walks besides the hook folders: folder, depth, file kind.
+pub(super) const SCANNED: [(&str, usize, &str); 8] = [
+    (".githooks", 0, "executable"),
+    ("scripts", 0, "executable"),
+    // A partial Kit also checks the tests that call the retained renderer.
+    ("tests", 0, "executable"),
+    ("", 0, "markdown"),
+    ("docs", 2, "markdown"),
+    (".claude/skills", 2, "skill"),
+    (".agents/skills", 2, "skill"),
+    (".claude/agents", 0, "markdown"),
+];
+// The Kit copies serve only these jobs; a partial Kit keeps them local.
+const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
+const LOCAL_DEFINITION: &str = "harness/local-hooks.json";
 
 impl Refusal {
     fn at(code: &'static str, path: &Path) -> Self {
@@ -57,6 +79,8 @@ impl Refusal {
 
 type Checked<T> = Result<Option<T>, Refusal>;
 
+// `guard` holds the caller's extra index when the guard is served after conversion.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn convert(
     root: &Path,
     record: Checked<Vec<u8>>,
@@ -64,8 +88,10 @@ pub(super) fn convert(
     declaration: Checked<Vec<u8>>,
     except: &[&str],
     console_available: bool,
+    guard: Checked<&str>,
     plan: &mut InitPlan,
 ) -> Conversion {
+    let keep_wrapper = plan.keep_wrapper;
     let declared = plan.declared.as_ref();
     let managed = &mut plan.managed;
     let mut result = Conversion {
@@ -74,6 +100,7 @@ pub(super) fn convert(
         refusals: Vec::new(),
         notes: Vec::new(),
     };
+    // Side jobs compare one way: one the command line names must not be served.
     let except_differs = !except.is_empty()
         && !matches!(declaration, Ok(None))
         && !declared.is_some_and(|declaration| {
@@ -81,24 +108,54 @@ pub(super) fn convert(
                 .jobs
                 .iter()
                 .all(|entry| entry.served != except.contains(&entry.job))
+                && !SIDE_JOBS
+                    .into_iter()
+                    .any(|job| except.contains(&job) && declaration.serves_side(job))
         });
+    let mut moves_legacy = false;
+    let guard = result.checked(guard);
+    // Only the partial Kit route keeps a project's own console wrapper.
+    if keep_wrapper && (matches!(record, Ok(None)) || (record.is_err() && !kit_marker_present)) {
+        result.refuse(console_differs());
+    }
     match record {
-        Ok(None) => plan_opt_in(root, declaration, declared, except, &mut result, managed),
-        Err(refusal) if !kit_marker_present => {
-            result.refuse(refusal);
-            plan_opt_in(root, declaration, declared, except, &mut result, managed);
-        }
-        record => plan_kit_conversion(
+        Ok(None) => plan_opt_in(
             root,
-            record,
             declaration,
             declared,
             except,
-            console_available,
+            guard,
             &mut result,
+            managed,
         ),
+        Err(refusal) if !kit_marker_present => {
+            result.refuse(refusal);
+            plan_opt_in(
+                root,
+                declaration,
+                declared,
+                except,
+                guard,
+                &mut result,
+                managed,
+            );
+        }
+        record => {
+            moves_legacy = plan_kit_conversion(
+                root,
+                record,
+                declaration,
+                declared,
+                except,
+                console_available,
+                keep_wrapper,
+                guard,
+                &mut result,
+            )
+        }
     }
-    if except_differs {
+    // The legacy definition a Kit plan moves away or replaces is not a declaration that differs.
+    if except_differs && !moves_legacy {
         result.refuse(Refusal::at("except-differs", Path::new(DECLARATION)));
     }
     if !result.refusals.is_empty() {
@@ -115,6 +172,7 @@ fn plan_opt_in(
     declaration: Checked<Vec<u8>>,
     declared: Option<&PluginDeclaration>,
     except: &[&str],
+    guard: Option<&str>,
     result: &mut Conversion,
     managed: &mut Vec<ManagedCopy>,
 ) {
@@ -126,8 +184,27 @@ fn plan_opt_in(
     // this route cannot remove is attention in the plan, not a refusal.
     let declares =
         declared.is_none() && !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL);
-    let (deletes, deleted_jobs) = plan_adoption_scripts(root, served, result, managed);
-    plan_adoption_registrations(root, served, declares, result);
+    let (mut deletes, mut deleted_jobs) = plan_adoption_scripts(root, served, result, managed);
+    // A served guard whose script either index holds goes with its registrations; once its
+    // script is gone, the registrations the editor proves and its helpers go too.
+    let copy = guard.and_then(|extra| Some((extra, guard_copy::plan_delete(root, extra)?)));
+    let removal = match &copy {
+        Some((_, Some(_))) => GuardRemoval::Required,
+        Some((_, None)) => GuardRemoval::Optional,
+        None => GuardRemoval::No,
+    };
+    let first_edit = result.operations.len();
+    plan_adoption_registrations(root, served, declares, removal, result);
+    if let Some((extra, delete)) = copy {
+        if delete.is_some() {
+            deleted_jobs.push(&GUARD);
+        }
+        guard_copy::plan_copy(root, extra, delete, &[], true, &mut deletes, result);
+    }
+    // Every edit that removes a registration and every delete come after `mkdir harness` and
+    // the declaration write, so each prefix of the plan leaves the local guard registered or a
+    // declaration that serves the plugin's guard.
+    let edits: Vec<_> = result.operations.drain(first_edit..).collect();
 
     match opt_in_directory(root, "harness") {
         Ok(None) => result.add_operation("mkdir", "harness", None),
@@ -147,6 +224,7 @@ fn plan_opt_in(
             Err(refusal) => result.refuse(refusal),
         }
     }
+    result.operations.extend(edits);
     match read_file(root, Path::new(IGNORE)) {
         Ok(None) => result.add_write(IGNORE, b".mir/\n".to_vec(), None),
         Ok(Some(bytes)) => {
@@ -183,7 +261,7 @@ fn plan_opt_in(
     }
     result.operations.extend(deletes);
     if !deleted_jobs.is_empty() {
-        scan_references(root, result, &deleted_jobs);
+        scan_references(root, result, &deleted_jobs, false);
     }
 }
 
@@ -227,10 +305,21 @@ fn plan_adoption_scripts(
     (deletes, deleted_jobs)
 }
 
+// Whether the registration edits also remove the guard's: required while its script goes;
+// optional once the script is gone, where only a proven edit of a document that is no generator
+// output removes them and any other document is read as without the guard.
+#[derive(Clone, Copy, PartialEq)]
+enum GuardRemoval {
+    No,
+    Required,
+    Optional,
+}
+
 fn plan_adoption_registrations(
     root: &Path,
     declaration: Option<&PluginDeclaration>,
     declares: bool,
+    guard: GuardRemoval,
     result: &mut Conversion,
 ) {
     let jobs: Vec<_> = JOBS
@@ -238,10 +327,28 @@ fn plan_adoption_registrations(
         .filter(|job| declaration.is_none_or(|declaration| declaration.serves(job.name)))
         .map(|job| job.name)
         .collect();
-    if jobs.is_empty() {
+    if jobs.is_empty() && guard == GuardRemoval::No {
         return;
     }
-    for &path in GENERATED {
+    remove_registrations(root, GENERATED, &jobs, guard, result);
+    if declares {
+        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, declaration);
+    }
+}
+
+fn remove_registrations(
+    root: &Path,
+    paths: &[&'static str],
+    served: &[&'static str],
+    guard: GuardRemoval,
+    result: &mut Conversion,
+) {
+    let with_guard: Vec<_> = served
+        .iter()
+        .copied()
+        .chain((guard != GuardRemoval::No).then_some(GUARD.name))
+        .collect();
+    for &path in paths {
         let unreadable = || Refusal::at("registration-unreadable", Path::new(path));
         let bytes = match read_file(root, Path::new(path)) {
             Ok(None) => continue,
@@ -251,10 +358,18 @@ fn plan_adoption_registrations(
                 continue;
             }
         };
-        let edit = match jobs.as_slice() {
+        let remove = |jobs: &[&str]| match jobs {
             [job] => registrations::remove(&bytes, job),
-            _ => registrations::remove_many(&bytes, &jobs),
+            _ => registrations::remove_many(&bytes, jobs),
         };
+        let mut jobs = with_guard.as_slice();
+        let mut edit = remove(jobs);
+        if guard == GuardRemoval::Optional
+            && !matches!(&edit, Edit::Removed { .. } if !is_generated(&bytes))
+        {
+            jobs = served;
+            edit = remove(jobs);
+        }
         match edit {
             Edit::None(_) => {}
             Edit::Removed { .. } if is_generated(&bytes) => {
@@ -279,6 +394,7 @@ fn plan_adoption_registrations(
                 let named = |job: &&Job| text.lines().any(|line| job.named_by(line));
                 if JOBS
                     .iter()
+                    .chain([&GUARD])
                     .filter(|job| jobs.contains(&job.name))
                     .any(|job| named(&job))
                 {
@@ -286,9 +402,6 @@ fn plan_adoption_registrations(
                 }
             }
         }
-    }
-    if declares {
-        result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, declaration);
     }
 }
 
@@ -320,6 +433,7 @@ fn opt_in_directory(root: &Path, relative: &str) -> Checked<()> {
         .map_err(|_| Refusal::at("unreadable", path))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn plan_kit_conversion(
     root: &Path,
     record: Checked<Vec<u8>>,
@@ -327,10 +441,34 @@ fn plan_kit_conversion(
     declared: Option<&PluginDeclaration>,
     except: &[&str],
     console_available: bool,
+    keep_wrapper: bool,
+    guard: Option<&str>,
     result: &mut Conversion,
-) {
+) -> bool {
+    let record = result.checked(record);
+    if let Some(bytes) = &record
+        && let Ok(kit) = KitRecord::read(bytes)
+        && (kit.form == Form::Partial
+            || kit.form == Form::Local && excepts_compact(except, declared))
+    {
+        return plan_partial_kit(
+            root,
+            kit,
+            bytes,
+            declaration,
+            declared,
+            except,
+            console_available,
+            keep_wrapper,
+            guard,
+            result,
+        );
+    }
+    if keep_wrapper {
+        result.refuse(console_differs());
+    }
     let mut local_record = false;
-    if let Some(bytes) = result.checked(record) {
+    if let Some(bytes) = record {
         match KitRecord::read(&bytes).and_then(|record| {
             local_record = record.form == Form::Local;
             let revision_record = (record.form != Form::Account).then_some(bytes.as_slice());
@@ -359,6 +497,9 @@ fn plan_kit_conversion(
             }),
         }
     }
+    // Side jobs may be left to the project here; a plugin job needs the partial route.
+    let excepts_plugin_job = JOBS.iter().any(|job| except.contains(&job.name));
+    let mut replaces_legacy = false;
     match declaration {
         Ok(Some(bytes)) if bytes == CENTRAL || declared.is_some() => {}
         Ok(Some(bytes)) if !indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => {
@@ -368,7 +509,16 @@ fn plan_kit_conversion(
                 detail: None,
             });
         }
-        Ok(bytes) => result.add_write(DECLARATION, CENTRAL.to_vec(), bytes.as_deref().map(sha256)),
+        Ok(bytes) => {
+            // An empty exception list keeps the fixed central bytes.
+            let written = if except.is_empty() {
+                CENTRAL.to_vec()
+            } else {
+                render_plugin_declaration(except)
+            };
+            replaces_legacy = bytes.is_some() && !excepts_plugin_job;
+            result.add_write(DECLARATION, written, bytes.as_deref().map(sha256));
+        }
         Err(refusal) => result.refuse(refusal),
     }
     for (paths, index, code) in [
@@ -378,13 +528,25 @@ fn plan_kit_conversion(
         for &path in paths {
             if let Some(bytes) = result.checked(read_file(root, Path::new(path))) {
                 let digest = sha256(&bytes);
+                // Settings holding only the plugin switches register no hook: the project's own.
+                let switches_only = path == GENERATED[0]
+                    && serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).is_ok_and(
+                        |root| {
+                            root.len() == 1
+                                && root.get("enabledPlugins").is_some_and(Value::is_object)
+                        },
+                    );
                 if indexed(index, path, &digest) {
                     result.add_operation("delete", path, Some(digest));
-                } else {
+                } else if !switches_only {
                     result.refusals.push(Refusal::at(code, Path::new(path)));
                 }
             }
         }
+    }
+    // After the declaration write and before the prunes, which also take the guard's folders.
+    if let Some(extra) = guard {
+        plan_kit_guard(root, extra, false, result);
     }
     for &path in PRUNES {
         if let Some(entries) = result.checked(directory(root, Path::new(path)))
@@ -403,14 +565,182 @@ fn plan_kit_conversion(
             .operations
             .iter()
             .any(|operation| !matches!(operation.path, WRAPPER | KIT)))
-        && (!except.is_empty()
+        && (excepts_plugin_job
             || declared
                 .is_some_and(|declaration| !declaration.jobs.iter().all(|entry| entry.served)))
     {
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }
     result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS], declared);
-    scan_references(root, result, &[]);
+    scan_references(root, result, &[], false);
+    replaces_legacy
+}
+
+// The except set of a plan: the command line's, else the declaration's unserved jobs.
+fn excepts_compact(except: &[&str], declared: Option<&PluginDeclaration>) -> bool {
+    match declared {
+        _ if !except.is_empty() => JOBS
+            .iter()
+            .all(|job| except.contains(&job.name) == COMPACT.contains(&job.name)),
+        Some(declaration) => declaration
+            .jobs
+            .iter()
+            .all(|entry| entry.served != COMPACT.contains(&entry.job)),
+        None => false,
+    }
+}
+
+// A partial Kit keeps the compact jobs, their copies and renderer local: the legacy definition
+// moves to LOCAL_DEFINITION and the declaration, written last, serves the other jobs.
+// Returns whether the legacy definition is being moved.
+#[allow(clippy::too_many_arguments)]
+fn plan_partial_kit(
+    root: &Path,
+    kit: KitRecord<'_>,
+    bytes: &[u8],
+    declaration: Checked<Vec<u8>>,
+    declared: Option<&PluginDeclaration>,
+    except: &[&str],
+    console_available: bool,
+    keep_wrapper: bool,
+    guard: Option<&str>,
+    result: &mut Conversion,
+) -> bool {
+    if !excepts_compact(except, declared) {
+        result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
+        return false;
+    }
+    // The tool never runs a project's generator, so the retained renderer needs an indexed digest.
+    let renderer = Path::new(COPIES[0]);
+    if !matches!(read_file(root, renderer), Ok(Some(bytes)) if indexed(KIT_DIGESTS, COPIES[0], &sha256(&bytes)))
+    {
+        result.refuse(Refusal::at("renderer-changed", renderer));
+    }
+    let legacy = match declaration {
+        Ok(Some(_)) if declared.is_some() => None,
+        Ok(Some(bytes)) if indexed(KIT_DIGESTS, DECLARATION, &sha256(&bytes)) => Some(bytes),
+        Ok(_) => {
+            result.refuse(Refusal {
+                code: "declaration-changed",
+                path: None,
+                detail: None,
+            });
+            None
+        }
+        Err(refusal) => {
+            result.refuse(refusal);
+            None
+        }
+    };
+    let local_path = Path::new(LOCAL_DEFINITION);
+    match (&legacy, result.checked(read_file(root, local_path))) {
+        (Some(legacy), None) => result.add_write(LOCAL_DEFINITION, legacy.clone(), None),
+        (Some(legacy), Some(local)) if local != *legacy => {
+            result.refuse(Refusal::at("copy-changed", local_path))
+        }
+        (None, None) if declared.is_some() => {
+            result.refuse(Refusal::at("copy-changed", local_path))
+        }
+        _ => {}
+    }
+    // A wrapper the record names as the project's own, or the operator keeps before the record
+    // is written, is only required to exist: no write, digest or console check.
+    let own_wrapper = kit.project_console || (keep_wrapper && kit.form == Form::Local);
+    if keep_wrapper && kit.form == Form::Partial && !kit.project_console {
+        result.refuse(console_differs());
+    }
+    if own_wrapper {
+        result.add_note("wrapper-kept", WRAPPER);
+        match read_file(root, Path::new(WRAPPER)) {
+            Ok(Some(_)) => {}
+            Ok(None) => result.refuse(Refusal::at("copy-changed", Path::new(WRAPPER))),
+            Err(refusal) => result.refuse(refusal),
+        }
+    } else {
+        // The wrapper goes before the record: only the form-3 revision proves a rendered wrapper.
+        let revision_record = (kit.form == Form::Local).then_some(bytes);
+        match kit_wrapper_preimage(root, revision_record, console_available) {
+            Ok(Some(digest)) => result.add_write(WRAPPER, ACCOUNT_WRAPPER.to_vec(), Some(digest)),
+            Ok(None) => {}
+            Err(refusal) => result.refuse(refusal),
+        }
+    }
+    let rewritten = if own_wrapper {
+        kit.into_partial_project()
+    } else {
+        kit.into_partial()
+    };
+    match rewritten {
+        Ok(Some(rewritten)) => result.add_write(KIT, rewritten, Some(sha256(bytes))),
+        Ok(None) => {}
+        Err(reason) => result.refuse(Refusal {
+            code: "record",
+            path: None,
+            detail: Some(record_detail(reason)),
+        }),
+    }
+    let moves_legacy = legacy.is_some();
+    if let Some(legacy) = legacy {
+        // The nine-job part is the compact set; side jobs named with it are written too.
+        let bytes = render_plugin_declaration(except);
+        result.add_write(DECLARATION, bytes, Some(sha256(&legacy)));
+    }
+    // After the declaration write; the compact copies and their folders stay with the route.
+    if let Some(extra) = guard {
+        plan_kit_guard(root, extra, true, result);
+    }
+    // The retained renderer writes the generated documents; a job the declaration serves must
+    // not stay registered there, while the compact jobs it keeps are not duplicates.
+    let proposed = PluginDeclaration::parse(&render_plugin_declaration(&COMPACT));
+    result.refuse_duplicate_delivery(root, DELIVERY_SETTINGS, proposed.as_ref());
+    // The retained tools keep their callers; only the definition path changes meaning, at the
+    // declaration write, so its callers are checked until a declaration is in place.
+    if declared.is_none() {
+        scan_references(root, result, &[], true);
+    }
+    moves_legacy
+}
+
+// A guard the Kit route's declaration serves gets the opt-in route's copy pass: an indexed copy
+// goes with its registrations in the hook documents the route keeps, its helpers and, with
+// `prune`, its folders; once the script is gone, what remains of them goes. A guard script that
+// stays keeps the Kit helper copies it names. A registration in the local settings document of
+// a copy that goes is refused by the reference scan.
+fn plan_kit_guard(root: &Path, extra: &str, prune: bool, result: &mut Conversion) {
+    let Some(delete) = guard_copy::plan_delete(root, extra) else {
+        guard_copy::keep_sourced(root, result);
+        return;
+    };
+    let deleting = delete.is_some();
+    let removal = if deleting {
+        GuardRemoval::Required
+    } else {
+        GuardRemoval::Optional
+    };
+    // A rendered document the stock route deletes or refuses is no document the route keeps.
+    let kept: Vec<_> = GENERATED
+        .iter()
+        .copied()
+        .filter(|&path| {
+            !result
+                .operations
+                .iter()
+                .any(|operation| operation.path == path)
+                && !(result.refusals.iter()).any(|refusal| refusal.path.as_deref() == Some(path))
+        })
+        .collect();
+    remove_registrations(root, &kept, &[], removal, result);
+    let mut deletes = Vec::new();
+    guard_copy::plan_copy(root, extra, delete, COPIES, prune, &mut deletes, result);
+    result.operations.extend(deletes);
+    if deleting {
+        scan_references(root, result, &[&GUARD], false);
+    }
+}
+
+// The option to keep the project's wrapper does not fit this route or the record.
+fn console_differs() -> Refusal {
+    Refusal::at("console-differs", Path::new(WRAPPER))
 }
 
 fn kit_wrapper_preimage(
@@ -518,11 +848,12 @@ impl Conversion {
         }
     }
 
-    fn add_note(&mut self, kind: &'static str, path: &str) {
+    pub(super) fn add_note(&mut self, kind: &'static str, path: &str) {
         self.notes.push(ConversionNote {
             kind,
             path: Some(path.into()),
             line: None,
+            detail: None,
         });
     }
 
@@ -625,7 +956,7 @@ pub(super) fn read_bounded(path: &Path, size: u64) -> io::Result<Option<Vec<u8>>
     Ok((bytes.len() as u64 <= MAX_BYTES).then_some(bytes))
 }
 
-fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
+pub(super) fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
     if check_path(root, path, true)?.is_none() {
         return Ok(None);
     }
@@ -642,12 +973,13 @@ fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
     Ok(Some(entries))
 }
 
-fn scan_references(root: &Path, result: &mut Conversion, deleted_jobs: &[&Job]) {
+fn scan_references(root: &Path, result: &mut Conversion, deleted_jobs: &[&Job], legacy: bool) {
     let mut scan = ReferenceScan {
         root,
         result,
         opened: 0,
         deleted_jobs,
+        legacy,
     };
     if !deleted_jobs.is_empty() {
         for path in [".claude/hooks", ".claude/hooks/_lib"] {
@@ -656,22 +988,17 @@ fn scan_references(root: &Path, result: &mut Conversion, deleted_jobs: &[&Job]) 
         // Never edited by this route, so a registration there would outlive the script.
         scan.read(Path::new(LOCAL_SETTINGS), true);
     }
-    for (path, depth, names) in [
-        (".githooks", 0, "executable"),
-        ("scripts", 0, "executable"),
-        ("", 0, "markdown"),
-        ("docs", 2, "markdown"),
-        (".claude/skills", 2, "skill"),
-        (".agents/skills", 2, "skill"),
-        (".claude/agents", 0, "markdown"),
-    ] {
-        scan.visit(Path::new(path), depth, names);
+    for (path, depth, names) in SCANNED {
+        if legacy || path != "tests" {
+            scan.visit(Path::new(path), depth, names);
+        }
     }
     if scan.opened == MAX_FILES {
         scan.result.notes.push(ConversionNote {
             kind: "scan-limit",
             path: None,
             line: None,
+            detail: None,
         });
     }
 }
@@ -681,6 +1008,8 @@ struct ReferenceScan<'a> {
     result: &'a mut Conversion,
     opened: usize,
     deleted_jobs: &'a [&'a Job],
+    // Partial Kit: only the legacy definition path, which becomes the declaration.
+    legacy: bool,
 }
 
 impl ReferenceScan<'_> {
@@ -743,7 +1072,13 @@ impl ReferenceScan<'_> {
             return;
         };
         let matches = text.lines().enumerate().filter_map(|(index, line)| {
-            let found = if self.deleted_jobs.is_empty() {
+            let found = if self.legacy {
+                // A parity check without a definition reads the declaration once it is written.
+                line.contains(DECLARATION)
+                    || (line.contains("render-hook-configs")
+                        && line.contains("--check")
+                        && !line.contains("--definition"))
+            } else if self.deleted_jobs.is_empty() {
                 ["render-hook-configs", "hook_render", "hook_parity"]
                     .into_iter()
                     .chain(COPIES[1..].iter().copied())
@@ -766,6 +1101,7 @@ impl ReferenceScan<'_> {
                     kind: "reference",
                     path: Some(display_path(path)),
                     line: Some(line),
+                    detail: None,
                 });
             }
         }

@@ -8,6 +8,12 @@
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/runtime-continuity\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
             "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" runtime-continuity SessionStart ; exit $LASTEXITCODE",
             "timeout": 2
+          },
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin session-start ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks session-start ; exit $LASTEXITCODE",
+            "timeout": 30
           }
         ]
       },
@@ -49,6 +55,23 @@
             "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/handoff-packet\" ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; printf '%s\\n' 'mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse' >&2; exit 0",
             "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" handoff-packet PreToolUse ; exit $LASTEXITCODE",
             "timeout": 8
+          },
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/guard-launcher\" PreToolUse ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" guard-launcher PreToolUse ; exit $LASTEXITCODE",
+            "timeout": 8
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ \"${MIR_NATIVE_HOOKS:-1}\" != 0 ] && [ -f \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ -x \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && [ ! -L \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" --mir-warmup </dev/null >/dev/null 2>&1; then ( exec \"${CLAUDE_PLUGIN_ROOT}/bin/project-hooks\" plugin pre-merge-gate ); _mir_status=$?; case \"$_mir_status\" in 64|126|127) ;; *) exit \"$_mir_status\" ;; esac; fi; exit 0",
+            "commandWindows": "python3 \"${CLAUDE_PLUGIN_ROOT}\\hooks\\windows_hook.py\" project-hooks pre-merge-gate ; exit $LASTEXITCODE",
+            "timeout": 90
           }
         ]
       }

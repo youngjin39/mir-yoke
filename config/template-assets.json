@@ -251,6 +251,7 @@
         "config/harness-consistency.schema.json",
         "config/model-routing.lock.json",
         "config/python-allowlist.json",
+        "config/repo-kinds/**",
         "config/mir-executor-common.json",
         "config/mir-executor.local.json",
         "config/project-hooks.json",

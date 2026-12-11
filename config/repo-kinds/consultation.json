@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"consultation","label":"Consultation","capability_profile":"content_workspace","plugins":["mir-content","mir-core","mir-lifecycle-hooks","mir-mcp"],"mcp_tools_off":[],"except":[],"policy":{}}

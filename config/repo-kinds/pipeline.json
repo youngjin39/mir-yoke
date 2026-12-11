@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"pipeline","label":"Pipeline","capability_profile":"hybrid_pipeline","plugins":["mir-code","mir-content","mir-core","mir-lifecycle-hooks","mir-mcp"],"mcp_tools_off":[],"except":[],"policy":{}}

@@ -16,17 +16,20 @@ PAIRS = [
     ('handoff-packet', 'UserPromptSubmit'),
     ('handoff-packet', 'PreToolUse'),
     ('handoff-packet', 'Stop'),
+    ('guard-launcher', 'PreToolUse'),
 ]
 PROJECT_PAIRS = [('project-hooks', event) for event in (
     'pre-compact', 'post-compact', 'compact-resume', 'stop-audit', 'stop-failure-audit',
     'prompt-submit', 'session-end', 'post-edit-check', 'post-edit-memory-sync',
+    'session-start', 'pre-merge-gate',
 )]
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']
 PAYLOAD = '\u00e9 \ud55c\n'.encode('utf-8')
 
 
-def unavailable(event):
-    diagnostic = (f'mir-lifecycle-hooks: native handoff-packet unavailable for {event}\n'
+def unavailable(name, event):
+    # The line names the binary that could not run.
+    diagnostic = (f'mir-lifecycle-hooks: native {name} unavailable for {event}\n'
                   .encode() if event in ('PreToolUse', 'Stop') else b'')
     return b'', diagnostic, 0
 
@@ -85,7 +88,7 @@ def test_launcher_selects_only_regular_native_file(plugin, monkeypatch, capfdbin
     code = launcher.main()
     streams = capfdbinary.readouterr()
     admitted = mode == 'file' or (mode == 'nonexec' and os.name == 'nt')
-    expected = (PAYLOAD, b'fixture stderr\n', 37) if admitted else unavailable(event)
+    expected = (PAYLOAD, b'fixture stderr\n', 37) if admitted else unavailable(name, event)
     assert (streams.out, streams.err, code) == expected
     child_argv = [str(binary), 'plugin', event] if name == 'project-hooks' else [str(binary)]
     assert calls == ([[str(binary), '--mir-warmup'], child_argv] if admitted else [])
@@ -121,7 +124,7 @@ def test_launcher_rejects_unadmitted_arguments_without_execution(plugin, monkeyp
 def test_launcher_absent_uses_event_class(plugin, name, event, tail):
     command = [sys.executable, str(plugin / 'hooks/windows_hook.py'), name, event, *tail]
     result = subprocess.run(command, input=PAYLOAD, capture_output=True, timeout=15)
-    assert (result.stdout, result.stderr, result.returncode) == unavailable(event)
+    assert (result.stdout, result.stderr, result.returncode) == unavailable(name, event)
 
 
 @pytest.mark.parametrize('name,event', [*PAIRS, *PROJECT_PAIRS])
@@ -148,8 +151,22 @@ def test_launcher_buffers_child_streams_until_status_is_known(plugin, monkeypatc
     code = launcher.main()
     streams = capfdbinary.readouterr()
     admitted = status in (0, 2, 37) and (stage == 'execution' or status == 0)
-    expected = (stdout, stderr, status) if admitted else unavailable(event)
+    expected = (stdout, stderr, status) if admitted else unavailable(name, event)
     assert (streams.out, streams.err, code) == expected
+
+
+def test_every_registered_windows_command_is_admitted(plugin):
+    events = load_launcher(plugin).EVENTS
+    hooks = json.loads((plugin / 'hooks/hooks.json').read_text())['hooks']
+    pairs = [tuple(hook['commandWindows'].split()[2:4])
+             for groups in hooks.values() for group in groups for hook in group['hooks']]
+    assert len(pairs) == 16
+    assert {('guard-launcher', 'PreToolUse'), ('project-hooks', 'session-start'),
+            ('project-hooks', 'pre-merge-gate')} <= set(pairs)
+    for name, event in pairs:
+        assert event in events.get(name, ()), (name, event)
+    # The launcher admits nothing that is not registered.
+    assert {(name, event) for name, admitted in events.items() for event in admitted} == set(pairs)
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX executable fixture')
@@ -166,7 +183,8 @@ def test_launcher_real_child_preserves_or_discards_bytes(plugin, name, event, st
     binary.chmod(0o755)
     result = subprocess.run([sys.executable, str(plugin / 'hooks/windows_hook.py'), name, event],
                             input=PAYLOAD, capture_output=True, timeout=15)
-    expected = (PAYLOAD, b'fixture stderr\n', status) if status in (2, 37) else unavailable(event)
+    expected = ((PAYLOAD, b'fixture stderr\n', status) if status in (2, 37)
+                else unavailable(name, event))
     assert (result.stdout, result.stderr, result.returncode) == expected
 
 
@@ -181,10 +199,15 @@ def test_project_hook_launcher_admits_exact_job_inventory(plugin):
     ['handoff-packet', 'pre-compact'],
     ['project-hooks', 'plugin'],
     ['project-hooks', 'pre-compact', 'extra'],
+    ['project-hooks', 'PreToolUse'],
+    ['project-hooks', 'pre-tool-use'],
+    ['guard-launcher', 'Stop'],
+    ['guard-launcher', 'pre-merge-gate'],
+    ['handoff-packet', 'session-start'],
 ])
 def test_launcher_rejects_invalid_project_hook_pairs(plugin, monkeypatch, args):
     launcher = load_launcher(plugin)
-    for name in ('project-hooks', 'handoff-packet'):
+    for name in ('project-hooks', 'handoff-packet', 'guard-launcher'):
         binary = plugin / 'bin' / (name + '.exe')
         binary.parent.mkdir(exist_ok=True)
         binary.write_bytes(b'fixture')
@@ -285,5 +308,5 @@ def test_windows_command_streams_and_exact_exit(plugin, windows_python_env, wind
     command = hook['commandWindows'].replace('${CLAUDE_PLUGIN_ROOT}', str(plugin))
     result = subprocess.run(shell_argv(shell, command), input=PAYLOAD, capture_output=True,
                             env=windows_python_env, timeout=15)
-    expected = (PAYLOAD, b'fixture stderr\n', exit_code) if native else unavailable(event)
+    expected = (PAYLOAD, b'fixture stderr\n', exit_code) if native else unavailable(name, event)
     assert (result.stdout, result.stderr, result.returncode) == expected

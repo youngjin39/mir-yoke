@@ -1,5 +1,5 @@
-use super::{bounded, candidate_homes, memory_block, slug};
-use std::ffi::OsString;
+use super::{bounded, candidate_homes, codex_session, compose, memory_block, plugin_block, slug};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -301,4 +301,108 @@ fn reads_at_most_8193_bytes() {
     let out = memory_block(&[home], &s.root).unwrap();
     assert!(out.len() <= HEADING.len() + 8192 + 1 + NOTICE.len());
     assert!(out.ends_with(NOTICE));
+}
+
+const SERVED: [&str; 2] = [
+    r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
+    r#"{"schema_version":4,"delivery":"plugin","jobs":["session-start"],"except":[]}"#,
+];
+
+fn declare(root: &Path, declaration: &str) {
+    fs::create_dir_all(root.join("harness")).unwrap();
+    fs::write(root.join("harness/project-hooks.json"), declaration).unwrap();
+}
+
+fn with_account_home<T>(home: &Path, run: impl FnOnce() -> T) -> T {
+    let fixture = &crate::account_home::FIXTURE_HOME;
+    fixture.with_borrow_mut(|slot| *slot = Some(home.to_path_buf()));
+    let output = run();
+    fixture.with_borrow_mut(|slot| *slot = None);
+    output
+}
+
+fn no_lookup(_: &Path) -> Option<String> {
+    panic!("the home lookup must not run")
+}
+
+#[test]
+fn codex_session_needs_nonempty_thread_id_or_exact_runtime() {
+    for (thread, runtime, expected) in [
+        (Some("thread-1"), None, true),
+        (Some("thread-1"), Some("claude"), true),
+        (None, Some("codex"), true),
+        (Some(""), Some("codex"), true),
+        (None, None, false),
+        (Some(""), None, false),
+        (Some(""), Some(""), false),
+        (None, Some("claude"), false),
+        (None, Some("Codex"), false),
+        (None, Some("CODEX"), false),
+        (None, Some("codex-x"), false),
+        (None, Some("codexx"), false),
+        (None, Some("xcodex"), false),
+    ] {
+        assert_eq!(
+            codex_session(thread.map(OsStr::new), runtime.map(OsStr::new)),
+            expected,
+            "{thread:?} {runtime:?}"
+        );
+    }
+}
+
+#[test]
+fn codex_flag_and_served_declaration_print_exactly_the_block() {
+    let s = scratch();
+    let home = s.base.join("home");
+    write_index(&home, &s.root, b"- synthetic note\n");
+    for declaration in SERVED {
+        declare(&s.root, declaration);
+        assert_eq!(
+            with_account_home(&home, || plugin_block(&s.root, true)),
+            Some(block("- synthetic note\n")),
+            "{declaration}"
+        );
+        // The admitted root itself is what the lookup receives.
+        assert_eq!(
+            compose(&s.root, true, |root| Some(root.display().to_string())),
+            Some(s.root.display().to_string())
+        );
+    }
+}
+
+#[test]
+fn no_codex_flag_emits_nothing_without_home_lookup() {
+    let s = scratch();
+    let home = s.base.join("home");
+    write_index(&home, &s.root, b"- synthetic note\n");
+    for declaration in SERVED {
+        declare(&s.root, declaration);
+        assert_eq!(compose(&s.root, false, no_lookup), None);
+        assert_eq!(
+            with_account_home(&home, || plugin_block(&s.root, false)),
+            None
+        );
+    }
+}
+
+#[test]
+fn unserved_project_emits_nothing_without_home_lookup() {
+    let s = scratch();
+    let home = s.base.join("home");
+    write_index(&home, &s.root, b"- synthetic note\n");
+    assert_eq!(compose(&s.root, true, no_lookup), None);
+    for declaration in [
+        r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["session-start"]}"#,
+        r#"{"schema_version":4,"delivery":"plugin","jobs":["pre-compact","pre-tool-use"],"except":[]}"#,
+        r#"{"schema_version":3,"delivery":"plugin","jobs":"all","except":[]}"#,
+        "{",
+    ] {
+        declare(&s.root, declaration);
+        assert_eq!(compose(&s.root, true, no_lookup), None, "{declaration}");
+        assert_eq!(
+            with_account_home(&home, || plugin_block(&s.root, true)),
+            None,
+            "{declaration}"
+        );
+    }
 }

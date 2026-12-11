@@ -107,6 +107,7 @@ def replay(record: dict, root: Path, native: Path | None = None) -> dict:
     envelope = copy.deepcopy(record)
     if native is not None:
         envelope["argv"] = [str(native), "pre-tool-use"]
+        envelope["env"]["MIR_CAPABILITY_HOME"] = "@TMP@/capabilities"
         if record.get("native_engine_failure") == "unsupported-project-path":
             # Replace the shell-helper status injection with an engine failure.
             envelope["env"]["CLAUDE_PROJECT_DIR"] = "@TMP@/project\n"

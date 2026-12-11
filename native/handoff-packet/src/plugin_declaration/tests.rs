@@ -93,3 +93,184 @@ fn all_serves_the_nine_jobs_in_order() {
     );
     assert!(declaration.unknown.is_empty());
 }
+
+fn declaration(jobs: &str, except: &str) -> PluginDeclaration {
+    PluginDeclaration::parse(
+        format!(r#"{{"schema_version":4,"delivery":"plugin","jobs":{jobs},"except":{except}}}"#)
+            .as_bytes(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn session_start_side_job_served_under_all() {
+    let all = declaration(r#""all""#, "[]");
+    assert!(all.serves_session_start());
+    assert!(all.serves_pre_tool_use());
+    assert!(!all.serves("session-start"));
+    let other = declaration(r#""all""#, r#"["pre-tool-use"]"#);
+    assert!(other.serves_session_start());
+}
+
+#[test]
+fn session_start_side_job_served_when_listed() {
+    let listed = declaration(r#"["session-start"]"#, "[]");
+    assert!(listed.serves_session_start());
+    assert!(!listed.serves_pre_tool_use());
+    assert_eq!(listed.unknown, ["session-start"]);
+}
+
+#[test]
+fn session_start_side_job_not_served_when_list_omits_it() {
+    for jobs in [r#"["pre-compact"]"#, r#"["pre-tool-use"]"#, "[]"] {
+        assert!(!declaration(jobs, "[]").serves_session_start(), "{jobs}");
+    }
+}
+
+#[test]
+fn session_start_side_job_refused_when_excepted() {
+    for jobs in [r#""all""#, r#"["session-start"]"#] {
+        let excepted = declaration(jobs, r#"["session-start"]"#);
+        assert!(!excepted.serves_session_start(), "{jobs}");
+        assert_eq!(excepted.unknown, ["session-start"]);
+    }
+    assert!(declaration(r#""all""#, r#"["session-start"]"#).serves_pre_tool_use());
+}
+
+#[test]
+fn session_start_side_job_leaves_serialized_form_unchanged() {
+    let jobs = |served: [bool; 9]| {
+        PLUGIN_JOBS
+            .iter()
+            .zip(served)
+            .map(|(job, served)| format!(r#"{{"job":"{job}","served":{served}}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for (declared, served, unknown) in [
+        (declaration(r#""all""#, "[]"), [true; 9], "[]"),
+        (
+            declaration(r#""all""#, r#"["session-start"]"#),
+            [true; 9],
+            r#"["session-start"]"#,
+        ),
+        (
+            declaration(r#"["session-start","pre-compact"]"#, "[]"),
+            [true, false, false, false, false, false, false, false, false],
+            r#"["session-start"]"#,
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_string(&declared).unwrap(),
+            format!(r#"{{"jobs":[{}],"unknown":{unknown}}}"#, jobs(served))
+        );
+    }
+}
+
+#[test]
+fn pre_merge_gate_side_job_served_under_all() {
+    let all = declaration(r#""all""#, "[]");
+    assert!(all.serves_pre_merge_gate());
+    assert!(!all.serves("pre-merge-gate"));
+    for except in [r#"["session-start"]"#, r#"["pre-tool-use"]"#] {
+        assert!(
+            declaration(r#""all""#, except).serves_pre_merge_gate(),
+            "{except}"
+        );
+    }
+    let listed = declaration(r#"["pre-merge-gate"]"#, "[]");
+    assert!(listed.serves_pre_merge_gate());
+    assert!(!listed.serves_session_start());
+    assert!(!listed.serves_pre_tool_use());
+    assert_eq!(listed.unknown, ["pre-merge-gate"]);
+}
+
+#[test]
+fn pre_merge_gate_side_job_not_served_when_list_omits_it() {
+    for jobs in [
+        r#"["pre-compact"]"#,
+        r#"["session-start"]"#,
+        r#"["pre-tool-use"]"#,
+        "[]",
+    ] {
+        assert!(!declaration(jobs, "[]").serves_pre_merge_gate(), "{jobs}");
+    }
+}
+
+#[test]
+fn pre_merge_gate_side_job_refused_when_excepted() {
+    for jobs in [r#""all""#, r#"["pre-merge-gate"]"#] {
+        let excepted = declaration(jobs, r#"["pre-merge-gate"]"#);
+        assert!(!excepted.serves_pre_merge_gate(), "{jobs}");
+        assert_eq!(excepted.unknown, ["pre-merge-gate"]);
+    }
+    let all = declaration(r#""all""#, r#"["pre-merge-gate"]"#);
+    assert!(all.serves_pre_tool_use());
+    assert!(all.serves_session_start());
+}
+
+#[test]
+fn pre_merge_gate_side_job_leaves_serialized_form_unchanged() {
+    let jobs = |served: [bool; 9]| {
+        PLUGIN_JOBS
+            .iter()
+            .zip(served)
+            .map(|(job, served)| format!(r#"{{"job":"{job}","served":{served}}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    for (declared, served, unknown) in [
+        (declaration(r#""all""#, "[]"), [true; 9], "[]"),
+        (
+            declaration(r#""all""#, r#"["pre-merge-gate"]"#),
+            [true; 9],
+            r#"["pre-merge-gate"]"#,
+        ),
+        (
+            declaration(r#"["pre-merge-gate","pre-compact"]"#, "[]"),
+            [true, false, false, false, false, false, false, false, false],
+            r#"["pre-merge-gate"]"#,
+        ),
+    ] {
+        assert_eq!(
+            serde_json::to_string(&declared).unwrap(),
+            format!(r#"{{"jobs":[{}],"unknown":{unknown}}}"#, jobs(served))
+        );
+    }
+}
+
+#[test]
+fn render_appends_side_exceptions_in_fixed_order() {
+    let bytes = super::render_plugin_declaration(&[
+        "pre-merge-gate",
+        "stop-audit",
+        "session-start",
+        "pre-tool-use",
+        "pre-compact",
+    ]);
+    assert_eq!(
+        String::from_utf8(bytes.clone()).unwrap(),
+        concat!(
+            r#"{"schema_version": 4, "delivery": "plugin", "jobs": "all", "except": ["#,
+            r#""pre-compact", "stop-audit", "pre-tool-use", "session-start", "pre-merge-gate"]}"#,
+            "\n",
+        )
+    );
+    let declaration = PluginDeclaration::parse(&bytes).unwrap();
+    for job in super::SIDE_JOBS {
+        assert!(!declaration.serves_side(job), "{job}");
+    }
+    assert!(!declaration.serves("pre-compact") && !declaration.serves("stop-audit"));
+    assert!(declaration.serves("post-compact"));
+    for (index, job) in super::SIDE_JOBS.into_iter().enumerate() {
+        let declaration =
+            PluginDeclaration::parse(&super::render_plugin_declaration(&[job])).unwrap();
+        let served = super::SIDE_JOBS.map(|side| declaration.serves_side(side));
+        let mut expected = [true; 3];
+        expected[index] = false;
+        assert_eq!(served, expected, "{job}");
+        assert!(PLUGIN_JOBS.iter().all(|plugin| declaration.serves(plugin)));
+    }
+    // A plugin job is never a side job, even one the declaration serves.
+    assert!(declaration.serves("post-compact") && !declaration.serves_side("post-compact"));
+}

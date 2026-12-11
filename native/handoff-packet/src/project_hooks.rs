@@ -16,7 +16,7 @@ mod stop_audit;
 mod tdd_ledger;
 mod tool_contract_hook;
 
-use handoff_packet::plugin_declaration::PLUGIN_JOBS;
+use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
     self, plugin_opted_in, plugin_project, read_harness_object,
 };
@@ -204,6 +204,84 @@ fn main() -> ExitCode {
                 })
             },
         );
+    }
+    // A side job outside PLUGIN_JOBS: only the Codex memory block, else silence.
+    if let [mode, job] = args.as_slice()
+        && mode == "plugin"
+        && job == "session-start"
+    {
+        use handoff_packet::session_start_memory::{codex_session, plugin_block};
+        let codex = codex_session(
+            env::var_os("CODEX_THREAD_ID").as_deref(),
+            env::var_os("MIR_RUNTIME").as_deref(),
+        );
+        let root = plugin_project();
+        let block = root.as_deref().and_then(|root| plugin_block(root, codex));
+        let status = match io::stdout().write_all(block.unwrap_or_default().as_bytes()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+        // The central receipt is refreshed only where the declaration serves the guard and
+        // this job; a refusal is one stderr line and never changes the status.
+        if let Some(root) = root.filter(|root| {
+            read_harness_object(root, "project-hooks.json")
+                .ok()
+                .flatten()
+                .and_then(|bytes| PluginDeclaration::parse(&bytes))
+                .is_some_and(|parsed| parsed.serves_pre_tool_use() && parsed.serves_session_start())
+        }) {
+            use handoff_packet::central_receipt::{Issue, issue};
+            let reason = match issue(&root, Some(if codex { "codex" } else { "claude" }), false) {
+                Ok(Issue::Issued | Issue::Unchanged) => return status,
+                Ok(Issue::NotIssued(reason)) => reason.to_owned(),
+                Err(error) => error.to_string(),
+            };
+            let line = format!("[mir] central receipt not refreshed: {reason}\n");
+            let _ = io::stderr().write_all(line.as_bytes());
+        }
+        return status;
+    }
+    // A side job outside PLUGIN_JOBS: the direct gate for the admitted root where the
+    // declaration serves it. Otherwise status 0 with stdin and the policy unread: silent when
+    // there is no declaration (a JSON object without `delivery` is a legacy hook definition) or
+    // it does not serve the job, one stderr line when the declaration exists but cannot be used.
+    if let [mode, job] = args.as_slice()
+        && mode == "plugin"
+        && job == "pre-merge-gate"
+    {
+        let Some(root) = plugin_project() else {
+            return ExitCode::SUCCESS;
+        };
+        let declaration = read_harness_object(&root, "project-hooks.json").and_then(|bytes| {
+            let Some(bytes) = bytes else {
+                return Ok(None);
+            };
+            match PluginDeclaration::parse(&bytes) {
+                Some(declaration) => Ok(Some(declaration)),
+                None if serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(
+                    &bytes,
+                )
+                .is_ok_and(|object| !object.contains_key("delivery")) =>
+                {
+                    Ok(None)
+                }
+                None => Err("not a plugin declaration"),
+            }
+        });
+        return match declaration {
+            Ok(Some(declaration)) if declaration.serves_pre_merge_gate() => {
+                ExitCode::from(pre_merge_gate::run_for(&root))
+            }
+            Ok(_) => ExitCode::SUCCESS,
+            Err(_) => {
+                let line = format!(
+                    "[merge-gate] the gate did not run: {} cannot be used\n",
+                    root.join("harness").join("project-hooks.json").display()
+                );
+                let _ = io::stderr().write_all(line.as_bytes());
+                ExitCode::SUCCESS
+            }
+        };
     }
     let (args, plugin_project) = if let [mode, command] = args.as_slice()
         && mode == "plugin"

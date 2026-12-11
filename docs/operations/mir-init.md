@@ -17,13 +17,16 @@ target/release/mir-init plan /path/to/target --provider-revision "$(git rev-pars
 ```
 
 ```text
-usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...
-       mir-init apply <target> [--except <job>]...
+usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]
+       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
 Yoke commit to compare with; an abbreviated hash is refused. A target whose name starts with a
 hyphen is passed as `./-name`.
+
+`apply` executes the plan it makes with its own options, so pass `--except`, `--kind`,
+`--switch-plugins`, `--guard-index` and `--keep-wrapper` to both commands alike.
 
 ## The three cases and what to do next
 
@@ -51,6 +54,7 @@ needs a directory of its own.
 | `adoption-manifest` | `config/bootstrap-adoption.json` (tracked) | `mir_yoke_source_commit` | [Explicit automation](../../BOOTSTRAP.md#explicit-automation-optional-installed-cli): `mir bootstrap-adoption` from the newer revision. |
 | `adoption-receipt` | `.mir/bootstrap-receipt.json` (local, usually ignored by Git) | `source.mir_yoke_commit` | The same; the receipt is rewritten by a passing adoption. |
 | `greenfield-receipt` | `.mir/bootstrap-receipt.json` | `cli.source_commit` | [Explicit automation](../../BOOTSTRAP.md#explicit-automation-optional-installed-cli). |
+| `central-receipt` | `.mir/bootstrap-receipt.json` with `"mode": "central_form"` | `plugin.commit`, the installed plugin release; absent when `plugin` is `null` | [Bootstrap receipt](#bootstrap-receipt). |
 | `capability-lock` | `.mir/capability-lock.json` | `source.commit` | `mir capability status`, then the capability sections of the [Migration Guide](../../MIGRATION.md). |
 | `project-agent-kit` | `harness/project-agent-kit.json` | `provider.revision` in forms 3 and 4 | Form 5 records `provider.console_delivery` as `account` and omits the revision. |
 | `starter` | `HARNESS.md` | none | Compare with [`starter/`](../../starter/) and merge only what is missing. |
@@ -99,22 +103,24 @@ comparison and digest.
 | Operation | What it would do |
 |---|---|
 | `mkdir` | For opt-in, create `harness` if it is missing. This operation has no digest. |
-| `write` | For opt-in, write any edited hook documents first, write `harness/project-hooks.json` when absent, then write `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode, then write the form 5 Kit record and place the central declaration where the stock declaration is present or the path is missing. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the Darwin or Linux account home. It returns status 127 when the console is unavailable. The digest covers the new bytes. |
-| `delete` | For opt-in, remove shipped scripts for served jobs. For a Kit project, remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. The digest covers the present bytes. |
+| `write` | For opt-in, write `harness/project-hooks.json` when absent, then any edited hook documents, then `.gitignore` with the line `.mir/` and a final LF when absent. For a Kit project, replace a known Kit wrapper at `scripts/mir.sh`, preserving its mode, then write the form 5 Kit record and place the central declaration where the stock declaration is present or the path is missing. The new wrapper uses a nonempty `MIR_CAPABILITY_HOME` or `.local/state/mir/capability-home` under the Darwin or Linux account home. It returns status 127 when the console is unavailable. The digest covers the new bytes. A Kit project that keeps its compact scripts has its own four writes, described [below](#a-kit-project-that-keeps-its-compact-scripts). |
+| `delete` | For opt-in, remove shipped scripts for served jobs. For a Kit project, remove the six shipped lifecycle copies and the two generated registrations when their exact bytes match a known version for that path. On every route a served guard's copy and helpers follow; see [Guard copies](#guard-copies). The digest covers the present bytes. |
 | `prune` | Remove `.claude/hooks/_lib`, `.claude/hooks`, `.codex` and `.claude` in that order when they exist and every entry will have been removed by an earlier operation. |
 
 | Refusal code | Meaning |
 |---|---|
 | `record` | The Kit record cannot be rewritten. Details include `size`, `utf8`, `json`, `duplicate-key` with its scope, `format`, `content` with its member, or `version`. |
 | `declaration-changed` | For opt-in, an existing declaration fails validation. For a Kit project, it also matches no shipped version. |
-| `declaration-jobs` | Kit lifecycle conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than nine jobs. Convert with all nine jobs served before setting exceptions. |
-| `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. |
+| `declaration-jobs` | Kit lifecycle conversion still has operations to run, and either `--except` was supplied or the project declaration serves fewer than nine jobs. Convert with all nine jobs served before setting exceptions. A Kit project that keeps its compact scripts supplies exactly the three compact jobs instead. Side jobs do not count, so a stock Kit conversion accepts an `--except` list that names only side jobs. |
+| `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. It is not reported while a Kit project that keeps its compact scripts, planned with the three compact jobs, still holds a shipped Kit definition at that path. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path, or the Kit wrapper is missing or unrecognized. Forms 3 and 4 also accept the stock wrapper rendered with the record's revision, matching the shebang and executable lines. Blank lines and comments may vary. The rendered file must be UTF-8 with LF endings and a final LF, and no line may end with a backslash. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
 | `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Sync Mir capabilities for this account, then run `mir-init plan` again. |
+| `renderer-changed` | A Kit project that keeps its compact scripts has a `scripts/render-hook-configs.py` that is missing, cannot be read as a regular file, or differs from every shipped version. The tool never runs a project's generator, so it cannot prove what a changed renderer writes. Restore a shipped version, then run `mir-init plan` again. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
-| `registration-unreadable` | The indicated hook document is not a regular readable file, or cannot be validated for editing and names a script of a served job. A document that cannot be parsed and names no such script is left alone. |
+| `registration-unreadable` | The indicated hook document is not a regular readable file, or cannot be validated for editing and names a script of a served job. A document that cannot be parsed and names no such script is left alone. While the declaration after conversion serves the guard, or the guard is excepted, and `.claude/hooks/pre-tool-use.sh` is present, a `.claude/settings.local.json` that is a link, unreadable or larger than 1,048,576 bytes is refused with this code, because its guard registrations cannot be checked. |
+| `guard-event-unserved` | The guard script is registered, in a settings document the plan keeps, on an event the plugin's guard job does not serve: `PermissionRequest`; the detail is the event. The plugin registers its guard on `PreToolUse` only, so removing the registration would drop that check. Nothing is written. Move or remove that registration yourself, or keep the local guard by excepting `pre-tool-use`. |
 | `registration-generated` | Removing a registration would require editing a marked generator output. |
 
 For this refusal, remove the job's registration from the source named by the generated mark, run the
@@ -124,7 +130,7 @@ runs a project's generator.
 | `too-large` | An operation path contains more than 1,048,576 bytes. |
 | `unreadable` | The planner could not verify an operation path, or could not read a candidate executable reference location. |
 | `reference` | A retained regular file directly in `.githooks/` or `scripts/` refers to the removed tooling. Opt-in also checks regular files directly in `.claude/hooks/` and `.claude/hooks/_lib/`, and `.claude/settings.local.json`, for the names of scripts being removed. The first matching line is reported. The Kit renderer itself is excluded. |
-| `double-pre-tool-guard` | The declaration, or the central declaration a project without one would receive, selects the `pre-tool-use` job while a published local guard registration of `.claude/hooks/pre-tool-use.sh` is present. The plan names each registration path and the declaration path and has no operation. A declaration that excepts `pre-tool-use` keeps the local guard: the conversion then deletes and prunes nothing under `.claude/hooks/`, and refuses with `reference` when an operation would change the file the guard resolves to. |
+| `double-pre-tool-guard` | The declaration, or the central declaration a project without one would receive, selects the `pre-tool-use` job while `.claude/hooks/pre-tool-use.sh` is present and `.claude/settings.json`, `.claude/settings.local.json` or `.codex/hooks.json` registers it under `PreToolUse` or `PermissionRequest` as a `command` action, with any matcher and command spelling. A settings file the conversion deletes is not checked. The plan names each registration path and the declaration path and has no operation. A declaration that excepts `pre-tool-use` keeps the local guard: the conversion then deletes and prunes nothing under `.claude/hooks/`, and refuses with `reference` when an operation would change the file the guard resolves to. `--except pre-tool-use` keeps the guard in the same way. Either way, a registration kept for the guard that would deliver a job the declaration serves, the one the plan writes or else the existing one, is refused `duplicate-delivery`. On every route, a guard script whose bytes a guard index holds is deleted with its registrations instead; see [Guard copies](#guard-copies). On a Kit route this refusal comes before anything is written, for a project that registers its own guard beside the Kit. |
 
 Opt-in reports the following path notes when applicable.
 
@@ -136,13 +142,28 @@ Opt-in reports the following path notes when applicable.
   trailing whitespace. This literal check does not evaluate Git ignore rules. The local runtime
   log may show as untracked.
 
+Every route reports these notes when applicable.
+
+- `side-job-local`, printed as `note: side-job-local harness/project-hooks.json <job>`, names a
+  side job left to the project: the declaration excepts it or, without a declaration, `--except`
+  names it. The central entry of that job does nothing for this project; the job is its own.
+- `own-session-start .codex/hooks.json` means the Codex hook document registers a `SessionStart`
+  group whose matcher is not `^compact$` while the `session-start` side job is served. Remove
+  the group, or except `session-start`.
+- `own-pre-merge-gate <path>` means a settings document, as the plan leaves it, names
+  `.claude/hooks/pre-merge-gate.sh` under `PreToolUse` while the `pre-merge-gate` side job is
+  served, so the project's own merge gate runs beside the plugin's. Remove that registration, or
+  except `pre-merge-gate`.
+
 Opt-in checks the declaration, `.gitignore`, and the file and directory paths the handlers use
 under `tasks/handoffs`. An existing handoff must be readable as UTF-8.
 
 Without a Kit record, opt-in removes proven registrations for served jobs from
-`.claude/settings.json` and `.codex/hooks.json`, preserving the other entries. It then writes
-the plugin declaration if needed and deletes served scripts whose exact bytes match a shipped
-version for that path. Opt-in preserves excepted jobs and shared helpers. The reference scan
+`.claude/settings.json` and `.codex/hooks.json`, preserving the other entries. The plan creates
+`harness` and writes the plugin declaration if needed before these edits, and
+only after them deletes served scripts whose exact bytes match a shipped
+version for that path. Opt-in preserves excepted jobs; shared helpers go only in the copy pass of
+a served guard, described under [Guard copies](#guard-copies). The reference scan
 checks that retained scripts do not name a script scheduled for deletion.
 `.claude/settings.local.json` remains a local delivery check and is never edited.
 
@@ -168,7 +189,8 @@ for `post-edit-check` and `.claude/hooks/post-edit-self-ingest.sh` for `post-edi
 For a `central` or `declared` declaration, each registration for a served job produces
 a `duplicate-delivery` attention entry for the current files. Before it writes a declaration, the opt-in plan
 refuses duplicate delivery that would remain after its registration edits. Kit conversion removes
-matching generated compact registrations from `.claude/settings.json` and `.codex/hooks.json`.
+matching generated compact registrations from `.claude/settings.json` and `.codex/hooks.json`,
+except in a Kit project that keeps its compact scripts, which keeps them.
 In a Kit project a registration in `.claude/settings.local.json` for a served job also refuses
 conversion, with a `central` and with a `declared` declaration.
 
@@ -180,9 +202,92 @@ Run `mir-init plan <target> --except pre-compact` to preview the opt-in, then ru
 keeps its local `PreCompact` registration. Repeat `--except <job>` for up to eight distinct jobs
 chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
 `stop-failure-audit`, `prompt-submit`, `session-end`, `post-edit-check` and
-`post-edit-memory-sync`. For an existing declaration,
+`post-edit-memory-sync`. `--except` also takes the side jobs `pre-tool-use`, `session-start` and
+`pre-merge-gate`, which a declaration selects beside the nine; they do not count toward the
+eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
-conversion requires all nine jobs until its operations are done. To change the exceptions later, edit `harness/project-hooks.json` directly.
+conversion requires all nine jobs until its operations are done, except in a Kit project that
+keeps its compact scripts, described next. To change the exceptions later, edit `harness/project-hooks.json` directly.
+
+### A Kit project that keeps its compact scripts
+
+A Kit project can keep its own `pre-compact`, `post-compact` and `compact-resume` scripts and
+receive the other six jobs from the account plugin. The planner takes this route when the Kit
+record has `"schema_version": 3` and the exceptions are exactly these three jobs, or when the
+record already has the form this route writes. The exceptions come from `--except` until the
+declaration is written, then from the declaration. Any other set is refused with
+`declaration-jobs`. Other records take the stock conversion.
+
+```bash
+mir-init plan <target> --except pre-compact --except post-compact --except compact-resume
+mir-init apply <target> --except pre-compact --except post-compact --except compact-resume
+```
+
+Pass the three options to both commands on every run until the declaration is written,
+including a run that resumes an interrupted apply. Without them, a record still at schema 3
+takes the stock conversion: it is refused when a Kit copy differs, and otherwise deletes all six
+Kit copies and both generated registrations and writes the central declaration. Read the plan
+before you apply. A record already rewritten is refused with `declaration-jobs`. After the
+declaration is written, no option is needed.
+
+The plan lists four writes, in this order:
+
+1. `harness/local-hooks.json`: a new file with the bytes of the Kit definition now at
+   `harness/project-hooks.json`. It is the project's hook definition from then on.
+2. `scripts/mir.sh`: the account wrapper, under the same conditions as the stock conversion.
+3. `harness/project-agent-kit.json`: the record with `"schema_version": 5`,
+   `provider.console_delivery` `account` and no revision, `common_harness.delivery` `plugin`,
+   `lifecycle_sources` listing `harness/project-hooks.json` and `harness/local-hooks.json`,
+   `generated_hooks` kept, and `hook_render` and `hook_parity` ending in
+   `--definition harness/local-hooks.json`, because the renderer otherwise reads
+   `harness/project-hooks.json`.
+4. `harness/project-hooks.json`, last: the schema 4 plugin declaration with `"jobs": "all"` and
+   `"except": ["pre-compact", "post-compact", "compact-resume"]`.
+
+Apart from the copy pass of a served guard, which follows the declaration write (see
+[Guard copies](#guard-copies)), nothing else changes: the plan has no other `delete`, `prune` or
+registration edit. The project keeps
+`scripts/render-hook-configs.py`, the shared helpers in `.claude/hooks/_lib/`, its three compact
+scripts, which may differ from the shipped copies, and the generated compact registrations in
+`.claude/settings.json` and `.codex/hooks.json`.
+
+If apply stops, the plan with the three options lists exactly the remaining writes, and apply
+finishes with the same files as an uninterrupted run.
+
+A project whose `scripts/mir.sh` is its own, not a Kit wrapper, adds `--keep-wrapper` to both
+commands on every run until the record is written. The plan then neither writes the wrapper nor
+compares it with a digest and needs no account console; the wrapper only has to exist. The
+record keeps `provider.revision` and gains `provider.console_delivery` `project`. From then on
+the record alone keeps the choice, and every plan prints `note: wrapper-kept scripts/mir.sh`. A
+project that validates `harness/project-agent-kit.json` against its own schema copy must update
+that schema to accept this form.
+
+Codes with a meaning specific to this route:
+
+| Refusal code | Path | Meaning and action |
+|---|---|---|
+| `declaration-changed` | none | No plugin declaration is in place, and `harness/project-hooks.json` is missing or matches no shipped Kit definition. Only a shipped definition can move; restore one. |
+| `declaration-jobs` | `harness/project-hooks.json` | The exceptions are not exactly the three compact jobs. Pass the three options, or correct the `except` list of the declaration. |
+| `copy-changed` | `harness/local-hooks.json` | Before the declaration is written: the file holds other bytes than the Kit definition; restore those bytes or remove the file. After: the file is missing; put the project's definition back. |
+| `duplicate-delivery` | the registration file; the detail is the event | `.claude/settings.json`, `.codex/hooks.json` or `.claude/settings.local.json` registers a job the new declaration serves. Compact registrations are not duplicates. Remove the named registration, then plan again. |
+| `reference` | `<file>:<line>` | See the second caution below. |
+| `console-differs` | `scripts/mir.sh` | `--keep-wrapper` was given for a record that already names the account console, or on another route: opt-in or the stock Kit conversion. Drop the option. |
+
+`record`, `console-unavailable`, `copy-changed` for `scripts/mir.sh`, `linked`, `unreadable` and
+`too-large` have the meanings in the table above. For a wrapper the project keeps,
+`copy-changed scripts/mir.sh` means only that the file is missing.
+
+Two cautions apply until the declaration is written:
+
+- Do not edit `harness/local-hooks.json`. Other bytes are refused `copy-changed`. Afterwards the
+  file is the project's to edit, but it must stay present.
+- A line in a regular file directly in `.githooks/`, `scripts/` or `tests/` is refused
+  `reference` when it contains `harness/project-hooks.json`, because that path will hold the
+  plugin declaration, or when it runs `render-hook-configs` with `--check` but without
+  `--definition`, because that check would then read the declaration. The renderer is excluded,
+  and Markdown in the prose locations gets a note instead. Point the line at
+  `harness/local-hooks.json`, or add `--definition harness/local-hooks.json` to the `--check`
+  line, then plan again. After the declaration is written, these lines are no longer checked.
 
 The binary also accepts `project-hooks plugin stop-audit`, `project-hooks plugin stop-failure-audit`,
 `project-hooks plugin prompt-submit`, `project-hooks plugin session-end`,
@@ -195,6 +300,22 @@ The plugin's hooks file registers `stop-audit` on `Stop`, `stop-failure-audit` o
 3-second `SessionEnd` timeout is Codex's maximum, while Claude Code allows 1.5 seconds total for
 a plugin's `SessionEnd` hooks.
 The `post-edit-memory-sync` form does nothing in a project that has no `harness_a.toml`.
+The binary also accepts the side-job forms `project-hooks plugin pre-tool-use`,
+`project-hooks plugin session-start` and `project-hooks plugin pre-merge-gate`; each acts only
+when the declaration serves its job. The plugin's hooks file registers `guard-launcher
+PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker,
+`session-start` on `SessionStart` without a matcher, beside the common continuity handler, and
+`pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
+`session-start` prints the read-only project memory index in a Codex session and refreshes the
+[bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
+`merge_gate`.
+
+On Windows every registration runs `hooks/windows_hook.py`, which admits the same binary and
+event pairs as the hooks file. When a native binary is missing, disabled or fails its warm-up,
+it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on standard error for
+the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix the guard
+launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
+call on Windows; this is a current limit.
 
 ### A project's own values
 
@@ -215,12 +336,20 @@ default behavior byte for byte, and a key that is absent keeps its default.
   `{"continue": true, "systemMessage": "harness/project-policy.json (<family>): <reason>"}`.
   It declines visibly instead of running with defaults that would undo a restriction.
 
+`mir-init` writes no policy file; add a key only once the installed plugin reads it. When the
+file exists, `plan` prints `policy: <family> valid`, `invalid` or `unknown` per family, in table
+order, then unknown names sorted; unknown ones are not refused, as the jobs ignore them. An
+invalid family adds `refusal: policy-invalid harness/project-policy.json <family>: <reason>`, an
+unreadable file or envelope the same code with the reason alone and no `policy:` lines; either
+refuses the conversion. Correct the file and plan again.
+
 Family `stop_audit` is read by `project-hooks stop-audit` and `project-hooks
 stop-failure-audit`, including their plugin forms.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `stop_directory` | a project-relative directory with `/` between components, at most 255 bytes, no empty, `.` or `..` component | `tasks/sessions` | Where `Stop` records go. `StopFailure` records stay in `tasks/sessions`. Missing components are created as directories; a link at a component is refused with one warning line and no record. |
+| `stop_directory` | a project-relative directory with `/` between components, at most 255 bytes, no empty, `.` or `..` component | `tasks/sessions` | Where `Stop` records go. Missing components are created as directories; a link at a component is refused with one warning line and no record. |
+| `stop_failure_directory` | as `stop_directory` | `tasks/sessions` | Where `StopFailure` records go, with the same rules. Each key applies to its own event only. |
 | `assistant_record` | `snippet`, `none`, `chars`, `length_sha256` | `snippet` | What a `Stop` record keeps of the last assistant message: its first 500 characters, nothing, `last_assistant_message_chars`, or `last_assistant_message_length` with `last_assistant_message_sha256`. |
 | `non_object` | `skip`, `record` | `skip` | With `record`, an input that is JSON but not an object leaves a parse-failure record with `parse_error` `not a JSON object`. |
 | `review` | `environment`, `off` | `environment` | With `off` the stop review never starts, whatever `MIR_REVIEW_GATE` says. |
@@ -238,13 +367,17 @@ Family `prompt_submit` is read by `project-hooks prompt-submit`, including its p
 |---|---|---|---|
 | `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
 
+`note: prompt-submit-silent scripts/mir.sh` means the policy file exists, the plan leaves
+`prompt-submit` served with the command `scripts/mir.sh`, and no `scripts/mir.sh` exists or is
+planned, so the job stays silent. Set `command` to `uv run mir`, or add the wrapper.
+
 Family `pre_compact` is read by `project-hooks pre-compact` and `project-hooks post-compact`,
 including their plugin forms.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `handoff` | `refresh`, `preserve` | `refresh` | In `pre_compact`, `preserve` never creates or changes the canonical handoff: the status line says `preserved` for a file and `absent` when there is none. PostCompact accepts curated text without snapshot markers and checks for markers in the recovery file when configured. |
-| `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. A link or a path that conflicts with the hook invocation log causes a recovery write error. |
+| `recovery_file` | a project-relative file with `/` between components, at most 255 bytes, no empty, `.` or `..` component, backslash or NUL | absent | Allowed with `handoff` set to `preserve`. PreCompact atomically replaces this file with the generated snapshot block, including its markers. The canonical handoff path is excluded. Missing parent directories are created. The plan refuses a `pre_compact.recovery_file` that is the invocation log `.mir/runtime/hook-invocations.jsonl`, lies under it, or is a folder above it, ignoring ASCII case, with `policy-invalid` (`recovery_file conflicts with the invocation log`). A link at the path causes a recovery write error, `[PreCompact] ERROR: Failed to write recovery state.` On a case-insensitive volume a recovery file that differs from the handoff path only by case passes the plan and fails with that error when the job writes; choose another path. |
 
 Family `session_end` is read by `project-hooks session-end`, including its plugin form.
 
@@ -268,22 +401,154 @@ including its plugin form.
 |---|---|---|---|
 | `scope` | `native`, `adr_markdown` | `native` | With `adr_markdown`, sync runs only for otherwise eligible Markdown paths whose resolved project-relative spelling starts with `docs/decisions/adr-`, including nested paths under that prefix. |
 
+Family `merge_gate` is read by `project-hooks pre-merge-gate`; its plugin form runs only when the
+declaration serves the `pre-merge-gate` side job. When `harness/project-hooks.json` exists but
+cannot be used, the plugin form prints `[merge-gate] the gate did not run: <path> cannot be used`
+on standard error, naming the file, and exits 0; repair the declaration, because until then the
+gate does not run. A `harness/project-hooks.json` that is a JSON object without a `delivery` member
+is a legacy hook definition, not a plugin declaration: the plugin form stays silent there and
+exits 0.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `mode` | `off`, `pr_gate` | `off` | With `pr_gate` the job checks merge commands run through Bash. With `off` it reads no input and allows every call. |
+| `missing_sanitize_list` | `warn`, `silent` | `warn` | With `silent`, the job does not warn when no restricted-string list is configured. |
+
+### Asking for a setting from inside a repository
+
+The runtime-continuity skill of the account plugin ships `references/settings-catalog.json` and
+the steps in `references/project-settings.md`. The catalogue lists the jobs, side jobs, policy
+keys and deny-list row forms of the installed release, the file each is set in
+(`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
+and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
+after the person agrees, and never writes a `never` row, such as the guard exception or a
+weakened deny-list row. The shipped catalogue has 27 rows: 9 `apply`, 16 `confirm` and 2
+`never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
+each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
+`pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`) and
+`merge_gate.missing_sanitize_list` (`silent`). So `pre_compact.handoff = preserve` needs
+confirmation, while `session_end.handoff` is `apply`. A `never` request, or one the catalogue does not cover, becomes one line in
+`harness/requests.jsonl` for the control plane to answer. Plugin switches are not catalogue
+rows; they follow the [repository kind](#repository-kinds).
+
+## Guard copies
+
+On every route, when the declaration after conversion serves the `pre-tool-use` guard, a
+`.claude/hooks/pre-tool-use.sh` whose bytes match a published version is deleted and its
+registrations in `.claude/settings.json` and `.codex/hooks.json` are removed, instead of being
+refused `double-pre-tool-guard`. On a Kit route only the hook documents the route keeps are
+edited. `.claude/settings.local.json` is never edited: a registration of the guard there is
+refused `reference`.
+The published versions come from the public guard index built into the tool. A changed, linked
+or unreadable guard script keeps the refusal. On a Kit route such a script also keeps every Kit
+helper copy it names, and each one a kept helper names in turn, with the note below; one that
+cannot be read keeps them all.
+
+The guard's helpers that the same index lists go with it, unless a file that stays names them:
+
+- A helper is kept when its file name is named by a settings document (`.claude/settings.json`,
+  `.codex/hooks.json`, `.claude/settings.local.json`) as the plan leaves it, another kept
+  helper, or a regular file in these places: directly in `.claude/hooks`, `.claude/hooks/_lib`,
+  `.claude/hooks/lib`, `.githooks` and the Git hooks folder `.git/hooks` (not its `.sample`
+  files); in `.husky` and `scripts` down to eight folder levels; a top-level `Makefile`; and the prose locations of the
+  `reference` scan. A helper also stays when a file that may call it cannot be followed (a
+  link, a `.git` file, a folder below the search depth or an unexpected folder in the hook
+  folder); the note then names that path. The plan prints
+  `note: guard-helper-kept <helper> <file that names it>`.
+- The search lists at most 2,000 files and reads none over 1,048,576 bytes. When it reaches
+  either limit, or a folder or file cannot be read, every helper is kept, and the note names
+  the path where the search stopped.
+- Every other helper is deleted when an index holds its bytes. Otherwise the plan refuses
+  `copy-changed <helper> pre-tool-use`; restore a published version, or remove the file.
+- `.claude/hooks/_lib`, `.claude/hooks/lib` and `.claude/hooks` are pruned, in that order, when
+  every entry in them is deleted.
+
+The guard delete, its helpers and the prunes come after the declaration write. When the guard
+script is already gone, a rerun still deletes the indexed helpers and prunes the emptied
+folders; a helper neither index holds then stays as the project's own, and a guard registration
+is removed where the edit is proven in a document that is not generated.
+
+`--guard-index <file>`, given at most once, adds an index the caller supplies: a regular file of
+at most 1 MiB with one `path<TAB>sha256` row per line, each ending in LF, the digest in lowercase
+hex, for a path the public index covers. A guard or helper whose bytes it lists is deleted like a
+published one. Any other content, such as a row for another path, refuses the plan on every
+route with `guard-index-invalid`; correct the file and plan again.
+
+## Repository kinds
+
+`--kind <id>` chooses a repository kind shipped in [`config/repo-kinds/`](../../config/repo-kinds/):
+`app`, `consultation`, `documents`, `operations` or `pipeline`. Each kind lists the plugins it
+switches on and the jobs a new declaration leaves to the project. The shipped kinds switch on
+`mir-core`, `mir-lifecycle-hooks` and `mir-mcp`, with `mir-code` for `app` and `operations`,
+`mir-content` for `consultation` and `documents`, and both for `pipeline`; they leave no job to
+the project. A kind never overwrites a file, and it writes no policy file.
+
+With `--kind`, the plan:
+
+1. Writes the record `harness/project-kind.json`, `{"schema_version":1,"kind":"<id>"}`, when it
+   is absent, before the declaration.
+2. Without a declaration file, gives the new declaration the kind's `except` list, unless
+   `--except` is given, which replaces it as a whole. It prints
+   `kind-default: harness/project-hooks.json except <jobs>`, with `none` for an empty list.
+3. Inserts into `.claude/settings.json` an `enabledPlugins` entry `<plugin>@<marketplace>` for each
+   plugin of the shipped marketplace, `true` for the kind's plugins and `false` for the others,
+   keeping every other byte, and prints `kind-default: .claude/settings.json enabledPlugins
+   <key>=<bool>,...`. It appends to `.codex/config.toml` a `[plugins."<key>"]` table with
+   `enabled = <bool>` for each of the same keys, and prints
+   `kind-default: .codex/config.toml plugins <key>=<bool>,...`. Missing folders get a `mkdir`. A
+   key already present is kept and printed as `kind-skipped: <file> <member>.<key> exists`.
+
+When the opt-in conversion also edits `.claude/settings.json` and a switch is missing there, the
+plan lists two `write` lines for it. The first, before the declaration, adds only the switches to the file on disk; the
+second, after the declaration, is the conversion's registration edit on top of the first. Apply
+proves the second against the bytes of the first. After an interruption, run the same command
+again.
+
+A repository whose `harness/project-hooks.json` already holds a declaration receives only the
+record: the plan prints `kind-skipped: harness/project-hooks.json exists` and
+`kind-skipped: <file> exists` for each settings file present. `--switch-plugins`, allowed only with
+`--kind`, plans the switches there too. In a Kit conversion that replaces the legacy definition,
+the switches are planned in the same run: a Kit-rendered `.claude/settings.json` that the
+conversion deletes is replaced, in one write before the declaration, by a file holding only
+`enabledPlugins`, which later plans leave alone. The kind's `except` list does not apply there, because the declaration file exists.
+
+The plan prints `kind: <id> to-write` while the record is still to be written, `kind: <id> recorded`
+for a valid record, and `kind: unreadable` for a record that cannot be read or is not that form;
+such a record is never rewritten. A repository with a record prints the line without `--kind`
+too. The JSON plan carries a `kind` object with `id`, `state`, `defaults` (`path`, `detail`) and
+`skipped`.
+
+| Refusal code | Path | Meaning and action |
+|---|---|---|
+| `kind-differs` | `harness/project-kind.json` | The record names another kind; the `kind:` line shows it. Pass the recorded kind, or change the record by hand. |
+| `kind-record-unreadable` | `harness/project-kind.json` | The record prints `kind: unreadable`, and `--kind` would write the kind's defaults or switches: the repository holds no declaration, or `--switch-plugins` is given. An unreadable record cannot show which kind wrote the files. With a declaration and without `--switch-plugins` the plan is not refused. Repair the record, or remove it so that the plan writes a new one. |
+| `kind-settings-rendered` | `.claude/settings.json` | `scripts/render-hook-configs.py` exists and the plan keeps it. The renderer rewrites the whole file, so a switch written there would be lost. Plan without `--kind`. |
+| `kind-settings-unreadable` | `.claude/settings.json` | The file is not UTF-8 or not a JSON object, its `enabledPlugins` is not an object, or it holds `enabledPlugins` more than once, so the inserted switches cannot be proven. Correct the file. |
+| `kind-settings-invalid` | `.codex/config.toml` | The file is not UTF-8 or not TOML, or its `plugins` is not a table or is an inline table. Correct the file. |
+| `kind-settings-generated` | `.codex/config.toml` | A switch key is missing, and a generator writes the file: its first line starts with `# GENERATED FILE`, or the repository holds `scripts/generate_codex_derivatives.py` or `scripts/generate_codex_derivatives.sh`. Appended tables would be erased at the next run, so nothing is written for either CLI. Leave the switches until the generator carries them; once the repository holds a declaration, `--kind` without `--switch-plugins` still writes the record. |
+
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,
 does not require a clean working tree, and commits nothing. Verification has run on synthetic
 repositories only. Windows verification remains for CI.
 
-The command plans the target before writing. These checks leave the target unchanged.
+The command plans the target before writing. These checks leave the target unchanged, except that
+an already converted target can receive its [bootstrap receipt](#bootstrap-receipt).
 
 | Condition | Exit | Output |
 |---|---|---|
 | Blocked plan | 3 | `mir-init: apply: target is blocked (<reason>)` on standard error. |
 | Target has no local `.git` entry | 1 | `mir-init: apply: <target> is not the root of a Git work tree` on standard error. |
 | Refused conversion | 1 | `conversion: refused` and the plan's `refusal:` lines on standard output, with `mir-init: apply: conversion refused` on standard error. |
-| Already converted | 0 | `conversion: converted` on standard output. |
+| Already converted | 0 | `conversion: converted` and the [`receipt:` line](#bootstrap-receipt) on standard output. |
 | Missing target argument or extra arguments | 2 | Usage on standard error. |
 | Invalid `--except` | 2 | The reason and usage on standard error. |
+| Unknown `--kind` | 2 | `mir-init: unknown kind '<id>' (known: <ids>)` and usage on standard error. |
+| `--switch-plugins` without `--kind` | 2 | `mir-init: --switch-plugins needs --kind` and usage on standard error. |
+| `--guard-index` file missing, a link (even to a regular file), not a regular file or larger than 1 MiB | 2 | `mir-init: --guard-index: <file>: not a regular file of at most 1 MiB` and usage on standard error. |
+
+The last four rows apply to `plan` as well.
 
 The command resolves the path of the target once, so a target reached through a symbolic link or
 a `..` component is accepted. Below the target no link is followed. Immediately before each
@@ -301,14 +566,115 @@ operation prints `failed: <op> <path>`, followed by `remaining: <op> <path>` for
 the command did not attempt. The cause appears on standard error as `mir-init: apply: <cause>`.
 The command stops at the first failure with exit code 1 and leaves completed operations in place.
 Resolve the cause and rerun the command to plan and apply the remaining operations.
+Every route that writes a declaration writes it, after creating `harness` on opt-in, before it
+removes a guard registration or deletes a guard script or helper, so a stop at any point leaves either the local
+guard registered or a declaration that serves the plugin's guard. After an interruption, run the
+same command again; it finishes the cleanup, also when the guard script is already gone.
+When every planned operation is a write, the command checks all of them before the first write.
+If a file changed after planning, it writes nothing, prints no `applied:`, `failed:` or
+`remaining:` line, prints `mir-init: apply: <path>: write pre-image changed` on standard error
+and exits 1. Run the command again.
 
 After all operations, the command checks a fresh plan. If that plan is not converted, the command
 prints `mir-init: apply: final plan is not converted` on standard error and exits 1. On success it
-prints `conversion: converted`, the plan's `note:` lines, and the following host line, then exits 0.
+prints `conversion: converted`, the plan's `note:` lines, the following host line and the
+[`receipt:` line](#bootstrap-receipt), then exits 0.
 
 ```text
 host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2
 ```
+
+## Bootstrap receipt
+
+A converted repository holds the local receipt `.mir/bootstrap-receipt.json` in the mode
+`central_form`. One writer issues it for three callers; it runs no program and replaces only a
+receipt in that mode or one that names another project root:
+
+- `mir-init apply`, after `conversion: converted`, prints `receipt: issued`, `receipt: unchanged`
+  (the same bytes are already there) or `receipt: not issued (<reason>)`. The line never changes
+  the exit code. Only `apply` also replaces an adoption receipt whose manifest is gone.
+- The guard, on every tool call before the bootstrap gate, issues it silently when no adoption
+  manifest exists, the declaration serves `pre-tool-use`, and the receipt is absent or is central
+  but not ready for this root, including a receipt whose recorded facts do not hold. A fresh
+  clone or worktree gets its receipt this way. The guard prints no reason; when the writer
+  refuses, the gate decides on the receipt as it stands.
+- The `session-start` side job, when the declaration serves it and the guard, refreshes the
+  receipt and records its runtime, `claude` or `codex`. On a refusal it prints
+  `[mir] central receipt not refreshed: <reason>` on standard error and keeps its exit status.
+
+| `<reason>` | Meaning and action |
+|---|---|
+| `linked-mir` | `.mir` is a link. Replace it with a directory. |
+| `adoption-manifest` | `config/bootstrap-adoption.json` exists, so the adoption receipt governs the repository. Retire the manifest, then run `apply`. |
+| `not-converted` | A plan without options, with this host's console, is not `converted`. Run `mir-init plan` and `mir-init apply` outside the session. |
+| `guard-excepted` | The declaration does not serve the guard; such a project gets no receipt. |
+| `foreign-receipt` | Another receipt is kept: a greenfield one, one that is not a regular JSON object file of at most 1 MiB, or one that changed during the write. |
+| an error text | Reading or writing failed. |
+
+The receipt records `schema_version` 1, `status` `ready`, `project_root` (the resolved target), the
+path and digest of the declaration and of `harness/project-policy.json` (`null` when absent), the
+account plugin's `commit` and the package digest of `mir-lifecycle-hooks` from the account
+release record `active.json`, the account console's path and digest (`null` without a console),
+and `observed`, the runtimes seen with that plugin commit. `post-edit-memory-sync` runs the
+account console only when the receipt's recorded console path equals the account console this
+host resolves at that moment; the recorded console digest is not checked, so a console replaced
+at the same path keeps the sync running.
+
+The bootstrap gate reads only files. A central receipt is ready when it says `schema_version` 1
+and `status` `ready`, names this root, `.mir` is no link, and its recorded facts hold:
+
+- the declaration at `harness/project-hooks.json`, a regular file of at most 64 KiB with no link
+  at `harness` or at the file, is a plugin declaration that serves `pre-tool-use`, and its digest
+  equals the receipt's;
+- the policy matches: a recorded `null` means no entry, not even a link, may exist at
+  `harness/project-policy.json`; a recorded digest must equal the digest of that file, read under
+  the same rules.
+
+The plugin commit, the package digest and the console are not compared, so a release or console
+update never locks a session. A central receipt that is not ready makes the gate allow only the
+safe single shell commands and block every other call with these two lines on standard error:
+
+```text
+[BootstrapGate BLOCK] bootstrap is invalid
+[BootstrapGate BLOCK] central_form: conversion incomplete; run mir-init plan <root>, then mir-init apply <root>, outside this session
+```
+
+Beside an adoption manifest a central receipt is invalid.
+
+| Drift | What happens | What to do |
+|---|---|---|
+| Declaration or policy file edited | On the next tool call the guard reissues the receipt when a plan without options still reads `converted`, and the session goes on. Otherwise no receipt is issued and the gate blocks; the next session start prints the reason, such as `not-converted`. | Nothing; when blocked, run `mir-init plan` outside the session, correct what its refusals name, then run `apply`, whose `receipt:` line gives the reason from the table above. |
+| Plugin or console updated | Nothing is blocked. The next session start refreshes the receipt. If the console moved to another path, `post-edit-memory-sync` prints `[mir-memory] durable edit was not indexed: external Mir CLI is unavailable` until then. | Nothing, or run `apply`. |
+| `session-start` excepted | The session start refreshes nothing; the guard still reissues after a declaration or policy edit. | Run `apply` after a plugin or console change. |
+| Plan no longer `converted`, declaration and policy unchanged | The receipt still reads ready; the session start prints `not-converted` and keeps it. | Plan and apply again. |
+| Adoption receipt left without its manifest | The gate reads it as invalid; hooks never replace it. | Run `apply`. |
+
+Two limits apply. A policy file saved in a form the plan refuses changes its digest, so the
+guard's reissue is refused with `not-converted`, and every tool call except the safe shell
+commands stays blocked until the policy is repaired by hand; `mir-init plan` names the refusal,
+`policy-invalid` with its reason. A repository that stops being converted while its declaration
+and policy stay byte for byte the same still reads ready, because the gate does not plan.
+
+A later `plan` reads `case: adopted`, `route: update` and
+`channel: central-receipt .mir/bootstrap-receipt.json <plugin.commit> <relation>`, with the
+relation `same` or `different` against `--provider-revision`, and `unknown` without that option.
+When the receipt records no plugin commit, the line reads `- unknown` and the plan is not
+blocked. The plan adds no receipt note unless an adoption manifest sits beside the receipt.
+
+For a manifest, or a receipt other than a central one, a plan that is not refused adds these
+notes on what the receipt gate makes of the receipt:
+
+- `receipt-missing config/bootstrap-adoption.json`: the manifest exists and the receipt does not.
+- `receipt-not-ready .mir/bootstrap-receipt.json`: the receipt does not say `"status": "ready"`,
+  cannot be read or parsed, or is a central receipt beside a manifest.
+- `receipt-evidence <path>`: a planned operation writes, deletes or prunes a file the receipt pins
+  as evidence.
+- `receipt-stale <path>`: a ready adoption receipt no longer matches the manifest or that evidence
+  file; for `.claude/settings.json` a match of the hooks alone counts.
+
+Reissue such a receipt as its channel row in the [channel table](#channels-of-an-adopted-repository)
+describes. `apply` prints the notes of the plan it applied, so run `mir-init plan` after `apply`
+to see `receipt-stale`.
 
 ## Output
 
@@ -334,8 +700,11 @@ In the `declared` state, text output lists `declared: <job> served` or
 It then prints `declared-unknown: <name>` once per unknown name, in first occurrence order
 across `jobs` and `except`. Text escapes names that contain control characters.
 
+The `policy:` lines and then the `kind` lines follow, when present, before the `attention:` lines.
+
 `--json` prints one object with the keys `schema` (`mir.init-plan@1`), `case`, `reason`, `git`,
-`route`, `channels`, `managed`, `attention` and `conversion`. Each channel has `channel`, `marker`,
+`route`, `channels`, `managed`, `attention` and `conversion`, with `declared`, `policy` and `kind`
+before `attention` when present. Each channel has `channel`, `marker`,
 `revision` and `relation`. The `managed` array is always present and contains objects with `path` and `state`
 keys, for example `{"path":"harness_a.toml","state":"shipped"}`. Only the `declared` state
 adds a `declared` key. Its `jobs` array contains one object per job with a `job` name and
@@ -344,7 +713,8 @@ output order. The `attention` array
 is always present and its entries have `kind`, `path` and `event`. The `conversion` key is
 `null` only for a blocked target. Otherwise it contains `state`, `operations`, `refusals` and
 `notes`. An operation has `op`, `path` and, where applicable, `sha256`. Refusals have `code` and
-can have `path` and `detail`. Notes have `kind`, an optional `path`, and a `line` for references.
+can have `path` and `detail`. Notes have `kind`, an optional `path`, a `line` for references and
+an optional `detail`, which text prints after the path.
 The text output prints `operation: <op> <path>` and `refusal: <code> <path> <detail>` lines
 with inapplicable fields omitted. References print as `refusal: reference <path>:<line>` or
 `note: reference <path>:<line>`. A note with a path and no line prints as `note: <kind> <path>`.
@@ -377,5 +747,7 @@ for its managed entries during conversion, with the no-follow checks below.
 For the conversion the Kit record is read a second time. That read, the conversion paths and the
 duplicate-delivery candidates are checked from the target root with no-follow metadata checks and
 a 1,048,576-byte limit per file, so a linked Kit record is classified and then refused as `linked`. Kit conversion also lists
-candidate prune directories and scans the reference locations described above. It starts no
-process and writes no files.
+candidate prune directories and scans the reference locations described above. The planner also
+reads `harness/project-policy.json`, `harness/project-kind.json`, the guard copies and their
+referrers and, with `--kind`, `.claude/settings.json` and `.codex/config.toml`, with the same
+no-follow checks. It starts no process and writes no files.

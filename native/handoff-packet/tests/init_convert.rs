@@ -1,7 +1,9 @@
 #[path = "../src/digest.rs"]
 mod digest;
 
-use handoff_packet::init_plan::{Conversion, plan_conversion_for_host, plan_for_host};
+use handoff_packet::init_plan::{
+    Conversion, InitPlan, plan_conversion, plan_conversion_for_host, plan_for_host, plan_with,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -710,4 +712,722 @@ fn stock_with_central_declaration_keeps_the_remaining_operations() {
         .filter(|operation| operation["path"] != DECLARATION)
         .collect();
     assert_eq!(plan["conversion"]["operations"], json!(remaining));
+}
+
+const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
+const LOCAL_DEFINITION: &str = "harness/local-hooks.json";
+const PARTIAL: &[u8] = include_bytes!("fixtures/kit-record/partial.json");
+const STOCK_WRAPPER: &str = include_str!("../../../templates/common-harness/scripts/mir.sh");
+const COMPACT_DECLARATION: &[u8] = b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"post-compact\", \"compact-resume\"]}\n";
+
+// A Kit copy whose compact scripts are project variants and whose wrapper is rendered
+// from the record's revision. Returns the legacy definition bytes.
+fn partial() -> (TempDir, PathBuf, Vec<u8>) {
+    let (tree, target) = stock();
+    let record: Value = serde_json::from_slice(FORM3).unwrap();
+    let revision = record["provider"]["revision"].as_str().unwrap();
+    write(
+        &target,
+        WRAPPER,
+        STOCK_WRAPPER.replace("{{MIR_YOKE_REVISION}}", revision),
+    );
+    changed(&target, COPIES[3]);
+    changed(&target, COPIES[5]);
+    let legacy = fs::read(target.join(DECLARATION)).unwrap();
+    (tree, target, legacy)
+}
+
+// Plans through the library and, on Unix, through the binary with a disposable home and
+// recording provider stand-ins that must stay unused.
+fn plan_except(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
+    let before = snapshot(tree.path());
+    let library = serde_json::to_value(plan_for_host(target, None, except, true)).unwrap();
+    assert_eq!(
+        snapshot(tree.path()),
+        before,
+        "library plan changed the tree"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().canonicalize().unwrap();
+        let marker = home.join("provider-ran");
+        let console = "active/plugins/mir-lifecycle-hooks/bin/mir";
+        write(&home, console, "#!/bin/sh\nexit 0\n");
+        let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
+        write(&home, "bin/codex", &script);
+        write(&home, "bin/claude", &script);
+        for path in [console, "bin/codex", "bin/claude"] {
+            fs::set_permissions(home.join(path), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mir-init"));
+        command
+            .env("MIR_CAPABILITY_HOME", &home)
+            .env("HOME", &home)
+            .env("PATH", path)
+            .arg("plan")
+            .arg(target)
+            .arg("--json");
+        for job in except {
+            command.args(["--except", job]);
+        }
+        let output = command.output().unwrap();
+        assert_eq!(
+            snapshot(tree.path()),
+            before,
+            "binary plan changed the tree"
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(binary, library);
+        assert!(!marker.exists(), "a provider stand-in ran");
+    }
+    library
+}
+
+fn partial_plan(target: &Path, except: &[&str]) -> InitPlan {
+    plan_for_host(target, None, except, true)
+}
+
+#[test]
+fn kit_partial_plan_writes_local_definition_record_and_declaration_in_order() {
+    let (tree, target, legacy) = partial();
+    let plan = plan_except(
+        &tree,
+        &target,
+        &["compact-resume", "pre-compact", "post-compact"],
+    );
+    let hashed =
+        |path, bytes: &[u8]| json!({"op": "write", "path": path, "sha256": digest::sha256(bytes)});
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(
+        plan["conversion"]["operations"],
+        json!([
+            hashed(LOCAL_DEFINITION, &legacy),
+            hashed(WRAPPER, ACCOUNT_WRAPPER),
+            hashed(KIT, PARTIAL),
+            hashed(DECLARATION, COMPACT_DECLARATION),
+        ])
+    );
+    let planned = partial_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    let bytes: Vec<_> = conversion
+        .operations
+        .iter()
+        .map(|operation| operation.bytes.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        bytes,
+        [&legacy[..], ACCOUNT_WRAPPER, PARTIAL, COMPACT_DECLARATION]
+    );
+
+    // An earlier run already moved the definition: equal bytes need no write, others refuse.
+    write(&target, LOCAL_DEFINITION, &legacy);
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(
+        plan["conversion"]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|operation| operation["path"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [WRAPPER, KIT, DECLARATION]
+    );
+    write(&target, LOCAL_DEFINITION, "{}\n");
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([{"code": "copy-changed", "path": LOCAL_DEFINITION}])
+    );
+}
+
+#[test]
+fn kit_partial_plan_requires_exactly_the_compact_exceptions() {
+    let jobs_refusal = json!({"code": "declaration-jobs", "path": DECLARATION});
+    let other_sets: [&[&str]; 4] = [
+        &COMPACT[..2],
+        &[
+            "pre-compact",
+            "post-compact",
+            "compact-resume",
+            "stop-audit",
+        ],
+        &["stop-audit"],
+        &["pre-compact", "post-compact", "session-end"],
+    ];
+    for except in other_sets {
+        // From the command line, with the legacy definition still in place.
+        let (tree, target, legacy) = partial();
+        let plan = plan_except(&tree, &target, except);
+        assert_eq!(plan["conversion"]["state"], "refused", "{except:?}");
+        assert_eq!(plan["conversion"]["operations"], json!([]));
+        assert!(
+            plan["conversion"]["refusals"]
+                .as_array()
+                .unwrap()
+                .contains(&jobs_refusal),
+            "{except:?}: {}",
+            plan["conversion"]["refusals"]
+        );
+        // From a declaration already in place.
+        write(&target, LOCAL_DEFINITION, &legacy);
+        write(&target, DECLARATION, render(except));
+        let plan = plan_except(&tree, &target, &[]);
+        assert_eq!(plan["conversion"]["state"], "refused", "{except:?}");
+        assert!(
+            plan["conversion"]["refusals"]
+                .as_array()
+                .unwrap()
+                .contains(&jobs_refusal),
+            "{except:?}: {}",
+            plan["conversion"]["refusals"]
+        );
+    }
+    // Positive control: the exact set from the declaration leaves the record and wrapper.
+    let (tree, target, legacy) = partial();
+    write(&target, LOCAL_DEFINITION, &legacy);
+    write(&target, DECLARATION, COMPACT_DECLARATION);
+    let plan = plan_except(&tree, &target, &[]);
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(
+        plan["conversion"]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|operation| operation["path"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [WRAPPER, KIT]
+    );
+    // Once the declaration is written, the moved definition must stay.
+    fs::remove_file(target.join(LOCAL_DEFINITION)).unwrap();
+    let plan = plan_except(&tree, &target, &[]);
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([{"code": "copy-changed", "path": LOCAL_DEFINITION}])
+    );
+}
+
+fn render(except: &[&str]) -> String {
+    let names: Vec<_> = [
+        "pre-compact",
+        "post-compact",
+        "compact-resume",
+        "stop-audit",
+        "stop-failure-audit",
+        "prompt-submit",
+        "session-end",
+        "post-edit-check",
+        "post-edit-memory-sync",
+    ]
+    .into_iter()
+    .filter(|job| except.contains(job))
+    .map(|job| format!("\"{job}\""))
+    .collect();
+    format!(
+        "{{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [{}]}}\n",
+        names.join(", ")
+    )
+}
+
+#[test]
+fn kit_partial_plan_refuses_changed_renderer_by_name() {
+    let (tree, target, _) = partial();
+    let marker = tree.path().join("generator-ran");
+    let renderer = COPIES[0];
+    write(
+        &target,
+        renderer,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(target.join(renderer), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["state"], "refused");
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([{"code": "renderer-changed", "path": renderer}])
+    );
+    assert_eq!(plan["conversion"]["operations"], json!([]));
+    assert!(!marker.exists(), "the plan ran the project's generator");
+}
+
+#[test]
+fn kit_partial_plan_reads_converted_after_operations() {
+    let (tree, target, legacy) = partial();
+    let planned = partial_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    assert_eq!(conversion.state, "convertible");
+    execute(&target, conversion, conversion.operations.len());
+    for (path, bytes) in [
+        (LOCAL_DEFINITION, &legacy[..]),
+        (KIT, PARTIAL),
+        (WRAPPER, ACCOUNT_WRAPPER),
+        (DECLARATION, COMPACT_DECLARATION),
+    ] {
+        assert_eq!(fs::read(target.join(path)).unwrap(), bytes, "{path}");
+    }
+    for except in [&[][..], &COMPACT] {
+        let plan = plan_except(&tree, &target, except);
+        assert_eq!(plan["conversion"]["state"], "converted", "{except:?}");
+        assert_eq!(plan["conversion"]["operations"], json!([]));
+        assert_eq!(plan["conversion"]["refusals"], json!([]));
+        assert_eq!(plan["attention"], json!([]));
+    }
+    // The end replan of apply runs with no exceptions and no console.
+    assert_eq!(plan_conversion(&target).unwrap().state, "converted");
+}
+
+#[test]
+fn kit_partial_plan_allows_reference_to_retained_renderer() {
+    let (tree, target, legacy) = partial();
+    let callers = [
+        (
+            ".githooks/pre-commit",
+            "#!/bin/sh\npython3 scripts/render-hook-configs.py --definition harness/local-hooks.json --check\n",
+        ),
+        (
+            "scripts/verify.sh",
+            "#!/bin/sh\nrun hook_render\nrun hook_parity\nsh .claude/hooks/_lib/run-python.sh\nsh .claude/hooks/pre-compact.sh\njq . .claude/settings.json .codex/hooks.json\n",
+        ),
+    ];
+    for (path, text) in callers {
+        write(&target, path, text);
+    }
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    let hashed =
+        |path, bytes: &[u8]| json!({"op": "write", "path": path, "sha256": digest::sha256(bytes)});
+    assert_eq!(
+        plan["conversion"]["operations"],
+        json!([
+            hashed(LOCAL_DEFINITION, &legacy),
+            hashed(WRAPPER, ACCOUNT_WRAPPER),
+            hashed(KIT, PARTIAL),
+            hashed(DECLARATION, COMPACT_DECLARATION),
+        ])
+    );
+}
+
+#[test]
+fn kit_partial_plan_refuses_reference_to_legacy_definition_path() {
+    let (tree, target, _) = partial();
+    write(
+        &target,
+        ".githooks/pre-commit",
+        "#!/bin/sh\njq -e .hooks harness/project-hooks.json\n",
+    );
+    write(
+        &target,
+        "scripts/check-hooks.sh",
+        "#!/bin/sh\nset -eu\ncat harness/project-hooks.json\n",
+    );
+    let expected = json!([
+        {"code": "reference", "path": ".githooks/pre-commit", "detail": "2"},
+        {"code": "reference", "path": "scripts/check-hooks.sh", "detail": "3"},
+    ]);
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["state"], "refused");
+    assert_eq!(plan["conversion"]["refusals"], expected);
+    assert_eq!(plan["conversion"]["operations"], json!([]));
+    let text = partial_plan(&target, &COMPACT).render_text();
+    assert!(text.contains("refusal: reference .githooks/pre-commit:2\n"));
+
+    // Every prefix before the declaration write still holds the legacy definition there;
+    // once the declaration is written, the path names the declaration.
+    for done in 0..=4 {
+        let (prefix_tree, prefix, _) = partial();
+        let planned = partial_plan(&prefix, &COMPACT);
+        let conversion = planned.conversion().unwrap();
+        assert_eq!(conversion.operations.len(), 4);
+        execute(&prefix, conversion, done);
+        write(
+            &prefix,
+            "scripts/check-hooks.sh",
+            "#!/bin/sh\nset -eu\ncat harness/project-hooks.json\n",
+        );
+        let plan = plan_except(&prefix_tree, &prefix, &COMPACT);
+        let referenced = plan["conversion"]["refusals"].as_array().unwrap().contains(
+            &json!({"code": "reference", "path": "scripts/check-hooks.sh", "detail": "3"}),
+        );
+        assert_eq!(referenced, done < 4, "prefix {done}");
+        if done == 4 {
+            assert_eq!(plan["conversion"]["state"], "converted");
+        }
+    }
+}
+
+// A Claude and a Codex registration of the stop-audit job, as a renderer would write them.
+fn add_stop_registration(target: &Path, path: &str) {
+    let mut document: Value =
+        serde_json::from_slice(&fs::read(target.join(path)).unwrap()).unwrap();
+    document["hooks"]["Stop"] = json!([{"hooks": [{
+        "type": "command",
+        "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/mir-stop.sh\""
+    }]}]);
+    write(target, path, serde_json::to_vec_pretty(&document).unwrap());
+}
+
+#[test]
+fn kit_partial_plan_refuses_generated_registration_of_served_job() {
+    for paths in [&GENERATED[..1], &GENERATED[1..], GENERATED] {
+        let (tree, target, _) = partial();
+        for path in paths {
+            add_stop_registration(&target, path);
+        }
+        let plan = plan_except(&tree, &target, &COMPACT);
+        assert_eq!(plan["conversion"]["state"], "refused", "{paths:?}");
+        assert_eq!(plan["conversion"]["operations"], json!([]));
+        assert_eq!(
+            plan["conversion"]["refusals"],
+            json!(
+                paths
+                    .iter()
+                    .map(
+                        |path| json!({"code": "duplicate-delivery", "path": path, "detail": "Stop"})
+                    )
+                    .collect::<Vec<_>>()
+            ),
+            "{paths:?}"
+        );
+    }
+}
+
+#[test]
+fn kit_partial_plan_keeps_generated_compact_registrations() {
+    let (tree, target, legacy) = partial();
+    // The stock renderings register all three compact jobs in both documents.
+    for path in GENERATED {
+        let document: Value =
+            serde_json::from_slice(&fs::read(target.join(path)).unwrap()).unwrap();
+        for event in ["PreCompact", "PostCompact", "SessionStart"] {
+            assert!(document["hooks"].get(event).is_some(), "{path} {event}");
+        }
+    }
+    write(
+        &target,
+        ".claude/settings.local.json",
+        r#"{"hooks":{"PreCompact":[],"PostCompact":[]}}"#,
+    );
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    let planned = partial_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    assert!(
+        conversion
+            .operations
+            .iter()
+            .all(|operation| !GENERATED.contains(&operation.path))
+    );
+    execute(&target, conversion, conversion.operations.len());
+    assert_eq!(fs::read(target.join(LOCAL_DEFINITION)).unwrap(), legacy);
+    let plan = plan_except(&tree, &target, &[]);
+    assert_eq!(plan["conversion"]["state"], "converted");
+    assert_eq!(plan["attention"], json!([]));
+}
+
+#[test]
+fn kit_stock_plan_reference_scan_unchanged() {
+    let needles = ["render-hook-configs", "hook_render", "hook_parity"]
+        .into_iter()
+        .chain(COPIES[1..].iter().copied())
+        .chain(GENERATED.iter().copied());
+    for needle in needles {
+        let (tree, target) = stock();
+        write(
+            &target,
+            "scripts/verify.sh",
+            format!("#!/bin/sh\nrun {needle}\n"),
+        );
+        assert_refused(
+            &tree,
+            &target,
+            &[json!({"code": "reference", "path": "scripts/verify.sh", "detail": "2"})],
+        );
+    }
+    // The stock route deletes no definition path, so naming it is not a reference.
+    let (tree, target) = stock();
+    write(
+        &target,
+        "scripts/verify.sh",
+        "#!/bin/sh\ncat harness/project-hooks.json\n",
+    );
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["operations"], json!(operations(&target)));
+}
+
+// A renderer parity check that names no definition reads the default definition path.
+const UNDEFINED_CHECK: &str = "run(\"scripts/render-hook-configs.py\", \"--check\")\n";
+
+#[test]
+fn kit_partial_plan_refuses_renderer_check_without_definition() {
+    let (tree, target, _) = partial();
+    write(&target, "scripts/check.py", UNDEFINED_CHECK);
+    write(&target, "tests/test_hooks.py", UNDEFINED_CHECK);
+    write(
+        &target,
+        ".githooks/pre-commit",
+        "#!/bin/sh\npython3 scripts/render-hook-configs.py --check --definition harness/local-hooks.json\n",
+    );
+    write(
+        &target,
+        "scripts/list.py",
+        "paths = [\"scripts/render-hook-configs.py\"]\n",
+    );
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["state"], "refused");
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([
+            {"code": "reference", "path": "scripts/check.py", "detail": "1"},
+            {"code": "reference", "path": "tests/test_hooks.py", "detail": "1"},
+        ])
+    );
+    assert_eq!(plan["conversion"]["operations"], json!([]));
+    let text = partial_plan(&target, &COMPACT).render_text();
+    assert!(
+        text.contains("refusal: reference tests/test_hooks.py:1\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn kit_partial_plan_skips_renderer_check_after_declaration() {
+    let (tree, target, _) = partial();
+    let planned = partial_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    assert_eq!(conversion.state, "convertible");
+    execute(&target, conversion, conversion.operations.len());
+    write(&target, "scripts/check.py", UNDEFINED_CHECK);
+    write(&target, "tests/test_hooks.py", UNDEFINED_CHECK);
+    for except in [&[][..], &COMPACT] {
+        let plan = plan_except(&tree, &target, except);
+        assert_eq!(plan["conversion"]["state"], "converted", "{except:?}");
+        assert_eq!(plan["conversion"]["refusals"], json!([]));
+    }
+    assert_eq!(plan_conversion(&target).unwrap().state, "converted");
+}
+
+#[test]
+fn kit_stock_plan_does_not_scan_tests() {
+    let (tree, target) = stock();
+    write(&target, "tests/test_hooks.py", UNDEFINED_CHECK);
+    let (plan, _) = inspect(&tree, &target);
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["operations"], json!(operations(&target)));
+}
+
+const PARTIAL_PROJECT: &[u8] = include_bytes!("fixtures/kit-record/partial-project.json");
+const OWN_WRAPPER: &str = "#!/bin/sh\nexec python3 -B scripts/own_console.py \"$@\"\n";
+
+fn wrapper_kept(plan: &Value) -> bool {
+    plan["conversion"]["notes"]
+        .as_array()
+        .unwrap()
+        .contains(&json!({"kind": "wrapper-kept", "path": WRAPPER}))
+}
+
+// A partial Kit copy whose console wrapper is the project's own.
+fn own_wrapper() -> (TempDir, PathBuf, Vec<u8>) {
+    let (tree, target, legacy) = partial();
+    write(&target, WRAPPER, OWN_WRAPPER);
+    (tree, target, legacy)
+}
+
+fn keep_plan(target: &Path, except: &[&str]) -> InitPlan {
+    plan_with(target, None, except, None, false, b"", true)
+}
+
+// Plans with the wrapper kept through the library and, on Unix, through the binary with a
+// disposable home that holds no console and recording provider stand-ins that must stay unused.
+fn plan_keep(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
+    let before = snapshot(tree.path());
+    let library = serde_json::to_value(keep_plan(target, except)).unwrap();
+    assert_eq!(
+        snapshot(tree.path()),
+        before,
+        "library plan changed the tree"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().canonicalize().unwrap();
+        let marker = home.join("provider-ran");
+        let script = format!("#!/bin/sh\ntouch '{}'\nexit 97\n", marker.display());
+        write(&home, "bin/codex", &script);
+        write(&home, "bin/claude", &script);
+        for path in ["bin/codex", "bin/claude"] {
+            fs::set_permissions(home.join(path), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mir-init"));
+        command
+            .env("MIR_CAPABILITY_HOME", &home)
+            .env("HOME", &home)
+            .env("PATH", path)
+            .arg("plan")
+            .arg(target)
+            .arg("--json")
+            .arg("--keep-wrapper");
+        for job in except {
+            command.args(["--except", job]);
+        }
+        let output = command.output().unwrap();
+        assert_eq!(
+            snapshot(tree.path()),
+            before,
+            "binary plan changed the tree"
+        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(binary, library);
+        assert!(!marker.exists(), "a provider stand-in ran");
+    }
+    library
+}
+
+#[test]
+fn kit_partial_plan_keeps_project_wrapper_when_confirmed() {
+    let (tree, target, legacy) = own_wrapper();
+    let plan = plan_keep(&tree, &target, &COMPACT);
+    let hashed =
+        |path, bytes: &[u8]| json!({"op": "write", "path": path, "sha256": digest::sha256(bytes)});
+    assert_eq!(plan["conversion"]["refusals"], json!([]));
+    assert_eq!(plan["conversion"]["state"], "convertible");
+    assert_eq!(
+        plan["conversion"]["operations"],
+        json!([
+            hashed(LOCAL_DEFINITION, &legacy),
+            hashed(KIT, PARTIAL_PROJECT),
+            hashed(DECLARATION, COMPACT_DECLARATION),
+        ])
+    );
+    assert!(wrapper_kept(&plan), "{}", plan["conversion"]["notes"]);
+    let planned = keep_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    let bytes: Vec<_> = conversion
+        .operations
+        .iter()
+        .map(|operation| operation.bytes.as_deref().unwrap())
+        .collect();
+    assert_eq!(bytes, [&legacy[..], PARTIAL_PROJECT, COMPACT_DECLARATION]);
+    let text = planned.render_text();
+    assert!(
+        text.contains("note: wrapper-kept scripts/mir.sh\n"),
+        "{text}"
+    );
+    assert!(!text.contains("operation: write scripts/mir.sh"), "{text}");
+    // A console on the host changes nothing for a kept wrapper.
+    let with_console = plan_with(&target, None, &COMPACT, None, true, b"", true);
+    assert_eq!(serde_json::to_value(with_console).unwrap(), plan);
+}
+
+#[test]
+fn kit_partial_plan_refuses_project_wrapper_without_option() {
+    let (tree, target, _) = own_wrapper();
+    let plan = plan_except(&tree, &target, &COMPACT);
+    assert_eq!(plan["conversion"]["state"], "refused");
+    assert_eq!(
+        plan["conversion"]["refusals"],
+        json!([{"code": "copy-changed", "path": WRAPPER}])
+    );
+    assert!(!wrapper_kept(&plan));
+}
+
+#[test]
+fn kit_project_wrapper_reads_converted_after_operations() {
+    let (tree, target, legacy) = own_wrapper();
+    let planned = keep_plan(&target, &COMPACT);
+    let conversion = planned.conversion().unwrap();
+    assert_eq!(conversion.state, "convertible");
+    execute(&target, conversion, conversion.operations.len());
+    for (path, bytes) in [
+        (LOCAL_DEFINITION, &legacy[..]),
+        (KIT, PARTIAL_PROJECT),
+        (WRAPPER, OWN_WRAPPER.as_bytes()),
+        (DECLARATION, COMPACT_DECLARATION),
+    ] {
+        assert_eq!(fs::read(target.join(path)).unwrap(), bytes, "{path}");
+    }
+    // The record alone carries the choice: with or without the option or the exceptions.
+    for except in [&[][..], &COMPACT] {
+        for plan in [
+            plan_except(&tree, &target, except),
+            plan_keep(&tree, &target, except),
+        ] {
+            assert_eq!(plan["conversion"]["state"], "converted", "{except:?}");
+            assert_eq!(plan["conversion"]["operations"], json!([]));
+            assert_eq!(plan["conversion"]["refusals"], json!([]));
+            assert!(wrapper_kept(&plan), "{}", plan["conversion"]["notes"]);
+        }
+    }
+    // The end replan of apply runs with no options and no console.
+    assert_eq!(plan_conversion(&target).unwrap().state, "converted");
+    assert_eq!(
+        fs::read(target.join(WRAPPER)).unwrap(),
+        OWN_WRAPPER.as_bytes()
+    );
+    // The record's commands call the wrapper, so it must stay.
+    fs::remove_file(target.join(WRAPPER)).unwrap();
+    let conversion = plan_conversion(&target).unwrap();
+    assert_eq!(conversion.state, "refused");
+    assert_eq!(
+        serde_json::to_value(&conversion.refusals).unwrap(),
+        json!([{"code": "copy-changed", "path": WRAPPER}])
+    );
+}
+
+#[test]
+fn kit_keep_wrapper_refused_outside_partial_route() {
+    let differs = json!({"code": "console-differs", "path": WRAPPER});
+    let refused = |plan: &Value| {
+        assert_eq!(plan["conversion"]["state"], "refused");
+        assert!(
+            plan["conversion"]["refusals"]
+                .as_array()
+                .unwrap()
+                .contains(&differs),
+            "{}",
+            plan["conversion"]["refusals"]
+        );
+    };
+    // The stock Kit route.
+    let (tree, target) = stock();
+    refused(&plan_keep(&tree, &target, &[]));
+    // Opt-in.
+    let tree = tempfile::tempdir().unwrap();
+    let target = tree.path().join("target");
+    write(&target, "README.md", "project-owned text\n");
+    let plan = plan_keep(&tree, &target, &[]);
+    assert_eq!(plan["case"], "existing");
+    refused(&plan);
+    // A partial record that already names the account console.
+    let (tree, target, _) = partial();
+    write(&target, KIT, PARTIAL);
+    write(&target, WRAPPER, ACCOUNT_WRAPPER);
+    refused(&plan_keep(&tree, &target, &COMPACT));
+    let text = keep_plan(&target, &COMPACT).render_text();
+    assert!(
+        text.contains("refusal: console-differs scripts/mir.sh\n"),
+        "{text}"
+    );
 }

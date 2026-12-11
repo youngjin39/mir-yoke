@@ -14,6 +14,8 @@ pub const PLUGIN_JOBS: [&str; 9] = [
     "post-edit-check",
     "post-edit-memory-sync",
 ];
+/// Jobs served outside the nine-job projection, in their written order.
+pub const SIDE_JOBS: [&str; 3] = ["pre-tool-use", "session-start", "pre-merge-gate"];
 pub const MAX_DECLARATION_BYTES: usize = 65_536;
 
 #[derive(Deserialize)]
@@ -38,6 +40,10 @@ pub struct PluginDeclaration {
     pub(crate) unknown: Vec<String>,
     #[serde(skip)]
     pre_tool_use: bool,
+    #[serde(skip)]
+    session_start: bool,
+    #[serde(skip)]
+    pre_merge_gate: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -86,6 +92,14 @@ impl PluginDeclaration {
                 .as_ref()
                 .is_none_or(|jobs| jobs.contains("pre-tool-use"))
                 && !except.contains("pre-tool-use"),
+            session_start: jobs
+                .as_ref()
+                .is_none_or(|jobs| jobs.contains("session-start"))
+                && !except.contains("session-start"),
+            pre_merge_gate: jobs
+                .as_ref()
+                .is_none_or(|jobs| jobs.contains("pre-merge-gate"))
+                && !except.contains("pre-merge-gate"),
         })
     }
 
@@ -93,16 +107,34 @@ impl PluginDeclaration {
         self.pre_tool_use
     }
 
+    pub fn serves_session_start(&self) -> bool {
+        self.session_start
+    }
+
+    pub fn serves_pre_merge_gate(&self) -> bool {
+        self.pre_merge_gate
+    }
+
     pub fn serves(&self, job: &str) -> bool {
         self.jobs
             .iter()
             .any(|entry| entry.job == job && entry.served)
+    }
+
+    pub fn serves_side(&self, job: &str) -> bool {
+        match job {
+            "pre-tool-use" => self.pre_tool_use,
+            "session-start" => self.session_start,
+            "pre-merge-gate" => self.pre_merge_gate,
+            _ => false,
+        }
     }
 }
 
 pub(crate) fn render_plugin_declaration(except: &[&str]) -> Vec<u8> {
     let names = PLUGIN_JOBS
         .into_iter()
+        .chain(SIDE_JOBS)
         .filter(|job| except.contains(job))
         .map(|job| format!("\"{job}\""))
         .collect::<Vec<_>>()
@@ -126,4 +158,5 @@ fn unique_names(names: &[String]) -> Option<HashSet<&str>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)] // Also built into the gate binary, which denies it.
 mod tests;

@@ -12,7 +12,9 @@ pub struct ApplyError {
     pub cause: io::Error,
 }
 
-/// Apply a planned conversion in order, retaining the prefix completed before any error.
+/// Apply a planned conversion in order. A plan made only of writes is proven whole before its
+/// first write, so a stale pre-image then fails with nothing applied and no operation index;
+/// any other plan keeps the prefix completed before an error.
 pub fn apply_conversion(target: &Path, conversion: &Conversion) -> Result<usize, ApplyError> {
     // Resolve the named target once; the rooted walk rejects every link below it.
     let root = std::fs::canonicalize(target).map_err(|cause| ApplyError {
@@ -26,6 +28,38 @@ pub fn apply_conversion(target: &Path, conversion: &Conversion) -> Result<usize,
             operation: None,
             cause: io::Error::other("expected a convertible plan"),
         });
+    }
+    // A plan of writes only is proved whole before its first write, so a stale pre-image leaves
+    // the tree as it was; a plan with other operations keeps the prefix completed before it.
+    if conversion
+        .operations
+        .iter()
+        .all(|operation| operation.op == "write")
+    {
+        for (index, operation) in conversion.operations.iter().enumerate() {
+            // A write chained on an earlier write to its path is proven against that write's
+            // bytes, which are not on disk yet; the earlier write is proven against the disk.
+            let earlier = conversion.operations[..index]
+                .iter()
+                .rfind(|earlier| earlier.path == operation.path);
+            let proven = match earlier {
+                Some(earlier) if earlier.op == "write" => {
+                    if earlier.sha256.is_some() && earlier.sha256 == operation.preimage {
+                        Ok(())
+                    } else {
+                        Err(io::Error::other("write pre-image changed"))
+                    }
+                }
+                _ => adoption_fs::parent(&root, &root.join(operation.path))
+                    .and_then(|pinned| prove_write(&pinned, operation))
+                    .map(|_| ()),
+            };
+            proven.map_err(|cause| ApplyError {
+                applied: 0,
+                operation: None,
+                cause: io::Error::other(format!("{}: {cause}", operation.path)),
+            })?;
+        }
     }
     for (index, operation) in conversion.operations.iter().enumerate() {
         apply_operation(&root, operation).map_err(|cause| ApplyError {

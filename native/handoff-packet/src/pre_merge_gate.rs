@@ -79,7 +79,12 @@ pub fn run() -> u8 {
     let root = env::var_os("CLAUDE_PROJECT_DIR")
         .filter(|path| !path.is_empty())
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let gate = match policy(&root) {
+    run_for(&root)
+}
+
+/// Runs the job against `root` and stdin; returns the exit status.
+pub fn run_for(root: &Path) -> u8 {
+    let gate = match policy(root) {
         Ok(gate) => gate,
         Err(reason) => {
             let message = format!("harness/{POLICY_FILE} (merge_gate): {reason}");
@@ -133,11 +138,11 @@ pub fn run() -> u8 {
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| DEFAULT_CONSISTENCY_COMMAND.into());
     let ceiling = pre_merge_checks::CONSISTENCY_CEILING;
-    if !pre_merge_checks::consistency_passes(&root, &consistency_command, ceiling) {
+    if !pre_merge_checks::consistency_passes(root, &consistency_command, ceiling) {
         return refuse(CONSISTENCY);
     }
     let ceiling = pre_merge_checks::DIFF_CEILING;
-    if pre_merge_checks::code_files_differ(&root, OsStr::new("git"), ceiling) {
+    if pre_merge_checks::code_files_differ(root, OsStr::new("git"), ceiling) {
         say(REVIEW);
     }
     0

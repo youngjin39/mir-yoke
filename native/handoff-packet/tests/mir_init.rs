@@ -4,8 +4,8 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]...\n",
-    "       mir-init apply <target> [--except <job>]...\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
@@ -402,6 +402,7 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
             "applied: write .gitignore\n",
             "conversion: converted\n",
             "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2\n",
+            "receipt: issued\n",
         ),
         "",
     );
@@ -446,7 +447,8 @@ fn except_orders_the_written_jobs_and_matches_the_existing_served_set() {
             ],
         ),
         0,
-        "conversion: converted\n",
+        // The written list names no pre-tool-use job, so the guard is not served.
+        "conversion: converted\nreceipt: not issued (guard-excepted)\n",
         "",
     );
     assert_eq!(fs::read_to_string(path).unwrap(), declaration);
@@ -634,4 +636,39 @@ fn post_tool_use_duplicates_require_the_shipped_command_for_each_served_job() {
             "{commands:?} {except:?}"
         );
     }
+}
+
+#[test]
+fn cli_all_jobs_check_counts_only_plugin_jobs() {
+    const EIGHT: [&str; 8] = [
+        "post-edit-check",
+        "post-edit-memory-sync",
+        "compact-resume",
+        "pre-compact",
+        "post-compact",
+        "stop-audit",
+        "stop-failure-audit",
+        "prompt-submit",
+    ];
+    let side = ["pre-tool-use", "session-start", "pre-merge-gate"];
+    // Eight plugin jobs and every side job leave one plugin job served.
+    let tree = tempfile::tempdir().unwrap();
+    git_root(&tree, "target");
+    let mut args = vec!["plan", "target"];
+    for job in side.iter().chain(&EIGHT) {
+        args.extend(["--except", job]);
+    }
+    let output = run(&tree, &args);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("conversion: convertible\n"), "{text}");
+    // The ninth plugin job still trips the check after the side jobs.
+    let nine: Vec<_> = side
+        .iter()
+        .chain(&EIGHT)
+        .chain(&["session-end"])
+        .copied()
+        .collect();
+    check_except_usage(&nine, "cannot except all jobs");
 }

@@ -1949,7 +1949,7 @@ def test_should_rehearse_ontology_distribution_and_rollback_in_fixtures(
     paths = [
         "config/capability-sources.json", ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json", *config.plugins.values(),
-        *config.agents, *config.commands,
+        *config.agents, *config.commands, config.repo_kinds,
     ]
     CopyGit().export("", "", "a" * 40, paths, baseline)
     candidate = tmp_path / "supplier-b"
@@ -2093,7 +2093,8 @@ def test_should_bind_h1_native_session_start_to_frozen_output_and_package_versio
     record, = GOLDEN["records"]["tests/test_handoff_packet_native_parity.py::test_session_start"]
     output = unpack(record["stdout"]).decode().rstrip("\r\n")
     assert output in native_source
-    assert "else inventory unavailable pins" in output
+    assert "otherwise report N/M and the open cells" in output
+    assert "Handoffs: see ontology Handoff." in output
     assert record["returncode"] == 0
     assert unpack(record["stderr"]) == b""
     for runtime in (".claude-plugin", ".codex-plugin"):

@@ -60,6 +60,22 @@ plugin records nor `enabledPlugins`/`extraKnownMarketplaces` overrides for Mir Y
 evidence must reject a Claude package reported at any scope other than `user`; multiple matching
 records already fail the exact-one check. Codex uses its host configuration because it has no
 repository-scoped plugin installation mode.
+
+> **2026-12-12 amendment (repository kinds):** Installation stays exclusively user-scoped;
+> activation may be narrowed per repository. `mir-init --kind` may write plugin switches for the
+> plugins of the Yoke marketplace into a consumer repository: `enabledPlugins` entries in
+> `.claude/settings.json` and `[plugins."<plugin>@mir-yoke"]` tables with `enabled` in
+> `.codex/config.toml`, which Codex reads only in a trusted project. A switch installs nothing,
+> adds no marketplace and changes no scope: Claude project/local plugin records and
+> `extraKnownMarketplaces` overrides for Mir Yoke stay forbidden, and runtime evidence still
+> rejects a Claude package reported at any scope other than `user`. A switch is not an install
+> record: each CLI reports one account row per plugin, and the row's `enabled` value is the
+> effective value of the folder the list command runs in (measured 2026-12-12 with Claude Code
+> 2.1.345 and codex-cli 0.177.1). The verifier therefore lists plugins from the account homes,
+> where a repository's switch is not read. The sentence above on Codex is superseded: Codex has
+> no repository-scoped installation, but a trusted project's configuration selects among the
+> installed plugins.
+
 The real-CLI verifier installs the configured Yoke marketplace into isolated Claude and Codex homes,
 removes access to the provider checkout, and checks two distinct consumer working directories. Each
 runtime must report one enabled installed copy of every configured plugin, the installed tree digest
@@ -196,6 +212,9 @@ does.
 
 ## 5. Verification
 
+- `test_project_switch_is_not_install_record` proves the verifier lists plugins from the account
+  homes, so a consumer repository's plugin switch (2.2, amendment of 2026-12-12) cannot fail or
+  satisfy host verification.
 - Configuration tests validate schema-3 command paths, skill mappings, profile selection, target-
   local integration constants, and schema-2 compatibility.
 - Capability tests prove commands are reported, copied, digest-locked, status-checked, rollback-

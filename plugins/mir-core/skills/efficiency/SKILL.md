@@ -1,6 +1,6 @@
 ---
 name: efficiency
-description: "Token/context efficiency analysis + AI readiness cartography.\n\nTrigger: token efficiency, session efficiency, Claude usage report, Codex usage report, cost analysis, AI readiness, repo cartography, concise output, terse responses, per-turn token load\n\nAbsorbs: improve-token-efficiency, ai-readiness-cartography"
+description: "Token/context efficiency analysis + AI readiness cartography.\n\nTrigger: token efficiency, session efficiency, Claude usage report, Codex usage report, cost analysis, AI readiness, repo cartography, concise output, terse responses, per-turn token load"
 ---
 
 # Efficiency

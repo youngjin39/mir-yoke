@@ -329,6 +329,52 @@ fn greenfield(root: &Path, receipt: &Value) -> bool {
         .iter()
         .all(|path| regular(&root.join(path)) && matches_hash(&root.join(path), &outputs[*path]))
 }
+// The bytes of a regular harness file of at most 64 KiB, the plugin reader's limit, under an
+// unlinked harness directory; `None` otherwise.
+fn harness_file(root: &Path, name: &str) -> Option<Vec<u8>> {
+    let path = root.join("harness").join(name);
+    let small = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= 65_536);
+    (!linked(&root.join("harness")) && small)
+        .then(|| fs::read(&path).ok())
+        .flatten()
+}
+/// Whether the facts a central receipt records still hold: the live declaration serves the
+/// guard and has the recorded digest, and the live policy has the recorded digest, or the
+/// receipt records no policy and no policy entry exists. The gate and the guard's issuing step
+/// both decide with this function. The plugin commit, package and console are not compared:
+/// a release update must not block a repository.
+pub fn central_facts_hold(root: &Path, receipt: &Value) -> bool {
+    let recorded = |member: &str, bytes: &[u8]| {
+        receipt[member]["sha256"].as_str() == Some(crate::digest::sha256(bytes).as_str())
+    };
+    let declaration = harness_file(root, "project-hooks.json").is_some_and(|bytes| {
+        crate::plugin_declaration::PluginDeclaration::parse(&bytes)
+            .is_some_and(|parsed| parsed.serves_pre_tool_use())
+            && recorded("declaration", &bytes)
+    });
+    let policy = match receipt.get("policy") {
+        Some(Value::Null) => fs::symlink_metadata(root.join("harness/project-policy.json"))
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound),
+        Some(_) => harness_file(root, "project-policy.json")
+            .is_some_and(|bytes| recorded("policy", &bytes)),
+        None => false,
+    };
+    declaration && policy
+}
+// The receipt names this root and its recorded facts still hold.
+fn central(root: &Path, receipt: &Value) -> bool {
+    receipt["schema_version"] == 1
+        && !linked(&root.join(".mir"))
+        && fs::canonicalize(root)
+            .is_ok_and(|real| real.to_str() == receipt["project_root"].as_str())
+        && central_facts_hold(root, receipt)
+}
+pub(super) fn central_context(root: &Path) -> bool {
+    let receipt = root.join(".mir/bootstrap-receipt.json");
+    !root.join("config/bootstrap-adoption.json").exists()
+        && regular(&receipt)
+        && read_json(&receipt).is_some_and(|receipt| receipt["mode"] == "central_form")
+}
 
 pub fn evaluate(root: &Path) -> (Value, i32) {
     let unsupported_result = || {
@@ -354,7 +400,10 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
     };
     let is_adoption = receipt["mode"] == "existing_repository_adoption"
         || root.join("config/bootstrap-adoption.json").exists();
-    let mut mode = if is_adoption {
+    let is_central = !is_adoption && receipt["mode"] == "central_form";
+    let mut mode = if is_central {
+        "central_form"
+    } else if is_adoption {
         "adoption"
     } else {
         "greenfield"
@@ -368,7 +417,7 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
         "invalid".into()
     } else {
         let status = raw(&receipt["status"], "invalid");
-        if status == "restart_required" || (status == "ready" && !is_adoption) {
+        if !is_central && (status == "restart_required" || (status == "ready" && !is_adoption)) {
             for key in ["executable", "runtime_manifest"] {
                 if receipt["cli"][key].as_str().is_some_and(unsupported) {
                     return unsupported_result();
@@ -378,7 +427,9 @@ pub fn evaluate(root: &Path) -> (Value, i32) {
         match status.as_str() {
             "restart_required" if !runtime(root, &receipt["cli"]) => "invalid".into(),
             "ready"
-                if !(if is_adoption {
+                if !(if is_central {
+                    central(root, &receipt)
+                } else if is_adoption {
                     adoption(root, &receipt)
                 } else {
                     greenfield(root, &receipt)

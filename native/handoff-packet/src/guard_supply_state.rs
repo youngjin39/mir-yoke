@@ -5,7 +5,11 @@
 //! Callers must construct these values from verified identity and evidence inputs.
 
 use serde::{Deserialize, Deserializer, Serialize, de};
-use std::{io, path::Path, time::Duration};
+use std::{
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
@@ -23,6 +27,8 @@ pub enum Error {
     Corrupt,
     Oversize,
     Busy,
+    /// The caller's cutoff passed before the rename; the old snapshot stays.
+    Deadline,
     Full,
     Conflict,
     PinMismatch,
@@ -30,7 +36,8 @@ pub enum Error {
     StaleReceipt,
     Invalid,
     Io(io::Error),
-    /// The rename succeeded, but directory synchronization failed.
+    /// The rename succeeded, but directory synchronization failed or, as
+    /// `TimedOut`, the cutoff passed first. Not retried and not rolled back.
     Durability(io::Error),
 }
 
@@ -617,15 +624,48 @@ pub fn read(facts: &Facts<'_>) -> Result<Snapshot, Error> {
     }
 }
 
-/// Merge a failure and return the new scope revision.
+/// Time a cutoff derived from a relative lock wait allows after that wait.
+const RECORD_ALLOWANCE: Duration = Duration::from_secs(1);
+
+/// Merge a failure and return the new scope revision. The cutoff is the
+/// relative lock wait plus `RECORD_ALLOWANCE` from now, so the lock wait
+/// still ends first and answers `Busy`.
 pub fn record_failure(
     facts: &Facts<'_>,
     key: &ScopeKey,
     pins: &Pins,
     observation: Observation,
 ) -> Result<u64, Error> {
+    match Instant::now().checked_add(facts.lock_wait.saturating_add(RECORD_ALLOWANCE)) {
+        Some(cutoff) => record_failure_until(facts, key, pins, observation, cutoff),
+        // An overflowing cutoff keeps the unbounded behaviour.
+        None => record_failure_by(facts, key, pins, observation, None),
+    }
+}
+
+/// Merge a failure unless `cutoff` passes first, which answers `Deadline`:
+/// an expired cutoff opens nothing, and each lock waits at most the smaller
+/// of `facts.lock_wait` and the time left. After the rename it answers
+/// `Durability` (`TimedOut`) and keeps the new snapshot.
+pub fn record_failure_until(
+    facts: &Facts<'_>,
+    key: &ScopeKey,
+    pins: &Pins,
+    observation: Observation,
+    cutoff: Instant,
+) -> Result<u64, Error> {
+    record_failure_by(facts, key, pins, observation, Some(cutoff))
+}
+
+fn record_failure_by(
+    facts: &Facts<'_>,
+    key: &ScopeKey,
+    pins: &Pins,
+    observation: Observation,
+    cutoff: Option<Instant>,
+) -> Result<u64, Error> {
     #[cfg(unix)]
-    return storage::update(facts, |snapshot| {
+    return storage::update_until(facts, cutoff, |snapshot| {
         let (index, new) = match snapshot.scope_index(facts, key) {
             Ok(index) => (index, false),
             Err(index) => {
@@ -658,7 +698,7 @@ pub fn record_failure(
     });
     #[cfg(not(unix))]
     {
-        let _ = (facts, key, pins, observation);
+        let _ = (facts, key, pins, observation, cutoff);
         Err(Error::Unsupported)
     }
 }

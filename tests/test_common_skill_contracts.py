@@ -27,7 +27,7 @@ def _read_spec(relative: str) -> str:
 @pytest.mark.parametrize(
     "markers",
     [
-        ("user-visible or stateful behaviour", "feature, a bug fix", "review or audit"),
+        ("changes state or asynchronous behaviour", "feature, a bug fix", "review or audit"),
         (
             "each existing flow it touches",
             "normal path",
@@ -69,7 +69,11 @@ def _read_spec(relative: str) -> str:
             "requirement it violates",
             "preference is a suggestion",
         ),
-        ("fix to a finding gets rows", "reviewed again", "state or asynchronous behaviour"),
+        (
+            "fix to a finding gets rows",
+            "gets the finish check again",
+            "state or asynchronous behaviour",
+        ),
         (
             "Documentation, configuration and behaviour-preserving changes",
             "not applicable with a reason",
@@ -152,7 +156,7 @@ def test_should_map_behaviour_scenarios_to_executed_testing_boundaries(
             "separate suggestion list",
             "`user-confirm`",
         ),
-        ("fix to a finding", "state or asynchronous behaviour", "reviewed again"),
+        ("fix to a finding", "state or asynchronous behaviour", "gets the finish check again"),
         ("Every scenario row has executed evidence or is reported open",),
     ],
     ids=["scenario-first", "findings", "re-review", "evidence"],
@@ -169,7 +173,7 @@ def test_should_review_behaviour_scenarios_and_distinguish_defects(
 
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
-def test_should_emit_behaviour_scenario_hint_from_native_sessionstart() -> None:
+def test_should_emit_completion_rule_and_method_pointer_from_native_sessionstart() -> None:
     from tests.test_handoff_packet_native_parity import binary
 
     handler = binary.__wrapped__().with_name(
@@ -179,7 +183,10 @@ def test_should_emit_behaviour_scenario_hint_from_native_sessionstart() -> None:
         [str(handler)], capture_output=True, text=True, check=True
     )
     assert completed.stderr == ""
-    assert "2 Design (+scenarios) -> 3 TDD" in completed.stdout
+    # The line carries the completion rule and points to the method; it no longer lists the steps.
+    assert "Done only when every request-matrix cell has evidence checked now" in completed.stdout
+    assert "references/default-work-method.md" in completed.stdout
+    assert "Default work method: 1" not in completed.stdout
 
 
 def test_design_declares_proportional_intent_extraction() -> None:

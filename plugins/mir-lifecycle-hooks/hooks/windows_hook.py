@@ -8,6 +8,7 @@ from pathlib import Path
 EVENTS = {
     "runtime-continuity": ("SessionStart",),
     "handoff-packet": ("UserPromptSubmit", "PreToolUse", "Stop"),
+    "guard-launcher": ("PreToolUse",),
     "project-hooks": (
         "pre-compact",
         "post-compact",
@@ -18,14 +19,16 @@ EVENTS = {
         "session-end",
         "post-edit-check",
         "post-edit-memory-sync",
+        "session-start",
+        "pre-merge-gate",
     ),
 }
 
 
-def unavailable(event: str) -> int:
+def unavailable(name: str, event: str) -> int:
     if event in ("PreToolUse", "Stop"):
         sys.stderr.buffer.write(
-            f"mir-lifecycle-hooks: native handoff-packet unavailable for {event}\n".encode()
+            f"mir-lifecycle-hooks: native {name} unavailable for {event}\n".encode()
         )
     return 0
 
@@ -43,18 +46,18 @@ def main() -> int:
     binary = root / "bin" / (name + ".exe")
     if (os.environ.get("MIR_NATIVE_HOOKS") == "0" or binary.is_symlink()
             or not binary.is_file() or (os.name != "nt" and not os.access(binary, os.X_OK))):
-        return unavailable(event)
+        return unavailable(name, event)
     try:
         probe = subprocess.run([str(binary), "--mir-warmup"], stdin=subprocess.DEVNULL,
                                capture_output=True)
         if probe.returncode != 0:
-            return unavailable(event)
+            return unavailable(name, event)
         command = [str(binary), "plugin", event] if name == "project-hooks" else [str(binary)]
         result = subprocess.run(command, capture_output=True)
     except OSError:
-        return unavailable(event)
+        return unavailable(name, event)
     if result.returncode in (64, 126, 127):
-        return unavailable(event)
+        return unavailable(name, event)
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
     return result.returncode

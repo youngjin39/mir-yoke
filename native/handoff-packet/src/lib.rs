@@ -1,8 +1,9 @@
 //! Native lifecycle hooks; unknown external JSON fields are accepted like Python.
 // Unsafe platform boundaries are isolated in account_home (Unix account lookup),
 // adoption_fs (descriptor-relative mutations), executor_process_unix (owned-child
-// termination), executor_registry_file (SQLite VFS file checks), and
-// executor_hooks_windows (Windows Job Object assignment).
+// termination), executor_registry_file (SQLite VFS file checks),
+// executor_hooks_windows (Windows Job Object assignment), and
+// guard_record_identity (the macOS device identifier call).
 #![deny(unsafe_code)]
 #![cfg_attr(
     not(test),
@@ -33,6 +34,7 @@ pub mod bootstrap_enforce;
 mod bootstrap_json;
 #[forbid(unsafe_code)]
 pub mod bootstrap_state;
+pub mod central_receipt;
 #[forbid(unsafe_code)]
 pub mod codex_binary;
 pub mod delegation_policy;
@@ -64,6 +66,18 @@ pub mod executor_text;
 #[forbid(unsafe_code)]
 pub mod generate_derivatives;
 pub mod guard_launcher;
+#[cfg(unix)]
+#[forbid(unsafe_code)]
+pub mod guard_record_facts;
+pub mod guard_record_identity;
+#[cfg(unix)]
+#[forbid(unsafe_code)]
+pub mod guard_record_release;
+#[forbid(unsafe_code)]
+pub mod guard_record_writer;
+#[cfg(unix)]
+#[forbid(unsafe_code)]
+pub mod guard_reprobe;
 pub mod guard_supply_state;
 #[forbid(unsafe_code)]
 pub mod init_plan;
@@ -79,12 +93,14 @@ pub mod python_json;
 mod relation_terms;
 #[forbid(unsafe_code)]
 mod relations_reader;
+pub mod repo_kind;
 #[forbid(unsafe_code)]
 pub mod session_start;
 #[forbid(unsafe_code)]
 pub mod session_start_memory;
 #[forbid(unsafe_code)]
 mod session_upfront;
+pub mod settings_catalog;
 // Windows Job Objects must own a suspended child before target code can run.
 // The reviewed platform FFI boundary is isolated like account_home.
 #[cfg(windows)]

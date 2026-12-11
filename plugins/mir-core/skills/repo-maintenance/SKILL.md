@@ -1,6 +1,6 @@
 ---
 name: repo-maintenance
-description: "Periodic maintenance checkup of an agent-operated repository across twenty-two fixed items: consistency, operating base, documents, archiving, context, database/memory/graph inspection and repair, Claude/Codex harness consistency, skills and agents, instruction docs, rules and lessons, architecture, delegation and routing, continuity, work-context retrieval, token efficiency, test health, code/security/dependencies, integrity evidence, runtime behavior, open decisions, parity when either CLI is Main, and proportionate Agent/Loop/Graph/Ontology engineering.\n\nTrigger: repository maintenance, periodic check, repo checkup, fleet maintenance, clean up and improve the repository"
+description: "Periodic maintenance checkup of an agent-operated repository (fixed item list in the body).\n\nTrigger: repository maintenance, periodic check, repo checkup, fleet maintenance, clean up and improve the repository"
 ---
 
 # Repository Maintenance

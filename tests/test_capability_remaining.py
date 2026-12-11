@@ -1,5 +1,7 @@
 """Remaining 0.13.31 guidance contracts, independent of Git history."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -137,7 +139,7 @@ def read(relative):
                 "The source prepares",
                 "four common handlers",
                 "silent without a valid plugin-form declaration",
-                "nine opt-in project entries",
+                "twelve opt-in project entries",
                 "read and write its handoff file, logs and memory index",
             ),
             (
@@ -218,3 +220,23 @@ def test_should_close_remaining_guidance_items(path, required, removed):
 )
 def test_should_keep_remaining_short_references_below_fifty_lines(path):
     assert len(target(path).read_text(encoding="utf-8").splitlines()) < 50
+
+
+def test_project_settings_reference_links_catalog():
+    text = target(
+        "mir-lifecycle-hooks/runtime-continuity/references/project-settings.md"
+    ).read_text(encoding="utf-8")
+    for phrase in (
+        "`references/settings-catalog.json`",
+        "`harness/requests.jsonl`",
+        "| `apply` |",
+        "| `confirm` |",
+        "| `never` |",
+    ):
+        assert phrase in text, phrase
+    for prefix in ("Users", "Volumes", "home"):
+        assert f"/{prefix}/" not in text
+    assert "~/" not in text and ":\\" not in text and "://" not in text
+    marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    assert marketplace["name"] not in text
+    assert re.search(r"\bMir [A-Z]", text) is None

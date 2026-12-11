@@ -1,7 +1,8 @@
 //! Native input-stage policy. Unknown payload fields are tolerated, as in jq.
 #![forbid(unsafe_code)]
 use handoff_packet::{
-    plugin_pre_tool_entry::{stream_extract, tool_documents_and_name},
+    plugin_declaration::PluginDeclaration,
+    plugin_pre_tool_entry::{read_harness_object, stream_extract, tool_documents_and_name},
     posix_ere,
 };
 use serde_json::Value;
@@ -823,6 +824,47 @@ pub fn run() -> u8 {
     run_for_project(&root, &root, input, crate::pre_commit_verification::run)
 }
 
+// A plugin-served project whose receipt is absent, or central but not ready for this root, or
+// central whose recorded declaration or policy fact no longer holds, has the central receipt
+// issued once; the writer re-proves the conversion and the gate then decides as for every other
+// project. A ready central receipt whose facts hold costs one read of the receipt, the
+// declaration and the policy. A link, an adoption manifest or another mode is never touched.
+fn issue_central_receipt(root: &Path) {
+    let receipt = root.join(".mir/bootstrap-receipt.json");
+    let issuing = match fs::symlink_metadata(&receipt) {
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+        Ok(entry) => {
+            entry.is_file()
+                && fs::read(&receipt)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .is_some_and(|value| {
+                        value["mode"] == "central_form"
+                            && !(value["schema_version"] == 1
+                                && value["status"] == "ready"
+                                && fs::canonicalize(root).is_ok_and(|real| {
+                                    real.to_str() == value["project_root"].as_str()
+                                })
+                                && handoff_packet::bootstrap_state::central_facts_hold(
+                                    root, &value,
+                                ))
+                    })
+        }
+    };
+    if issuing
+        && fs::symlink_metadata(root.join("config/bootstrap-adoption.json"))
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        && read_harness_object(root, "project-hooks.json")
+            .ok()
+            .flatten()
+            .and_then(|bytes| PluginDeclaration::parse(&bytes))
+            .is_some_and(|declaration| declaration.serves_pre_tool_use())
+    {
+        // Whatever the writer returns, the gate decides.
+        let _ = handoff_packet::central_receipt::issue(root, None, false);
+    }
+}
+
 pub fn run_for_project(
     root: &Path,
     default_cwd: &Path,
@@ -834,6 +876,7 @@ pub fn run_for_project(
         input.pop();
     }
     input.retain(|b| *b != 0);
+    issue_central_receipt(root);
     let (message, code) = handoff_packet::bootstrap_enforce::enforce(&input, root);
     if code != 0 {
         let _ = io::stderr().write_all(message.as_bytes());

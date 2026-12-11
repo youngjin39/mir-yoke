@@ -64,6 +64,13 @@ fn registration_with_command(
     bytes
 }
 
+// Guard bytes in no index: a copy that is not a shipped version, so the guard stays registered.
+fn local_change(bytes: &[u8]) -> Vec<u8> {
+    let mut changed = bytes.to_vec();
+    changed.extend_from_slice(b"\n# Local change\n");
+    changed
+}
+
 fn git_init(root: &Path) {
     let output = Command::new("git")
         .current_dir(root)
@@ -100,21 +107,22 @@ fn assert_double(root: &Path, settings: &[&str]) {
 
 #[test]
 fn plan_reports_double_guard_without_converting() {
-    let mut changed = CURRENT.to_vec();
-    changed.extend_from_slice(b"\n# Local change\n");
+    // A shipped copy goes with its registrations instead (the test after this one).
+    let changed = local_change(CURRENT);
+    let older = local_change(OLDER);
     for (selection, script, registrations) in [
-        ("all", CURRENT, &[(CLAUDE, "PreToolUse")][..]),
-        ("explicit", CURRENT, &[(CODEX, "PreToolUse")][..]),
+        ("all", &changed[..], &[(CLAUDE, "PreToolUse")][..]),
+        ("explicit", &changed[..], &[(CODEX, "PreToolUse")][..]),
         (
             "central",
-            CURRENT,
+            &changed[..],
             &[
                 (CLAUDE, "PreToolUse"),
                 (CODEX, "PreToolUse"),
                 (CLAUDE_LOCAL, "PermissionRequest"),
             ][..],
         ),
-        ("all", OLDER, &[(CODEX, "PermissionRequest")][..]),
+        ("all", &older[..], &[(CODEX, "PermissionRequest")][..]),
         ("all", &changed[..], &[(CLAUDE, "PreToolUse")][..]),
     ] {
         let tree = tempfile::tempdir().unwrap();
@@ -131,6 +139,48 @@ fn plan_reports_double_guard_without_converting() {
     }
 }
 
+// The same rows with the bytes this repository shipped: the copy is planned for deletion with
+// its registration, so no guard is served twice.
+#[test]
+fn shipped_guard_planned_for_deletion_with_registrations() {
+    for (selection, script, path, event) in [
+        ("all", CURRENT, CLAUDE, "PreToolUse"),
+        ("explicit", CURRENT, CODEX, "PreToolUse"),
+        ("all", OLDER, CODEX, "PreToolUse"),
+    ] {
+        let tree = tempfile::tempdir().unwrap();
+        let root = tree.path();
+        git_init(root);
+        declaration(root, selection);
+        write(root, GUARD, script);
+        registration(root, path, event, false);
+        let planned = plan(root, None);
+        let text = planned.render_text();
+        let conversion = planned.conversion().unwrap();
+        assert_eq!(
+            conversion.state, "convertible",
+            "{selection} {path} {event}: {text}"
+        );
+        assert!(!text.contains(DOUBLE), "{text}");
+        let operations: Vec<_> = conversion
+            .operations
+            .iter()
+            .map(|operation| (operation.op, operation.path))
+            .collect();
+        for operation in [("delete", GUARD), ("write", path)] {
+            assert!(operations.contains(&operation), "{operation:?}: {text}");
+        }
+        apply_conversion(root, conversion).unwrap();
+        assert!(!root.join(GUARD).exists());
+        assert!(
+            !fs::read_to_string(root.join(path))
+                .unwrap()
+                .contains("pre-tool-use.sh"),
+            "{path}"
+        );
+    }
+}
+
 #[test]
 fn historical_registrations_count_for_both_events() {
     for (path, command) in [
@@ -143,7 +193,7 @@ fn historical_registrations_count_for_both_events() {
             let root = tree.path();
             git_init(root);
             declaration(root, "all");
-            write(root, GUARD, OLDER);
+            write(root, GUARD, local_change(OLDER));
             registration_with_command(root, path, event, false, command);
             assert_double(root, &[path]);
         }
@@ -188,7 +238,7 @@ fn guard_script_size_does_not_limit_detection() {
 
 #[cfg(unix)]
 #[test]
-fn linked_guard_counts_only_with_a_regular_in_project_target() {
+fn linked_guard_counts_with_a_regular_target() {
     use std::os::unix::fs::symlink;
 
     let tree = tempfile::tempdir().unwrap();
@@ -203,7 +253,14 @@ fn linked_guard_counts_only_with_a_regular_in_project_target() {
     assert_double(&root, &[CLAUDE]);
     fs::remove_file(&guard).unwrap();
     write(tree.path(), "outside-guard.sh", CURRENT);
+    // The registration runs the script wherever the link leads.
     symlink(tree.path().join("outside-guard.sh"), &guard).unwrap();
+    assert_double(&root, &[CLAUDE]);
+    fs::remove_file(tree.path().join("outside-guard.sh")).unwrap();
+    assert!(!plan(&root, None).render_text().contains(DOUBLE));
+    // A folder behind the link runs nothing either.
+    fs::remove_file(&guard).unwrap();
+    symlink(tree.path(), &guard).unwrap();
     assert!(!plan(&root, None).render_text().contains(DOUBLE));
 }
 
@@ -220,7 +277,9 @@ fn guard_declaration_exception_preserves_local() {
         declaration(root, selection);
         write(root, GUARD, CURRENT);
         write(root, STOP, STOP_BYTES);
-        let before = registration(root, path, "PreToolUse", path == CLAUDE);
+        // A kept registration document may not deliver a served job too (a Stop peer would be
+        // refused as a duplicate delivery).
+        let before = registration(root, path, "PreToolUse", false);
 
         let planned = plan(root, None);
         assert!(!planned.render_text().contains(DOUBLE));
@@ -377,7 +436,7 @@ fn undeclared_guard_refuses_proposed_declaration_and_apply() {
     let tree = tempfile::tempdir().unwrap();
     let root = tree.path();
     git_init(root);
-    write(root, GUARD, CURRENT);
+    write(root, GUARD, local_change(CURRENT));
     registration(root, CLAUDE, "PreToolUse", false);
     let before = snapshot(root, root);
 
@@ -426,22 +485,23 @@ fn guard_controls_keep_the_existing_plan_bytes() {
 }
 
 #[test]
-fn guard_registration_must_match_the_published_form() {
-    for (event, field, replacement) in [
-        ("PostToolUse", "matcher", None),
-        ("PreToolUse", "matcher", Some("Bash")),
+fn guard_registration_counts_any_command_form_on_a_guard_event() {
+    for (event, field, replacement, counted) in [
+        ("PostToolUse", "matcher", None, false),
+        ("PreToolUse", "matcher", Some("Bash"), true),
         (
             "PreToolUse",
             "command",
             Some("bash ./.claude/hooks/pre-tool-use.sh"),
+            true,
         ),
-        ("PreToolUse", "commandWindows", Some("echo other")),
-        ("PreToolUse", "type", Some("prompt")),
+        ("PreToolUse", "commandWindows", Some("echo other"), true),
+        ("PreToolUse", "type", Some("prompt"), false),
     ] {
         let tree = tempfile::tempdir().unwrap();
         let root = tree.path();
         declaration(root, "all");
-        write(root, GUARD, CURRENT);
+        write(root, GUARD, local_change(CURRENT));
         let mut value: Value =
             serde_json::from_slice(&registration(root, CLAUDE, event, false)).unwrap();
         if let Some(replacement) = replacement {
@@ -455,6 +515,10 @@ fn guard_registration_must_match_the_published_form() {
         }
         write(root, CLAUDE, serde_json::to_vec(&value).unwrap());
 
+        if counted {
+            assert_double(root, &[CLAUDE]);
+            continue;
+        }
         let planned = plan(root, None);
         assert!(!planned.render_text().contains(DOUBLE), "{event} {field}");
         assert_eq!(planned.conversion().unwrap().state, "convertible");

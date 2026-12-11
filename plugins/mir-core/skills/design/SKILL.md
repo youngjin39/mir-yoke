@@ -1,6 +1,6 @@
 ---
 name: design
-description: "Proportional design guidance (brainstorming, planning, design analysis, design review, multi-role pipeline). Tiny bounded work may proceed directly.\n\nTrigger: design, brainstorming, plan, implementation plan, architecture, audit design, develop from design, role-split, interview, grill me, stress-test a plan\n\nAbsorbs: brainstorming, writing-plans, analyze-design, audit-design-fit, develop-from-design, role-split-pipeline, deep-interview"
+description: "Proportional design guidance (brainstorming, planning, design analysis, design review). Tiny bounded work may proceed directly.\n\nTrigger: design, brainstorming, plan, implementation plan, architecture, audit design, develop from design, role-split, interview, grill me, stress-test a plan"
 ---
 
 # Design
@@ -66,7 +66,7 @@ Second-pass reinforcements (dryforge):
 
 For existing-code onboarding, run a migration interview. Close each policy or behavior item as `code_confirmed`, `user_confirmed`, `derived`, `not_applicable` with a reason, `unresolved`, or `conflict`. Never close `unresolved` or `conflict` by inference. Apply [migration policy confirmation](references/migration-policy-confirmation.md) to separate implementation evidence from owner intent and elicit missing rules.
 
-Apply by triage: **Tiny** skips full extraction (goal, targets, verification, non-goals only); **Normal** classifies materials, enumerates the Decision Surface, and elicits open decisions; **Heavy** adds the migration interview when existing code is involved plus an independent review.
+Apply by triage: **Tiny** skips full extraction (goal, targets, verification, non-goals only); **Normal** classifies materials, enumerates the Decision Surface, and elicits open decisions; **Heavy** adds the migration interview when existing code is involved, plus an independent review when the owner asks for one or executed checks cannot cover the risk.
 
 When the repository provides a design schema, record structured output through its optional `materials`, `decision_surface`, `open_decisions`, `authority_notes`, and `migration_closure` fields.
 

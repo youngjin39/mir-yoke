@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "Evidence-based completion verification, spec compliance and self-audit. Diff and PR review routes to code-review; architecture analysis routes to bluebricks.\n\nTrigger: verify, done check, proof, self-check, spec check, self-audit, spec audit\n\nAbsorbs: verification, verify-against-spec, self-audit, review-code"
+description: "Evidence-based completion verification, spec compliance and self-audit. Diff and PR review routes to code-review; architecture analysis routes to bluebricks.\n\nTrigger: verify, done check, proof, self-check, spec check, self-audit, spec audit"
 ---
 
 # Verify
