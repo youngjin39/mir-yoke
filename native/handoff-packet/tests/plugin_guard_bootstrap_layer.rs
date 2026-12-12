@@ -303,6 +303,13 @@ fn guard_excepted_after_issuing_direct_entry_invalid() {
     );
     project.assert_blocked(false, CENTRAL_INVALID, "excepted after issuing");
     assert_eq!(project.central_state(), "invalid");
+    // The plugin entry no longer admits the project and leaves the receipt alone.
+    let output = project.run(true, READ);
+    assert_eq!(output.status.code(), Some(0), "excepted plugin: {output:?}");
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
     assert_eq!(fs::read(project.root.join(RECEIPT)).unwrap(), before);
 }
 

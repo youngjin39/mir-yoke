@@ -230,7 +230,9 @@ chosen from `pre-compact`, `post-compact`, `compact-resume`, `stop-audit`,
 eight, and a new declaration lists them after the plugin jobs in `except`. For an existing declaration,
 `--except` must match exactly the set of jobs the declaration leaves to the project. Kit
 conversion requires all nine jobs until its operations are done, except in a Kit project that
-keeps its compact scripts, described next. To change the exceptions later, edit `harness/project-hooks.json` directly.
+keeps its compact scripts, described next. To change the exceptions later, edit
+`harness/project-hooks.json` directly. For `pre-tool-use` on a repository that holds a receipt,
+read the drift table under [Bootstrap receipt](#bootstrap-receipt) first.
 
 ### A Kit project that keeps its compact scripts
 
@@ -742,7 +744,7 @@ Beside an adoption manifest a central receipt is invalid.
 | `session-start` excepted | The session start refreshes nothing; the guard still reissues after a declaration or policy edit. | Run `apply` after a plugin or console change. |
 | Plan no longer `converted`, declaration and policy unchanged | The receipt still reads ready; the session start prints `not-converted` and keeps it. | Plan and apply again. |
 | Adoption receipt left without its manifest | The gate reads it as invalid; hooks never replace it. | Run `apply`. |
-| Guard excepted by editing the declaration after the receipt was issued | The gate reads the receipt as invalid and blocks. No caller replaces it: the guard does not issue for a declaration that leaves the guard to the project, and `apply` answers `guard-excepted`. | Restore the declaration so that it serves the guard. No command excepts the guard on a converted repository; name the exception when converting. |
+| Declaration edited to leave `pre-tool-use` to the project after the receipt was issued | The plugin's guard no longer runs for the project and leaves the receipt as it is. A local registration that calls the guard entry directly is blocked, because the gate reads the receipt as invalid, and no caller replaces it: the guard issues only for a declaration that serves the guard, and `apply` answers `guard-excepted`. | Restore the declaration so that it serves the guard. |
 
 Two limits apply. A policy file saved in a form the plan refuses changes its digest, so the
 guard's reissue is refused with `not-converted`, and every tool call except the safe shell
