@@ -252,9 +252,15 @@ fn recorded(case: &Case, scenario: impl Fn() -> Scratch) -> Scratch {
             scratch.assert_row(case);
             return scratch;
         }
-        eprintln!(
-            "{}: run {attempt} of {ROW_ATTEMPTS}: the writer's allowance ended before the row",
-            case.id
+        // Written past the test harness capture: a passing run also shows how often a host
+        // used up the allowance.
+        let _ = io::Write::write_all(
+            &mut io::stderr(),
+            format!(
+                "{}: run {attempt} of {ROW_ATTEMPTS}: the writer's allowance ended before the row\n",
+                case.id
+            )
+            .as_bytes(),
         );
     }
     panic!("{}: no row in {ROW_ATTEMPTS} runs", case.id)
