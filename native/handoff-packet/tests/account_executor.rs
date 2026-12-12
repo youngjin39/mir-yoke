@@ -113,11 +113,29 @@ impl Fixture {
         {
             let probe = self.root.join("account-home.so");
             if probe.is_file() {
-                cmd.env(query_probe_variable(), probe)
-                    .env("FIXTURE_ACCOUNT_HOME", self.root.join("session"));
+                self.set_query_probe(&mut cmd, probe);
+                cmd.env("FIXTURE_ACCOUNT_HOME", self.root.join("session"));
             }
         }
         cmd
+    }
+
+    #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
+    fn set_query_probe(&self, command: &mut Command, libraries: impl AsRef<std::ffi::OsStr>) {
+        #[cfg(target_os = "macos")]
+        {
+            let program = Path::new(command.get_program());
+            let relative = command
+                .get_current_dir()
+                .filter(|_| {
+                    program.is_relative() && program.as_os_str().as_encoded_bytes().contains(&b'/')
+                })
+                .map(|cwd| cwd.join(program));
+            if !fixture_mach_o(&self.root, relative.as_deref().unwrap_or(program)) {
+                return;
+            }
+        }
+        command.env(query_probe_variable(), libraries);
     }
 
     fn checkout(&self, project: &Path, stdout: &str) {
@@ -485,10 +503,8 @@ fn account_executor_rejects_nonexecutable_sibling_before_launch() {
     // would otherwise reject the same file even without the pre-launch check.
     #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
     let mut command = {
-        let source = fixture.root.join("exec-probe.c");
-        let library = fixture.root.join("exec-probe.so");
-        fs::write(
-            &source,
+        let library = build_named_query_probe(
+            &fixture,
             r#"
 #include <errno.h>
 #include <stdio.h>
@@ -503,47 +519,18 @@ static int refused(void) {
 }
 
 #ifdef __APPLE__
-static int probe_execve(const char *path, char *const argv[], char *const envp[]) {
-    return refused();
-}
-static int probe_execvp(const char *path, char *const argv[]) {
-    return refused();
-}
-__attribute__((used, section("__DATA,__interpose")))
-static const struct { const void *replacement; const void *original; } hooks[] = {
-    {probe_execve, execve}, {probe_execvp, execvp},
-};
+#define FIXTURE_REFUSE_EXEC refused
 #else
 int execve(const char *path, char *const argv[], char *const envp[]) { return refused(); }
 int execvp(const char *path, char *const argv[]) { return refused(); }
 #endif
 "#,
-        )
-        .unwrap();
-        let mut compiler = fixture.command("/usr/bin/cc");
-        if cfg!(target_os = "macos") {
-            compiler.arg("-dynamiclib");
-        } else {
-            compiler.args(["-shared", "-fPIC"]);
-        }
-        let built = compiler
-            .arg(&source)
-            .arg("-o")
-            .arg(&library)
-            .output()
-            .unwrap();
-        assert!(built.status.success(), "{built:?}");
-
+            "exec-probe",
+        );
         let attempted = fixture.root.join("tmp/exec-attempted");
         let mut command = fixture.invocation(&fixture.project, STATUS);
-        command.env("EXEC_PROBE_RECORD", &attempted).env(
-            if cfg!(target_os = "macos") {
-                "DYLD_INSERT_LIBRARIES"
-            } else {
-                "LD_PRELOAD"
-            },
-            library,
-        );
+        fixture.set_query_probe(&mut command, library);
+        command.env("EXEC_PROBE_RECORD", &attempted);
         fixture.supply_refusal(command.output().unwrap());
         assert!(
             attempted.is_file(),
@@ -1494,6 +1481,238 @@ fn account_executor_execute_never_starts_python() {
     fixture.untouched();
 }
 
+#[cfg(target_os = "macos")]
+const FIXTURE_LOADER_GUARD: &str = r#"
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
+#include <pthread.h>
+#include <spawn.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define FIXTURE_LOADER_KEY "DYLD_INSERT_LIBRARIES"
+#define FIXTURE_ENV_SLOTS 512
+
+// A contender inserts two probes. Both constructors must use the same saved
+// value even when the first constructor has already emptied the environment.
+struct fixture_loader_state {
+    char *entry;
+    pthread_key_t delegate;
+};
+__attribute__((visibility("default")))
+struct fixture_loader_state mir_test_fixture_loader_state;
+static struct fixture_loader_state *fixture_loader;
+static char fixture_loader_root[PATH_MAX];
+static const char *fixture_loader_audit_path;
+
+__attribute__((constructor))
+static void fixture_loader_init(void) {
+    Dl_info info;
+    char *separator = NULL;
+    if (dladdr((const void *)fixture_loader_init, &info) &&
+        realpath(info.dli_fname, fixture_loader_root))
+        separator = strrchr(fixture_loader_root, '/');
+    if (separator) *separator = '\0';
+    else fixture_loader_root[0] = '\0';
+
+    const char *audit = getenv("FIXTURE_LOADER_AUDIT");
+    if (audit && *audit) fixture_loader_audit_path = strdup(audit);
+
+    fixture_loader = dlsym(RTLD_DEFAULT, "mir_test_fixture_loader_state");
+    if (!fixture_loader) abort();
+    const char *value = getenv(FIXTURE_LOADER_KEY);
+    if (!fixture_loader->entry && value && *value) {
+        size_t size = sizeof(FIXTURE_LOADER_KEY "=") + strlen(value);
+        fixture_loader->entry = malloc(size);
+        if (!fixture_loader->entry || pthread_key_create(&fixture_loader->delegate, NULL))
+            abort();
+        strlcpy(fixture_loader->entry, FIXTURE_LOADER_KEY "=", size);
+        strlcat(fixture_loader->entry, value, size);
+    }
+    if (value && setenv(FIXTURE_LOADER_KEY, "", 1)) abort();
+}
+
+static int fixture_loader_allowed(const char *target) {
+    char path[PATH_MAX];
+    size_t root_len = strlen(fixture_loader_root);
+    if (!root_len || !strchr(target, '/') || !realpath(target, path) ||
+        strncmp(path, fixture_loader_root, root_len) || path[root_len] != '/')
+        return 0;
+
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct stat metadata;
+    uint32_t magic = 0;
+    int regular = !fstat(fd, &metadata) && S_ISREG(metadata.st_mode) &&
+        read(fd, &magic, sizeof(magic)) == sizeof(magic);
+    close(fd);
+    return regular && (magic == MH_MAGIC || magic == MH_CIGAM ||
+        magic == MH_MAGIC_64 || magic == MH_CIGAM_64 ||
+        magic == FAT_MAGIC || magic == FAT_CIGAM ||
+        magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64);
+}
+
+static int fixture_loader_entry(const char *entry) {
+    return !strncmp(entry, FIXTURE_LOADER_KEY "=", sizeof(FIXTURE_LOADER_KEY));
+}
+
+static char *const *fixture_loader_env(const char *target, char *const envp[],
+                                      char *copy[FIXTURE_ENV_SLOTS]) {
+    if (!fixture_loader || !fixture_loader->entry || !envp || !target ||
+        pthread_getspecific(fixture_loader->delegate))
+        return envp;
+    int found = 0;
+    size_t count = 0;
+    for (; count < FIXTURE_ENV_SLOTS && envp[count]; count++) {
+        copy[count] = envp[count];
+        if (fixture_loader_entry(envp[count])) {
+            copy[count] = fixture_loader->entry;
+            found = 1;
+        }
+    }
+    if (!found || count == FIXTURE_ENV_SLOTS || !fixture_loader_allowed(target))
+        return envp;
+    copy[count] = NULL;
+    return copy;
+}
+
+static void fixture_loader_audit(const char *entry, const char *target, char *const envp[]) {
+    if (!fixture_loader_audit_path) return;
+    int nonempty = 0;
+    for (size_t i = 0; envp && envp[i]; i++) {
+        if (fixture_loader_entry(envp[i]) && envp[i][sizeof(FIXTURE_LOADER_KEY)]) {
+            nonempty = 1;
+            break;
+        }
+    }
+    char line[PATH_MAX + 64];
+    strlcpy(line, entry, sizeof(line));
+    strlcat(line, nonempty ? "\t1\t" : "\t0\t", sizeof(line));
+    strlcat(line, target ? target : "(null)", sizeof(line) - 1);
+    strlcat(line, "\n", sizeof(line));
+    int fd = open(fixture_loader_audit_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        (void)write(fd, line, strlen(line));
+        close(fd);
+    }
+}
+
+// Darwin's search helpers can call another interposed entry point with a
+// resolved path. Keep the first decision when the helper searches or falls
+// back to a shell. Darwin's pthread-specific slots do not allocate here.
+static int fixture_loader_begin_delegate(void) {
+    if (!fixture_loader || !fixture_loader->entry ||
+        pthread_getspecific(fixture_loader->delegate))
+        return 0;
+    if (pthread_setspecific(fixture_loader->delegate, fixture_loader)) _exit(125);
+    return 1;
+}
+
+static int fixture_loader_end_delegate(int active, int result) {
+    int saved = errno;
+    if (active && pthread_setspecific(fixture_loader->delegate, NULL)) _exit(125);
+    errno = saved;
+    return result;
+}
+
+static char *const *fixture_loader_prepare(const char *entry, const char *target,
+                                          char *const envp[], char *copy[FIXTURE_ENV_SLOTS]) {
+    int saved = errno;
+    char *const *child = fixture_loader_env(target, envp, copy);
+    fixture_loader_audit(entry, target, child);
+    errno = saved;
+    return child;
+}
+
+static int fixture_loader_spawn(pid_t *pid, const char *target,
+        const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attr,
+        char *const argv[], char *const envp[]) {
+    char *copy[FIXTURE_ENV_SLOTS];
+    char *const *child = fixture_loader_prepare("posix_spawn", target, envp, copy);
+#ifdef FIXTURE_OBSERVE_SPAWN
+    return FIXTURE_OBSERVE_SPAWN(pid, target, actions, attr, argv, child);
+#else
+    return posix_spawn(pid, target, actions, attr, argv, child);
+#endif
+}
+
+static int fixture_loader_spawnp(pid_t *pid, const char *target,
+        const posix_spawn_file_actions_t *actions, const posix_spawnattr_t *attr,
+        char *const argv[], char *const envp[]) {
+    char *copy[FIXTURE_ENV_SLOTS];
+    char *const *child = fixture_loader_prepare("posix_spawnp", target, envp, copy);
+    if (child != envp) return posix_spawn(pid, target, actions, attr, argv, child);
+    int active = fixture_loader_begin_delegate();
+    return fixture_loader_end_delegate(active, posix_spawnp(pid, target, actions, attr, argv, child));
+}
+
+static int fixture_loader_execve(const char *target, char *const argv[], char *const envp[]) {
+#ifdef FIXTURE_REFUSE_EXEC
+    fixture_loader_audit("execve", target, NULL);
+    return FIXTURE_REFUSE_EXEC();
+#else
+    char *copy[FIXTURE_ENV_SLOTS];
+    return execve(target, argv, fixture_loader_prepare("execve", target, envp, copy));
+#endif
+}
+
+static int fixture_loader_execv(const char *target, char *const argv[]) {
+#ifdef FIXTURE_REFUSE_EXEC
+    fixture_loader_audit("execv", target, NULL);
+    return FIXTURE_REFUSE_EXEC();
+#else
+    char *copy[FIXTURE_ENV_SLOTS];
+    return execve(target, argv, fixture_loader_prepare("execv", target, *_NSGetEnviron(), copy));
+#endif
+}
+
+static int fixture_loader_execvp(const char *target, char *const argv[]) {
+#ifdef FIXTURE_REFUSE_EXEC
+    fixture_loader_audit("execvp", target, NULL);
+    return FIXTURE_REFUSE_EXEC();
+#else
+    char *copy[FIXTURE_ENV_SLOTS];
+    char **envp = *_NSGetEnviron();
+    char *const *child = fixture_loader_prepare("execvp", target, envp, copy);
+    if (child != envp) return execve(target, argv, child);
+    int active = fixture_loader_begin_delegate();
+    return fixture_loader_end_delegate(active, execvp(target, argv));
+#endif
+}
+
+static int fixture_loader_execvP(const char *target, const char *search, char *const argv[]) {
+#ifdef FIXTURE_REFUSE_EXEC
+    (void)search;
+    fixture_loader_audit("execvP", target, NULL);
+    return FIXTURE_REFUSE_EXEC();
+#else
+    char *copy[FIXTURE_ENV_SLOTS];
+    char **envp = *_NSGetEnviron();
+    char *const *child = fixture_loader_prepare("execvP", target, envp, copy);
+    if (child != envp) return execve(target, argv, child);
+    int active = fixture_loader_begin_delegate();
+    return fixture_loader_end_delegate(active, execvP(target, search, argv));
+#endif
+}
+
+__attribute__((used, section("__DATA,__interpose")))
+static const void *const fixture_loader_hooks[][2] = {
+    {fixture_loader_spawn, posix_spawn}, {fixture_loader_spawnp, posix_spawnp},
+    {fixture_loader_execve, execve}, {fixture_loader_execvp, execvp},
+    {fixture_loader_execv, execv}, {fixture_loader_execvP, execvP},
+};
+#endif
+"#;
+
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 fn build_query_probe(fixture: &Fixture, source: &str) -> PathBuf {
     build_named_query_probe(fixture, source, "query-probe")
@@ -1503,12 +1722,17 @@ fn build_query_probe(fixture: &Fixture, source: &str) -> PathBuf {
 fn build_named_query_probe(fixture: &Fixture, source: &str, name: &str) -> PathBuf {
     let probe = fixture.root.join(format!("{name}.c"));
     let library = fixture.root.join(format!("{name}.so"));
+    #[cfg(target_os = "macos")]
+    let source = format!("{source}\n{FIXTURE_LOADER_GUARD}");
     fs::write(&probe, source).unwrap();
     let mut compiler = fixture.command("/usr/bin/cc");
     if cfg!(target_os = "macos") {
         compiler.arg("-dynamiclib");
     } else {
-        compiler.args(["-shared", "-fPIC", "-ldl"]);
+        compiler.args(["-shared", "-fPIC"]);
+        if name != "exec-probe" {
+            compiler.arg("-ldl");
+        }
     }
     let compiled = compiler
         .arg(probe)
@@ -1527,6 +1751,83 @@ fn query_probe_variable() -> &'static str {
     } else {
         "LD_PRELOAD"
     }
+}
+
+#[cfg(target_os = "macos")]
+fn fixture_mach_o(root: &Path, program: &Path) -> bool {
+    use std::io::Read;
+
+    if !program.as_os_str().as_encoded_bytes().contains(&b'/') {
+        return false;
+    }
+    let Ok(path) = program.canonicalize() else {
+        return false;
+    };
+    if !path.starts_with(root) || !path.is_file() {
+        return false;
+    }
+    let mut magic = [0; 4];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok()
+        && matches!(
+            u32::from_be_bytes(magic),
+            0xfeedface
+                | 0xcefaedfe
+                | 0xfeedfacf
+                | 0xcffaedfe
+                | 0xcafebabe
+                | 0xbebafeca
+                | 0xcafebabf
+                | 0xbfbafeca
+        )
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn account_executor_sets_loader_only_for_fixture_mach_o() {
+    let fixture = Fixture::new();
+    let mir = fixture.home.join(BIN).join("mir");
+    let linked_git = fixture.root.join("path/git");
+    let library = fixture.root.join("account-home.so");
+    symlink("/usr/bin/git", &linked_git).unwrap();
+    for (target, expected) in [
+        (Path::new("/usr/bin/git"), false),
+        (Path::new("/usr/bin/cc"), false),
+        (Path::new("git"), false),
+        (linked_git.as_path(), false),
+        (fixture.root.join("path/codex").as_path(), false),
+        (mir.as_path(), true),
+    ] {
+        let command = fixture.command(target);
+        assert_eq!(
+            command
+                .get_envs()
+                .find_map(|(key, value)| (key == query_probe_variable())
+                    .then_some(value)
+                    .flatten()),
+            expected.then_some(library.as_os_str()),
+            "{target:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn account_executor_fixture_loader_rejects_missing_library() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let fixture = Fixture::new();
+    let mut command = fixture.invocation(&fixture.project, STATUS);
+    success(command.output().unwrap(), "sample-job");
+    let missing = fixture.root.join("missing-probe.so");
+    fixture.set_query_probe(&mut command, missing);
+    let bad = command.output().unwrap();
+    assert_eq!(bad.status.signal(), Some(libc::SIGABRT), "{bad:?}");
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("missing-probe.so"),
+        "{bad:?}"
+    );
 }
 
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
@@ -1567,9 +1868,9 @@ static void child_started(int argc, char **argv) {
 "#,
     );
     let args = [EXECUTE, &["--background"]].concat();
-    let output = fixture
-        .provider(fixture.invocation(&fixture.project, &args))
-        .env(query_probe_variable(), library)
+    let mut command = fixture.provider(fixture.invocation(&fixture.project, &args));
+    fixture.set_query_probe(&mut command, library);
+    let output = command
         .env("FIXTURE_RECEIPT", &receipt)
         .env("FIXTURE_MOVED", &moved)
         .output()
@@ -1639,21 +1940,22 @@ int stat64(const char *path, struct stat64 *buf) {
 
     // The probe has to reach the child processes of the entry. Where the loader also keeps the injection for
     // the system git and that git cannot start with it, the run would fail for a reason outside this test.
-    let git_starts = fixture
-        .command("/usr/bin/git")
+    // On macOS the harness never sets the variable for a system executable, so the check passes there.
+    let mut git = fixture.command("/usr/bin/git");
+    fixture.set_query_probe(&mut git, &library);
+    let git_starts = git
         .arg("--version")
-        .env(query_probe_variable(), &library)
         .output()
         .is_ok_and(|output| output.status.success());
     if !git_starts {
         eprintln!("skipped: the system git does not start with the probe injected on this host");
         return;
     }
-    let actual = fixture
-        .provider(fixture.invocation(&fixture.project, EXECUTE))
+    let mut command = fixture.provider(fixture.invocation(&fixture.project, EXECUTE));
+    fixture.set_query_probe(&mut command, library);
+    let actual = command
         .env("FIXTURE_HOOK", &hook)
         .env("FIXTURE_PENDING", pending)
-        .env(query_probe_variable(), library)
         .output()
         .unwrap();
     assert!(hook.is_file(), "the probe must install the late hook");
@@ -2368,8 +2670,9 @@ static int observe_stat(const char *path, struct stat *buf) {
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement; const void *original; } hooks[] = {
     {observe_open, open}, {observe_opendir, opendir}, {observe_stat, stat},
-    {observe_spawn, posix_spawn}, {observe_realpath, realpath}, {observe_readlink, readlink},
+    {observe_realpath, realpath}, {observe_readlink, readlink},
 };
+#define FIXTURE_OBSERVE_SPAWN observe_spawn
 #else
 #define OBSERVE_OPEN(name) \
 int name(const char *path, int flags, ...) { \
@@ -2427,7 +2730,7 @@ int stat64(const char *path, struct stat64 *buf) {
 #endif
 "#,
         );
-        command.env(query_probe_variable(), library);
+        fixture.set_query_probe(&mut command, library);
         if let Some(foreign) = foreign {
             command.env("FIXTURE_FOREIGN", foreign);
         }

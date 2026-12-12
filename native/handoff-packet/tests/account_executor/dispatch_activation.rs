@@ -45,7 +45,7 @@ int HOME_LOOKUP(uid_t uid, struct passwd *pwd, char *buf, size_t len,
 }
 #ifdef __APPLE__
 __attribute__((used, section("__DATA,__interpose")))
-static const void *interpose[] = { &fixture_getpwuid_r, &getpwuid_r };
+static const void *const interpose[] = { &fixture_getpwuid_r, &getpwuid_r };
 #endif
 
 __attribute__((constructor))
@@ -164,8 +164,8 @@ impl DispatchFixture {
             .env("XDG_DATA_HOME", &dir)
             .env("FIXTURE_ACCOUNT_HOME", &dir)
             .env("FIXTURE_PASSWD_MARKER", dir.join("passwd-used"))
-            .env(query_probe_variable(), &self.probe)
             .env("CODEX_BIN", &self.provider);
+        self.fixture.set_query_probe(command, &self.probe);
     }
 
     fn refuses_in_parent(&self, extra: &[&str], code: i32, stderr: &str) {
@@ -328,6 +328,75 @@ fn account_dispatch_exact_flag_is_required() {
         b"fixture edit\n"
     );
     assert!(!f.root.join("decoy-ran").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn account_dispatch_loader_audit_stays_inside_fixture() {
+    let case = DispatchFixture::new();
+    let f = &case.fixture;
+    case.seed_edit();
+    let audit = f.root.join("loader-audit");
+    let mut status = f.invocation(&f.project, STATUS);
+    case.command(&mut status);
+    success(
+        status.env("FIXTURE_LOADER_AUDIT", &audit).output().unwrap(),
+        "sample-job",
+    );
+
+    // The pinned dispatch path inherits the environment for its Git probes.
+    let path = f.project.join(CONFIG);
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let policy = config["native_policy"].as_object_mut().unwrap();
+    policy.remove("brief_profile");
+    policy.remove("brief_controls");
+    fs::write(path, config.to_string()).unwrap();
+    let args = [
+        ARGS,
+        &["--allow-path=nested/", "--verify-cmd=git-diff-check"],
+    ]
+    .concat();
+    let mut command = f.pinned(&args);
+    case.command(&mut command);
+    let output = command
+        .env("FIXTURE_LOADER_AUDIT", &audit)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+
+    let mut injected = 0;
+    let mut uninjected = 0;
+    let mut outside = Vec::new();
+    let entries = fs::read_to_string(audit).unwrap();
+    for line in entries.lines() {
+        let fields: Vec<_> = line.splitn(3, '\t').collect();
+        let [entry, state, target] = fields.as_slice() else {
+            panic!("invalid loader audit line: {line}");
+        };
+        match *state {
+            "1" if fixture_mach_o(&f.root, Path::new(target)) => injected += 1,
+            "1" => outside.push((*entry, *target)),
+            "0" => uninjected += 1,
+            _ => panic!("invalid loader audit state: {line}"),
+        }
+    }
+    eprintln!(
+        "loader audit: allowlisted nonempty={injected}, empty or absent={uninjected}, \
+         outside nonempty={}: {outside:?}",
+        outside.len()
+    );
+    assert!(
+        injected > 0,
+        "a fixture executable must receive the library"
+    );
+    assert!(
+        uninjected > 0,
+        "the dispatch must also exercise filtered launches"
+    );
+    assert!(
+        outside.is_empty(),
+        "outside the fixture allowlist: {outside:?}"
+    );
 }
 
 #[test]
@@ -912,7 +981,7 @@ int name(const char *path, int flags, ...) { \
 #ifdef __APPLE__
 HOOK(fixture_open, open)
 __attribute__((used, section("__DATA,__interpose")))
-static const void *hooks[][2] = {{fixture_open, open}};
+static const void *const hooks[][2] = {{fixture_open, open}};
 #else
 #define NEXT(name) ((int (*)(const char *, int, ...))dlsym(RTLD_NEXT, name))
 HOOK(open, NEXT("open"))
@@ -930,12 +999,12 @@ impl ResumeContender {
     fn start(case: &DispatchFixture, db: &Path, label: &str, probe: &Path) -> Self {
         let ready = case.fixture.root.join(format!("{label}-ready"));
         let go = case.fixture.root.join(format!("{label}-go"));
-        let child = case
-            .resume(RESUME, true)
-            .env(
-                query_probe_variable(),
-                std::env::join_paths([case.probe.as_path(), probe]).unwrap(),
-            )
+        let mut command = case.resume(RESUME, true);
+        case.fixture.set_query_probe(
+            &mut command,
+            std::env::join_paths([case.probe.as_path(), probe]).unwrap(),
+        );
+        let child = command
             .env("FIXTURE_RESUME_DB", db)
             .env("FIXTURE_RESUME_READY", &ready)
             .env("FIXTURE_RESUME_GO", &go)

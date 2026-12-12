@@ -744,7 +744,7 @@ fn check_resume_cases(cases: &[&str]) {
 #[test]
 fn account_resume_registry_enables_query_only() {
     let scratch = tempfile::tempdir().unwrap();
-    let db = scratch.path().join("jobs.db");
+    let db = scratch.path().canonicalize().unwrap().join("jobs.db");
     drop(JobRegistry::open(&db).unwrap());
     let registry = JobRegistry::open_resume_read_only(&db).unwrap();
     let connection = registry.connection();

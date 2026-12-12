@@ -12125,9 +12125,69 @@ case "$(cat mode)" in fail-"$id") exit 1;; sleep-"$id") exec sleep 5;; esac
             AccountWorktreeFailure::Compatibility("unsupported local Git config")
         ));
         assert!(allocation.left.is_empty());
+        let control_git = || {
+            let home = seed.temp.path().join("home");
+            let mut git = Command::new("/usr/bin/git");
+            git.env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("HOME", &home)
+                .env("XDG_CONFIG_HOME", home.join(".config"))
+                .env("LC_ALL", "C")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .current_dir(&seed.root)
+                .args([
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "maintenance.auto=false",
+                ]);
+            git
+        };
+        let version_output = control_git()
+            .arg("--version")
+            .output()
+            .unwrap_or_else(|error| panic!("hook control: Git version unavailable: {error}"));
+        let version = String::from_utf8_lossy(&version_output.stdout);
+        let version = version.trim();
+        assert!(
+            version_output.status.success(),
+            "hook control: Git version {version:?}: {version_output:?}"
+        );
+        let parse_version = || {
+            let mut parts = version.strip_prefix("git version ")?.split('.');
+            Some((
+                parts.next()?.parse::<u32>().ok()?,
+                parts.next()?.parse::<u32>().ok()?,
+            ))
+        };
+        let supports_configured_hooks = parse_version()
+            .unwrap_or_else(|| panic!("hook control: unrecognized version {version:?}"))
+            >= (2, 54);
         let control = seed.temp.path().join("hook-control");
-        seed.git(&["worktree", "add", "--detach", control.to_str().unwrap()]);
-        assert!(control.join("hook-ran").is_file());
+        let output = control_git()
+            .args(["worktree", "add", "--detach"])
+            .arg(&control)
+            .output()
+            .unwrap_or_else(|error| panic!("hook control with {version}: {error}"));
+        assert!(
+            output.status.success(),
+            "hook control with {version}: {output:?}"
+        );
+        let marker = control.join("hook-ran");
+        if supports_configured_hooks {
+            assert!(
+                marker.is_file(),
+                "configured hook did not run with {version}"
+            );
+        } else {
+            assert!(!marker.exists(), "configured hook ran with {version}");
+            eprintln!(
+                "configured-hook control was not exercised with {version}: requires Git 2.54 or newer"
+            );
+        }
     }
 
     #[test]

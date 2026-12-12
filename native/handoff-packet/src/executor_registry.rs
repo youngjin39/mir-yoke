@@ -426,7 +426,7 @@ pub(crate) mod claim_test_hooks {
 fn account_resume_open_rejects_mismatched_sqlite_access_mode() {
     use rusqlite::OpenFlags;
     let scratch = tempfile::tempdir().unwrap();
-    let path = scratch.path().join("jobs.db");
+    let path = scratch.path().canonicalize().unwrap().join("jobs.db");
     drop(JobRegistry::open(&path).unwrap());
     assert!(matches!(
         JobRegistry::open_resume(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, false),
