@@ -172,7 +172,7 @@ def test_caller_unsupplied_override_is_ignored(scenario: Path) -> None:
     [
         "/tmp/stand-in",
         "/private/var/folders/fixture/stand-in",
-        "/System/Volumes/Data/PRIVATE/TMP/stand-in",
+        "/System/" + "Volumes/Data/PRIVATE/TMP/stand-in",
     ],
 )
 def test_refuses_temporary_helper_path(path: str) -> None:

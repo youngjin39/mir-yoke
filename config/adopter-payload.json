@@ -9281,7 +9281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/settings_catalog.rs",
-      "sha256": "078188e8d203fa8ef83378d3ee1391db4c2fca7dbf85b90c174beeb5c68630f2"
+      "sha256": "97e69f1211a6644c0cb28052a975a7a524cb1c1f60b7b4f0f3babc32fffc5caf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12515,7 +12515,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_approval_client.py",
-      "sha256": "193e55c30eaee2199d9136ebd83ba10d5c4c64267eca6d76bdb99d0c56faaa7f"
+      "sha256": "398dc7ff8a7a9bfa1273d42ffe915fb11423b808bf86468cc41db0564c6a441a"
     },
     {
       "classification": "template-maintainer-tool",
