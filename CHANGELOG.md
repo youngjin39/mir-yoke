@@ -8,6 +8,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+- `mir context sync` no longer opens a `memory.db` for writing when its schema is older
+  than the running Mir. In a project that carries its own Mir
+  (`src/mir/core/engine/memory/migrations`) it prints one line and exits 0, so the
+  post-edit memory sync ends quietly there. Elsewhere it exits 2 and names
+  `mir migrate up`. The database is left untouched in both cases.
 - `mir run-python --project-root <dir>` now uses the project's `.venv` when the
   account console has no Python of its own. If neither virtual environment
   executable is available, it tries `uv run --project <dir> python` when the

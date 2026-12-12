@@ -726,10 +726,9 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 def _older_schema(db_path: Path) -> str | None:
     """Return the database's schema version when this Mir's migrations are newer.
 
-    A project that still carries an older Mir owns that database: writing to it
-    with newer code fails half way, and migrating it stops the project's own Mir.
-    The version is read without writing; an unreadable version returns ``None``
-    so the caller keeps its ordinary failure.
+    Writing to such a database with newer code fails half way. The version is
+    read without write access; an unreadable version returns ``None`` so the
+    caller keeps its ordinary failure.
     """
     latest = store.latest_schema_version()
     if latest is None:
@@ -772,11 +771,20 @@ def main(argv: list[str]) -> int:
     if ns.action == "sync":
         older = _older_schema(db_path)
         if older is not None:
+            latest = store.latest_schema_version()
+            # A project that carries its own Mir owns the database: migrating it would
+            # stop that Mir. Anywhere else migrating is the repair and the exit fails.
+            if (project_root / "src/mir/core/engine/memory/migrations").is_dir():
+                print(
+                    f"archive sync skipped: memory.db schema {older} is older than this Mir "
+                    f"({latest}); the project carries its own Mir, database left untouched"
+                )
+                return 0
             print(
-                f"archive sync skipped: memory.db schema {older} is older than this Mir "
-                f"({store.latest_schema_version()}); the database was left untouched"
+                f"memory.db schema {older} is older than this Mir ({latest}) "
+                "— run 'mir migrate up' first"
             )
-            return 0
+            return 2
 
     conn = store.connect(db_path)
     try:

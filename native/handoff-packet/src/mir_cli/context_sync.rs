@@ -86,6 +86,44 @@ pub(super) fn option_like_with(s: &str, options: &[&str]) -> bool {
     s.len() > 1 && s.starts_with('-') && (known || (!negative && !s.contains(' ')))
 }
 /// Raw OS paths are restored by the root's shared scalar bridge before I/O.
+/// The database's schema version when this Mir's migrations are newer, read without
+/// write access. An unreadable version is `None`: the caller keeps its ordinary failure.
+fn older_schema(db: &Path) -> Option<String> {
+    let latest = store::latest_schema_version()?;
+    let version = match store::connect_read_only(db) {
+        Ok(reader) => store::schema_version(&reader.conn).ok()?,
+        // A live WAL: read through it, still without write access.
+        Err(store::Error::Snapshot(_)) => store::schema_version(
+            &rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .ok()?,
+        )
+        .ok()?,
+        Err(_) => return None,
+    }?;
+    (version < latest).then_some(version)
+}
+/// A project that carries its own Mir owns the database: migrating it would stop that
+/// Mir, so the sync is skipped. Anywhere else migrating is the repair and the exit fails.
+fn older_schema_outcome(root: &Path, older: &str) -> Output {
+    let latest = store::latest_schema_version().unwrap_or_default();
+    if root.join("src/mir/core/engine/memory/migrations").is_dir() {
+        return (
+            0,
+            format!(
+                "archive sync skipped: memory.db schema {older} is older than this Mir \
+                 ({latest}); the project carries its own Mir, database left untouched\n"
+            ),
+            String::new(),
+        );
+    }
+    (
+        2,
+        format!(
+            "memory.db schema {older} is older than this Mir ({latest}) — run 'mir migrate up' first\n"
+        ),
+        String::new(),
+    )
+}
 pub fn console(argv: &[&str], path: impl Fn(&Path) -> PathBuf) -> Output {
     console_parent(argv, path, &[])
 }
@@ -289,6 +327,9 @@ fn console_parent(
                 ));
             }
         };
+        if let Some(older) = older_schema(&db) {
+            return Ok(older_schema_outcome(&root, &older));
+        }
         let conn = store::connect(
             &db,
             store::ConnectOptions {

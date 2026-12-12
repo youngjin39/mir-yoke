@@ -491,7 +491,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "6f342ebe300a7726d5990ff5f7389b4f11aa68f4e07772a689e07b06b0b5a2da"
+      "sha256": "e21aa10e5b977e2e7a6279c19f50c9e5f3cc4646315e48832dfb3bada94db401"
     },
     {
       "classification": "reference",
@@ -3743,7 +3743,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/context_sync.rs",
-      "sha256": "fa06b28d0942cfb1447292a1ffe2fa53432cf27977fe55b7cf250bb2b5f0dc7f"
+      "sha256": "fca2e361cb4ce3561d26444cd8a4516ee9205d2c4743cec413137b674969f040"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10871,7 +10871,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/context.py",
-      "sha256": "3b4037b9114a2ddbc6073ae281fd4c30e2c75fd399d103b4fedd96c69789bffb"
+      "sha256": "2e2626d8d5f49974211df1de45ad97423b3be7776a13b959acfbe2b27e9fefb3"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12011,7 +12011,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_adr53_phase3b_context_cli.py",
-      "sha256": "aa03148cfc41c7682818ae2abb136bfde378839a0fa8b0cd888979140dcdffe4"
+      "sha256": "63bcc19e3fa741c3472490d6a796c3a875a2bb2ce9b86c364175350172516c45"
     },
     {
       "classification": "template-maintainer-tool",

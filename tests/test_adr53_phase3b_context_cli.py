@@ -851,40 +851,80 @@ def _tables(db_path: Path) -> list[str]:
         conn.close()
 
 
-def test_sync_skips_a_database_with_an_older_schema(tmp_path, capsys):
-    """A project that still carries an older Mir keeps its database untouched:
-    sync says so in one line and ends with 0 instead of failing half way."""
+def _sync_both(installed_mir: Path, db_path: Path, capsys) -> list[tuple[str, int, str]]:
+    """Run sync through the native console and through the Python module."""
+    native = run_installed_mir(installed_mir, db_path.parent.parent, "context", "sync", "--db", str(db_path))
+    capsys.readouterr()
+    code = context_cli.main(["sync", "--db", str(db_path)])
+    return [
+        ("native", native.returncode, native.stdout.decode("utf-8")),
+        ("python", code, capsys.readouterr().out),
+    ]
+
+
+def _carry_own_mir(root: Path) -> None:
+    own = root / "src/mir/core/engine/memory/migrations"
+    own.mkdir(parents=True)
+    (own / "001_initial.sql").write_text("-- the project's own Mir\n", encoding="utf-8")
+
+
+def test_sync_skips_an_older_schema_where_the_project_carries_its_own_mir(
+    tmp_path, capsys, installed_mir
+):
+    """A project that still carries an older Mir owns that database: sync says so
+    in one line, ends with 0 and leaves every byte as it was."""
     db_path = _make_older_schema_project(tmp_path)
-    older = store.latest_schema_version()
+    _carry_own_mir(tmp_path)
+    latest = store.latest_schema_version()
+    older = list(store._iter_migrations())[-2].version
     before_bytes = db_path.read_bytes()
     before_tables = _tables(db_path)
-
-    rc = context_cli.main(["sync", "--db", str(db_path)])
-
-    out = capsys.readouterr().out
-    assert rc == 0, out
-    assert out.count("\n") == 1 and "archive sync skipped" in out, out
-    assert older is not None and older in out
-    assert db_path.read_bytes() == before_bytes
-    assert _tables(db_path) == before_tables
     assert "external_chunks_vec" not in before_tables
 
+    for runtime, code, out in _sync_both(installed_mir, db_path, capsys):
+        assert code == 0, (runtime, out)
+        assert out == (
+            f"archive sync skipped: memory.db schema {older} is older "
+            f"than this Mir ({latest}); the project carries its own Mir, database left untouched\n"
+        ), runtime
+        assert db_path.read_bytes() == before_bytes, runtime
+        assert _tables(db_path) == before_tables, runtime
+        assert sorted(p.name for p in db_path.parent.iterdir()) == ["memory.db"], runtime
 
-def test_sync_skips_an_older_schema_while_a_writer_holds_the_wal(tmp_path, capsys):
-    """The immutable reader refuses a live WAL; the skip must still be decided."""
+
+def test_sync_refuses_an_older_schema_without_writing_where_migrating_is_the_repair(
+    tmp_path, capsys, installed_mir
+):
+    """Without a Mir of its own the project's database only needs migrating: sync
+    keeps a failing exit so the stale index is noticed, and names the repair."""
     db_path = _make_older_schema_project(tmp_path)
+    latest = store.latest_schema_version()
+    older = list(store._iter_migrations())[-2].version
+    before_bytes = db_path.read_bytes()
+
+    for runtime, code, out in _sync_both(installed_mir, db_path, capsys):
+        assert code == 2, (runtime, out)
+        assert out == (
+            f"memory.db schema {older} is older than this Mir "
+            f"({latest}) — run 'mir migrate up' first\n"
+        ), runtime
+        assert db_path.read_bytes() == before_bytes, runtime
+        assert "external_chunks_vec" not in _tables(db_path), runtime
+
+
+def test_sync_decides_an_older_schema_while_a_writer_holds_the_wal(tmp_path, capsys, installed_mir):
+    """The immutable reader refuses a live WAL; the decision must still be made."""
+    db_path = _make_older_schema_project(tmp_path)
+    _carry_own_mir(tmp_path)
     writer = store.connect(db_path, load_vec=False)
     try:
         writer.conn.execute("CREATE TABLE held_open (id INTEGER)")
         writer.conn.commit()
         assert Path(f"{db_path}-wal").stat().st_size > 0
 
-        rc = context_cli.main(["sync", "--db", str(db_path)])
-
-        out = capsys.readouterr().out
-        assert rc == 0, out
-        assert "archive sync skipped" in out, out
+        for runtime, code, out in _sync_both(installed_mir, db_path, capsys):
+            assert code == 0, (runtime, out)
+            assert out.startswith("archive sync skipped: "), (runtime, out)
     finally:
         writer.conn.close()
     assert "external_chunks_vec" not in _tables(db_path)
-
