@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from itertools import takewhile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -67,6 +68,11 @@ CAPABILITY_LOCK = Path(".mir/capability-lock.json")
 CLI_PIN = Path("config/cli-native-artifacts.json")
 CLI_SELECTOR = Path("config/cli-native-pin.jq")
 PLUGIN_ROOTS = ("${CLAUDE_PLUGIN_ROOT}/", "${CODEX_PLUGIN_ROOT}/")
+SERVED_SIDE_JOBS = {
+    "pre-tool-use": ("PreToolUse", None, "bin/guard-launcher", ("PreToolUse",)),
+    "session-start": ("SessionStart", None, "bin/project-hooks", ("plugin", "session-start")),
+    "pre-merge-gate": ("PreToolUse", "^Bash$", "bin/project-hooks", ("plugin", "pre-merge-gate")),
+}
 
 
 def _candidate_paths(root: Path) -> list[str]:
@@ -147,19 +153,21 @@ def _install_artifact(assets: Path, destination: Path, pin: dict) -> str | None:
     return None
 
 
-def _hook_probe(plugin: Path, command: str) -> tuple[Path, bool]:
+def _hook_probe(plugin: Path, command: str) -> tuple[Path, bool, tuple[str, ...]]:
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     tokens = list(lexer)
     if not tokens:
         raise ValueError("empty hook command")
-    executable = tokens[0]
-    guarded = executable == "if"
+    launcher = 0
+    guarded = tokens[0] == "if"
     if guarded:
-        launchers = [tokens[i + 1] for i, token in enumerate(tokens[:-1]) if token == "exec"]
+        launchers = [i + 1 for i, token in enumerate(tokens[:-1]) if token == "exec"]
         if len(launchers) != 1:
             raise ValueError("expected one exec in guarded hook command")
-        executable = launchers[0]
+        launcher = launchers[0]
+    executable = tokens[launcher]
+    if guarded:
         references = {token for token in tokens if token.startswith(PLUGIN_ROOTS)}
         if references != {executable} or not any(
             tokens[index:index + 3] == ["&&", executable, "--mir-warmup"]
@@ -182,13 +190,15 @@ def _hook_probe(plugin: Path, command: str) -> tuple[Path, bool]:
         or not os.access(path, os.X_OK)
     ):
         raise ValueError(f"missing executable in install: {relative}")
-    return path, guarded
+    args = tuple(takewhile(lambda token: not re.fullmatch(r"[();<>|&]+", token),
+                           tokens[launcher + 1:]))
+    return path, guarded, args
 
 
 def _run_manifest_hook(
     plugin: Path, command: str, event: str, install: Path, env: dict[str, str], timeout: int,
+    path: Path, guarded: bool,
 ) -> None:
-    path, guarded = _hook_probe(plugin, command)
     if not guarded:
         _run_probe([str(path), "--help"], install, env, timeout=timeout)
     hook_env = {**env, "CLAUDE_PLUGIN_ROOT": str(plugin), "CODEX_PLUGIN_ROOT": str(plugin)}
@@ -238,6 +248,7 @@ def _probe_hooks(plugin: Path, required: bool, install: Path, env: dict[str, str
     if not required and not manifest.exists():
         return []
     errors = []
+    registrations = set()
     try:
         events = json.loads(manifest.read_text(encoding="utf-8"))["hooks"]
         for event, groups in events.items():
@@ -247,12 +258,26 @@ def _probe_hooks(plugin: Path, required: bool, install: Path, env: dict[str, str
                         continue
                     label = f"{plugin.name} {event} group {group_index} hook {hook_index}"
                     try:
+                        command = hook["command"]
+                        path, guarded, args = _hook_probe(plugin, command)
+                        if plugin.name == "mir-lifecycle-hooks":
+                            registrations.add(
+                                (event, group.get("matcher"), path.relative_to(plugin).as_posix(),
+                                 args)
+                            )
                         # Both runtimes use this manifest on POSIX.
                         _run_manifest_hook(
-                            plugin, hook["command"], event, install, env, hook.get("timeout", 10),
+                            plugin, command, event, install, env, hook.get("timeout", 10),
+                            path, guarded,
                         )
                     except (OSError, ValueError, subprocess.SubprocessError) as exc:
                         errors.append(f"consumer-hook: {label}: {exc}")
+        if plugin.name == "mir-lifecycle-hooks":
+            for side_job, registration in SERVED_SIDE_JOBS.items():
+                if registration not in registrations:
+                    errors.append(
+                        f"consumer-hook: {plugin.name}: missing served side job {side_job}"
+                    )
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         errors.append(f"consumer-hook: {plugin.name}/hooks/hooks.json: {exc}")
     return errors

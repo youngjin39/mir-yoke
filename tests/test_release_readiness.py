@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -204,6 +205,39 @@ def test_consumer_contract_blocks_bad_candidate(
         assert "no valid native Mir CLI pin" in output.err
     assert json.loads(output.out)["checks"][0]["name"] == "consumer-contract"
     assert list(temp.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("side_job", "event", "group_index", "hook_index"),
+    [
+        ("pre-tool-use", "PreToolUse", 0, 1),
+        ("session-start", "SessionStart", 0, 1),
+        ("pre-merge-gate", "PreToolUse", 1, 0),
+    ],
+)
+def test_consumer_contract_blocks_missing_served_side_job(
+    consumer_candidate, capsys, side_job, event, group_index, hook_index,
+) -> None:
+    candidate, _, _ = consumer_candidate
+    hooks = candidate / "plugins/mir-lifecycle-hooks/hooks/hooks.json"
+    manifest = json.loads(hooks.read_text())
+    del manifest["hooks"][event][group_index]["hooks"][hook_index]
+    hooks.write_text(json.dumps(manifest))
+
+    assert readiness.main(["--current-clean-tree"]) == 1
+    errors = capsys.readouterr().err.splitlines()
+    assert len(errors) == 1
+    assert errors[0].startswith("consumer-hook:")
+    assert side_job in errors[0]
+
+
+def test_served_side_jobs_match_rust_declaration() -> None:
+    source = ROOT / "native/handoff-packet/src/plugin_declaration.rs"
+    declaration = re.search(
+        r"\bconst SIDE_JOBS:[^=]*=\s*\[(.*?)\];", source.read_text(encoding="utf-8"), re.DOTALL,
+    )
+    assert declaration is not None
+    assert tuple(readiness.SERVED_SIDE_JOBS) == tuple(re.findall(r'"([^"]+)"', declaration[1]))
 
 
 def test_consumer_contract_passes_candidate_manifests(consumer_candidate, monkeypatch, capsys):
