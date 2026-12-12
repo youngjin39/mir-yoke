@@ -491,7 +491,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "b504eb388308342048a38271b59a2129832739bcfa90bf8d1a3e3753a7f822bf"
+      "sha256": "6f342ebe300a7726d5990ff5f7389b4f11aa68f4e07772a689e07b06b0b5a2da"
     },
     {
       "classification": "reference",
@@ -2363,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "bea7781af340537765b891197fd166715cf2552e786c0e281fc1f059255b2e0a"
+      "sha256": "83d782a3c4ba3f11a3a3f34f9c787c0a75eb88f092853a16e7556c0ed9dd374b"
     },
     {
       "classification": "reference",
@@ -4223,7 +4223,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/run_python.rs",
-      "sha256": "c0a8cbc4e114c7cfe6d33c404133b27177d67121dd677f3ce2104ee5598df48b"
+      "sha256": "3487c16287c7d000a0f76ca43e0ea266b6809dbc8df7d340bb3537d35a3c7ffc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9270,6 +9270,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/repo_kind.rs",
       "sha256": "0254cdec027a6604a7c4d43b3d2ef3c72e29f55176fead07f3d49c2cdaf8687d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/run_python_project_env.rs",
+      "sha256": "6af925fc62f3cf576cc50bd0a80fd36d6260e9e645ff32353e4e27e46e85ba17"
     },
     {
       "classification": "template-maintainer-tool",

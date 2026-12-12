@@ -8,6 +8,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+- `mir run-python --project-root <dir>` now uses the project's `.venv` when the
+  account console has no Python of its own. If neither virtual environment
+  executable is available, it tries `uv run --project <dir> python` when the
+  project has a `pyproject.toml` file and `uv` is on `PATH`.
 - Register nine account-plugin project jobs gated by a valid plugin-form
   `harness/project-hooks.json` and requiring a host with `mir-project-hooks-plugin-v2`.
   The `StopFailure` event is Claude Code only. A job registered both locally and through

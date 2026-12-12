@@ -457,16 +457,62 @@ fn launch_compatibility(mut command: Command) -> std::io::Result<i32> {
     Ok(command.status()?.code().unwrap_or(1))
 }
 
+fn project_root(args: &[OsString]) -> Option<&Path> {
+    let first = args.first()?;
+    let root = if first == "--project-root" {
+        Path::new(args.get(1)?)
+    } else {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            Path::new(OsStr::from_bytes(
+                first.as_bytes().strip_prefix(b"--project-root=")?,
+            ))
+        }
+        #[cfg(not(unix))]
+        Path::new(first.to_str()?.strip_prefix("--project-root=")?)
+    };
+    root.is_dir().then_some(root)
+}
+
+fn console_interpreter(python: PathBuf) -> (Command, PathBuf) {
+    let Some(directory) = python.parent().and_then(|path| path.canonicalize().ok()) else {
+        refusal(Path::new("."), "unavailable");
+    };
+    (Command::new(python), directory)
+}
+
+fn project_interpreter(args: &[OsString]) -> (Command, PathBuf) {
+    let Some(root) = project_root(args) else {
+        refusal(Path::new("."), "unavailable");
+    };
+    for python in [
+        root.join(".venv/bin/python"),
+        root.join(".venv/Scripts/python.exe"),
+    ] {
+        if executable(&python) {
+            return console_interpreter(python);
+        }
+    }
+    if root.join("pyproject.toml").is_file()
+        && let Some(uv) = program("uv")
+    {
+        let mut command = Command::new(uv);
+        command.args(["run", "--project"]).arg(root).arg("python");
+        return (command, root.join(".venv/bin"));
+    }
+    eprintln!(
+        "[mir hook] external Mir Python unavailable; create the project environment with uv sync or add .venv under the project root"
+    );
+    std::process::exit(127);
+}
+
 fn dispatch(args: Vec<OsString>, installed_console: bool, root_console: bool) -> ! {
     if installed_console {
-        let Some(python) = bound_console_python() else {
-            refusal(Path::new("."), "unavailable");
+        let (mut command, console_directory) = match bound_console_python() {
+            Some(python) => console_interpreter(python),
+            None => project_interpreter(args.get(usize::from(root_console)..).unwrap_or_default()),
         };
-        let console_directory = python.parent().and_then(|path| path.canonicalize().ok());
-        let Some(console_directory) = console_directory else {
-            refusal(Path::new("."), "unavailable");
-        };
-        let mut command = Command::new(&python);
         command
             .arg("-c")
             .arg(BOOTSTRAP)

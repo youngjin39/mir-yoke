@@ -107,6 +107,13 @@ present. Replacing a revision wrapper requires a resolvable account console. Wit
 `MIR_CAPABILITY_HOME`, discovery uses the operating-system account home, independent of
 the shell's `HOME`.
 
+After conversion, `scripts/mir.sh run-python --project-root <dir> -- <script>` uses the
+account console's own Python when available. Otherwise it tries the executable
+`<dir>/.venv/bin/python`, then `<dir>/.venv/Scripts/python.exe`. If neither is executable,
+it uses `uv run --project <dir> python` only when `<dir>/pyproject.toml` is a regular file
+and `uv` is on `PATH`. Declare any Python packages the repository needs for its checks
+in the project's own environment.
+
 For each target that can be classified, the planner computes the ordered list of file operations
 that `apply` executes at a Git root. A target with a Project Agent Kit record at
 `harness/project-agent-kit.json` uses the Kit conversion. Other targets use the account-delivery
