@@ -449,7 +449,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "0a4f1678410f8e649e9dd1446aa92118b2d188a611af15696a3fcd33b906bab9"
+      "sha256": "abb563a8b367d27cb85fc6a894714707ec0a544c0b2cda170a2fa6120f533a43"
     },
     {
       "classification": "reference",
@@ -569,7 +569,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "config/cli-native-artifacts.json",
-      "sha256": "d80ddb0f9f1ee84f2e95154b09c4e1b079ae6ffa2d8e68a5db1cf16fe4547cec"
+      "sha256": "b983405ac82e7e6ec591aba2289c387a8f2d191366a84d474844c1d39990d7b2"
     },
     {
       "classification": "reference",
@@ -11351,7 +11351,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "5a37323599c9c32125f3749014920d8b2c926e47f36cd1636fe40bfefc2dddf1"
+      "sha256": "c7826105f6004eb7b29d88df3435bf45996d6261a6c410529a478746ae154094"
     },
     {
       "classification": "reference",
