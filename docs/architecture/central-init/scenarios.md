@@ -2,13 +2,13 @@
 
 This document lists the observable behaviour of `mir-init plan` and `mir-init apply`, of the central receipt, of the bootstrap gate and of the plugin jobs that read the central receipt, as scenarios `SC-nn` (Given / When / Then) with the tests that cover each: starting states of a repository, command options, run time and availability. It does not define terms, file formats, refusal codes or invariants; those are in the sibling documents. It records what the code does and what is decided; it designs nothing.
 
-State: transcribed 2026-12-11; tests written, not run.
+State: Status text reconciled with the code on 2026-12-12 at `610a9c699c18437ca5d66ca7378d6146720dca1a`.
 
 Reading order: `domain-model.md` (terms), `components-and-data.md` (binaries, files, fields), `flows-and-invariants.md` (sequences, refusal codes, invariants, seams), then this file.
 
 ## Conventions
 
-- Tests are under `native/handoff-packet/tests/`, source under `native/handoff-packet/src/`. "Tests: `file.rs`: a, b" names tests a and b of that file. No named test has been run: the state of every one is "written, not run". "Pins today's outcome; changes with the repair" marks a test that asserts the behaviour a `[planned]` statement replaces.
+- Tests are under `native/handoff-packet/tests/`, source under `native/handoff-packet/src/`. "Tests: `file.rs`: a, b" names tests a and b of that file. "Pins today's outcome; changes with the repair" marks a test that asserts the behaviour a `[planned]` statement replaces.
 - `[built]` on a Then line points at the tests listed under it; where no test covers it, the source file and function in parentheses are the pointer. `[planned]` is decided but not in the code read; a "Today" line says what the code does now. `[open]` is undecided; the line names who decides and the choices. Where the sources are silent the text says "not stated".
 - "Carries:" names the invariants `INV-nn` and seams `SEAM-nn` of `flows-and-invariants.md` (section on invariants and the seam table) that the scenario exercises.
 - "Converted" means a plan of the target without options reads `conversion: converted`.
@@ -283,8 +283,12 @@ Reading order: `domain-model.md` (terms), `components-and-data.md` (binaries, fi
 
 ### SC-49 Project's own session-start or pre-merge gate registration beside the served job
 - Given: (a) `.codex/hooks.json` holds a `SessionStart` group whose matcher is not `^compact$` while `session-start` is served (by the declaration, or by the central declaration a project without one would receive) and the plan keeps that document; (b) a project's own pre-merge gate registration while `pre-merge-gate` is served. When: `plan`, `apply`.
-- Then: (a) `note: own-session-start .codex/hooks.json`, also printed by apply; none for a compact-only group, for a Claude Code settings document, when `session-start` is excepted or not selected, or on a Kit route over a legacy definition [built] (`src/init_plan.rs` `plan_with_options`); (b) `note: own-pre-merge-gate <path>` for each settings document the plan keeps whose `PreToolUse` names `.claude/hooks/pre-merge-gate.sh`, none when the job is excepted or on a Kit route over a legacy definition [built] (`src/init_plan.rs` `own_pre_merge_gate`, `plan_with_options`). Both notes mean only that the project's own registration duplicates the served job and may be removed; they promise no delivery that the installed plugin release may lack. [planned]
+- Then: (a) `note: own-session-start .codex/hooks.json`, also printed by apply; none for a compact-only group, for a Claude Code settings document, when `session-start` is excepted or not selected, or on a Kit route over a legacy definition [built] (`src/init_plan.rs` `plan_with_options`); (b) `note: own-pre-merge-gate <path>` for each settings document the plan keeps whose `PreToolUse` names `.claude/hooks/pre-merge-gate.sh`, none when the job is excepted or on a Kit route over a legacy definition [built] (`src/init_plan.rs` `own_pre_merge_gate`, `plan_with_options`).
 - Tests: `init_side_detect.rs`: codex_session_start_noted_when_served, compact_only_or_claude_session_start_not_noted, session_start_note_absent_when_excepted; `init_apply.rs`: adoption_converts_both_documents_and_only_shipped_copies (the note in apply's output); `init_side_detect.rs`: own_pre_merge_gate_noted_when_served for (b). Carries: SEAM-04, SEAM-20.
+
+Each note identifies a local registration that duplicates a job selected for plugin delivery.
+The project may remove the duplicate once it verifies delivery of that plugin job on the host.
+The note reports the plan's selection and provides no evidence that the plugin is installed.
 
 ### SC-41 Session start not served, or refused
 - Given: a declaration excepting `session-start` or the guard, an invalid declaration, none, or a kept adoption receipt. When: `project-hooks plugin session-start`.

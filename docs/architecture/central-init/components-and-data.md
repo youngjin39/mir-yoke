@@ -7,7 +7,7 @@ a release ships and checks. It does not describe sequences, states, refusal hand
 seams (see `flows-and-invariants.md`), the meaning of terms and entities (see `domain-model.md`), or behaviour scenarios
 (see `scenarios.md`).
 
-State: transcribed 2026-12-11; tests written, not run.
+State: Status text reconciled with the code on 2026-12-12 at `610a9c699c18437ca5d66ca7378d6146720dca1a`.
 
 Reading order: `domain-model.md` first, then this file, then `flows-and-invariants.md`, then `scenarios.md`.
 
@@ -16,8 +16,8 @@ Conventions:
 - Every normative statement carries a tag. `[built]` gives a code pointer that was read for this document; `[planned]`
   is decided but not in the code read; `[open]` is not decided, with who decides and the choices.
 - Code pointers are relative to `native/handoff-packet/` unless they start with another top-level folder of this
-  repository; `fn` names a function, `const` a constant, `test` a test. Every test named here is written, not run. The
-  sources were changing while this was read: where a pointer and the code differ later, the code wins.
+  repository; `fn` names a function, `const` a constant, `test` a test. Where a pointer and the code differ later,
+  the code wins.
 
 ## 1. Binaries
 
@@ -422,7 +422,9 @@ limit or rotation; `create_dir_all` follows links. Only plugin delivery of the c
 
 An agent appends a line for a `never` or uncovered request; no code here reads or writes it. [built] `fn render`. The
 shipped `references/project-settings.md` ("Request line") fixes one JSON object per line, UTF-8, LF, the file at most
-64 KiB, a line removed once applied or declined. [built] A control-plane reader is [planned].
+64 KiB, a line removed once applied or declined. [built] The Harness fleet observer counts valid and
+invalid lines in `native/mir-hooks/src/fleet_observe/measure/harness.rs` (`measure_requests`) [built].
+Control-plane disposition of individual requests remains [planned].
 
 | Member | Type | Allowed values | Meaning | Tag |
 |---|---|---|---|---|

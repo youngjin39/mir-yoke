@@ -148,12 +148,15 @@ Every route reports these notes when applicable.
   side job left to the project: the declaration excepts it or, without a declaration, `--except`
   names it. The central entry of that job does nothing for this project; the job is its own.
 - `own-session-start .codex/hooks.json` means the Codex hook document registers a `SessionStart`
-  group whose matcher is not `^compact$` while the `session-start` side job is served. Remove
-  the group, or except `session-start`.
+  group whose matcher is not `^compact$` while the plan selects the `session-start` side job
+  for plugin delivery.
 - `own-pre-merge-gate <path>` means a settings document, as the plan leaves it, names
   `.claude/hooks/pre-merge-gate.sh` under `PreToolUse` while the `pre-merge-gate` side job is
-  served, so the project's own merge gate runs beside the plugin's. Remove that registration, or
-  except `pre-merge-gate`.
+  selected for plugin delivery.
+
+Each note identifies a duplicate registration that the project may remove once it verifies
+delivery of that plugin job on the host. The note reports the plan's selection and provides no
+evidence that the plugin is installed. To keep local delivery, except the corresponding job.
 
 Opt-in checks the declaration, `.gitignore`, and the file and directory paths the handlers use
 under `tasks/handoffs`. An existing handoff must be readable as UTF-8.

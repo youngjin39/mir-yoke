@@ -2,7 +2,7 @@
 
 This document covers the order in which the central-init units act: the `mir-init plan` and `mir-init apply` sequences (with what an interruption after each step leaves behind), the kind pass, receipt issue, a guard call from hook to decision, the session-start, pre-merge and post-edit memory jobs, every conversion state, refusal code and note the code can produce, the failure direction of each component, the invariants `INV-nn` that must hold across units and the producer-to-consumer seams `SEAM-nn`. It does not repeat field tables, file formats or limits (see `components-and-data.md`), term meanings and entity life cycles (see `domain-model.md`) or behaviour scenarios (see `scenarios.md`). Remaining code repairs follow this document: each statement says whether the code does it today or whether it is only decided.
 
-State: transcribed 2026-12-11; tests written, not run.
+State: Status text reconciled with the code on 2026-12-12 at `610a9c699c18437ca5d66ca7378d6146720dca1a`.
 
 Reading order: `domain-model.md`, then `components-and-data.md`, then this file, then `scenarios.md`.
 

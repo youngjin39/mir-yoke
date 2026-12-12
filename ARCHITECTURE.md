@@ -49,6 +49,22 @@ operations. Installation is not authorization: read-only commands remain read-on
 mutation requires the user's explicit target and operation. The CLI starts no standing provider
 process and exposes no `yoke` composer.
 
+### Central opt-in and conversion
+
+`mir-init plan` (read-only) and `mir-init apply` work on one operator-selected repository
+([entry point](native/handoff-packet/src/mir_init.rs)): they opt it in to plugin delivery or
+convert a recognized Project Agent Kit. The repository declares the jobs it takes in
+`harness/project-hooks.json` (schema version 4, `"delivery": "plugin"`): nine project jobs and
+three side jobs (guard, session start, pre-merge gate) registered in the
+[plugin hooks file](plugins/mir-lifecycle-hooks/hooks/hooks.json). Excepted jobs, adapters and
+policy stay with the repository. A repository kind (one of the five
+[kind files](config/repo-kinds/)) is recorded in `harness/project-kind.json` and sets plugin
+switches. After a conversion, `apply` writes the `central_form` receipt
+`.mir/bootstrap-receipt.json` for an eligible target
+([writer](native/handoff-packet/src/central_receipt.rs)). Components, invariants and scenarios
+are in the [central init architecture](docs/architecture/central-init/); commands and refusals
+are in the [`mir-init` guide](docs/operations/mir-init.md).
+
 ## Modules
 
 - **Starter** — `starter/` provides the four-file minimum contract.
@@ -56,12 +72,14 @@ process and exposes no `yoke` composer.
 - **Optional CLI** — `src/mir/` supplies the installed v0.8-compatible operator surface without
   becoming a Project Agent Kit payload.
 - **Plugin provider** — `plugins/` and marketplace manifests publish three role-oriented,
-  skills-only packages plus the exact read-only `mir-lifecycle-hooks` package. All four are shared
-  by Claude and Codex. The separate, read-only stdio `mir-mcp` package has schema-5
-  admission under ADR-91 and requires explicit selection, an exact human digest
-  acknowledgement and MCP-specific runtime evidence. No default Profile selects it; marketplace
-  presence does not select it. Registration requires explicit `mir capability sync --mcp --apply`.
-  Project-coupled hooks and MCP configuration still require repository-owned adapters.
+  skills-only packages plus the `mir-lifecycle-hooks` package (the read-only common hook and the
+  declared project jobs above). All four are shared by Claude and Codex. The separate, read-only
+  stdio `mir-mcp` package has schema-5 admission under ADR-91 and requires explicit selection, an
+  exact human digest acknowledgement and MCP-specific runtime evidence. No capability Profile
+  selects it; marketplace presence does not select it. Account registration requires explicit
+  `mir capability sync --mcp --apply`; the five repository kinds switch it on per repository
+  (ADR-89 section 2.2 amendment). Project-coupled hooks and MCP configuration still require
+  repository-owned adapters.
   Version 0.9.1 adds the on-demand
   `mir-core:selective-relations` SRR skill, with pointers from `mir-code:bluebricks` and
   `mir-content:knowledge` when a bounded question has declared typed relationship evidence. It does

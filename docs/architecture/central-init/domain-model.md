@@ -7,7 +7,7 @@ with their identity, life cycle and the invariants that hold for each one alone.
 describe binaries, file formats in full, sequences, refusal handling or tests by scenario, and it
 does not hold the invariants that span two units: those are in the sibling documents.
 
-State: transcribed 2026-12-11; tests written, not run.
+State: Status text reconciled with the code on 2026-12-12 at `610a9c699c18437ca5d66ca7378d6146720dca1a`.
 
 Reading order: this file first, then `components-and-data.md` (binaries, modules, files, field
 tables, limits), then `flows-and-invariants.md` (sequences, states, refusal codes, notes, failure
@@ -21,8 +21,7 @@ Conventions:
   decides and the choices.
 - Code pointers are relative to `native/handoff-packet/` unless they start with another top-level
   folder of this repository. `fn` names a function, `test` names a test.
-- Every test named here is written, not run, in the state this document describes. A test named
-  without a file is in: `src/plugin_declaration/tests.rs` (DM-01 to DM-02), `tests/repo_kind.rs`
+- A test named without a file is in `src/plugin_declaration/tests.rs` (DM-01 to DM-02), `tests/repo_kind.rs`
   (DM-13 to DM-16), `tests/init_kind.rs` (DM-17 to DM-20), `tests/central_receipt_issue.rs`
   (DM-22, DM-26), `tests/bootstrap_central_mode.rs` (DM-25).
 - Identifiers given here (`DM-nn`, `CTX-n`, `X-nn`) are stable and never renumbered.
@@ -47,7 +46,7 @@ Conventions:
 | plugin switch | One per-repository on or off entry for a shipped plugin: an `enabledPlugins` member `<plugin>@<marketplace>` in `.claude/settings.json`, and a `[plugins."<key>"]` table with `enabled` in `.codex/config.toml`. | `fn switches`, `fn plan_switches` in `src/init_plan/kind_claude.rs` and `src/init_plan/kind_codex.rs` | [built] |
 | settings catalogue | The shipped list of every setting a repository can choose for the central jobs, with its class. File: `plugins/mir-lifecycle-hooks/skills/runtime-continuity/references/settings-catalog.json`. | `fn render` in `src/settings_catalog.rs`; test `shipped_catalog_matches_render` in `tests/settings_catalog.rs` | [built] |
 | catalogue class | What an agent may do with a catalogue row: `apply` (write on request), `confirm` (show the exact line, write after a yes), `never` (record a request instead). A row that switches a check off is `confirm`; the guard exception and removing or downgrading a deny-list row are `never`. | `agent` member in `fn render`, `src/settings_catalog.rs` | [built] |
-| request line | One JSON line in `harness/requests.jsonl` that records a `never` request or one the catalogue does not cover, for the calling control plane to answer. | `files.requests` in `fn render`, `src/settings_catalog.rs`; line format only in `references/project-settings.md` | [built] for the path; [planned] for the reader |
+| request line | One JSON line in `harness/requests.jsonl` that records a `never` request or one the catalogue does not cover, for the calling control plane to answer. | `files.requests` in `fn render`, `src/settings_catalog.rs`; line format only in `references/project-settings.md`; see X-08 for the reader | [built] for the path and counting; [planned] for control-plane disposition |
 | conversion | The ordered file operations that move one target to the central form, with their refusals and notes. | `Conversion` in `src/init_plan.rs` | [built] |
 | route | Which conversion applies: opt-in (no Kit record), stock Kit conversion, or the Kit route that keeps the compact scripts. | `fn convert`, `fn plan_opt_in`, `fn plan_kit_conversion`, `fn plan_partial_kit` in `src/init_plan/convert.rs` | [built] |
 | plan | The result of one planning run over one target: case, channels, managed copies, declaration view, policy lines, kind, attention entries and the conversion. Never stored. | `InitPlan`, `fn plan_with_options` in `src/init_plan.rs` | [built] |
@@ -127,15 +126,15 @@ Conventions:
 |---|---|---|---|---|---|
 | X-01 | kind files, central declaration, account wrapper, digest indexes | CTX-1 into the `mir-init` binary (embedded at build) | this repository only | `src/repo_kind.rs` (`FILES` from `build.rs`), `src/init_plan/convert.rs`, `src/init_plan/guard_copy.rs` | [built] |
 | X-02 | plugins, binaries and hooks files | CTX-1 to CTX-2 (installed release) | the account's capability sync; not `mir-init` | `src/account_console.rs` reads the installed console | [built] for the reader; the sync writer is not described in the material read |
-| X-03 | kind files in the capability home | CTX-1 to CTX-2, read by CTX-4 | the release | none in this repository | [open]: the maintainers design where the kind list is placed in a released capability home; verified at the install step. Design not written. |
+| X-03 | kind files in the capability home | CTX-1 to CTX-2, read by CTX-4 | the release | none in this repository | [built] When the release declares `repo_kinds` in `config/capability-sources.json`, `_apply` in `src/mir/core/capabilities/manager.py` stages the regular JSON files at `active/config/repo-kinds/`. A release without the key places no kind folder. [open] GAP-053: verify the folder at the install step. |
 | X-04 | declaration, kind record, plugin switches, `.gitignore`, Kit record form 5, account wrapper | CTX-1 to CTX-3 through `mir-init apply` | `mir-init apply`, only into absent files or over pre-images it proved (for the declaration see section 3.1) | `src/init_plan/apply.rs` `fn apply_conversion` | [built] |
 | X-05 | release facts: plugin commit, package digest, account console path and digest | CTX-2 to CTX-3 (copied into the receipt) | the one receipt writer | `fn issue_with_console`, `src/central_receipt.rs` | [built] |
 | X-06 | declaration and project policy | CTX-3 to the plugin jobs running from CTX-2 | the repository (person or agent within the catalogue classes); `mir-init` writes the declaration only when absent or over a legacy Kit definition the Kit digest index lists, never rewrites a valid declaration, and never writes a policy | `fn read_harness_object`, `src/plugin_pre_tool_entry.rs` | [built] |
 | X-07 | settings catalogue | CTX-2 (installed skill) to an agent in CTX-3 | this repository | `fn render`, `src/settings_catalog.rs` | [built] |
-| X-08 | request lines `harness/requests.jsonl` | CTX-3 to CTX-4 | an agent in the repository, by the steps in `references/project-settings.md` | none in this repository | [planned] (the control plane reads and answers them) |
+| X-08 | request lines `harness/requests.jsonl` | CTX-3 to CTX-4 | an agent in the repository, by the steps in `references/project-settings.md` | none in this repository | [built] The Harness fleet observer counts valid and invalid lines (`native/mir-hooks/src/fleet_observe/measure/harness.rs`, `measure_requests`). [planned] The control plane answers individual requests. |
 | X-09 | the caller's extra index | CTX-4 to `mir-init` (file given with `--guard-index`) | CTX-4 | `fn extra_index`, `src/init_plan/guard_copy.rs`; `fn read_guard_index`, `src/mir_init.rs` | [built] |
 | X-10 | kind choice and provider revision | CTX-4 to `mir-init` (`--kind`, `--provider-revision`) | CTX-4 or a person | `fn run`, `src/mir_init.rs` | [built] |
-| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [planned] |
+| X-11 | kind record and receipt, read only | CTX-3 to CTX-4 | not written by CTX-4 | none in this repository | [built] Harness compares the recorded kind with its registry (`native/mir-hooks/src/mir_core/fleet/repo_checks/agents.rs`, `repo_kinds`) and audits the central-form receipt (`native/mir-hooks/src/fleet_bootstrap_adoption/report.rs`, `audit_central`). |
 
 The order and checks of each crossing at run time are in `flows-and-invariants.md`; the file
 formats are in `components-and-data.md`.
@@ -370,7 +369,7 @@ receipt writer plans with this host's console (`fn plan_conversion_for_host`) [b
 | Unreadable kind record | The guide lists no `kind-record-unreadable` refusal; the code has it (DM-18). | guide section "Repository kinds"; `fn plan_kind` |
 | Side-job registrations | The guide says the plugin hooks file registers none of the side jobs; in this tree it registers all three: the guard (`guard-launcher` on `PreToolUse`), `plugin session-start` and `plugin pre-merge-gate` [built]. A release must not describe a side job as served unless its hooks file registers it [planned]; no script checks it today [built]. | guide section "A Kit project that keeps its compact scripts"; `plugins/mir-lifecycle-hooks/hooks/hooks.json` |
 | `unknown` names | Side-job names are listed as unknown (section 1.3). | `fn parse`, `src/plugin_declaration.rs` |
-| Plugin switches in repositories | `docs/decisions/adr-89-dual-runtime-capability-management.md` section 2.2 says consumer repositories carry no `enabledPlugins` override; `mir-init --kind` writes them. The decision record is to be amended in the same landing as the switches [planned]. | ADR-89 section 2.2; `src/init_plan/kind_claude.rs` |
+| Plugin switches in repositories | The 2026-12-12 amendment to ADR-89 section 2.2 keeps installation user-scoped and authorizes repository-level switches. `mir-init --kind` can write the Claude and Codex switches [built]. | ADR-89 section 2.2 amendment; `src/init_plan/kind_claude.rs`, `src/init_plan/kind_codex.rs` |
 | Kind members without a reader | `label`, `capability_profile` and `mcp_tools_off` are validated and read by nothing in the init path (section 3.3). | `src/repo_kind.rs` |
 | Leaving the central form | No path removes a declaration, kind record or central receipt; the material does not describe leaving. | whole init path |
 | Writer of the account release | The material read does not describe what writes `active.json` and the capability home. | `src/central_receipt.rs`, `src/account_console.rs` |
