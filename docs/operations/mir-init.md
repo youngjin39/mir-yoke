@@ -493,8 +493,8 @@ With `--kind`, the plan:
 3. Inserts into `.claude/settings.json` an `enabledPlugins` entry `<plugin>@<marketplace>` for each
    plugin of the shipped marketplace, `true` for the kind's plugins and `false` for the others,
    keeping every other byte, and prints `kind-default: .claude/settings.json enabledPlugins
-   <key>=<bool>,...`. It appends to `.codex/config.toml` a `[plugins."<key>"]` table with
-   `enabled = <bool>` for each of the same keys, and prints
+   <key>=<bool>,...`. For a hand-written config it appends to `.codex/config.toml` a
+   `[plugins."<key>"]` table with `enabled = <bool>` for each of the same keys, and prints
    `kind-default: .codex/config.toml plugins <key>=<bool>,...`. Missing folders get a `mkdir`. A
    key already present is kept and printed as `kind-skipped: <file> <member>.<key> exists`.
 
@@ -516,7 +516,7 @@ The plan prints `kind: <id> to-write` while the record is still to be written, `
 for a valid record, and `kind: unreadable` for a record that cannot be read or is not that form;
 such a record is never rewritten. A repository with a record prints the line without `--kind`
 too. The JSON plan carries a `kind` object with `id`, `state`, `defaults` (`path`, `detail`) and
-`skipped`.
+`skipped`. When a generator needs to be rerun, the object includes a `regenerate` array of paths.
 
 | Refusal code | Path | Meaning and action |
 |---|---|---|
@@ -525,7 +525,47 @@ too. The JSON plan carries a `kind` object with `id`, `state`, `defaults` (`path
 | `kind-settings-rendered` | `.claude/settings.json` | `scripts/render-hook-configs.py` exists and the plan keeps it. The renderer rewrites the whole file, so a switch written there would be lost. Plan without `--kind`. |
 | `kind-settings-unreadable` | `.claude/settings.json` | The file is not UTF-8 or not a JSON object, its `enabledPlugins` is not an object, or it holds `enabledPlugins` more than once, so the inserted switches cannot be proven. Correct the file. |
 | `kind-settings-invalid` | `.codex/config.toml` | The file is not UTF-8 or not TOML, or its `plugins` is not a table or is an inline table. Correct the file. |
-| `kind-settings-generated` | `.codex/config.toml` | A switch key is missing, and a generator writes the file: its first line starts with `# GENERATED FILE`, or the repository holds `scripts/generate_codex_derivatives.py` or `scripts/generate_codex_derivatives.sh`. Appended tables would be erased at the next run, so nothing is written for either CLI. Leave the switches until the generator carries them; once the repository holds a declaration, `--kind` without `--switch-plugins` still writes the record. |
+| `kind-settings-generated` | `.codex/config.toml` | A switch key is missing and a generated header or derivative generator script indicates that a generator owns the config. Without a readable generator that declares switch support, the conversion refuses before either CLI's settings are written. Add the generator support below. With a declaration already present, `--kind` without `--switch-plugins` can still write the record. |
+
+### Repository-owned Codex generators
+
+The repository's generator owns all of `.codex/config.toml`. It reads `enabledPlugins` from the
+tracked `.claude/settings.json` and maps only keys ending in `@mir-yoke` with a boolean value.
+It emits one `[plugins."<key>"]` table per matching key, in source order, with an
+`enabled = true` or `enabled = false` line in each table.
+
+Declare support with the whole line `# mir:codex-plugin-switches=1` in
+`scripts/generate_codex_derivatives.py` or `scripts/generate_codex_derivatives.sh`.
+The planner accepts surrounding whitespace and requires a bounded read without following links.
+A config whose first line starts with `# GENERATED FILE` is treated as generated, as is a
+config owned by a generator at either of those paths. When a Codex switch is missing and a
+generator declares support, the conversion writes the Claude switches and the kind record as
+needed and leaves the Codex config to the generator, even if the config does not exist yet.
+The plan prints `kind-regenerate: .codex/config.toml` and records the path in `kind.regenerate`
+in JSON. After applying the conversion, rerun the project's generator. When all Codex switch
+keys already exist, the plan lists them as skipped and omits the regeneration notice.
+
+For example, a POSIX shell generator can call this function from the repository root when it
+writes the plugin tables:
+
+```sh
+# mir:codex-plugin-switches=1
+emit_mir_plugin_switches() {
+    python3 - <<'PYTHON'
+import json
+
+with open(".claude/settings.json", encoding="utf-8") as settings:
+    switches = json.load(settings).get("enabledPlugins", {})
+
+for key, enabled in switches.items():
+    if key.endswith("@mir-yoke") and isinstance(enabled, bool):
+        quoted = json.dumps(key, ensure_ascii=False).replace(chr(127), r"\u007f")
+        print(f"[plugins.{quoted}]")
+        print(f"enabled = {str(enabled).lower()}")
+        print()
+PYTHON
+}
+```
 
 ## Applying the conversion
 

@@ -480,6 +480,7 @@ fn stock_kit_conversion_with_kind_writes_codex_tables() {
 
 // The first line the derivative generators write into the Codex configuration.
 const GENERATED: &str = "# GENERATED FILE: edit the generator and rerun it\n\n";
+const MARKER: &str = "# mir:codex-plugin-switches=1";
 const GENERATORS: [&str; 2] = [
     "scripts/generate_codex_derivatives.py",
     "scripts/generate_codex_derivatives.sh",
@@ -566,6 +567,133 @@ fn generator_link_refused() {
     fs::create_dir_all(target.join("scripts")).unwrap();
     std::os::unix::fs::symlink("missing", target.join(GENERATORS[1])).unwrap();
     assert_generated_refused(&target, "dangling link");
+}
+
+fn assert_regeneration_deferred(target: &Path, before: Option<&str>) {
+    let planned = plan(target);
+    let text = planned.render_text();
+    assert_eq!(state(&planned), "convertible", "{text}");
+    assert!(planned.conversion().unwrap().refusals.is_empty(), "{text}");
+    let ops = operations(&planned);
+    assert!(!ops.contains(&("write", CONFIG)), "{ops:?}");
+    assert!(ops.contains(&("write", SETTINGS)), "{ops:?}");
+    assert!(ops.contains(&("write", RECORD)), "{ops:?}");
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with("kind-regenerate:"))
+            .collect::<Vec<_>>(),
+        ["kind-regenerate: .codex/config.toml"]
+    );
+    assert_eq!(kind_json(&planned)["regenerate"], json!([CONFIG]));
+
+    apply(target, &planned);
+    match before {
+        Some(bytes) => assert_eq!(fs::read(target.join(CONFIG)).unwrap(), bytes.as_bytes()),
+        None => assert!(!target.join(CONFIG).exists()),
+    }
+    let settings: Value = serde_json::from_str(&read(target, SETTINGS)).unwrap();
+    let expected: BTreeMap<_, _> = switches().into_iter().collect();
+    assert_eq!(settings["enabledPlugins"], json!(expected));
+    assert_eq!(
+        serde_json::from_str::<Value>(&read(target, RECORD)).unwrap(),
+        json!({"schema_version": 1, "kind": "trial"})
+    );
+}
+
+#[test]
+fn marked_generator_defers_existing_config() {
+    let (_tree, target) = unadopted();
+    let before = format!("{GENERATED}model = 'm'");
+    write(&target, CONFIG, &before);
+    write(
+        &target,
+        GENERATORS[1],
+        format!("#!/bin/sh\n \t{MARKER} \r\n"),
+    );
+    assert_regeneration_deferred(&target, Some(&before));
+}
+
+#[test]
+fn marked_generator_defers_missing_config() {
+    let (_tree, target) = unadopted();
+    write(&target, GENERATORS[0], MARKER);
+    assert_regeneration_deferred(&target, None);
+}
+
+#[test]
+fn generator_marker_must_be_a_whole_line() {
+    for line in [format!("# example: {MARKER}"), format!("{MARKER}0")] {
+        let (_tree, target) = unadopted();
+        write(&target, GENERATORS[1], &line);
+        assert_generated_refused(&target, &line);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn marked_generator_link_refused() {
+    let (_tree, target) = unadopted();
+    write(&target, "scripts/other", MARKER);
+    std::os::unix::fs::symlink("other", target.join(GENERATORS[1])).unwrap();
+    assert_generated_refused(&target, "link to a marked file");
+}
+
+#[test]
+fn oversized_marked_generator_refused() {
+    let (_tree, target) = unadopted();
+    write(&target, GENERATORS[1], format!("{MARKER}\n"));
+    fs::OpenOptions::new()
+        .write(true)
+        .open(target.join(GENERATORS[1]))
+        .unwrap()
+        .set_len(1_048_577)
+        .unwrap();
+    assert_generated_refused(&target, "marked file over the plan read limit");
+}
+
+#[test]
+fn marked_generator_with_every_switch_only_skipped() {
+    let (_tree, target) = unadopted();
+    write(
+        &target,
+        CONFIG,
+        format!("{GENERATED}{}", tables(&switches())),
+    );
+    write(&target, GENERATORS[1], MARKER);
+    let planned = plan(&target);
+    assert_eq!(state(&planned), "convertible");
+    assert!(!operations(&planned).contains(&("write", CONFIG)));
+    let labels: Vec<_> = switches()
+        .into_iter()
+        .map(|(key, _)| format!("{CONFIG} plugins.{key}"))
+        .collect();
+    assert_eq!(kind_json(&planned)["skipped"], json!(labels));
+    assert_no_regeneration(&planned);
+}
+
+#[test]
+fn marked_generator_after_claude_refusal_has_no_notice() {
+    let (_tree, target) = unadopted();
+    write(&target, GENERATORS[1], MARKER);
+    write(
+        &target,
+        "scripts/render-hook-configs.py",
+        "# synthetic renderer\n",
+    );
+    let planned = plan(&target);
+    let conversion = planned.conversion().unwrap();
+    assert_eq!(conversion.state, "refused");
+    assert!(conversion.operations.is_empty());
+    assert_eq!(
+        serde_json::to_value(&conversion.refusals).unwrap(),
+        json!([{"code": "kind-settings-rendered", "path": SETTINGS}])
+    );
+    assert_no_regeneration(&planned);
+}
+
+fn assert_no_regeneration(plan: &InitPlan) {
+    assert!(!plan.render_text().contains("kind-regenerate:"));
+    assert!(kind_json(plan).get("regenerate").is_none());
 }
 
 #[test]

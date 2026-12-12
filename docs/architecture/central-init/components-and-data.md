@@ -389,9 +389,14 @@ and, when absent, `.gitignore` with `.mir/`. [built] `fn plan_opt_in`
 | File | Member written | Key | Value | Limits and refusals | Tag |
 |---|---|---|---|---|---|
 | `.claude/settings.json` | `enabledPlugins` object, members inserted after its opening brace, other bytes kept | `<plugin>@<marketplace name>` for every plugin of `.claude-plugin/marketplace.json` | `true` for the kind's plugins, else `false` | plan reader; not a JSON object, member not an object or edited bytes not proven: `kind-settings-unreadable`; `scripts/render-hook-configs.py` kept and a key to insert: `kind-settings-rendered` | [built] `src/init_plan/kind_claude.rs` `fn plan_switches`, `fn switches` |
-| `.codex/config.toml` | appended `[plugins."<key>"]` tables, one blank line before each | same keys | `enabled = true` or `false` | plan reader; not UTF-8 or not TOML, or result does not parse: `kind-settings-invalid`; first line `# GENERATED FILE` (after a byte order mark) or a derivative generator script present: `kind-settings-generated` | [built] `src/init_plan/kind_codex.rs` `fn plan_switches` |
+| `.codex/config.toml` | appended `[plugins."<key>"]` tables, one blank line before each | same keys | `enabled = true` or `false` | plan reader; not UTF-8 or not TOML, or result does not parse: `kind-settings-invalid`; first line `# GENERATED FILE` (after a byte order mark) or a derivative generator script present, with a missing switch and no readable marked generator: `kind-settings-generated` | [built] `src/init_plan/kind_codex.rs` `fn plan_switches` |
 
-A key already present is kept and listed `kind-skipped`. Written only when no declaration exists, when the Kit
+A key already present is kept and listed `kind-skipped`. A derivative generator declares switch support with the whole
+line `# mir:codex-plugin-switches=1`, allowing surrounding whitespace. The bounded plan reader must read the generator
+without following links. With a missing Codex switch, the marked generator owns the entire config, even when it has
+yet to create it. The plan leaves that path to the generator and lists it for regeneration after apply.
+
+Switch writes are planned only when no declaration exists, when the Kit
 conversion writes over the legacy definition, or with `--switch-plugins`; a missing `.claude` or `.codex` folder gets
 `mkdir`, and its prune is dropped. [built] `src/init_plan/kind.rs` `fn plan_kind`; `kind_claude.rs`, `kind_codex.rs`
 `fn plan_switches`. Where the conversion also changes `.claude/settings.json`: on the opt-in route (adoption shares it)
@@ -453,7 +458,7 @@ are in `flows-and-invariants.md`. [built] `src/init_plan.rs` `struct InitPlan`, 
 | `managed[]` | objects | `path`, `state` (`declared`, `central`, `shipped`, `changed`), sorted by path | [built] `struct ManagedCopy`, `fn managed_state` |
 | `declared` | object | `jobs[]` of `{job, served}` for the nine plugin jobs, `unknown[]` | [built] `src/plugin_declaration.rs` `struct PluginDeclaration` |
 | `policy[]` | objects | `family`, `state` (`valid`, `invalid`, `unknown`) | [built] `src/init_plan/policy.rs` `struct PolicyLine` |
-| `kind` | object | `id` (left out when none), `state` (`to-write`, `recorded`, `unreadable`), `defaults[]` of `{path, detail}`, `skipped[]` (both left out when empty) | [built] `src/init_plan/kind.rs` `struct KindPlan` |
+| `kind` | object | `id` (left out when none), `state` (`to-write`, `recorded`, `unreadable`), `defaults[]` of `{path, detail}`, `skipped[]`, `regenerate[]` of paths (lists left out when empty) | [built] `src/init_plan/kind.rs` `struct KindPlan` |
 | `attention[]` | objects | `kind` (`duplicate-delivery`), `path`, `event` | [built] `struct Attention`, `fn duplicate_delivery` |
 | `conversion` | object or null | `state` (`convertible`, `converted`, `refused`), `operations[]` of `{op, path, sha256}` (`op` `mkdir`, `write`, `delete`, `prune`; `sha256` left out for `mkdir` and `prune`), `refusals[]` of `{code, path, detail}` and `notes[]` of `{kind, path, line, detail}` (each optional member left out when absent); null when blocked | [built] `struct Conversion`, `struct ConversionOperation`, `struct Refusal`, `struct ConversionNote` |
 

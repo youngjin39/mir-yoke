@@ -1,6 +1,7 @@
 //! A kind's plugin switches in the Codex project configuration: `[plugins."<key>"]` tables
 //! appended only where their key is absent. The file is parsed to find the keys and to prove the
-//! result; it is never re-serialized, so every existing byte stays as it is.
+//! result; it is never re-serialized, so every existing byte stays as it is. A marked generator
+//! supplies missing switches in the configuration it owns.
 use super::kind_claude::switches;
 use super::{KindFile, KindPlan};
 use crate::digest::sha256;
@@ -17,6 +18,7 @@ const TABLE: &str = "plugins";
 // The derivative generators rewrite the whole file and start it with this line, so a table
 // appended here would be lost at their next run.
 const HEADER: &str = "# GENERATED FILE";
+const SWITCH_MARKER: &str = "# mir:codex-plugin-switches=1";
 const GENERATORS: [&str; 2] = [
     "scripts/generate_codex_derivatives.py",
     "scripts/generate_codex_derivatives.sh",
@@ -78,12 +80,17 @@ pub(super) fn plan_switches(
     if tables.is_empty() {
         return;
     }
-    // A file a generator owns takes no table: it would have two writers.
+    // A marked generator will pick up the switches from Claude settings on its next run.
     let generator = (GENERATORS.iter()).any(|path| target.join(path).symlink_metadata().is_ok());
     // The parser skips a leading byte order mark, so the header check does too.
     let first = text.strip_prefix('\u{feff}').unwrap_or(text);
     if first.starts_with(HEADER) || generator {
-        return refuse(conversion, at_config("kind-settings-generated"));
+        if GENERATORS.iter().any(|path| carries_switches(target, path)) {
+            plan.regenerate.push(CONFIG);
+        } else {
+            refuse(conversion, at_config("kind-settings-generated"));
+        }
+        return;
     }
     // Appended after the last byte, one blank line before each table.
     let lead = match text {
@@ -115,6 +122,15 @@ pub(super) fn plan_switches(
     let mut write = super::write(CONFIG, edited.into_bytes());
     write.preimage = base.as_deref().map(sha256);
     writes.push(write);
+}
+
+fn carries_switches(target: &Path, path: &str) -> bool {
+    let Ok(Some(bytes)) = read_file(target, Path::new(path)) else {
+        return false;
+    };
+    bytes
+        .split(|byte| *byte == b'\n')
+        .any(|line| std::str::from_utf8(line).is_ok_and(|line| line.trim() == SWITCH_MARKER))
 }
 
 fn at_config(code: &'static str) -> Refusal {

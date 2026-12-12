@@ -211,13 +211,18 @@ Reading order: `domain-model.md` (terms), `components-and-data.md` (binaries, fi
 
 ### SC-29 Settings files the kind cannot edit
 - Given: (a) `scripts/render-hook-configs.py` that the plan keeps; (b) a `.claude/settings.json` that is no JSON object, has a non-object `enabledPlugins`, a byte order mark, invalid UTF-8 or duplicate `enabledPlugins` keys; (c) a `.codex/config.toml` that is not TOML or whose `plugins` is no table; (d) a generated `.codex/config.toml` (first line `# GENERATED FILE`, also behind a byte order mark) or a generator script entry, a dangling link included. When: `plan --kind <id>`.
-- Then: (a) refused `kind-settings-rendered`, only when a switch would be inserted; (b) refused `kind-settings-unreadable`; (c) refused `kind-settings-invalid`; (d) refused `kind-settings-generated`, nothing written for either CLI, unless every switch key is already present (then only skipped). A conversion already refused gains no kind refusal or line. [built]
+- Then: (a) refused `kind-settings-rendered`, only when a switch would be inserted; (b) refused `kind-settings-unreadable`; (c) refused `kind-settings-invalid`; (d) without a generator that declares switch support, refused `kind-settings-generated` and nothing written for either CLI, unless every switch key is already present (then only skipped). A conversion already refused gains no kind refusal or line. [built]
 - Tests: `init_kind_claude.rs`: renderer_present_refuses, renderer_kept_by_partial_kit_still_refuses, renderer_present_without_new_switch_is_not_refused, unreadable_settings_refused, refused_conversion_gains_no_claude_line; `init_kind_codex.rs`: invalid_toml_refused, generated_config_refused, generator_copy_refused, generator_link_refused, byte_order_mark_before_header_refused, generated_config_with_every_switch_only_skipped. Carries: INV-11.
 
 ### SC-30 Unreadable kind record
 - Given: `harness/project-kind.json` that is not JSON, an array, another schema version, has an extra member, an invalid id, is a folder or a link. When: `plan`, `plan --kind app`, `apply --kind app [--switch-plugins]`.
 - Then: every plan prints `kind: unreadable`; the record is never rewritten. With a declaration and no `--switch-plugins` (the record-only step) nothing is refused or written. Where writes beyond the record would be planned (no declaration, or `--switch-plugins`), refused `kind-record-unreadable harness/project-kind.json`. [built]
 - Tests: `init_kind.rs`: unreadable_record_is_a_note, unreadable_record_refuses_writes_beyond_record. Carries: SEAM-13.
+
+### SC-50 Repository-owned generator carries the Codex switches
+- Given: a kind switch is missing from a generated `.codex/config.toml`, or that file does not exist yet, and a derivative generator declares support with the whole line `# mir:codex-plugin-switches=1`. When: `plan --kind <id>`, then `apply --kind <id>`.
+- Then: the plan writes the Claude switches and the absent kind record, leaves Codex config bytes or absence as they were, and prints `kind-regenerate: .codex/config.toml` once (`kind.regenerate` in JSON). The operator reruns the generator after apply. Leading and trailing whitespace around the marker is accepted. A substring, a link or a generator the bounded plan reader cannot read does not declare support. If every Codex switch already exists, the plan only lists the Codex skips. If Claude refuses, the conversion is refused and there is no regeneration notice. [built]
+- Tests: `init_kind_codex.rs`: marked_generator_defers_existing_config, marked_generator_defers_missing_config, generator_marker_must_be_a_whole_line, marked_generator_link_refused, oversized_marked_generator_refused, marked_generator_with_every_switch_only_skipped, marked_generator_after_claude_refusal_has_no_notice. Carries: INV-11.
 
 ## 3. Run time
 

@@ -27,6 +27,8 @@ pub(super) struct KindPlan {
     defaults: Vec<KindFile>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     skipped: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    regenerate: Vec<&'static str>,
 }
 
 /// A file the kind writes; `detail` summarizes it.
@@ -54,6 +56,9 @@ impl KindPlan {
         }
         for path in &self.skipped {
             let _ = writeln!(text, "kind-skipped: {path} exists");
+        }
+        for path in &self.regenerate {
+            let _ = writeln!(text, "kind-regenerate: {path}");
         }
     }
 }
@@ -132,6 +137,7 @@ pub(super) fn plan_kind(
         },
         defaults: Vec::new(),
         skipped: Vec::new(),
+        regenerate: Vec::new(),
     };
     let Some(kind) = kind else {
         return recorded.is_some().then_some(plan);
