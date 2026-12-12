@@ -12166,6 +12166,14 @@ case "$(cat mode)" in fail-"$id") exit 1;; sleep-"$id") exec sleep 5;; esac
         let supports_configured_hooks = parse_version()
             .unwrap_or_else(|| panic!("hook control: unrecognized version {version:?}"))
             >= (2, 54);
+        // Written past the test harness capture: a passing run also records which Git ran the control.
+        let _ = std::io::Write::write_all(
+            &mut std::io::stderr(),
+            format!(
+                "hook control: {version}; configured hook asserted: {supports_configured_hooks}\n"
+            )
+            .as_bytes(),
+        );
         let control = seed.temp.path().join("hook-control");
         let output = control_git()
             .args(["worktree", "add", "--detach"])

@@ -3389,7 +3389,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_worktree.rs",
-      "sha256": "b3c3958a8b0ed9ebbd07bfbd7b2886fd2122bd51ce960f710fae71877fc72d23"
+      "sha256": "b3f5617680f38e55a75824b6af4d9b7da12ffad6e29f1ea65479b7d4b2a52d3a"
     },
     {
       "classification": "template-maintainer-tool",
