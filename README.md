@@ -241,9 +241,10 @@ and history are reference or maintainer evidence without an adopter compatibilit
 `blocked` and lists the planned operations or refusals without writing files.
 At a Git root, `mir-init apply <target>` opts an empty or existing repository into account delivery
 or converts a stock Project Agent Kit project to the central form. The
-[`mir-init` guide](docs/operations/mir-init.md) covers the files written, the refusal conditions
-and how to retry after a failure. Build from source. No artifact has been published for this
-command. It has been run on synthetic repositories only. Windows verification remains for CI.
+[`mir-init` guide](docs/operations/mir-init.md) gives the setup, plan, apply and verification
+steps for all three cases. Stock Kit conversion requires an account console. The guide gives
+a separate check for host plugin delivery. Build from source. No artifact has been published for
+this command. It has been run on synthetic repositories only. Windows verification remains for CI.
 
 ## Improve an existing harness
 

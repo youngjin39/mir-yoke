@@ -171,14 +171,14 @@ Notes the code produces (each `[built]`): `handoff-snapshot`, `ignore-missing` (
 
 Code compared with the guide `docs/operations/mir-init.md` as read:
 
-- `kind-record-unreadable` is in the code and absent from the guide's kind table.
-- The guide says the bootstrap gate compares no digest and that editing the declaration or the policy never locks a session; the code compares the declaration's guard service and digest and the policy digest or absence. The guide's ready condition ("the declaration parses") is stale.
-- The guide says the guard issues when the receipt is absent or not ready for this root; the code also reissues when a recorded fact no longer holds.
-- The guide's drift row says the next session start refreshes the receipt and the memory sync may report a changed hash; in the code the guard reissues at the next tool call, and the memory sync no longer checks the console digest.
-- The guide's drift table has no row for a guard excepted after conversion: the direct guard entry then reads the receipt invalid, the guard does not call the writer because its own condition (a declaration serving the guard) fails, and `apply` would answer `guard-excepted`, so normal work stays blocked (test `tests/plugin_guard_bootstrap_layer.rs` `guard_excepted_after_issuing_direct_entry_invalid`, body read). The remedy is not stated anywhere read.
-- The guide says the plugin's hooks file registers none of the side jobs; it registers all three: the guard through `guard-launcher`, `session-start` and `pre-merge-gate`.
+- Verified 2026-12-12 that the guide's kind table has the `kind-record-unreadable` row.
+- Verified 2026-12-12 that the guide already describes the bootstrap gate's declaration and policy digest checks, including guard service and recorded policy absence.
+- Verified 2026-12-12 that the guide already describes guard reissuance when a receipt's recorded facts no longer hold.
+- Verified 2026-12-12 that the guide's drift rows agree with the code: an edited declaration or policy is reissued by the guard at the next tool call, a plugin or console update blocks nothing and the session start refreshes the receipt, and the memory sync compares the console path and not its digest.
+- A guard excepted after conversion: the direct guard entry then reads the receipt invalid, the guard does not call the writer because its own condition (a declaration serving the guard) fails, and `apply` would answer `guard-excepted`, so normal work stays blocked (test `tests/plugin_guard_bootstrap_layer.rs` `guard_excepted_after_issuing_direct_entry_invalid`, body read). The guide's drift table has this row since 2026-12-12; its remedy is to restore the declaration, and no command excepts the guard on a converted repository `[planned]`: not designed.
+- Verified 2026-12-12 that the guide already describes all three side-job registrations, including the guard through `guard-launcher`.
 - If the guide's operation table is read as execution order (`mkdir`, then writes), the opt-in route agrees with it: `mkdir harness` and the declaration come before the registration edits (`convert.rs` `plan_opt_in`).
-- The guide does not say that apply's final plan, and the receipt writer's plan, use no command-line options.
+- Updated the guide on 2026-12-12 to say that apply's final plan uses no command-line options or assumed account console and the receipt writer's option-free plan uses resolved console availability.
 - Every other code, note and reason above appears in both.
 
 Decided but not built (`[planned]`):

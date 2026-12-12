@@ -9,11 +9,13 @@ No artifact is published for `mir-init` yet. Build it from source as shown below
 
 ## Build and run
 
+Prepare your target using the three-case instructions below before running either plan command.
+
 ```bash
 cd native/handoff-packet
 cargo build --release --bin mir-init
-target/release/mir-init plan /path/to/target
-target/release/mir-init plan /path/to/target --provider-revision "$(git rev-parse HEAD)" --json
+target/release/mir-init plan "/path/to/target"
+target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-parse HEAD)" --json
 ```
 
 ```text
@@ -30,19 +32,35 @@ hyphen is passed as `./-name`.
 
 ## The three cases and what to do next
 
+Run the examples from `native/handoff-packet` in your Mir Yoke checkout. Replace
+`/path/to/target` with the target's absolute path. For `empty`, create a Git root in its own
+directory.
+
+```bash
+git init "/path/to/target"
+```
+
+For `existing`, use the Git root that holds your files. For `adopted`, use an existing stock
+Project Agent Kit Git root. To create one for a trial,
+start with an empty directory and follow the first form of the
+[Project Agent Kit recipe](../../recipes/project-agent-kit/README.md#phase-1--preflight).
+The recipe initializes Git during verification. The stock wrapper requires access to its pinned
+Mir Yoke provider for the recipe's memory checks.
+
 The table describes `apply` without options.
 
 | `case` | Meaning | `route` | What `apply` does | Where to continue |
 |---|---|---|---|---|
-| `empty` | The directory is empty apart from an optional `.git` entry. | `new-project` | At a Git root, opts in to account delivery with the central declaration and adds `.gitignore` if absent. | [Start a new project](../../README.md#start-a-new-project) with the [Project Agent Kit](../../recipes/project-agent-kit/README.md). |
+| `empty` | The directory is empty apart from an optional `.git` entry. | `new-project` | At a Git root, opts in to account delivery with the central declaration and adds `.gitignore` if absent. | Check the results under [Applying the conversion](#applying-the-conversion). |
 | `existing` | The directory has content and no adoption record. A README counts as content. | `restructure` | Opts in to account delivery with the central declaration and adds `.gitignore` if absent. | [Existing repository: Minimal Starter](../../BOOTSTRAP.md#existing-repository-minimal-starter), the [Harness Engineering Upgrade Guide](harness-engineering-upgrade.md) and, before any wider change, [preservation-first reconciliation](preservation-first-reconciliation.md). |
 | `adopted` | At least one adoption record is present. Each is listed as a channel with the revision it records. | `update` | Converts a stock Project Agent Kit project. Projects without a Kit record use the same opt-in as an existing repository. | The channel table below and the [Migration Guide](../../MIGRATION.md). |
 | `blocked` | The target cannot be classified. `reason` says why. | none | Leaves the target unchanged. | Resolve the reason and run the command again. |
 
-Opt-in writes no instruction file, memory file, or wrapper. Use the
-[Project Agent Kit recipe](../../recipes/project-agent-kit/README.md) to add those.
-The handlers create `tasks/handoffs/session-handoff-LATEST.md` and begin logging under
-`.mir/runtime/` at the first compaction.
+Opt-in writes no instruction file, memory file, or wrapper. To start with the full
+[Project Agent Kit](../../recipes/project-agent-kit/README.md), run that recipe on an empty
+directory before opting in. On a host delivering the compaction jobs, the handlers create
+`tasks/handoffs/session-handoff-LATEST.md` and begin logging under `.mir/runtime/` at the first
+compaction.
 
 An empty directory that lies inside another Git work tree is `blocked`, because a new project
 needs a directory of its own.
@@ -85,7 +103,9 @@ The list is empty for `empty` and `blocked` targets. The planner writes nothing 
 ## Conversion to the central form
 
 A repeat run finishes the missing write if the account wrapper or form 5 record is already
-present. Replacing a revision wrapper requires a resolvable account console.
+present. Replacing a revision wrapper requires a resolvable account console. Without a nonempty
+`MIR_CAPABILITY_HOME`, discovery uses the operating-system account home, independent of
+the shell's `HOME`.
 
 For each target that can be classified, the planner computes the ordered list of file operations
 that `apply` executes at a Git root. A target with a Project Agent Kit record at
@@ -115,7 +135,7 @@ comparison and digest.
 | `except-differs` | `harness/project-hooks.json` exists, and the set of jobs it leaves to the project is not exactly the set named by `--except`; an invalid or unreadable file counts as different. The tool does not rewrite an existing declaration. It is not reported while a Kit project that keeps its compact scripts, planned with the three compact jobs, still holds a shipped Kit definition at that path. |
 | `duplicate-delivery` | The planned declaration would activate a second registration for the reported event: a local registration would remain for a job the declaration serves. The check includes `.claude/settings.local.json` for both routes. A project that already holds its declaration reports the same finding as attention. |
 | `copy-changed` | The indicated lifecycle copy differs from every shipped version for that path, or the Kit wrapper is missing or unrecognized. Forms 3 and 4 also accept the stock wrapper rendered with the record's revision, matching the shebang and executable lines. Blank lines and comments may vary. The rendered file must be UTF-8 with LF endings and a final LF, and no line may end with a backslash. For opt-in, the detail identifies the served job, and the code also covers paths that cannot be read as regular files. |
-| `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Sync Mir capabilities for this account, then run `mir-init plan` again. |
+| `console-unavailable` | The account console must resolve before replacing `scripts/mir.sh`. Follow [managed provider activation](global-plugin-migration.md#3-activate-one-pinned-provider) for this account, then run `mir-init plan` again. If activation is unavailable, leave the stock Kit conversion pending. |
 | `renderer-changed` | A Kit project that keeps its compact scripts has a `scripts/render-hook-configs.py` that is missing, cannot be read as a regular file, or differs from every shipped version. The tool never runs a project's generator, so it cannot prove what a changed renderer writes. Restore a shipped version, then run `mir-init plan` again. |
 | `generated-changed` | The indicated hook registration differs from every known rendering for that path. |
 | `registration-unproved` | The indicated hook document contains a registration the planner cannot prove safe to remove for the reported job. |
@@ -576,6 +596,16 @@ Run `mir-init apply <target>` with an explicit path. The command runs no Git com
 does not require a clean working tree, and commits nothing. Verification has run on synthetic
 repositories only. Windows verification remains for CI.
 
+In the text plan, confirm the expected case and route from the three-case table, check
+`git: root`, and review the `operation:` lines. Proceed for `conversion: convertible` or
+`conversion: converted`. If the plan says `conversion: refused`, resolve its `refusal:`
+lines and plan again. Exit 0 from `plan` only confirms the case.
+
+```bash
+target/release/mir-init apply "/path/to/target"
+target/release/mir-init plan "/path/to/target"
+```
+
 The command plans the target before writing. These checks leave the target unchanged, except that
 an already converted target can receive its [bootstrap receipt](#bootstrap-receipt).
 
@@ -618,8 +648,9 @@ If a file changed after planning, it writes nothing, prints no `applied:`, `fail
 `remaining:` line, prints `mir-init: apply: <path>: write pre-image changed` on standard error
 and exits 1. Run the command again.
 
-After all operations, the command checks a fresh plan. If that plan is not converted, the command
-prints `mir-init: apply: final plan is not converted` on standard error and exits 1. On success it
+After all operations, the command checks a fresh plan without command-line options or an assumed
+account console. If that plan is not converted, the command prints
+`mir-init: apply: final plan is not converted` on standard error and exits 1. On success it
 prints `conversion: converted`, the plan's `note:` lines, the following host line and the
 [`receipt:` line](#bootstrap-receipt), then exits 0.
 
@@ -627,11 +658,31 @@ prints `conversion: converted`, the plan's `note:` lines, the following host lin
 host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2
 ```
 
+For all three cases, the repository change is complete when `apply` exits 0 and the follow-up
+`plan` prints `conversion: converted` with no operations. Check `harness/project-hooks.json`
+and the receipt outcome below. After opt-in, a central receipt makes the follow-up case
+`adopted` and the route `update`. For a previously empty or existing target, check that the
+new `.gitignore` contains `.mir/` if it was absent, and that existing project files are still
+present. For stock Kit conversion, check that the Kit record has `schema_version` 5 and
+`provider.console_delivery` set to `account`, and that the planned legacy copies are gone.
+
+Check the host with the binary from the active `mir-lifecycle-hooks` package. Replace the
+example path with that package's path.
+
+```bash
+"/path/to/mir-lifecycle-hooks/bin/project-hooks" capabilities
+```
+
+When the binary is unavailable or omits `mir-project-hooks-plugin-v2`, leave host delivery
+unverified. The repository check above still applies. Verify delivery in the configured CLI
+after [activation and restart](global-plugin-migration.md#4-restart-and-prove-activation).
+
 ## Bootstrap receipt
 
-A converted repository holds the local receipt `.mir/bootstrap-receipt.json` in the mode
-`central_form`. One writer issues it for three callers; it runs no program and replaces only a
-receipt in that mode or one that names another project root:
+A successful receipt write leaves `.mir/bootstrap-receipt.json` in the mode `central_form`.
+One writer issues it for three callers. It plans without command-line options, using the host's
+resolved console availability. It runs no program and normally replaces only a receipt in
+that mode or one that names another project root:
 
 - `mir-init apply`, after `conversion: converted`, prints `receipt: issued`, `receipt: unchanged`
   (the same bytes are already there) or `receipt: not issued (<reason>)`. The line never changes
@@ -657,9 +708,9 @@ receipt in that mode or one that names another project root:
 The receipt records `schema_version` 1, `status` `ready`, `project_root` (the resolved target), the
 path and digest of the declaration and of `harness/project-policy.json` (`null` when absent), the
 account plugin's `commit` and the package digest of `mir-lifecycle-hooks` from the account
-release record `active.json`, the account console's path and digest (`null` without a console),
-and `observed`, the runtimes seen with that plugin commit. `post-edit-memory-sync` runs the
-account console only when the receipt's recorded console path equals the account console this
+release record `active.json` (`plugin` is `null` when those facts are unavailable), the account
+console's path and digest (`null` without a console), and `observed`, the runtimes seen with that
+plugin commit. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
 host resolves at that moment; the recorded console digest is not checked, so a console replaced
 at the same path keeps the sync running.
 
@@ -691,6 +742,7 @@ Beside an adoption manifest a central receipt is invalid.
 | `session-start` excepted | The session start refreshes nothing; the guard still reissues after a declaration or policy edit. | Run `apply` after a plugin or console change. |
 | Plan no longer `converted`, declaration and policy unchanged | The receipt still reads ready; the session start prints `not-converted` and keeps it. | Plan and apply again. |
 | Adoption receipt left without its manifest | The gate reads it as invalid; hooks never replace it. | Run `apply`. |
+| Guard excepted by editing the declaration after the receipt was issued | The gate reads the receipt as invalid and blocks. No caller replaces it: the guard does not issue for a declaration that leaves the guard to the project, and `apply` answers `guard-excepted`. | Restore the declaration so that it serves the guard. No command excepts the guard on a converted repository; name the exception when converting. |
 
 Two limits apply. A policy file saved in a form the plan refuses changes its digest, so the
 guard's reissue is refused with `not-converted`, and every tool call except the safe shell

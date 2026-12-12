@@ -521,7 +521,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "61e826fecf4ce7f2cbf47face9d9fe05d0f4a09dc0e3bba359899c7f3e7e2ac6"
+      "sha256": "c83f816afb784d7d0d35cdc26d140464110140a21d2569a1e664bbfe8c0192cc"
     },
     {
       "classification": "reference",
@@ -1319,7 +1319,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/flows-and-invariants.md",
-      "sha256": "f423373e0cbe8514acf9e5b9a3978c22f9afd2b78661f88fcf276916d4980869"
+      "sha256": "6be799e70c46bd9b16b2ebdb77e5c265b9d8b2728a7f446de52a976c09e70e18"
     },
     {
       "classification": "reference",
@@ -2363,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "c8215b3b3e9da4a478454e233f6b33370580cbc6c7a5ca0d9274e7b4ecd89412"
+      "sha256": "72f1adc5cadd45669ccb876f57cf693a8714e357901e9a11a76f53804ada1857"
     },
     {
       "classification": "reference",
