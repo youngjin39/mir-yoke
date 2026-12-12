@@ -10871,7 +10871,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/context.py",
-      "sha256": "14df5975bce6bba47aa684fd85870f3f74d00773ecb19324c499814457554967"
+      "sha256": "3b4037b9114a2ddbc6073ae281fd4c30e2c75fd399d103b4fedd96c69789bffb"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12011,7 +12011,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_adr53_phase3b_context_cli.py",
-      "sha256": "7c9042e1eafc2f6291a0ed16b2ab866da04c17564005e5bad76f1abaaf830af3"
+      "sha256": "aa03148cfc41c7682818ae2abb136bfde378839a0fa8b0cd888979140dcdffe4"
     },
     {
       "classification": "template-maintainer-tool",

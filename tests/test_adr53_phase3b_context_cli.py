@@ -812,3 +812,79 @@ glob_include = ["**/*.md"]
         f"not parsing TOML archives (ADR-53 stage-3 fix required)."
     )
     assert doc_count >= 1, f"Expected >= 1 document ingested after sync, got {doc_count}."
+
+
+def _make_older_schema_project(tmp_path: Path) -> Path:
+    """A project whose memory.db stops one migration before this Mir's newest."""
+    mir_dir = tmp_path / ".mir"
+    mir_dir.mkdir()
+    db_path = mir_dir / "memory.db"
+    _write(tmp_path / "docs", "guide.md", "older schema archive document")
+    (tmp_path / "harness_a.toml").write_text(
+        f"""\
+[[memory.external_archives]]
+slug = "older-docs"
+root = "{tmp_path / 'docs'}"
+mode = "indexed"
+glob_include = ["**/*.md"]
+""",
+        encoding="utf-8",
+    )
+    migrations = list(store._iter_migrations())
+    c = store.connect(db_path, load_vec=False)
+    try:
+        with patch.object(store, "_iter_migrations", lambda: iter(migrations[:-1])):
+            store.apply_migrations(c.conn)
+        assert store.schema_version(c.conn) == migrations[-2].version
+    finally:
+        c.conn.close()
+    return db_path
+
+
+def _tables(db_path: Path) -> list[str]:
+    import sqlite3
+
+    conn = sqlite3.connect(db_path)
+    try:
+        return sorted(row[0] for row in conn.execute("SELECT name FROM sqlite_master"))
+    finally:
+        conn.close()
+
+
+def test_sync_skips_a_database_with_an_older_schema(tmp_path, capsys):
+    """A project that still carries an older Mir keeps its database untouched:
+    sync says so in one line and ends with 0 instead of failing half way."""
+    db_path = _make_older_schema_project(tmp_path)
+    older = store.latest_schema_version()
+    before_bytes = db_path.read_bytes()
+    before_tables = _tables(db_path)
+
+    rc = context_cli.main(["sync", "--db", str(db_path)])
+
+    out = capsys.readouterr().out
+    assert rc == 0, out
+    assert out.count("\n") == 1 and "archive sync skipped" in out, out
+    assert older is not None and older in out
+    assert db_path.read_bytes() == before_bytes
+    assert _tables(db_path) == before_tables
+    assert "external_chunks_vec" not in before_tables
+
+
+def test_sync_skips_an_older_schema_while_a_writer_holds_the_wal(tmp_path, capsys):
+    """The immutable reader refuses a live WAL; the skip must still be decided."""
+    db_path = _make_older_schema_project(tmp_path)
+    writer = store.connect(db_path, load_vec=False)
+    try:
+        writer.conn.execute("CREATE TABLE held_open (id INTEGER)")
+        writer.conn.commit()
+        assert Path(f"{db_path}-wal").stat().st_size > 0
+
+        rc = context_cli.main(["sync", "--db", str(db_path)])
+
+        out = capsys.readouterr().out
+        assert rc == 0, out
+        assert "archive sync skipped" in out, out
+    finally:
+        writer.conn.close()
+    assert "external_chunks_vec" not in _tables(db_path)
+

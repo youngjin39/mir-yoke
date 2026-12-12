@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import re
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -722,6 +723,32 @@ def _parse(argv: list[str]) -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 
 
+def _older_schema(db_path: Path) -> str | None:
+    """Return the database's schema version when this Mir's migrations are newer.
+
+    A project that still carries an older Mir owns that database: writing to it
+    with newer code fails half way, and migrating it stops the project's own Mir.
+    The version is read without writing; an unreadable version returns ``None``
+    so the caller keeps its ordinary failure.
+    """
+    latest = store.latest_schema_version()
+    if latest is None:
+        return None
+    try:
+        try:
+            raw = store.connect_read_only(db_path).conn
+        except store.ReadOnlySnapshotUnavailable:
+            # A live WAL: read through it, still without write access.
+            raw = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            version = store.schema_version(raw)
+        finally:
+            raw.close()
+    except sqlite3.Error:
+        return None
+    return version if version is not None and version < latest else None
+
+
 def main(argv: list[str]) -> int:
     ns = _parse(argv)
     db_path = ns.db or default_db_path()
@@ -741,6 +768,15 @@ def main(argv: list[str]) -> int:
     except ConfigLoadError as exc:
         print(f"invalid memory configuration: {exc}")
         return 2
+
+    if ns.action == "sync":
+        older = _older_schema(db_path)
+        if older is not None:
+            print(
+                f"archive sync skipped: memory.db schema {older} is older than this Mir "
+                f"({store.latest_schema_version()}); the database was left untouched"
+            )
+            return 0
 
     conn = store.connect(db_path)
     try:
