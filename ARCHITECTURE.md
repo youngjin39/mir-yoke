@@ -54,11 +54,11 @@ process and exposes no `yoke` composer.
 `mir-init plan` (read-only) and `mir-init apply` work on one operator-selected repository
 ([entry point](native/handoff-packet/src/mir_init.rs)): they opt it in to plugin delivery or
 convert a recognized Project Agent Kit. The repository declares the jobs it takes in
-`harness/project-hooks.json` (schema version 4, `"delivery": "plugin"`): nine project jobs and
+`<project>/harness/project-hooks.json` (schema version 4, `"delivery": "plugin"`): nine project jobs and
 three side jobs (guard, session start, pre-merge gate) registered in the
 [plugin hooks file](plugins/mir-lifecycle-hooks/hooks/hooks.json). Excepted jobs, adapters and
 policy stay with the repository. A repository kind (one of the five
-[kind files](config/repo-kinds/)) is recorded in `harness/project-kind.json` and sets plugin
+[kind files](config/repo-kinds/)) is recorded in `<project>/harness/project-kind.json` and sets plugin
 switches. After a conversion, `apply` writes the `central_form` receipt
 `.mir/bootstrap-receipt.json` for an eligible target
 ([writer](native/handoff-packet/src/central_receipt.rs)). Components, invariants and scenarios
