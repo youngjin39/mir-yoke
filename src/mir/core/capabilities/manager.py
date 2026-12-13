@@ -6637,6 +6637,14 @@ class CapabilityManager:
         for name, metadata in locked_plugins.items():
             expected = metadata.get("sha256") if isinstance(metadata, dict) else None
             matches = [entry for entry in entries if _plugin_name(entry) == name]
+            project_rows: list[dict[str, object]] = []
+            if executable == "claude" and len(matches) > 1:
+                # A repository that switches the plugin on adds its own row beside the account
+                # row. The account row alone is the install record.
+                account_rows = [entry for entry in matches if entry.get("scope") == "user"]
+                if len(account_rows) == 1:
+                    project_rows = [entry for entry in matches if entry is not account_rows[0]]
+                    matches = account_rows
             if len(matches) != 1:
                 evidence[name] = {"status": "missing-or-duplicate"}
                 verified = False
@@ -6667,6 +6675,10 @@ class CapabilityManager:
                 verified = False
             elif path_error is not None or installed_path is None:
                 evidence[name] = {"status": path_error or "installed-path-missing"}
+                verified = False
+            elif any(_installed_path(row) != _installed_path(entry) for row in project_rows):
+                # Such a row would serve other bytes than the ones verified below.
+                evidence[name] = {"status": "project-row-path-mismatch"}
                 verified = False
             else:
                 try:
