@@ -853,7 +853,9 @@ def _tables(db_path: Path) -> list[str]:
 
 def _sync_both(installed_mir: Path, db_path: Path, capsys) -> list[tuple[str, int, str]]:
     """Run sync through the native console and through the Python module."""
-    native = run_installed_mir(installed_mir, db_path.parent.parent, "context", "sync", "--db", str(db_path))
+    native = run_installed_mir(
+        installed_mir, db_path.parent.parent, "context", "sync", "--db", str(db_path)
+    )
     capsys.readouterr()
     code = context_cli.main(["sync", "--db", str(db_path)])
     return [
