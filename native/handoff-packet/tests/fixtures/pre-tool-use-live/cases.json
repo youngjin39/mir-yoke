@@ -3962,6 +3962,1099 @@
     },
     {
       "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "/claude-fixture/home"
+      },
+      "family": "file path screening",
+      "id": "file-memory-write",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native lets Edit and Write reach a file in the automatic memory folder of the Claude config directory.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-edit-config-dir",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native lets Edit and Write reach a file in the automatic memory folder of the Claude config directory.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/deep/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "/claude-fixture/home",
+        "CLAUDE_CONFIG_DIR": ""
+      },
+      "family": "file path screening",
+      "id": "file-memory-tilde",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native lets Edit and Write reach a file in the automatic memory folder of the Claude config directory.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"~/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-folder-itself",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-sibling",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/notes/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-nested-project",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/q/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "/claude-fixture/home"
+      },
+      "family": "file path screening",
+      "id": "file-memory-lookalike",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/other/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-parent-step",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/../memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-memory-relative",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"../home/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "/claude-fixture/home",
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-config-dir-replaces-home",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "HOME": "/claude-fixture/home",
+        "CLAUDE_CONFIG_DIR": "../config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-relative-config-dir",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-trailing-newline",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/note\\n\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-secret",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write to secret/credential file: /claude-fixture/config/projects/p/memory/.env\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/.env\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-git",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] patch targets git internal state\n"
+      },
+      "native_differs": "Native applies the git-state check to a memory-folder target instead of the outside-root verdict.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/.git/HEAD\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "file path screening",
+      "id": "file-memory-deny-row",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        },
+        "project/.ai-harness/deny-list.yaml": {
+          "copy": "shipped_deny_list",
+          "mode": 420
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] deny-list[protected-secrets-dir] path: secrets directory is treated as read-only by the harness\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/config/projects/p/memory/secrets/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-write",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native lets Edit and Write reach a file in a session scratchpad folder of the Claude temp tree.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/note.txt\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-tmp-alias",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native lets Edit and Write reach a file in a session scratchpad folder of the Claude temp tree.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/tmp/claude-fixture/s/1/scratchpad/deep/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-folder-itself",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-session-sibling",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/tasks/note.txt\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/tasks/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-lookalike",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claudeX/scratchpad/note.txt\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claudeX/scratchpad/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-parent-escape",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/../../../../other/note.txt\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/../../../../other/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-parent-step",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/../scratchpad/note.txt\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/../scratchpad/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-secret",
+      "native": {
+        "stderr": "[PreToolUse BLOCK] Write to secret/credential file: /private/tmp/claude-fixture/s/1/scratchpad/id_rsa\n"
+      },
+      "native_differs": "Native reaches the secret-name check for a scratchpad target; the shell stops at the system-prefix check first.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/id_rsa\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/id_rsa\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-trailing-newline",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/note\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/note\\n\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "file path screening",
+      "id": "file-scratchpad-notebook",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Write outside project root: /private/tmp/claude-fixture/s/1/scratchpad/note.ipynb\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"file_path\":\"/private/tmp/claude-fixture/s/1/scratchpad/note.ipynb\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
       "env": {},
       "family": "patch screening",
       "id": "patch-allow-aliases",
@@ -4503,6 +5596,86 @@
         "suffix": "*** Move to: sample.key\"}}",
         "unit": "*** Update File: sample.txt\\n"
       }
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
+      },
+      "family": "patch screening",
+      "id": "patch-memory-outside",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"apply_patch\",\"tool_input\":{\"input\":\"*** Add File: /claude-fixture/config/projects/p/memory/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "patch screening",
+      "id": "patch-scratchpad-outside",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"apply_patch\",\"tool_input\":{\"input\":\"*** Add File: /private/tmp/claude-fixture/s/1/scratchpad/note.txt\"}}"
     },
     {
       "cwd": "@TMP@/project",

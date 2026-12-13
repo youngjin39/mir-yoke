@@ -8,6 +8,20 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+- The native `PreToolUse` guard lets `Edit` and `Write` reach two places outside the
+  project: a file below `projects/<name>/memory/` of the Claude config directory
+  (`CLAUDE_CONFIG_DIR` when set, else `HOME/.claude`; a directory that is not an absolute
+  path gives no exception), and a file
+  inside a `scratchpad` folder below `/private/tmp/claude-*` or `/tmp/claude-*`. Both the
+  path as written (absolute, without `..`, unaltered by payload extraction) and its
+  resolved form must name such a file,
+  so an agent home whose `projects` folder is a link qualifies and a link elsewhere that
+  points into one of the two places does not. The secret-name, git-state and deny-list
+  checks still apply to such a target. `apply_patch`, `NotebookEdit` and the shipped
+  shell guard keep their verdicts; the live fixture records each difference under
+  `native_differs`. A Claude session in a repository on central delivery could not save
+  its automatic memory with `Write` before this. Not observed in a live session yet,
+  and nothing changes before an install. The temp-tree rule names POSIX paths only.
 - `mir context sync` no longer opens a `memory.db` for writing when its schema is older
   than the running Mir. In a project that carries its own Mir
   (`src/mir/core/engine/memory/migrations`) it prints one line and exits 0, so the

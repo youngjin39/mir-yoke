@@ -259,7 +259,80 @@ fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
         },
     )
 }
-fn path_guard(root: &Path, cwd: &str, tool: &str, path: &str, output: &mut String) -> Gate {
+/// The names below `base`, when `path` lies below it and the whole path is plain UTF-8.
+fn names_below<'a>(path: &'a Path, base: &Path) -> Option<Vec<&'a str>> {
+    path.to_str()?;
+    path.strip_prefix(base)
+        .ok()?
+        .components()
+        .map(|part| match part {
+            Component::Normal(name) => name.to_str(),
+            _ => None,
+        })
+        .collect()
+}
+/// A file below `projects/<one name>/memory`.
+fn memory_file(path: &Path, projects: &Path) -> bool {
+    names_below(path, projects).is_some_and(|rest| rest.len() > 2 && rest[1] == "memory")
+}
+/// A file inside a `scratchpad` folder of the Claude temp tree.
+fn scratchpad_file(path: &Path) -> bool {
+    ["/private/tmp", "/tmp"].iter().any(|base| {
+        names_below(path, Path::new(base)).is_some_and(|rest| {
+            rest.first().is_some_and(|name| name.starts_with("claude-"))
+                && rest[1..]
+                    .iter()
+                    .position(|name| *name == "scratchpad")
+                    .is_some_and(|at| at + 2 < rest.len())
+        })
+    })
+}
+/// The two places outside the project that Edit and Write may reach: the automatic memory folder
+/// of a project in the Claude config directory, and a session scratchpad. The path as written
+/// and its resolved form must both name such a file, so a link elsewhere that points into one
+/// of them does not qualify.
+fn sanctioned_surface(written: &Path, resolved: &Path, config: Option<&Path>) -> bool {
+    if !written.is_absolute()
+        || written
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return false;
+    }
+    let memory = config.filter(|c| c.is_absolute()).is_some_and(|config| {
+        let projects = config.join("projects");
+        memory_file(written, &projects)
+            && resolve(&projects).is_ok_and(|real| memory_file(resolved, &real))
+    });
+    memory || (scratchpad_file(written) && scratchpad_file(resolved))
+}
+fn claude_config() -> Option<PathBuf> {
+    let set = |key: &str| env::var_os(key).filter(|value| !value.is_empty());
+    set("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| Path::new(&home).join(".claude")))
+}
+fn path_guard(
+    root: &Path,
+    cwd: &str,
+    tool: &str,
+    path: &str,
+    exact: bool,
+    output: &mut String,
+) -> Gate {
+    // A path that extraction altered is not the name the tool opens.
+    let config = exact.then(claude_config).flatten();
+    screen_path(root, cwd, tool, path, exact, config.as_deref(), output)
+}
+fn screen_path(
+    root: &Path,
+    cwd: &str,
+    tool: &str,
+    path: &str,
+    exact: bool,
+    config: Option<&Path>,
+    output: &mut String,
+) -> Gate {
     if path.is_empty() {
         return Ok(());
     }
@@ -281,7 +354,12 @@ fn path_guard(root: &Path, cwd: &str, tool: &str, path: &str, output: &mut Strin
         .and_then(|p| p.to_str())
         .map(|p| if p.is_empty() { "." } else { p })
         .unwrap_or("");
+    let surface = exact
+        && resolved.strip_prefix(&resolved_root).is_err()
+        && matches!(tool, "Edit" | "Write")
+        && sanctioned_surface(&expand(path), &resolved, config);
     if relative.is_empty()
+        && !surface
         && [
             "/etc/",
             "/System/",
@@ -318,6 +396,20 @@ fn path_guard(root: &Path, cwd: &str, tool: &str, path: &str, output: &mut Strin
         "path",
         output,
     )?;
+    if surface {
+        // The checks of `root_reason` that still apply to a target outside the root.
+        if resolved.components().any(|p| p.as_os_str() == ".git") {
+            return Err(block("patch targets git internal state"));
+        }
+        if resolved
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(secret)
+        {
+            return Err(block("patch targets a secret or credential file"));
+        }
+        return Ok(());
+    }
     if matches!(tool, "Edit" | "Write")
         && let Some(reason) =
             root_reason(root, path).map_err(|_| block("file path safety inspection failed"))?
@@ -629,7 +721,14 @@ fn policy(
         if path.is_empty() {
             return Err(block("Empty file path payload"));
         }
-        path_guard(root, &cwd, &tool, &path, output)?;
+        let exact = documents.len() == 1
+            && ["file_path", "path", "notebook_path"]
+                .iter()
+                .map(|key| &tin[*key])
+                .find(|v| !v.is_null() && **v != false)
+                .and_then(Value::as_str)
+                == Some(path.as_str());
+        path_guard(root, &cwd, &tool, &path, exact, output)?;
     }
     if matches!(tool.as_str(), "apply_patch" | "ApplyPatch") {
         let patch_value = ["command", "input", "patch", "content"]
@@ -649,7 +748,7 @@ fn policy(
                 "*** Move to: ",
             ] {
                 if let Some(path) = line.strip_prefix(prefix) {
-                    path_guard(root, &cwd, &tool, path, output)?;
+                    path_guard(root, &cwd, &tool, path, false, output)?;
                     break;
                 }
             }
@@ -897,6 +996,199 @@ pub fn run_for_project(
     let _ = io::stderr().write_all(output.as_bytes());
     crate::checkpoint::telemetry(root, "pre-tool-use", i32::from(code), started);
     code
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::{resolve, sanctioned_surface, screen_path};
+    use std::path::Path;
+
+    const CONFIG: &str = "/claude-fixture/.claude";
+
+    fn same(path: &str) -> bool {
+        sanctioned_surface(Path::new(path), Path::new(path), Some(Path::new(CONFIG)))
+    }
+
+    #[test]
+    fn only_memory_files_and_scratchpad_files_are_sanctioned() {
+        for (path, expected) in [
+            ("/claude-fixture/.claude/projects/p/memory/note.md", true),
+            (
+                "/claude-fixture/.claude/projects/p/memory/deep/note.md",
+                true,
+            ),
+            ("/claude-fixture/.claude/projects/p/memory", false),
+            ("/claude-fixture/.claude/projects/memory/note.md", false),
+            ("/claude-fixture/.claude/projects/p/q/memory/note.md", false),
+            ("/claude-fixture/.claude/projects/p/notes/note.md", false),
+            ("/claude-fixture/.claude/settings.json", false),
+            ("/repo/.claude/projects/p/memory/note.md", false),
+            ("/private/tmp/claude-501/s/1/scratchpad/note.txt", true),
+            (
+                "/tmp/claude-501/project/session/scratchpad/deep/note.txt",
+                true,
+            ),
+            ("/private/tmp/claude-501/scratchpad/note.txt", true),
+            ("/private/tmp/claude-501/s/1/scratchpad", false),
+            ("/private/tmp/claude-501/s/1/tasks/note.txt", false),
+            ("/private/tmp/claude-501/scratchpad", false),
+            ("/private/tmp/claudeX/scratchpad/note.txt", false),
+            ("/private/tmp/scratchpad/note.txt", false),
+            ("/private/tmp", false),
+            ("/private/var/claude-501/scratchpad/note.txt", false),
+        ] {
+            assert_eq!(same(path), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn the_written_path_and_the_resolved_path_must_both_qualify() {
+        let memory = "/claude-fixture/.claude/projects/p/memory/note.md";
+        let scratchpad = "/private/tmp/claude-501/s/1/scratchpad/note.txt";
+        let config = Some(Path::new(CONFIG));
+        for (written, resolved) in [
+            // A link elsewhere that points into a surface.
+            ("/outside/note", memory),
+            ("/outside/note", scratchpad),
+            // A link inside a surface that points out of it.
+            (memory, "/outside/note"),
+            (scratchpad, "/outside/note"),
+            // Parent steps and relative forms are never read as a surface.
+            (
+                "/claude-fixture/.claude/projects/p/memory/../memory/note.md",
+                memory,
+            ),
+            ("../.claude/projects/p/memory/note.md", memory),
+            (
+                "/private/tmp/claude-501/s/1/scratchpad/../scratchpad/note.txt",
+                scratchpad,
+            ),
+        ] {
+            assert!(
+                !sanctioned_surface(Path::new(written), Path::new(resolved), config),
+                "{written} -> {resolved}"
+            );
+        }
+        assert!(!sanctioned_surface(
+            Path::new(memory),
+            Path::new(memory),
+            None
+        ));
+        assert!(!sanctioned_surface(
+            Path::new(".claude/projects/p/memory/note.md"),
+            Path::new(memory),
+            Some(Path::new(".claude"))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_projects_folder_qualifies_and_a_non_utf8_name_does_not() {
+        use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = resolve(temp.path()).unwrap();
+        let config = root.join("agent/.claude");
+        let account = root.join("account/projects");
+        fs::create_dir_all(&config).unwrap();
+        fs::create_dir_all(account.join("p/memory")).unwrap();
+        symlink(&account, config.join("projects")).unwrap();
+
+        // An agent home reaches the account's folder through its `projects` link.
+        let written = config.join("projects/p/memory/note.md");
+        let resolved = resolve(&written).unwrap();
+        assert_eq!(resolved, account.join("p/memory/note.md"));
+        assert!(sanctioned_surface(&written, &resolved, Some(&config)));
+
+        // A link inside the folder that leaves it.
+        symlink(root.join("other"), account.join("p/memory/out")).unwrap();
+        let written = config.join("projects/p/memory/out/note.md");
+        assert!(!sanctioned_surface(
+            &written,
+            &resolve(&written).unwrap(),
+            Some(&config)
+        ));
+
+        // Through the whole screen: the file is let through, the link out and git state are not,
+        // and a link to a secret name is refused by that name.
+        let project = root.join("project");
+        fs::create_dir_all(&project).unwrap();
+        symlink("fixture.pem", account.join("p/memory/key")).unwrap();
+        let screen = |tool: &str, name: &str| {
+            let path = config.join("projects/p/memory").join(name);
+            screen_path(
+                &project,
+                project.to_str().unwrap(),
+                tool,
+                path.to_str().unwrap(),
+                true,
+                Some(&config),
+                &mut String::new(),
+            )
+        };
+        assert_eq!(screen("Write", "note.md"), Ok(()));
+        assert_eq!(screen("Edit", "deep/note.md"), Ok(()));
+        assert!(screen("Write", "out/note.md").is_err());
+        assert!(
+            screen("Write", ".git/HEAD")
+                .unwrap_err()
+                .contains("git internal state")
+        );
+        assert!(
+            screen("Edit", "key")
+                .unwrap_err()
+                .contains("secret or credential file")
+        );
+
+        // A path that extraction altered keeps the refusal.
+        let note = config.join("projects/p/memory/note.md");
+        assert!(
+            screen_path(
+                &project,
+                project.to_str().unwrap(),
+                "Write",
+                note.to_str().unwrap(),
+                false,
+                Some(&config),
+                &mut String::new(),
+            )
+            .is_err()
+        );
+
+        // A relative config directory never qualifies, even where it would lead to the file.
+        let current = std::env::current_dir().unwrap();
+        let written = current.join("relative-config/projects/p/memory/note.md");
+        assert!(!sanctioned_surface(
+            &written,
+            &resolve(&written).unwrap(),
+            Some(Path::new("relative-config"))
+        ));
+
+        // The name checks read UTF-8 names, so any other name keeps the refusal.
+        let odd = account
+            .join("p/memory")
+            .join(OsStr::from_bytes(b"\xff.pem"));
+        symlink(&odd, account.join("p/memory/alias")).unwrap();
+        let written = config.join("projects/p/memory/alias");
+        assert!(!sanctioned_surface(
+            &written,
+            &resolve(&written).unwrap(),
+            Some(&config)
+        ));
+
+        // The same holds for a name above the folder, reached through the `projects` link
+        // (the link target need not exist).
+        let odd = root.join("other-account").join(OsStr::from_bytes(b"\xff"));
+        let config = root.join("agent2/.claude");
+        fs::create_dir_all(&config).unwrap();
+        symlink(odd.join("projects"), config.join("projects")).unwrap();
+        let written = config.join("projects/p/memory/note.md");
+        assert!(!sanctioned_surface(
+            &written,
+            &resolve(&written).unwrap(),
+            Some(&config)
+        ));
+    }
 }
 
 #[cfg(test)]
