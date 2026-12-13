@@ -4157,7 +4157,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/pre_tool_use.rs",
-      "sha256": "f9b7f61e94aac8ef7b6768075d0784a4d49f4085f87bf55b8b7c884894f57d52"
+      "sha256": "8c0f4e0ea7eb4fa51b31f0e5ecefa4324bb48df8f3277e26e63cc83d9fafa618"
     },
     {
       "classification": "template-maintainer-tool",

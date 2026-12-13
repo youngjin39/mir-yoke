@@ -998,7 +998,8 @@ pub fn run_for_project(
     code
 }
 
-#[cfg(test)]
+// The surfaces are POSIX paths; a drive-letter host reads none of these as absolute.
+#[cfg(all(test, unix))]
 mod surface_tests {
     use super::{resolve, sanctioned_surface, screen_path};
     use std::path::Path;
@@ -1081,7 +1082,6 @@ mod surface_tests {
         ));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_linked_projects_folder_qualifies_and_a_non_utf8_name_does_not() {
         use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
