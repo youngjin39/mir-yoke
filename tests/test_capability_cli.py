@@ -1647,6 +1647,99 @@ def test_project_switch_is_not_install_record(tmp_path: Path) -> None:
     assert activation["runtimes"]["codex-cli-desktop"]["verified"] is True
 
 
+def _claude_rows_manager(tmp_path: Path, rewrite) -> CapabilityManager:
+    """A manager whose Claude plugin list passes through `rewrite` once `armed` is set."""
+    project = make_project(tmp_path)
+    capability_home = tmp_path / "capability-home"
+    codex_home = tmp_path / "codex-home"
+    base_runner = runtime_runner(capability_home / "active", codex_home)
+
+    def rows_runner(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        listed = base_runner(args, **kwargs)
+        if Path(args[0]).name != "claude" or args[1:3] != ["plugin", "list"]:
+            return listed
+        entries = rewrite(json.loads(listed.stdout))
+        return subprocess.CompletedProcess(args, 0, json.dumps(entries), "")
+
+    return CapabilityManager(
+        project,
+        capability_home=capability_home,
+        user_home=tmp_path / "user",
+        codex_home=codex_home,
+        git=CopyGit(),
+        command_runner=rows_runner,
+        which=lambda executable: f"/fake/{executable}",
+    )
+
+
+def _project_rows(entries: list[dict[str, object]], count: int) -> list[dict[str, object]]:
+    return [
+        {**entry, "scope": "project", "projectPath": f"/repositories/consumer-{index}"}
+        for entry in entries
+        for index in range(count)
+    ]
+
+
+def test_claude_project_rows_beside_the_account_row_keep_the_install_verified(
+    tmp_path: Path,
+) -> None:
+    """ADR-89 2.2: a repository that switches a plugin on adds its own project-scope row.
+
+    Claude lists those rows from the account home too, one per repository, with the account
+    row's install path. They are switches, not install records: an install and its way back
+    must still verify, with the account row as the one install record.
+    """
+    manager = _claude_rows_manager(
+        tmp_path, lambda entries: [*_project_rows(entries, 3), *entries]
+    )
+
+    manager.sync("content_workspace", apply=True)  # Raised "registration failed" before.
+
+    activation = manager.finalize()["activation"]
+    assert activation["runtimes"]["claude-code"]["verified"] is True
+    assert {
+        evidence["status"] for evidence in activation["runtimes"]["claude-code"]["plugins"].values()
+    } == {"enabled"}
+
+
+@pytest.mark.parametrize(
+    ("rewrite", "status"),
+    [
+        # No account row: project rows alone are no install record.
+        (lambda entries: _project_rows(entries, 2), "missing-or-duplicate"),
+        # Two account rows stay ambiguous.
+        (lambda entries: [*entries, *entries], "missing-or-duplicate"),
+        # A project row served from other bytes than the account row is not this install.
+        (
+            lambda entries: [
+                *entries,
+                *(
+                    {**row, "installedPath": f"{row['installedPath']}-other"}
+                    for row in _project_rows(entries, 1)
+                ),
+            ],
+            "project-row-path-mismatch",
+        ),
+    ],
+)
+def test_claude_project_rows_never_stand_in_for_the_account_row(
+    tmp_path: Path, rewrite, status: str
+) -> None:
+    armed = {"value": False}
+    manager = _claude_rows_manager(
+        tmp_path, lambda entries: rewrite(entries) if armed["value"] else entries
+    )
+    manager.sync("content_workspace", apply=True)
+
+    armed["value"] = True
+    activation = manager.finalize()["activation"]
+
+    assert activation["runtimes"]["claude-code"]["verified"] is False
+    assert {
+        evidence["status"] for evidence in activation["runtimes"]["claude-code"]["plugins"].values()
+    } == {status}
+
+
 def test_codex_source_path_without_persistent_install_is_rejected(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     capability_home = tmp_path / "capability-home"
