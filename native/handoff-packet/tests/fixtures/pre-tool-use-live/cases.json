@@ -3963,7 +3963,7 @@
     {
       "cwd": "@TMP@/project",
       "env": {
-        "HOME": "/claude-fixture/home"
+        "HOME": "/claude-fixture/account"
       },
       "family": "file path screening",
       "id": "file-memory-write",
@@ -4014,7 +4014,7 @@
         "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/account/.claude/projects/p/memory/note.md\"}}"
     },
     {
       "cwd": "@TMP@/project",
@@ -4075,7 +4075,7 @@
     {
       "cwd": "@TMP@/project",
       "env": {
-        "HOME": "/claude-fixture/home",
+        "HOME": "/claude-fixture/account",
         "CLAUDE_CONFIG_DIR": ""
       },
       "family": "file path screening",
@@ -4255,7 +4255,7 @@
     {
       "cwd": "@TMP@/project",
       "env": {
-        "HOME": "/claude-fixture/home"
+        "HOME": "/claude-fixture/account"
       },
       "family": "file path screening",
       "id": "file-memory-lookalike",
@@ -4371,12 +4371,12 @@
         "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"../home/.claude/projects/p/memory/note.md\"}}"
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"../account/.claude/projects/p/memory/note.md\"}}"
     },
     {
       "cwd": "@TMP@/project",
       "env": {
-        "HOME": "/claude-fixture/home",
+        "HOME": "/claude-fixture/account",
         "CLAUDE_CONFIG_DIR": "/claude-fixture/config"
       },
       "family": "file path screening",
@@ -4413,12 +4413,12 @@
         "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/account/.claude/projects/p/memory/note.md\"}}"
     },
     {
       "cwd": "@TMP@/project",
       "env": {
-        "HOME": "/claude-fixture/home",
+        "HOME": "/claude-fixture/account",
         "CLAUDE_CONFIG_DIR": "../config"
       },
       "family": "file path screening",
@@ -4455,7 +4455,7 @@
         "stderr": "[PreToolUse BLOCK] patch path outside project root\n",
         "stdout": ""
       },
-      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/home/.claude/projects/p/memory/note.md\"}}"
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/claude-fixture/account/.claude/projects/p/memory/note.md\"}}"
     },
     {
       "cwd": "@TMP@/project",

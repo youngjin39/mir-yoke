@@ -7565,7 +7565,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/pre-tool-use-live/cases.json",
-      "sha256": "dbf74a9e7593523143d486f42624185ede86624eaeee4b08a66730dad71996f5"
+      "sha256": "ff6752a93b36204936a3aa861efb6e21dc691043ed34fb3c001514107d7ad9f9"
     },
     {
       "classification": "template-maintainer-tool",
