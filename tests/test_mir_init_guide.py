@@ -121,7 +121,8 @@ def test_guide_describes_applying_the_conversion() -> None:
         "remaining: <op> <path>",
         "host: plugin jobs of this project run only where "
         "`project-hooks capabilities` prints mir-project-hooks-plugin-v2",
-        "synthetic repositories only",
+        "It has converted real repositories on macOS.",
+        "On Windows only the hosted test lane has run it.",
     ):
         assert text in section, text
 

@@ -43,4 +43,5 @@ def test_bootstrap_routes_all_three_mir_init_cases() -> None:
     assert "`mir-init plan <target>`" in bootstrap
     assert "`mir-init apply <target>`" in bootstrap
     assert all(f"`{case}`" in bootstrap for case in ("empty", "existing", "adopted", "blocked"))
-    assert "synthetic repositories only" in bootstrap
+    assert "converted real repositories on" in bootstrap
+    assert "On Windows only the hosted test lane has run it." in bootstrap

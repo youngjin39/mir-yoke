@@ -22,7 +22,7 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
-## Unreleased account delivery for project jobs
+## 0.15.0 account delivery for project jobs
 
 The account plugin registers nine project jobs gated by a valid plugin-form
 `harness/project-hooks.json` and requiring a host with `mir-project-hooks-plugin-v2`.
@@ -32,9 +32,10 @@ the declaration runs twice. Remove its local registration or list the job under 
 a stock project to the central Kit form. See the [`mir-init` guide](docs/operations/mir-init.md)
 for the exact scope and refusals. The lifecycle plugin tree digest changed and requires fresh
 acknowledgement. Codex requires fresh trust for each plugin hook after the hooks file changed.
-A release must rebind the older native pins before the entries can deliver events. Live delivery
-of the nine jobs and both CLIs' hook-trust behavior remain unobserved. Windows
-verification remains for CI. The release observer accepts a target created in the central form
+0.15.0 binds the native pins of all five targets, so the entries deliver events. On macOS,
+sessions of both CLIs in converted repositories ran the plugin hooks after the install and
+the renewed Codex hook trust. On Windows the release was installed and attested, and no
+converted repository has run there yet. The release observer accepts a target created in the central form
 and does not observe a converted target (a second commit after `mir-init apply`).
 
 ## 0.14.5 to 0.15.0 central delivery

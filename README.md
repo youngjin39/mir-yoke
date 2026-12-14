@@ -243,8 +243,9 @@ At a Git root, `mir-init apply <target>` opts an empty or existing repository in
 or converts a stock Project Agent Kit project to the central form. The
 [`mir-init` guide](docs/operations/mir-init.md) gives the setup, plan, apply and verification
 steps for all three cases. Stock Kit conversion requires an account console. The guide gives
-a separate check for host plugin delivery. Build from source. No artifact has been published for
-this command. It has been run on synthetic repositories only. Windows verification remains for CI.
+a separate check for host plugin delivery. Since 0.15.0 the `mir-lifecycle-hooks` plugin ships the
+command as the release binary `bin/mir-init`; a source build gives the same command. It has
+converted real repositories on macOS. On Windows only the hosted test lane has run it.
 
 ## Improve an existing harness
 

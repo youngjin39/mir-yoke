@@ -485,7 +485,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "BOOTSTRAP.md",
-      "sha256": "2c4a9d41c63c8c671bf5eaaa394a3f5e3cfbf2f5829f690b1631045eebc24778"
+      "sha256": "b612c65d731af87faa5049f4f9f45e0dcdeb5259f77e96bfc8f719ed204bd213"
     },
     {
       "classification": "reference",
@@ -515,13 +515,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "f92b2d593928f0d18944fd1442c13f282fa0252a24299a0f870ba14cbf171d1e"
+      "sha256": "3d1e635ffe38333d538a7cd269b0a38a462f517732f3d4021d5b8e7ddf0c84c0"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "f31aa128b371490c7554f68ce72dc211d132e3fb049e990dfa61258ad171670a"
+      "sha256": "93a8f52371e41bad243ad84cb77d4bb1ed84eb3c0c82d0e7bf658516fcceba55"
     },
     {
       "classification": "reference",
@@ -2363,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "d6d3674bca6bb4957cb112806920ee685ab5a267c86291d62a2c66a5179ada8e"
+      "sha256": "16068cd3cfb7ec08a38fd10f191e418139ae7474eb276b0e01c4c7e5930af10a"
     },
     {
       "classification": "reference",
@@ -12083,7 +12083,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_bootstrap_skill_contract.py",
-      "sha256": "e2fc7175f9717830f170a199b81c908c789d6344e28ac1ea8310c3d52662318c"
+      "sha256": "d69368bf79c5b5196d1ff0a95f8e59aa5b1702576315983358da7c86a581b930"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12653,7 +12653,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_init_guide.py",
-      "sha256": "1b278cc457d45ce0922802975927f692aa2516c1036cb0b05af7f8b09f05eb53"
+      "sha256": "615c197be8e8b763c54603f7f3dfe512312773706a5a241e4b3827de05f31ed7"
     },
     {
       "classification": "template-maintainer-tool",

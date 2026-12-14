@@ -9,8 +9,9 @@ optional host adoption separate from the chosen layer below.
 
 ## Inspect or apply account delivery
 
-Build `mir-init` from source. No artifact has been published for this command. It has been run
-on synthetic repositories only. Windows verification remains for CI.
+Since 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as the release binary
+`bin/mir-init`; a source build gives the same command. It has converted real repositories on
+macOS. On Windows only the hosted test lane has run it.
 `mir-init plan <target>` reports `empty`, `existing`, `adopted` or `blocked` and lists operations
 or refusals without writing files. At a Git root, `mir-init apply <target>` opts an empty or existing
 repository into account delivery or converts an adopted stock Project Agent Kit project to the

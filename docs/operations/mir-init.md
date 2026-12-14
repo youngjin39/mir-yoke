@@ -5,7 +5,10 @@ target, a repository with content, or a repository that already carries a Mir Yo
 It writes nothing, starts no process and opens no network connection. The target repository owns
 every decision that follows.
 
-No artifact is published for `mir-init` yet. Build it from source as shown below.
+Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
+every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
+in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
+capability home. A source build, shown below, gives the same command.
 
 ## Build and run
 
@@ -32,7 +35,8 @@ hyphen is passed as `./-name`.
 
 ## The three cases and what to do next
 
-Run the examples from `native/handoff-packet` in your Mir Yoke checkout. Replace
+Run the examples from `native/handoff-packet` in your Mir Yoke checkout, or replace
+`target/release/mir-init` with the installed binary. Replace
 `/path/to/target` with the target's absolute path. For `empty`, create a Git root in its own
 directory.
 
@@ -602,8 +606,8 @@ PYTHON
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,
-does not require a clean working tree, and commits nothing. Verification has run on synthetic
-repositories only. Windows verification remains for CI.
+does not require a clean working tree, and commits nothing. It has converted real repositories on
+macOS. On Windows only the hosted test lane has run it.
 
 In the text plan, confirm the expected case and route from the three-case table, check
 `git: root`, and review the `operation:` lines. Proceed for `conversion: convertible` or
