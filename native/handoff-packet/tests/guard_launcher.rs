@@ -350,7 +350,12 @@ fn fixture_runner() {
         ),
     };
     let started = Instant::now();
-    let (status, stdout, stderr) = match guard_launcher::supervise(input, budget, Some(record)) {
+    let outcome = guard_launcher::supervise(input, budget, Some(record));
+    // The supervisor's time ends here. The marker files below are this fixture's own
+    // writes: on a volume busy with syncs one file creation can take longer than the
+    // handoff slack, which is not the launcher's time.
+    let elapsed = started.elapsed();
+    let (status, stdout, stderr) = match outcome {
         Outcome::Verdict(verdict) => (verdict.status, verdict.stdout, verdict.stderr),
         Outcome::SupplyFailure(failure) => {
             fs::write("failure", format!("{:?}", failure.class)).unwrap();
@@ -369,7 +374,7 @@ fn fixture_runner() {
             io::ErrorKind::BrokenPipe
         );
     }
-    fs::write("duration-ms", started.elapsed().as_millis().to_string()).unwrap();
+    fs::write("duration-ms", elapsed.as_millis().to_string()).unwrap();
     fs::write("status", status.to_string()).unwrap();
     fs::write("stdout", stdout).unwrap();
     fs::write("stderr", stderr).unwrap();
