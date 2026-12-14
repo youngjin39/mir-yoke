@@ -1195,7 +1195,7 @@ fn plugin_prompt_rejects_reference_lookalikes() {
         "ADR-91a",
         "D-085_",
         "file.md2",
-        "file.rs한",
+        "file.rs\u{d55c}",
         "file.xml",
     ] {
         assert_silent_success(

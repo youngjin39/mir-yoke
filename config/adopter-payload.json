@@ -9197,7 +9197,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_plugin.rs",
-      "sha256": "922046eb731cece6616c3167ec8f7d170f1eef3a15d2635048b3b7f6aaa60170"
+      "sha256": "bb64e72deb0c0618e6da5b44b0476aa74967b56ab89277cde6c5a821f4a6db8d"
     },
     {
       "classification": "template-maintainer-tool",
