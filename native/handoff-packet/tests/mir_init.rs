@@ -45,7 +45,8 @@ fn git_root(tree: &TempDir, target: &str) {
 }
 
 fn opt_in_json(prefix: &str) -> String {
-    format!("{prefix}{OPT_IN_JSON}}}\n")
+    let knowledge = r#"{"claude":"unset","codex":"unset","binding":"absent"}"#;
+    format!("{prefix}{OPT_IN_JSON},\"knowledge\":{knowledge}}}\n")
 }
 
 fn check_plan(tree: &TempDir, args: &[&str], code: i32, text: &str, json: &str) {
@@ -268,7 +269,7 @@ fn adopted_with_two_managed_paths() {
         concat!(
             r#"{"schema":"mir.init-plan@1","case":"adopted","reason":null,"git":"root","route":"update","channels":["#,
             r#"{"channel":"project-agent-kit","marker":"harness/project-agent-kit.json","revision":null,"relation":"unknown"}],"managed":["#,
-            r#"{"path":"harness/project-hooks.json","state":"changed"},{"path":"harness_a.toml","state":"shipped"}],"attention":[],"conversion":{"state":"refused","operations":[],"refusals":[{"code":"record","detail":"format"},{"code":"declaration-changed"}],"notes":[]}}"#,
+            r#"{"path":"harness/project-hooks.json","state":"changed"},{"path":"harness_a.toml","state":"shipped"}],"attention":[],"conversion":{"state":"refused","operations":[],"refusals":[{"code":"record","detail":"format"},{"code":"declaration-changed"}],"notes":[]},"knowledge":{"claude":"unset","codex":"unset","binding":"absent"}}"#,
             "\n"
         ),
     );
@@ -321,7 +322,7 @@ fn declared_jobs_and_unknown_names_follow_managed_copies() {
             r#"{"job":"pre-compact","served":false},{"job":"post-compact","served":true},{"job":"compact-resume","served":false},"#,
             r#"{"job":"stop-audit","served":false},{"job":"stop-failure-audit","served":false},{"job":"prompt-submit","served":false},{"job":"session-end","served":false},"#,
             r#"{"job":"post-edit-check","served":false},{"job":"post-edit-memory-sync","served":false}],"unknown":["unknown-z","unknown-a","unknown-b"]},"#,
-            r#""attention":[],"conversion":{"state":"converted","operations":[],"refusals":[],"notes":[]}}"#,
+            r#""attention":[],"conversion":{"state":"converted","operations":[],"refusals":[],"notes":[]},"knowledge":{"claude":"unset","codex":"unset","binding":"absent"}}"#,
             "\n",
         ),
     );

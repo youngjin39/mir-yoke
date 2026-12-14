@@ -819,6 +819,15 @@ is always present and its entries have `kind`, `path` and `event`. The `conversi
 `notes`. An operation has `op`, `path` and, where applicable, `sha256`. Refusals have `code` and
 can have `path` and `detail`. Notes have `kind`, an optional `path`, a `line` for references and
 an optional `detail`, which text prints after the path.
+
+For nonblocked targets, `plan --json` appends an optional `knowledge` object after `conversion`.
+Its `claude` and `codex` fields report the current project switch for `mir-core@mir-yoke`
+as `on`, `off`, or `unset` (missing file or key). The planner reads `.mir/ontology-map.json`
+with schema `mir-semantic-mapping/v1` and contract `mir.common-semantics` version `1.1.0`.
+It reports the map's Memory Keeper selection in `binding` as
+`absent` (no map), `parent_supplied`, `not_connected`, `on_demand_stdio`, `resident_stdio`,
+or `unspecified` (connected without a binding). Invalid, ambiguous, linked, oversized or
+unreadable evidence yields `unknown` only for the affected field. No client runs.
 The text output prints `operation: <op> <path>` and `refusal: <code> <path> <detail>` lines
 with inapplicable fields omitted. References print as `refusal: reference <path>:<line>` or
 `note: reference <path>:<line>`. A note with a path and no line prints as `note: <kind> <path>`.

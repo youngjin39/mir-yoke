@@ -170,9 +170,12 @@ fn run() -> io::Result<ExitCode> {
         return apply(Path::new(target), &options);
     }
     let target = target.as_deref().unwrap_or_else(|| OsStr::new("."));
-    let result = plan_with_options(Path::new(target), provider_revision.as_deref(), &options);
+    let mut result = plan_with_options(Path::new(target), provider_revision.as_deref(), &options);
     let mut stdout = io::stdout().lock();
     if json {
+        if !result.is_blocked() {
+            result.enrich_knowledge(Path::new(target));
+        }
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
         writeln!(stdout, "{output}")?;
     } else {

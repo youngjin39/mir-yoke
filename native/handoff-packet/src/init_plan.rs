@@ -12,6 +12,7 @@ mod convert;
 mod guard_copy;
 pub(crate) mod kind;
 mod kit_record;
+mod knowledge;
 pub(crate) mod policy;
 mod receipt;
 mod registrations;
@@ -47,6 +48,8 @@ pub struct InitPlan {
     kind: Option<kind::KindPlan>,
     attention: Vec<Attention>,
     conversion: Option<Conversion>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    knowledge: Option<knowledge::Knowledge>,
     // The operator's confirmation that the project keeps its own console wrapper.
     #[serde(skip)]
     keep_wrapper: bool,
@@ -151,6 +154,10 @@ impl std::fmt::Display for ConversionNote {
 }
 
 impl InitPlan {
+    pub fn enrich_knowledge(&mut self, target: &Path) {
+        self.knowledge = Some(knowledge::read(target));
+    }
+
     pub fn is_blocked(&self) -> bool {
         self.case == "blocked"
     }
@@ -254,6 +261,7 @@ impl InitPlan {
             kind: None,
             attention: Vec::new(),
             conversion: None,
+            knowledge: None,
             keep_wrapper: false,
         }
     }

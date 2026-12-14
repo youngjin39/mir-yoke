@@ -121,6 +121,8 @@ fn inspect(tree: &TempDir, target: &Path) -> (Value, String) {
     }
     #[cfg(not(unix))]
     let library = plan_for_host(target, None, &[], false);
+    let mut library = library;
+    library.enrich_knowledge(target);
     let json_text = serde_json::to_string(&library).unwrap();
     for (flag, expected) in [
         (None, library.render_text()),
@@ -741,7 +743,8 @@ fn partial() -> (TempDir, PathBuf, Vec<u8>) {
 // recording provider stand-ins that must stay unused.
 fn plan_except(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
     let before = snapshot(tree.path());
-    let library = serde_json::to_value(plan_for_host(target, None, except, true)).unwrap();
+    let plan = plan_for_host(target, None, except, true);
+    let library = serde_json::to_value(&plan).unwrap();
     assert_eq!(
         snapshot(tree.path()),
         before,
@@ -785,7 +788,9 @@ fn plan_except(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
         );
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(binary, library);
+        let mut expected = plan;
+        expected.enrich_knowledge(target);
+        assert_eq!(binary, serde_json::to_value(expected).unwrap());
         assert!(!marker.exists(), "a provider stand-in ran");
     }
     library
@@ -1256,7 +1261,8 @@ fn keep_plan(target: &Path, except: &[&str]) -> InitPlan {
 // disposable home that holds no console and recording provider stand-ins that must stay unused.
 fn plan_keep(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
     let before = snapshot(tree.path());
-    let library = serde_json::to_value(keep_plan(target, except)).unwrap();
+    let plan = keep_plan(target, except);
+    let library = serde_json::to_value(&plan).unwrap();
     assert_eq!(
         snapshot(tree.path()),
         before,
@@ -1299,7 +1305,9 @@ fn plan_keep(tree: &TempDir, target: &Path, except: &[&str]) -> Value {
         );
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let binary: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(binary, library);
+        let mut expected = plan;
+        expected.enrich_knowledge(target);
+        assert_eq!(binary, serde_json::to_value(expected).unwrap());
         assert!(!marker.exists(), "a provider stand-in ran");
     }
     library

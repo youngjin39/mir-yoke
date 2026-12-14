@@ -31,7 +31,7 @@ const EMPTY_JSON: &str = concat!(
     r#"{"op":"mkdir","path":"harness"},"#,
     r#"{"op":"write","path":"harness/project-hooks.json","sha256":"43c323033ad43fc838580c7d18c9d869e8cc8c301ae4a9799bc41036016e2329"},"#,
     r#"{"op":"write","path":".gitignore","sha256":"008a476f5d364818ba002998ab1d86dc51219de9fd746971721178c290df055e"}"#,
-    r#"],"refusals":[],"notes":[]}}"#,
+    r#"],"refusals":[],"notes":[]},"knowledge":{"claude":"unset","codex":"unset","binding":"absent"}}"#,
     "\n",
 );
 // A test-only kind with non-empty defaults. It goes through the shipped validator and the same
