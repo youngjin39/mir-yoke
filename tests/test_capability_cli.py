@@ -1702,6 +1702,123 @@ def test_claude_project_rows_beside_the_account_row_keep_the_install_verified(
     } == {"enabled"}
 
 
+def _moving_rows_manager(tmp_path: Path, rows, *, rollback=False, list_failure=None):
+    manager = _claude_rows_manager(tmp_path, lambda entries: entries)
+    manager.sync("code_app", apply=True)
+    base = manager.command_runner
+    account = str(manager.active_path / "plugins" / "mir-core")
+    moves, codex = [], []
+
+    def runner(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        nonlocal account, rollback, list_failure
+        if args[0] == "/fake/codex":
+            codex.append(args[1:])
+            if rollback and args[1:3] == ["plugin", "list"]:
+                rollback = False
+                account = str(tmp_path / "old")
+                return subprocess.CompletedProcess(args, 1, "", "forced probe failure")
+        if args[:3] == ["/fake/claude", "plugin", "update"]:
+            assert args[3:] == ["mir-core@mir-yoke", "--scope", "project", "--json"]
+            project = kwargs["cwd"]
+            assert project in rows
+            rows[project] = account
+            moves.append((project, account))
+            return subprocess.CompletedProcess(args, 0, "{}", "")
+        result = base(args, **kwargs)
+        if args == ["/fake/claude", "plugin", "list", "--json"]:
+            if list_failure is not None:
+                code, output = list_failure
+                list_failure = None
+                return subprocess.CompletedProcess(args, code, output, "")
+            entries = json.loads(result.stdout)
+            user = next(entry for entry in entries if entry["name"] == "mir-core")
+            user["installedPath"] = account
+            entries.extend(
+                {**user, "scope": "project", "projectPath": str(path), "installedPath": value}
+                for path, value in rows.items()
+            )
+            return subprocess.CompletedProcess(args, 0, json.dumps(entries), "")
+        return result
+
+    manager.command_runner = runner
+    return manager, moves, codex, account
+
+
+def _register_rows(manager):
+    plugins = json.loads(manager.lock_path.read_text(encoding="utf-8"))["plugins"]
+    return manager._install_and_verify(manager._registration_plan(list(plugins)), plugins)
+
+
+def test_claude_project_rows_move_only_stale_paths(tmp_path: Path) -> None:
+    rows = {}
+    manager, moves, codex, account = _moving_rows_manager(tmp_path, rows)
+    first, second = tmp_path / "one", tmp_path / "two"
+    first.mkdir()
+    second.mkdir()
+    rows.update({first: "old", second: "old", tmp_path: account})
+
+    result = _register_rows(manager)
+
+    assert moves == [(first, account), (second, account)]
+    assert result["status"] == "restart-required"
+    commands = result["install_attempts"]["claude-code"]["commands"]
+    assert commands[len(result["claude_code"]) :] == [
+        {
+            "argv": [
+                "claude", "plugin", "update", "mir-core@mir-yoke", "--scope", "project", "--json"
+            ],
+            "project_path": str(path),
+            "exit_code": 0,
+            "status": "ok",
+        }
+        for path in (first, second)
+    ]
+    planned = [cmd[1:] for cmd in result["codex_cli_desktop"]]
+    assert codex == [*planned, ["plugin", "list", "--json"]]
+
+
+def test_claude_project_rows_unreachable_fail_registration(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    manager, moves, _, _ = _moving_rows_manager(tmp_path, {missing: "old"})
+
+    result = _register_rows(manager)
+
+    assert moves == []
+    assert result["install_attempts"]["claude-code"]["commands"][-1] == {
+        "status": "project-row-unreachable", "plugin": "mir-core", "project_path": str(missing)
+    }
+    assert result["status"] == "registration-failed"
+    assert result["evidence"]["claude-code"]["plugins"]["mir-core"]["status"] == (
+        "project-row-path-mismatch"
+    )
+
+
+@pytest.mark.parametrize("failure", [(1, "[]"), (0, "invalid")])
+def test_claude_project_rows_list_failure_defers_to_probe(tmp_path: Path, failure) -> None:
+    manager, moves, _, _ = _moving_rows_manager(tmp_path, {}, list_failure=failure)
+
+    result = _register_rows(manager)
+
+    assert moves == []
+    assert result["install_attempts"]["claude-code"]["commands"][-1] == {
+        "status": "project-row-list-failed"
+    }
+    assert result["status"] == "restart-required"
+
+
+def test_claude_project_rows_return_to_old_path_on_rollback(tmp_path: Path) -> None:
+    old = tmp_path / "old"
+    rows = {tmp_path: str(old)}
+    manager, moves, _, account = _moving_rows_manager(tmp_path, rows, rollback=True)
+    shutil.copytree(account, old)
+
+    with pytest.raises(CapabilityError, match="local rollback was complete"):
+        manager.update("code_app", apply=True)
+
+    assert moves == [(tmp_path, account), (tmp_path, str(old))]
+    assert rows == {tmp_path: str(old)}
+
+
 @pytest.mark.parametrize(
     ("rewrite", "status"),
     [

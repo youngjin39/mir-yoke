@@ -176,6 +176,13 @@ After a committed apply, busy previous files are retained in `.active.stale-*` a
 `previous_capability_cleanup: "deferred"`; later applies retry directory cleanup without following
 symlinks. If moving the remainder also fails, JSON reports `"blocked"` and `.active.previous`
 remains for operator inspection before the next apply.
+
+After user registration succeeds, capability update runs
+`claude plugin update <plugin>@mir-yoke --scope project --json` in each project whose
+Claude row points to a different install path from the single user row. An unreachable
+project is reported and its row stays intact. A persistent mismatch fails verification.
+Rollback repeats registration against the restored marketplace to move the rows back.
+
 The active receipt's `consumer_digest_acknowledgements` preserves the prior state's approval for
 rollback. Rollback checks it against the restored inventory and bytes before re-registration;
 it does not renew approval for a different digest. A receipt written before 0.13.35 holds only
