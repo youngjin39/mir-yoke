@@ -1811,7 +1811,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "4e93526e101012aff098a93cd82cb1191f8a15c3bc6febe9c41552bd0c41f11a"
+      "sha256": "fe95461ad2eeb68dd950906ad5d359a0396fdec351700b9f9815911bcbfacbbd"
     },
     {
       "classification": "reference",
