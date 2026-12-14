@@ -118,6 +118,8 @@ pub(super) fn make_removable(path: &Path) {
             return;
         }
         let mut mode = info.permissions();
+        // Windows-only: clears the read-only attribute; the lint is about Unix mode bits.
+        #[allow(clippy::permissions_set_readonly_false)]
         mode.set_readonly(false);
         let _ = fs::set_permissions(path, mode);
     }

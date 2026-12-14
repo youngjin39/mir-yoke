@@ -429,6 +429,8 @@ pub(crate) struct StagedAgentCriteria<'a>(pub Option<&'a serde_json::Map<String,
 #[derive(Clone, Copy)]
 pub(crate) enum AgentReader<'a> {
     Legacy,
+    // Built only by the Unix account executor; Windows keeps it for the lifetime.
+    #[cfg_attr(not(unix), allow(dead_code))]
     Account(&'a ReadAgent<'a>),
     #[cfg(unix)]
     AccountSnapshot(&'a ReadAgent<'a>, StagedAgentCriteria<'a>),

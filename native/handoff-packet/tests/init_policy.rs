@@ -257,6 +257,7 @@ type Arrange = Box<dyn Fn(&Path, &Path)>;
 
 #[test]
 fn envelope_errors_refuse_without_family_lines() {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases: Vec<(Arrange, &str)> = vec![
         (
             Box::new(|_: &Path, target: &Path| {

@@ -22,6 +22,7 @@ const ACCOUNT_WRAPPER: &[u8] =
 const STOCK_WRAPPER: &str = include_str!("../../../templates/common-harness/scripts/mir.sh");
 const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 const FORM3: &[u8] = include_bytes!("fixtures/kit-record/form3.json");
+#[cfg(unix)]
 const FORM4: &[u8] = include_bytes!("fixtures/kit-record/form4.json");
 const FORM5: &[u8] = include_bytes!("fixtures/kit-record/form5.json");
 const DELETE: &[&str] = &[
@@ -2077,7 +2078,9 @@ fn adoption_with_existing_subset_only_converts_served_jobs() {
 
 const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
 const LOCAL_DEFINITION: &str = "harness/local-hooks.json";
+#[cfg(unix)]
 const PARTIAL: &[u8] = include_bytes!("fixtures/kit-record/partial.json");
+#[cfg(unix)]
 const COMPACT_DECLARATION: &[u8] = b"{\"schema_version\": 4, \"delivery\": \"plugin\", \"jobs\": \"all\", \"except\": [\"pre-compact\", \"post-compact\", \"compact-resume\"]}\n";
 const PARTIAL_ORDER: [&str; 4] = [LOCAL_DEFINITION, WRAPPER, KIT, DECLARATION];
 
@@ -2098,6 +2101,7 @@ fn partial_kit() -> (TempDir, PathBuf) {
     (tree, target)
 }
 
+#[cfg(unix)]
 fn partial_result() -> Snapshot {
     let (tree, target) = partial_kit();
     let legacy = fs::read(target.join(DECLARATION)).unwrap();
@@ -2150,6 +2154,7 @@ fn partial_plan(target: &Path) -> handoff_packet::init_plan::InitPlan {
     plan_for_host(target, None, &COMPACT, true)
 }
 
+#[cfg(unix)]
 fn refusals(conversion: &Conversion) -> Vec<(&str, Option<&str>)> {
     conversion
         .refusals
@@ -2159,6 +2164,7 @@ fn refusals(conversion: &Conversion) -> Vec<(&str, Option<&str>)> {
 }
 
 // Adds a Claude registration of the stop-audit job, which the declaration serves.
+#[cfg(unix)]
 fn add_stop_registration(target: &Path) {
     let path = ".claude/settings.json";
     let mut document: serde_json::Value =

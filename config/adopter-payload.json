@@ -3257,7 +3257,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_policy.rs",
-      "sha256": "b77ccd228f4c478a8ec1057b564e6b4fe4ddb75807ed2baf9178f646c4727cb4"
+      "sha256": "36fee7618501e09b3057b45dd0ed9ce0cc65fa2a43434c6282f46585c780b790"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3437,7 +3437,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/staging.rs",
-      "sha256": "79f0efd941d634d18976a3494978d6159dd759b67b1199264a69a927a9cb4a7d"
+      "sha256": "3990aa8558615d16943de939c1c9338ebe78f487dd077a5f6843ff6817599bd4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8585,7 +8585,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/guard_plan.rs",
-      "sha256": "e2d0eeb8379b5ac93b68e3e9f4111ff1902ddce571df35a9ab441e4aa055886f"
+      "sha256": "c7cff0884155e766be2383f175c66b550075a18931ba270ec42d970d26f060ab"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8645,7 +8645,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_apply.rs",
-      "sha256": "188134beed273799b963e2e23b5e3939d4a7ce9f4a2ccbabb8cdaed728aecc52"
+      "sha256": "696715fb606f608be8e9fca703eea827aebc5c3dc139638bb8193c5417231613"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8669,7 +8669,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_kind.rs",
-      "sha256": "29c789c26496ad0d7f368ed205bab7fea8ebf46aa152a4e783b4ff3e33f0230d"
+      "sha256": "e76cd81def4fe51e725154a71c352a33a51cddca3162ea7901fa57032784cab8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8693,7 +8693,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_policy.rs",
-      "sha256": "f91e524f422086bdc1ba00dfcbfa7e9e3d51290ad17fed66d0603d8569720f8f"
+      "sha256": "10f327440d37dce9ffec52592d70ab65e6d5b18410e8d7078cff652e697796e8"
     },
     {
       "classification": "template-maintainer-tool",

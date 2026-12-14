@@ -621,6 +621,7 @@ fn kind_never_overwrites_existing_files() {
 
 #[test]
 fn unreadable_record_is_a_note() {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases: Vec<(&str, Arrange)> = vec![
         (
             "not json",
@@ -709,6 +710,7 @@ fn unreadable_record_is_a_note() {
 
 #[test]
 fn unreadable_record_refuses_writes_beyond_record() {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases: Vec<(&str, Arrange)> = vec![
         (
             "not json",

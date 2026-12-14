@@ -355,6 +355,7 @@ fn excepted_guard_retains_kit_hook_files_and_directories() {
     assert!(!root.join(RENDERER).exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn excepted_guard_link_target_refuses_kit_cleanup() {
     const RENDERER: &str = "scripts/render-hook-configs.py";
