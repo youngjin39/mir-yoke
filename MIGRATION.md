@@ -37,6 +37,19 @@ of the nine jobs and both CLIs' hook-trust behavior remain unobserved. Windows
 verification remains for CI. The release observer accepts a target created in the central form
 and does not observe a converted target (a second commit after `mir-init apply`).
 
+## 0.14.5 to 0.15.0 central delivery
+
+Review the new `mir-lifecycle-hooks` digest and renew Codex hook trust.
+Run `mir-init plan <target> --json` before conversion. For an unblocked
+target, `knowledge` reports both clients' current `mir-core` switches and the
+ontology binding. Use the same options with `mir-init apply <target>`.
+
+Converted repositories receive the selected guard and project hooks from
+`mir-lifecycle-hooks`. Check for duplicate local registrations and use
+`--except` for jobs you keep locally where the [conversion guide](docs/operations/mir-init.md)
+permits it. On Unix, follow the session-start notice if the central guard
+launcher is unusable or has unresolved supply failures.
+
 ## 0.14.5 leftover of the previous capability tree on Windows
 
 An apply of 0.14.4 or earlier that ran while a client session still used the

@@ -8,6 +8,54 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.15.0] - 2026-12-15 - Central platform: plugin delivery, mir-init conversion and supply records
+
+- ADR-92 and its ADR-90 amendment now cover opt-in delivery of project events through
+  the account plugin.
+- The lifecycle plugin ships `mir-init`. Use `plan` to preview changes without writing
+  and `apply` to opt in an empty or existing repository or convert a stock Kit project.
+  The [guide](docs/operations/mir-init.md) covers all three cases.
+- Repeat `--except <job>` to keep selected jobs local. Conversion removes recognized
+  copies and their registrations and refuses a second pre-tool guard.
+- `--kind` records the repository kind. `--switch-plugins` sets project switches and
+  respects a generator that owns the Codex settings. Claude project entries do not count
+  as account installs.
+- Capability apply publishes the account console location. Kit conversion checks that
+  the console resolves before replacing the revision wrapper.
+- `mir-lifecycle-hooks` also registers the `PreToolUse` guard, session-start memory
+  index and pre-merge gate. Central conversion records delivery in
+  `.mir/bootstrap-receipt.json` and checks project policy.
+- The guard launcher records supply failures for the account. On Unix, session start
+  prints one line if the selected central guard launcher is unusable or its scope has
+  open failures. The notice leaves the exit status unchanged.
+- For an unblocked target, `mir-init plan --json` adds `knowledge` with the current
+  Claude and Codex `mir-core` switches and the ontology binding.
+- Both `mk_query` clients report `unavailable` when Memory Keeper reports an outage,
+  even if it returns no nodes.
+- The plugin suggests a context pull only when the prompt names a file, decision or ADR.
+  Project policy can select the suggested command.
+- `harness/project-policy.json` controls stop audits, post-edit jobs and handoff
+  preservation. Preserve mode leaves the canonical handoff to the project and writes a
+  recovery file when needed. A dangling policy link is refused.
+- `stop_directory` moves only Stop records. The audit names a directory it cannot
+  create. Pre-compact now emits JSON both CLIs accept.
+- The delegation gate rejects the Claude launcher agent for Codex. Delivered agents
+  start Codex directly from the shell.
+- The native `mir` console handles `memory doctor` and `memory ingest-md`.
+- The native derivative generator supports a separate output root, in-place generation,
+  `--check` and platform and shell profiles.
+- The verified account executor supports reads, execution, cancellation and sweep
+  preview. Worktree dispatch requires `--dispatch` and synchronous resume is explicit.
+- With an explicit host approval client, converted repositories can preview capability
+  check, sync and update. Capability readers bound consistency checks and runtime
+  listing waits.
+- A schema-3 apply can detach a faulty peer. Status and discovery report detached peers
+  and receipt evidence omits them.
+- Release checks accept the central Kit form and reject a served side job missing from
+  plugin registrations.
+- Windows builds of `handoff-packet` now compile under Clippy with warnings treated as
+  errors.
+
 - The native `PreToolUse` guard lets `Edit` and `Write` reach two places outside the
   project: a file below `projects/<name>/memory/` of the Claude config directory
   (`CLAUDE_CONFIG_DIR` when set, else `HOME/.claude`; a directory that is not an absolute
