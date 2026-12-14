@@ -397,7 +397,7 @@ Family `prompt_submit` is read by `project-hooks prompt-submit`, including its p
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
+| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. The plugin adds the advisory only when the prompt names a file, a decision or an ADR. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
 
 `note: prompt-submit-silent scripts/mir.sh` means the policy file exists, the plan leaves
 `prompt-submit` served with the command `scripts/mir.sh`, and no `scripts/mir.sh` exists or is

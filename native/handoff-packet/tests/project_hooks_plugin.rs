@@ -1102,7 +1102,7 @@ fn plugin_stop_jobs_never_start_the_review_adapter() {
 }
 
 const PROMPT_INPUT: &[u8] =
-    br#"{"prompt":"Review the caf\u00e9 migration ledger before the release window closes"}"#;
+    br#"{"prompt":"Review the caf\u00e9 migration ledger before the release window closes in tasks/plan.md"}"#;
 const PROMPT_TERMS: &str = "review caf\u{e9} migration ledger before release";
 
 fn prompt_object(stdout: &[u8]) -> Value {
@@ -1133,6 +1133,102 @@ fn prompt_advisory(stdout: &[u8]) -> String {
     assert_eq!(output.as_object().unwrap().len(), 2);
     assert_eq!(output["hookEventName"], "UserPromptSubmit");
     output["additionalContext"].as_str().unwrap().to_owned()
+}
+
+const PLAIN_PROMPT: &str = "Review the café migration ledger before the release window closes";
+
+fn prompt_fixture() -> Fixture {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    declare(&fixture.root, ALL_JOBS);
+    fs::create_dir(fixture.root.join("scripts")).unwrap();
+    fs::write(fixture.root.join("scripts/mir.sh"), "").unwrap();
+    fixture
+}
+
+fn plugin_prompt(fixture: &Fixture, prompt: &str) -> Output {
+    invoke(
+        fixture
+            .command(&fixture.root, None)
+            .args(["plugin", "prompt-submit"]),
+        json!({"prompt": prompt}).to_string().as_bytes(),
+    )
+}
+
+#[test]
+fn plugin_prompt_requires_a_reference() {
+    let fixture = prompt_fixture();
+    for reference in [
+        "AdR-91",
+        "d-085",
+        "`src/prompt_submit.RS`",
+        "README.md",
+        "tasks/plan.md",
+        "`config.toml`",
+    ] {
+        let output = plugin_prompt(&fixture, &format!("{PLAIN_PROMPT} {reference}"));
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(
+            prompt_advisory(&output.stdout),
+            format!(
+                "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\""
+            )
+        );
+        assert_silent_success(&plugin_prompt(&fixture, PLAIN_PROMPT), reference);
+    }
+}
+
+#[test]
+fn plugin_prompt_rejects_reference_lookalikes() {
+    let fixture = prompt_fixture();
+    for token in [
+        "0.14.5",
+        "e.g.",
+        "d-day",
+        "adr",
+        "D-08",
+        "xADR-91",
+        "/D-085",
+        ".adr-1",
+        "-D-123",
+        "_ADR-9",
+        "ADR-91a",
+        "D-085_",
+        "file.md2",
+        "file.rs한",
+        "file.xml",
+    ] {
+        assert_silent_success(
+            &plugin_prompt(&fixture, &format!("{PLAIN_PROMPT} {token}")),
+            token,
+        );
+    }
+    // Positive control: the same fixture and prompt advise once a reference is named.
+    let named = plugin_prompt(&fixture, &format!("{PLAIN_PROMPT} ADR-91"));
+    assert!(
+        prompt_advisory(&named.stdout).starts_with("[context-pull] Candidate retrieval:"),
+        "{named:?}"
+    );
+}
+
+#[test]
+fn kit_prompt_still_advises_without_a_reference() {
+    let fixture = Fixture::with_project(prepare_empty_project);
+    let output = invoke(
+        fixture
+            .command(&fixture.root, Some(&fixture.root))
+            .arg("prompt-submit"),
+        json!({"prompt": PLAIN_PROMPT}).to_string().as_bytes(),
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        format!(
+            "[context-pull] Candidate retrieval: scripts/mir.sh context pull \"{PROMPT_TERMS}\"\n"
+        )
+        .as_bytes()
+    );
 }
 
 #[test]

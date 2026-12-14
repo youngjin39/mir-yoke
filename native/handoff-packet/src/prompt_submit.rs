@@ -33,6 +33,17 @@ fn command(fields: Map<String, Value>) -> Result<&'static str, &'static str> {
     }
 }
 
+/// Match a standalone ADR, decision ID, or file name anywhere in a plugin prompt.
+fn names_reference(prompt: &str) -> bool {
+    Regex::new(concat!(
+        r"(?i)(?:^|[^\p{L}\d_./-])(?:adr-\d+|d-\d{3,}|",
+        r"/?(?:[\p{L}\d_.-]+/)*[\p{L}\d_.-]+\.",
+        r"(?:md|rs|py|sh|ps1|json|jsonl|toml|yaml|yml|ts|tsx|js|jsx|mjs|txt|lock|sql|html|css))",
+        r"(?:$|[^\p{L}\d_])",
+    ))
+    .is_ok_and(|pattern| pattern.is_match(prompt))
+}
+
 pub fn run(
     mut input: impl Read,
     policy: Result<Option<Vec<u8>>, &'static str>,
@@ -87,6 +98,9 @@ pub fn run(
         return (String::new(), "");
     }
     if prompt.trim_start().starts_with(['/', '<']) {
+        return (String::new(), "");
+    }
+    if plugin_project.is_some() && !names_reference(prompt) {
         return (String::new(), "");
     }
     let Ok(tokens) = Regex::new(r"[\p{L}\p{N}]+") else {

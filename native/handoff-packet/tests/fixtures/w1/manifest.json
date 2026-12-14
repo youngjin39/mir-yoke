@@ -61,7 +61,7 @@
     "native/handoff-packet/src/executor_local.rs": "bf7a1fd33942e3029da72741135e2c83056417e6115dfc2cdf261b0e47183d47",
     "native/handoff-packet/src/executor_policy_query.rs": "db1f8ac00cd41cb2a5702d56ca1e8e9a724fcad31690c3d81a4f8134aa771247",
     "native/handoff-packet/src/supply_text.rs": "98387695bd07420cb1fae63669c8e16ce5440e8298d588a686e24b5c6068dbf0",
-    "native/handoff-packet/src/executor_policy.rs": "b77ccd228f4c478a8ec1057b564e6b4fe4ddb75807ed2baf9178f646c4727cb4",
+    "native/handoff-packet/src/executor_policy.rs": "36fee7618501e09b3057b45dd0ed9ce0cc65fa2a43434c6282f46585c780b790",
     "native/handoff-packet/src/executor_job_identity.rs": "61ca2f9169d32d112e122bd0e583652544e54bcdea0c8637f6b5e5a237e7630e",
     "native/handoff-packet/src/runtime_continuity.rs": "1d6608d55a995890b159b3004904a4ab0f02622f4f40a71f73bb9e08d66aa462",
     "native/handoff-packet/src/local_bridge.rs": "84171d7149bf43290cba252eb6975285d9bb4c51b5b764cd8605432cb609629d",
