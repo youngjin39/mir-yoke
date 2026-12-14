@@ -221,15 +221,22 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };
+        let Some(root) = root else { return status };
+        let Some(parsed) = read_harness_object(&root, "project-hooks.json")
+            .ok()
+            .flatten()
+            .and_then(|bytes| PluginDeclaration::parse(&bytes))
+        else {
+            return status;
+        };
+        let served = parsed.serves_pre_tool_use();
+        #[cfg(unix)]
+        if let Some(line) = handoff_packet::guard_record_facts::session_notice(served) {
+            let _ = writeln!(io::stdout(), "{line}");
+        }
         // The central receipt is refreshed only where the declaration serves the guard and
         // this job; a refusal is one stderr line and never changes the status.
-        if let Some(root) = root.filter(|root| {
-            read_harness_object(root, "project-hooks.json")
-                .ok()
-                .flatten()
-                .and_then(|bytes| PluginDeclaration::parse(&bytes))
-                .is_some_and(|parsed| parsed.serves_pre_tool_use() && parsed.serves_session_start())
-        }) {
+        if served && parsed.serves_session_start() {
             use handoff_packet::central_receipt::{Issue, issue};
             let reason = match issue(&root, Some(if codex { "codex" } else { "claude" }), false) {
                 Ok(Issue::Issued | Issue::Unchanged) => return status,

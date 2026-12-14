@@ -1,5 +1,5 @@
 //! Process-level `project-hooks plugin session-start` paths that never reach the
-//! memory-index home lookup (the one Codex run on a served declaration uses a root
+//! memory-index home lookup (each Codex run on a served declaration uses a root
 //! with no slug). The Codex output itself is covered in process by
 //! `session_start_memory` tests with the account-home fixture. Every child resolves
 //! the account console from a scratch capability home, never from the account.
@@ -115,7 +115,11 @@ impl Tree {
     }
 
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_project-hooks"));
+        self.run_binary(Path::new(env!("CARGO_BIN_EXE_project-hooks")), args, env)
+    }
+
+    fn run_binary(&self, binary: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = Command::new(binary);
         command
             .args(args)
             .env_clear()
@@ -399,4 +403,44 @@ fn session_start_keeps_orphaned_adoption_receipt() {
         "orphan",
         "[mir] central receipt not refreshed: foreign-receipt\n",
     );
+}
+
+#[test]
+fn guard_notice_only_in_serving_plugin_cache() {
+    let tree = Tree::new(None);
+    let project = tree.root.join("projéct");
+    fs::create_dir_all(project.join("harness")).unwrap();
+    let declaration = project.join("harness/project-hooks.json");
+    let built = Path::new(env!("CARGO_BIN_EXE_project-hooks"));
+    let claude = tree.root.join("claude");
+    let codex = tree.root.join("codex");
+    let mut outputs = Vec::new();
+    for (cli, home) in [("claude", &claude), ("codex", &codex)] {
+        let bin = home.join("plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let cached = bin.join("project-hooks");
+        fs::copy(built, &cached).unwrap();
+        let mut env = vec![
+            ("CLAUDE_PROJECT_DIR", project.to_str().unwrap()),
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+        ];
+        if cli == "codex" {
+            env.push(("CODEX_THREAD_ID", "thread-1"));
+        }
+        let run = |path: &Path, stderr: &str| {
+            let out = tree.run_binary(path, &["plugin", "session-start"], &env);
+            assert!(out.status.success());
+            assert_eq!(out.stderr, stderr.as_bytes());
+            out.stdout
+        };
+        fs::write(&declaration, ALL).unwrap();
+        assert!(run(built, NOT_CONVERTED).is_empty());
+        outputs.push(run(&cached, NOT_CONVERTED));
+        fs::write(&declaration, ALL.replace("[]", r#"["pre-tool-use"]"#)).unwrap();
+        assert!(run(&cached, "").is_empty());
+    }
+    for (cli, output) in ["claude", "codex"].into_iter().zip(outputs) {
+        assert_eq!(output, format!("[mir] central guard not working for {cli}: guard-launcher is missing or not executable in the mir-lifecycle-hooks plugin; tool calls run without the central guard. Remedy: reinstall the pinned mir-lifecycle-hooks release.\n").as_bytes());
+    }
 }

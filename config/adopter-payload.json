@@ -1319,7 +1319,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/flows-and-invariants.md",
-      "sha256": "cc74a24b3dc4dd46707467137a900ef416325516db971a12f4ec4a82da12a53b"
+      "sha256": "ced5359bb04e82c29faab3751ec245f2a87a937a5456df3467962a1d14964e3b"
     },
     {
       "classification": "reference",
@@ -3455,7 +3455,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_record_facts.rs",
-      "sha256": "b93c03d5b629a86eabb4843f5fc874602220688c7ac1961867ce041d492e24e8"
+      "sha256": "9f782c5dff95d7a2f93fc66b1b5b7d7380b87ef2fa87dd6a0b07f346f85373e2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4169,7 +4169,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/project_hooks.rs",
-      "sha256": "f3190805127b9a03fdb917dd5b5472f3a88d2ed90a383e1821e8e6004f2d48ee"
+      "sha256": "1b1be2466c4c64ed20fbde19606cca87e61890e6c813cced9713c1bd613c80c9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9215,7 +9215,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/project_hooks_plugin_session_start.rs",
-      "sha256": "8248894effe830feaae6a6eabbb948c57ae051e1bb7a431e05444a198cb95832"
+      "sha256": "93d91e8704ae3446c3b040b401b4573eb8c7c5e3b6558080206a75af8f88d1e3"
     },
     {
       "classification": "template-maintainer-tool",
