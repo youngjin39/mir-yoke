@@ -4079,7 +4079,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/plugin_scripts/mk_query.rs",
-      "sha256": "967e7930d18bee5dd1f96643a73b5e8be71b3e71fb648e571d097e9128bdfc2a"
+      "sha256": "b7828d09d07ab6f9a98c278f0a8d24b03240d26929c1c372b01d1e17c09eeb1c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9107,7 +9107,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/plugin_b33_runner_mk.rs",
-      "sha256": "8a582cc852e913e84e8fd2b33ca100eb6bd3f1a35245d0d65826f7f134bf7fc5"
+      "sha256": "12a24cff4292daf626ea163b221ff64a691da1d14cf86b49097a1b7a593f01bf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9941,7 +9941,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/ontology/references/knowledge-supply.md",
-      "sha256": "76c4c68dd0bc59932074d2f1c5526dab67242c3be4e848473c55786f1e0f2fe5"
+      "sha256": "28ca47c92dc4ed537b4b46382021d7aa2d5ee090f20ff8616d833ebe7a43ca4f"
     },
     {
       "classification": "optional-consumer-tool",
@@ -9959,7 +9959,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/skills/ontology/scripts/mk_query.py",
-      "sha256": "ae1005fda8e25158f57b75af4b3deb3617fd005175eec5fbb34b679a6a1d4123"
+      "sha256": "db6be26c57d8a93c3a3afc569742a38185bc4d66ed2fec2ab7ce2401b2a012eb"
     },
     {
       "classification": "optional-consumer-tool",

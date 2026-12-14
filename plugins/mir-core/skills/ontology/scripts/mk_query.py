@@ -249,19 +249,16 @@ def main(argv=None):
         result = call(
             command, cwd, timeout, tool, arguments, args.client_name or repo.name + "-agent"
         )
-        filtered = False
         if args.command == "query":
+            if result.get("status") == "unavailable":
+                raise Unavailable("Memory Keeper reported unavailable")
             filtered = fence_namespaces(result, args.namespaces)
-        if (
-            args.command == "query"
-            and result.get("status") != "refused"
-            and (not result or result.get("nodes") == [])
-        ):
-            empty = {"status": "empty", "reason": "ContextPack contains no nodes"}
-            if filtered:
-                empty["degradation"] = result["degradation"]
-            print(json.dumps(empty))
-            return 0 if args.soft else 2
+            if result.get("status") != "refused" and (not result or result.get("nodes") == []):
+                empty = {"status": "empty", "reason": "ContextPack contains no nodes"}
+                if filtered:
+                    empty["degradation"] = result["degradation"]
+                print(json.dumps(empty))
+                return 0 if args.soft else 2
         print(json.dumps(result, ensure_ascii=False))
         return 0
     except (Unavailable, OSError, RuntimeError) as exc:

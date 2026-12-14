@@ -629,6 +629,9 @@ pub fn main(argv: &[String], cwd: &Path, host: &mut dyn MainHost) -> Output {
                 )
             });
         let mut result = host.call(&binding, tool, &arguments, &name)?;
+        if a.command == "query" && result.get("status").text() == Some("unavailable") {
+            return Err(unavailable("Memory Keeper reported unavailable"));
+        }
         let filtered =
             a.command == "query" && fence_namespaces(&mut result, a.namespaces.as_deref());
         if a.command == "query"

@@ -1,12 +1,21 @@
 # Consuming Memory Keeper context packs
 
-Start with local authoritative sources and `ontology_check.py lookup`. For external context,
-use the supported stdlib [consumer client](../scripts/mk_query.py) from the installed skill:
+Start with local authoritative sources and `ontology_check.py lookup`. In either CLI, use
+the installed [consumer client](../scripts/mk_query.py) only with Python 3.11+, an explicitly
+selected project, an approved nonpersonal question and permission for same-host Memory Keeper
+telemetry. Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce
+shell isolation.
+
+Set `PROJECT_ROOT` to the absolute project root and `ONTOLOGY_DIR` to the absolute directory
+containing this CLI's installed ontology `SKILL.md`. Put global options before `query` and
+keep the fixed client name so telemetry does not send the project directory name.
 
 ```sh
-python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded question" --k 3
-python3 scripts/mk_query.py --repo "$PROJECT_ROOT" feedback "federation:42" used
+python3 -I -B "$ONTOLOGY_DIR/scripts/mk_query.py" --repo "$PROJECT_ROOT" --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3
 ```
+
+With `--soft`, exit code 0 can also mean empty or unavailable. Inspect the v1 pack's nodes,
+citations, hash, status, validity, grounding and degradation. Do not retry or edit configuration.
 
 The client reads `$MIR_KNOWLEDGE_SUPPLY_CONFIG`, else `~/.mir/knowledge-supply.json`. The file
 must be host-local, outside the consumer repository, and contain only launch configuration:

@@ -212,6 +212,16 @@ impl mk::MainHost for MainHost {
             args.value(),
             name
         ]));
+        if let Some(reply) = self.mode.strip_prefix("reply:") {
+            let init = json!({"id":1,"jsonrpc":"2.0","result":{"protocolVersion":"2025-06-18"}});
+            return mk::exchange(
+                &mut Cursor::new(format!("{init}\n{reply}\n")),
+                &mut Vec::new(),
+                tool,
+                args,
+                name,
+            );
+        }
         Ok(Doc::from(if self.mode.contains("filtered") {
             json!({"nodes":[{"namespace":"private"}]})
         } else {
@@ -528,4 +538,108 @@ fn library_dispatch_uses_checker_and_mk_without_processes() {
     let out = dispatch.run(&args, false).unwrap();
     assert_eq!(out.exit, 0);
     assert!(out.stdout.contains("missing"));
+}
+
+#[test]
+fn explicit_unavailable_precedes_empty_in_both_clients() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let client = root.join("plugins/mir-core/skills/ontology/scripts/mk_query.py");
+    let peer = root.join("tests/fixtures/ontology_mcp_server.py");
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let expected =
+        "{\"status\": \"unavailable\", \"reason\": \"Memory Keeper reported unavailable\"}\n";
+    for mode in ["namespace_pack", "namespace_pack_text"] {
+        for nodes in [
+            Some(json!([])),
+            None,
+            Some(Value::Null),
+            Some(json!([{"namespace":"ns:shared-ops"}])),
+        ] {
+            let mut pack =
+                json!({"status":"unavailable","reason":"SENTINEL","degradation":["SENTINEL"]});
+            if let Some(nodes) = nodes {
+                pack["nodes"] = nodes;
+            }
+            let mut result = json!({"content":[{"type":"text","text":pack.to_string()}]});
+            if mode == "namespace_pack" {
+                result["structuredContent"] = pack.clone();
+            }
+            let reply = json!({"jsonrpc":"2.0","id":2,"result":result});
+            for soft in [true, false] {
+                let temp = tempfile::tempdir().unwrap();
+                let home = temp.path();
+                let repo = home.join("repo");
+                fs::create_dir(&repo).unwrap();
+                let config = home.join("config.json");
+                let binding = json!({"memory_keeper":{"command":[python,"-I","-B",peer,mode],"cwd":home,"timeout_sec":5}});
+                write(&config, &binding.to_string());
+                write(&home.join("pack.json"), &pack.to_string());
+                let mut argv = vec![
+                    "--repo".into(),
+                    repo.display().to_string(),
+                    "--client-name".into(),
+                    "mir-knowledge".into(),
+                ];
+                if soft {
+                    argv.push("--soft".into());
+                }
+                argv.extend(
+                    [
+                        "query",
+                        "approved release convention",
+                        "--namespaces",
+                        "ns:shared-ops",
+                        "--k",
+                        "3",
+                    ]
+                    .map(String::from),
+                );
+                let mut host = MainHost {
+                    mode: format!("reply:{reply}"),
+                    home: home.display().to_string(),
+                    calls: vec![],
+                };
+                let rust = mk::main(&argv, home, &mut host);
+                assert_eq!(host.calls.len(), 1);
+                let py = std::process::Command::new(python)
+                    .args(["-I", "-B"])
+                    .arg(&client)
+                    .args(&argv)
+                    .current_dir(home)
+                    .env("MIR_KNOWLEDGE_SUPPLY_CONFIG", &config)
+                    .output()
+                    .unwrap();
+                let messages = fs::read_to_string(home.join("messages.jsonl")).unwrap();
+                assert_eq!(messages.matches("\"tools/call\"").count(), 1);
+                #[cfg(unix)]
+                {
+                    let pid = fs::read_to_string(home.join("pid"))
+                        .unwrap()
+                        .parse::<i32>()
+                        .unwrap();
+                    // Signal zero only probes whether the fixture process still exists.
+                    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+                    assert_eq!(
+                        std::io::Error::last_os_error().raw_os_error(),
+                        Some(libc::ESRCH)
+                    );
+                }
+                let code = if soft { 0 } else { 2 };
+                assert_eq!((rust.stdout.as_str(), rust.exit), (expected, code));
+                assert!(rust.stderr.is_empty());
+                assert_eq!(
+                    py.stdout,
+                    expected
+                        .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
+                        .as_bytes()
+                );
+                assert_eq!(py.status.code(), Some(code));
+                assert!(py.stderr.is_empty());
+            }
+        }
+    }
 }
