@@ -10213,6 +10213,59 @@ class CapabilityManager:
                 pending.remove(Path(runtime))
         return _ConvertedRecovery(not pending, tuple(pending))
 
+    def _update_claude_project_rows(
+        self, resolved: str, locked_plugins: dict[str, object]
+    ) -> list[dict[str, object]]:
+        def run(argv: list[str], cwd: Path):
+            return self.command_runner(
+                [resolved, *argv[1:]],
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+
+        try:
+            listed = run(["claude", "plugin", "list", "--json"], self._runtime_cwd("claude"))
+            if listed.returncode != 0:
+                return [{"status": "project-row-list-failed"}]
+            entries = _plugin_entries(json.loads(listed.stdout))
+        except (OSError, json.JSONDecodeError):
+            return [{"status": "project-row-list-failed"}]
+
+        results = []
+        for name in locked_plugins:
+            matches = [row for row in entries if _plugin_name(row) == name]
+            users = [row for row in matches if row.get("scope") == "user"]
+            if len(users) != 1:
+                continue
+            account_path = _installed_path(users[0])
+            for row in matches:
+                if _installed_path(row) == account_path:
+                    continue
+                project = row.get("projectPath")
+                if not isinstance(project, str) or not project or not Path(project).is_dir():
+                    results.append({
+                        "status": "project-row-unreachable",
+                        "plugin": name,
+                        "project_path": project,
+                    })
+                    continue
+                argv = [
+                    "claude", "plugin", "update", f"{name}@mir-yoke", "--scope", "project", "--json"
+                ]
+                completed = run(argv, Path(project))
+                results.append({
+                    "argv": argv,
+                    "project_path": project,
+                    "exit_code": completed.returncode,
+                    "status": "ok" if completed.returncode == 0 else "failed",
+                })
+        return results
+
     def _install_and_verify(
         self,
         registration: dict[str, object],
@@ -10286,6 +10339,8 @@ class CapabilityManager:
                         "status": "ok" if completed.returncode == 0 else "failed",
                     }
                 )
+            if executable == "claude" and all(item["status"] == "ok" for item in results):
+                results.extend(self._update_claude_project_rows(resolved, locked_plugins))
             attempts[runtime] = {"status": "attempted", "commands": results}
 
         evidence = {
