@@ -1373,7 +1373,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "1c17716844fecfcee583681bcf1d21e3ae74864b1f177dc603f5c2f48ee19cde"
+      "sha256": "afcdb11a58000915d8ee63afb696e9a6e7d1d2a1bf207074a60a44cbc97ec441"
     },
     {
       "classification": "historical",
@@ -1799,7 +1799,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "8f80a48ea23976686530dd7a2987bca426df5793fdf1ba86d5f6d849128853d9"
+      "sha256": "cac8fb09b563f9e7eb5cb8cdd6ac2cbc22fb0cd77cc06a6667385d4abc2d421e"
     },
     {
       "classification": "historical",
@@ -1811,7 +1811,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "fe95461ad2eeb68dd950906ad5d359a0396fdec351700b9f9815911bcbfacbbd"
+      "sha256": "8c7ffc40783f0c4e9cfc6bbf64a7aab2dbc6d48813b70dfcbf5f414ebd888266"
     },
     {
       "classification": "reference",

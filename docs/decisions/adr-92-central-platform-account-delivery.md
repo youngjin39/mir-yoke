@@ -3,7 +3,7 @@ adr: 92
 title: "Deliver the central platform through account-level plugins"
 type: template-adr
 created: 2026-12-01
-status: proposed
+status: accepted
 amends: [adr-74, adr-75, adr-76, adr-77, adr-78, adr-79, adr-83, adr-86, adr-88, adr-89, adr-90, adr-91]
 template_scope: mir-yoke
 schema: docs/templates/_schema/adr.schema.json
@@ -273,5 +273,5 @@ observations do not establish live execution of every optional job [E2, E6].
 ## 10. References
 
 - The relation table links the earlier decision records.
-- [ADR-90's proposed companion amendment](adr-90-role-plugins-and-common-hooks.md#amendment-2026-12-01--project-events-for-repositories-that-opt-in-proposed-with-adr-92)
+- [ADR-90's companion amendment](adr-90-role-plugins-and-common-hooks.md#amendment-2026-12-01--project-events-for-repositories-that-opt-in-accepted-with-adr-92)
   records the opt-in boundary for project state.

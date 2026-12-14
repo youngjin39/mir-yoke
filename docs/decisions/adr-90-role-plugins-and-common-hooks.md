@@ -629,7 +629,7 @@ Rollback selects the prior source/version and validates its applicable acknowled
 there is no automatic Python event fallback. Offline tests do not establish fresh
 Claude or Codex activation, and this amendment grants no consumer write authority.
 
-## Amendment: 2026-12-01 — project events for repositories that opt in (proposed with ADR-92)
+## Amendment: 2026-12-01 — project events for repositories that opt in (accepted with ADR-92)
 
 [The plugin's hook file](../../plugins/mir-lifecycle-hooks/hooks/hooks.json) registers
 `PreCompact`, `PostCompact`, and `SessionStart` with the `^compact$` matcher. These three
@@ -644,5 +644,5 @@ requirement that persistent project state and writes belong to project-owned ada
 the three opted-in events. The four common events, their handlers and budgets, and the
 [required-observation list](../../config/capability-sources.json) remain unchanged.
 
-This amendment is proposed together with [ADR-92](adr-92-central-platform-account-delivery.md).
-It has neither been accepted nor released.
+This amendment was accepted together with [ADR-92](adr-92-central-platform-account-delivery.md)
+on 2026-12-14. It has not been released.
