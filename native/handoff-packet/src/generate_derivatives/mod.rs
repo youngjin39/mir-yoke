@@ -8,6 +8,7 @@ mod paths;
 #[cfg(unix)]
 mod publish;
 mod settings_hooks;
+mod skills;
 mod staging;
 
 use crate::python_json::{self, Value};
@@ -41,13 +42,14 @@ fn argument_path(value: &OsString) -> Option<&Path> {
     (!value.is_empty() && !value.as_encoded_bytes().starts_with(b"--")).then(|| Path::new(value))
 }
 
-fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool)> {
+fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool, Option<bool>)> {
     let mut project = None;
     let mut output = None;
     let mut check = false;
     let mut composition = false;
     let mut platform = None;
     let mut shell = None;
+    let mut skill_profile = None;
 
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -56,6 +58,13 @@ fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool)> {
             "--output-root" if output.is_none() => output = Some(argument_path(args.next()?)?),
             "--check" if !check => check = true,
             "--composition" if !composition => composition = true,
+            "--skill-profile" if skill_profile.is_none() => {
+                skill_profile = Some(match args.next()?.to_str()? {
+                    "core" => false,
+                    "full" => true,
+                    _ => return None,
+                });
+            }
             "--platform" if platform.is_none() => platform = Some(args.next()?.to_str()?),
             "--shell" if shell.is_none() => shell = Some(args.next()?.to_str()?),
             _ => return None,
@@ -75,20 +84,29 @@ fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool)> {
         ("windows", Some("cmd")) => Profile::WindowsCmd,
         _ => return None,
     };
-    Some((project?, mode, profile, composition))
+    if skill_profile.is_some() && !composition {
+        return None;
+    }
+    Some((project?, mode, profile, composition, skill_profile))
 }
 
 /// Run the native family without compatibility console or project code.
 pub fn console(args: &[OsString]) -> (i32, String) {
-    let Some((project, mode, profile, composition)) = arguments(args) else {
+    let Some((project, mode, profile, composition, skill_profile)) = arguments(args) else {
         return (2, USAGE.into());
     };
     let result = match mode {
-        Mode::Output(output) => generate(project, output, profile, composition).map(|()| 0),
-        #[cfg(unix)]
-        Mode::InPlace | Mode::Check => {
-            in_place::run(project, matches!(mode, Mode::Check), profile, composition)
+        Mode::Output(output) => {
+            generate(project, output, profile, composition, skill_profile).map(|()| 0)
         }
+        #[cfg(unix)]
+        Mode::InPlace | Mode::Check => in_place::run(
+            project,
+            matches!(mode, Mode::Check),
+            profile,
+            composition,
+            skill_profile,
+        ),
         #[cfg(windows)]
         Mode::InPlace | Mode::Check => Err(Failure {
             code: 3,
@@ -106,6 +124,7 @@ fn generate(
     output: &Path,
     profile: Profile,
     composition: bool,
+    skill_profile: Option<bool>,
 ) -> Result<(), Failure> {
     let usage = || Failure {
         code: 2,
@@ -124,13 +143,14 @@ fn generate(
     let composition = composition
         .then(|| composition::Composition::read(&inputs))
         .transpose()?;
-    render(&inputs, profile, composition.as_ref())?.publish(&output, existing)
+    render(&inputs, profile, composition.as_ref(), skill_profile)?.publish(&output, existing)
 }
 
 fn render(
     inputs: &Inputs<'_>,
     profile: Profile,
     composition: Option<&composition::Composition>,
+    skill_profile: Option<bool>,
 ) -> Result<Tree, Failure> {
     let mut tree = Tree::default();
     let keeps = |path: &Path| composition.is_some_and(|c| c.keeps(path));
@@ -146,6 +166,9 @@ fn render(
         c.validate_paths(&nested)?;
     }
     for path in [".codex/agents", ".codex/hooks", ".codex-sync"] {
+        if path == ".codex/hooks" && composition.is_some() {
+            continue;
+        }
         if !keeps(Path::new(path)) {
             tree.directory(path)?;
         }
@@ -157,12 +180,16 @@ fn render(
         inputs.is_dir(library)?
     };
     if has_library {
+        if composition.is_some() {
+            tree.directory(".codex/hooks")?;
+        }
         inputs.copy_library(library, Path::new(".codex/hooks/lib"), &mut tree, preserve)?;
     }
 
     let mut manifest = Manifest {
         mappings: Vec::new(),
         preserve,
+        selected_skills: false,
     };
     manifest.add(
         "CLAUDE.md",
@@ -214,6 +241,9 @@ fn render(
             manifest.add(&source, &[&target], "content", "Generated custom agent");
             tree.text(target, text)?;
         }
+    }
+    if let Some(c) = composition {
+        skills::render(inputs, c, skill_profile, &mut tree, &mut manifest)?;
     }
     if !keeps(Path::new(".codex/config.toml")) {
         let (has_mcp, config) = mcp_config(inputs)?;
@@ -471,6 +501,7 @@ fn mcp_config(inputs: &Inputs<'_>) -> Result<(bool, String), Failure> {
 }
 
 struct Manifest<'a> {
+    selected_skills: bool,
     mappings: Vec<String>,
     preserve: &'a [PathBuf],
 }
@@ -510,9 +541,14 @@ impl Manifest<'_> {
                 "{{\n  \"version\": 1,\n  \"strategy\": \"one-way-claude-to-codex\",\n",
                 "  \"generated_by\": \"{}\",\n",
                 "  \"notes\": \"Common skills are provided once through namespaced plugins; ",
-                "no repo-local skill derivatives.\",\n  \"mappings\": [\n{}\n  ]\n}}\n"
+                "{}\",\n  \"mappings\": [\n{}\n  ]\n}}\n"
             ),
             GENERATOR,
+            if self.selected_skills {
+                "project-local skills are rendered from the composition record."
+            } else {
+                "no repo-local skill derivatives."
+            },
             self.mappings.join(",\n")
         )
     }

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -671,10 +672,6 @@ fn hooks_settings_bounded_utf8_no_symlinks() {
             "utf8" => fs::write(path, [255]).unwrap(),
             "missing" => fs::remove_file(path).unwrap(),
             _ => {
-                #[cfg(not(unix))]
-                {
-                    continue;
-                }
                 #[cfg(unix)]
                 {
                     fs::remove_file(&path).unwrap();
@@ -702,7 +699,7 @@ fn refusal_message(root: &Path, expected: &str) {
 fn published_vectors_and_digest_precedence() {
     for (vector, members) in [
         (REVIEWER_VECTOR, "reviewer"),
-        (SHELL_VECTOR, "config, hooks, nested, skills"),
+        (SHELL_VECTOR, "config, hooks, nested"),
     ] {
         let root = fixture();
         put(
@@ -742,19 +739,6 @@ fn closed_member_values_are_parsed_before_refusal() {
     }
     for value in ["native-agents", "agents-fallback", "compact-restricted"] {
         cases.push(("config", json!(value)));
-    }
-    for delivery in [
-        "file-link",
-        "directory-link",
-        "directory-link-staged",
-        "file-copy",
-    ] {
-        for profiles in ["both", "full-only"] {
-            let mut value = skills();
-            value["delivery"] = json!(delivery);
-            value["profiles"] = json!(profiles);
-            cases.push(("skills", value));
-        }
     }
     for (member, value) in cases {
         let root = fixture();
@@ -928,10 +912,6 @@ fn identity_existing_profile_never_falls_back() {
                 fs::create_dir(profile).unwrap();
             }
             _ => {
-                #[cfg(not(unix))]
-                {
-                    continue;
-                }
                 #[cfg(unix)]
                 {
                     fs::remove_file(&profile).unwrap();
@@ -970,10 +950,6 @@ fn identity_family_evidence_is_bounded_regular_utf8_json() {
         match case {
             "missing" => (),
             "symlink" => {
-                #[cfg(not(unix))]
-                {
-                    continue;
-                }
                 #[cfg(unix)]
                 {
                     put(
@@ -1028,4 +1004,356 @@ fn duplicate_new_fields_and_mixed_forms_are_refused() {
     v["derivatives"] = json!({"only":"reviewer", "agents":{"instructions":"full-body"}});
     save(root.path(), v);
     refuse(root.path());
+}
+
+mod skill_cases {
+    use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn staged_links_prune_and_manifest_source_order() {
+        for shape in ["file-link", "directory-link", "directory-link-staged"] {
+            let root = fixture(shape, "both");
+            let mut v = record();
+            v["derivatives"]["skills"] = json!({"delivery":shape,"profiles":"both","sources":[".claude/skills/demo/SKILL.md", ".claude/skills/z/SKILL.md"]});
+            save(root.path(), v);
+            put(root.path(), ".claude/skills/z/SKILL.md", "second\n");
+            let stale = root.path().join(".codex-sync/staging/.agents/skills/old");
+            fs::create_dir_all(stale.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink("../../../../.claude/skills/old", &stale).unwrap();
+            ok(run(root.path(), &[]));
+            assert!(fs::symlink_metadata(stale).is_err());
+            let manifest: Value =
+                serde_json::from_str(&read(root.path(), ".codex-sync/manifest.json")).unwrap();
+            assert_eq!(
+                manifest["mappings"][2]["source"],
+                if shape == "file-link" {
+                    ".claude/skills/demo/SKILL.md"
+                } else {
+                    ".claude/skills/demo"
+                }
+            );
+            assert_eq!(
+                manifest["mappings"][3]["source"],
+                if shape == "file-link" {
+                    ".claude/skills/z/SKILL.md"
+                } else {
+                    ".claude/skills/z"
+                }
+            );
+            ok(run(root.path(), &["--check"]));
+        }
+    }
+    const SHAPES: [&str; 4] = [
+        "file-link",
+        "directory-link",
+        "directory-link-staged",
+        "file-copy",
+    ];
+    fn fixture(shape: &str, profiles: &str) -> tempfile::TempDir {
+        let root = super::fixture();
+        let mut v = record();
+        v["derivatives"]["skills"] = json!({"delivery":shape,"profiles":profiles,"sources":[".claude/skills/demo/SKILL.md"]});
+        save(root.path(), v);
+        put(
+            root.path(),
+            ".claude/skills/demo/SKILL.md",
+            "Exact bytes.\r\n",
+        );
+        root
+    }
+    fn member(shape: &str) -> &'static str {
+        if shape.starts_with("directory-") {
+            ".agents/skills/demo"
+        } else {
+            ".agents/skills/demo/SKILL.md"
+        }
+    }
+    #[test]
+    fn shapes_manifest_output_in_place_and_drift() {
+        for shape in SHAPES {
+            let root = fixture(shape, "both");
+            let out = tempfile::tempdir().unwrap();
+            let output = out.path().join("output");
+            ok(run(
+                root.path(),
+                &["--output-root", output.to_str().unwrap()],
+            ));
+            let expected = match shape {
+                "file-link" => {
+                    json!({"source":".claude/skills/demo/SKILL.md","targets":[".agents/skills/demo/SKILL.md"],"change_scope":"content","sync_policy":"symlink","owner":"project-maintainer","notes":"Project skill file link"})
+                }
+                "directory-link" => {
+                    json!({"source":".claude/skills/demo","targets":[".agents/skills/demo"],"change_scope":"content","sync_policy":"symlink","owner":"project-maintainer","notes":"Project skill directory link"})
+                }
+                "directory-link-staged" => {
+                    json!({"source":".claude/skills/demo","targets":[".agents/skills/demo",".codex-sync/staging/.agents/skills/demo"],"change_scope":"content","sync_policy":"symlink","owner":"project-maintainer","notes":"Project skill directory links with staging"})
+                }
+                _ => {
+                    json!({"source":".claude/skills/demo/SKILL.md","targets":[".agents/skills/demo/SKILL.md"],"change_scope":"content","sync_policy":"regenerate","owner":"project-maintainer","notes":"Project skill file copy"})
+                }
+            };
+            let manifest: Value =
+                serde_json::from_str(&read(&output, ".codex-sync/manifest.json")).unwrap();
+            assert_eq!(manifest["mappings"][2], expected);
+            assert!(
+                !manifest["notes"]
+                    .as_str()
+                    .unwrap()
+                    .contains("no repo-local")
+            );
+            for target in [&output, root.path()] {
+                if target == root.path() {
+                    ok(run(root.path(), &[]));
+                }
+                let info = fs::symlink_metadata(target.join(member(shape))).unwrap();
+                if shape == "file-copy" {
+                    assert!(info.is_file() && !info.is_symlink());
+                    assert_eq!(
+                        fs::read(target.join(member(shape))).unwrap(),
+                        b"Exact bytes.\r\n"
+                    );
+                } else {
+                    #[cfg(unix)]
+                    {
+                        assert!(info.is_symlink());
+                        assert_eq!(
+                            fs::read_link(target.join(member(shape))).unwrap(),
+                            Path::new(if shape == "file-link" {
+                                "../../../.claude/skills/demo/SKILL.md"
+                            } else {
+                                "../../.claude/skills/demo"
+                            })
+                        );
+                    }
+                }
+                let staged = target.join(".codex-sync/staging/.agents/skills/demo");
+                if shape == "directory-link-staged" {
+                    #[cfg(unix)]
+                    assert_eq!(
+                        fs::read_link(staged).unwrap(),
+                        Path::new("../../../../.claude/skills/demo")
+                    );
+                } else {
+                    assert!(fs::symlink_metadata(staged).is_err());
+                }
+            }
+            ok(run(root.path(), &["--check"]));
+            let before = tree(root.path());
+            ok(run(root.path(), &[]));
+            assert_eq!(tree(root.path()), before);
+            let path = root.path().join(member(shape));
+            fs::remove_file(&path).unwrap();
+            assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
+            ok(run(root.path(), &[]));
+            if shape == "file-copy" {
+                fs::write(&path, b"changed").unwrap();
+            } else {
+                #[cfg(unix)]
+                {
+                    fs::remove_file(&path).unwrap();
+                    std::os::unix::fs::symlink("foreign", &path).unwrap();
+                }
+            }
+            assert!(!run(root.path(), &["--check"]).status.success());
+            ok(run(root.path(), &[]));
+            fs::rename(&path, path.with_file_name("stale")).unwrap();
+            assert!(!run(root.path(), &["--check"]).status.success());
+        }
+    }
+    #[test]
+    fn profiles_and_defaults() {
+        for profiles in ["both", "full-only"] {
+            for option in [None, Some("core"), Some("full")] {
+                let root = fixture("file-copy", profiles);
+                let args = option.map_or(vec![], |p| vec!["--skill-profile", p]);
+                ok(run(root.path(), &args));
+                let selected = profiles == "both" || option != Some("core");
+                assert_eq!(root.path().join(member("file-copy")).exists(), selected);
+                ok(run(root.path(), &[args.as_slice(), &["--check"]].concat()));
+                let manifest: Value =
+                    serde_json::from_str(&read(root.path(), ".codex-sync/manifest.json")).unwrap();
+                assert_eq!(
+                    manifest["mappings"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|m| m["source"] == ".claude/skills/demo/SKILL.md"),
+                    selected
+                );
+            }
+        }
+    }
+    #[test]
+    fn option_refusals_precede_rendering() {
+        let root = fixture("file-copy", "both");
+        ok(run(root.path(), &[]));
+        for args in [
+            vec!["--skill-profile", "other"],
+            vec!["--skill-profile", "core", "--skill-profile", "full"],
+            vec!["--skill-profile"],
+        ] {
+            let before = tree(root.path());
+            assert_eq!(run(root.path(), &args).status.code(), Some(2));
+            assert_eq!(tree(root.path()), before);
+        }
+        let before = tree(root.path());
+        let output = Command::new(env!("CARGO_BIN_EXE_mir"))
+            .args([
+                "generate-derivatives",
+                "--project-root",
+                root.path().to_str().unwrap(),
+                "--skill-profile",
+                "core",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(tree(root.path()), before);
+    }
+    #[test]
+    fn stale_owned_members_are_pruned() {
+        for shape in SHAPES {
+            let root = fixture(shape, "full-only");
+            ok(run(root.path(), &[]));
+            let path = root.path().join(member(shape));
+            let old = root.path().join(".agents/skills/old");
+            fs::rename(
+                if shape.starts_with("directory-") {
+                    path.as_path()
+                } else {
+                    path.parent().unwrap()
+                },
+                &old,
+            )
+            .unwrap();
+            if shape != "file-copy" {
+                #[cfg(unix)]
+                {
+                    let old = if shape == "file-link" {
+                        old.join("SKILL.md")
+                    } else {
+                        old
+                    };
+                    fs::remove_file(&old).unwrap();
+                    std::os::unix::fs::symlink(
+                        if shape == "file-link" {
+                            "../../../.claude/skills/old/SKILL.md"
+                        } else {
+                            "../../.claude/skills/old"
+                        },
+                        old,
+                    )
+                    .unwrap();
+                }
+            }
+            assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
+            ok(run(root.path(), &[]));
+            assert!(fs::symlink_metadata(root.path().join(".agents/skills/old")).is_err());
+            ok(run(root.path(), &["--skill-profile", "core"]));
+            assert!(!root.path().join(".agents/skills").exists());
+            assert!(
+                !root
+                    .path()
+                    .join(".codex-sync/staging/.agents/skills")
+                    .exists()
+            );
+        }
+    }
+    #[test]
+    fn foreign_entries_refuse_without_writes() {
+        for shape in SHAPES {
+            for case in ["file", "link", "extra-child", "other-shape", "staging"] {
+                let root = fixture(shape, "both");
+                ok(run(root.path(), &[]));
+                match case {
+                    "file" => put(root.path(), ".agents/skills/aaa", "foreign"),
+                    "extra-child" => put(root.path(), ".agents/skills/aaa/extra", "foreign"),
+                    "other-shape" if shape.starts_with("directory-") => {
+                        put(root.path(), ".agents/skills/aaa/SKILL.md", "foreign")
+                    }
+                    _ => {
+                        #[cfg(unix)]
+                        {
+                            let path = if case == "staging" {
+                                ".codex-sync/staging/.agents/skills/aaa"
+                            } else {
+                                ".agents/skills/aaa"
+                            };
+                            fs::create_dir_all(root.path().join(path).parent().unwrap()).unwrap();
+                            std::os::unix::fs::symlink(
+                                if case == "other-shape" {
+                                    "../../.claude/skills/aaa"
+                                } else {
+                                    "foreign"
+                                },
+                                root.path().join(path),
+                            )
+                            .unwrap();
+                        }
+                    }
+                }
+                let before = tree(root.path());
+                for args in [vec![], vec!["--check"]] {
+                    let result = run(root.path(), &args);
+                    assert!(!result.status.success(), "{shape} {case}");
+                    assert!(
+                        String::from_utf8_lossy(&result.stderr).contains("/aaa"),
+                        "{result:?}"
+                    );
+                    assert_eq!(tree(root.path()), before);
+                }
+            }
+        }
+    }
+    #[test]
+    fn sources_must_be_bounded_regular_utf8() {
+        for shape in SHAPES {
+            for case in ["missing", "file-link", "directory-link", "utf8", "large"] {
+                let root = fixture(shape, "both");
+                ok(run(root.path(), &[]));
+                let path = root.path().join(".claude/skills/demo/SKILL.md");
+                match case {
+                    "missing" => fs::remove_file(path).unwrap(),
+                    "utf8" => fs::write(path, [255]).unwrap(),
+                    "large" => fs::write(path, vec![b'a'; 1024 * 1024 + 1]).unwrap(),
+                    _ => {
+                        #[cfg(unix)]
+                        {
+                            fs::remove_file(&path).unwrap();
+                            let link = if case == "file-link" {
+                                path
+                            } else {
+                                fs::remove_dir(path.parent().unwrap()).unwrap();
+                                path.parent().unwrap().to_path_buf()
+                            };
+                            std::os::unix::fs::symlink("missing", link).unwrap();
+                        }
+                    }
+                }
+                refuse(root.path());
+            }
+        }
+    }
+    #[test]
+    fn composition_omits_empty_hook_directory() {
+        let root = super::fixture();
+        let out = tempfile::tempdir().unwrap();
+        ok(run(
+            root.path(),
+            &["--output-root", out.path().join("output").to_str().unwrap()],
+        ));
+        assert!(!out.path().join("output/.codex/hooks").exists());
+        put(root.path(), ".codex/hooks/lib/authored", "preserved\n");
+        ok(run(root.path(), &[]));
+        assert_eq!(
+            read(root.path(), ".codex/hooks/lib/authored"),
+            "preserved\n"
+        );
+        let mut v = record();
+        v["derivatives"]["preserve"] = json!([]);
+        save(root.path(), v);
+        let next = out.path().join("with-library");
+        ok(run(root.path(), &["--output-root", next.to_str().unwrap()]));
+        assert_eq!(read(&next, ".codex/hooks/lib/generated.txt"), "generated\n");
+    }
 }

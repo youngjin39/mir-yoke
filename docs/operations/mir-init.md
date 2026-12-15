@@ -628,9 +628,16 @@ add `"hooks": "codex-from-settings"` inside `derivatives` and remove
 With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
 Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.
 An existing Profile always takes precedence and must match. Reviewer-only forms,
-`skills`, `nested`, `config`, and hooks modes other than `codex-from-settings` are
+`nested`, `config`, and hooks modes other than `codex-from-settings` are
 closed and digest-checked but refused before writing, with a sorted member list.
 Absent `nested` retains native nested-instruction behavior.
+
+Optional `skills` selects `delivery` (`file-link`, `directory-link`,
+`directory-link-staged`, or `file-copy`), `profiles` (`both` or `full-only`), and
+sorted sources such as `[".claude/skills/demo/SKILL.md"]`. Composition-only
+`--skill-profile core|full` defaults to `core` for `both` and `full` for
+`full-only`; the latter selects no skills under `core`. Foreign skill-tree
+entries refuse before writes. Empty `.codex/hooks` directories are omitted.
 
 The repository slug must otherwise match `.mir/repo-profile.toml`. The record digest is
 SHA-256 of compact JSON with sorted UTF-8 object keys and the root `digest`

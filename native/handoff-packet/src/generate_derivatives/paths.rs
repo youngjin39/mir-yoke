@@ -321,7 +321,7 @@ fn publication_error(output: &Path, error: io::Error) -> Failure {
 pub(super) struct Tree(pub(super) BTreeMap<PathBuf, Entry>);
 
 impl Tree {
-    fn insert(&mut self, target: PathBuf, entry: Entry) -> Result<(), Failure> {
+    pub(super) fn insert(&mut self, target: PathBuf, entry: Entry) -> Result<(), Failure> {
         match self.0.entry(target) {
             std::collections::btree_map::Entry::Vacant(slot) => {
                 slot.insert(entry);

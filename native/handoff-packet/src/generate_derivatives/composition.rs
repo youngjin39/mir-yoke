@@ -115,16 +115,16 @@ enum ReviewerKind {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Skills {
+pub(super) struct Skills {
     #[serde(rename = "delivery", deserialize_with = "string_value")]
-    _delivery: Delivery,
+    pub(super) delivery: Delivery,
     #[serde(rename = "profiles", deserialize_with = "string_value")]
-    _profiles: Profiles,
-    sources: Vec<String>,
+    pub(super) profiles: Profiles,
+    pub(super) sources: Vec<String>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-enum Delivery {
+pub(super) enum Delivery {
     FileLink,
     DirectoryLink,
     DirectoryLinkStaged,
@@ -132,7 +132,7 @@ enum Delivery {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
-enum Profiles {
+pub(super) enum Profiles {
     Both,
     FullOnly,
 }
@@ -189,6 +189,7 @@ struct Permissions {
     digest: String,
 }
 pub(super) struct Composition {
+    pub(super) skills: Option<Skills>,
     pub(super) full_body: bool,
     pub(super) settings_hooks: bool,
     pub(super) preserve: Vec<PathBuf>,
@@ -275,7 +276,6 @@ impl Composition {
             ("config", derivatives.config.is_some()),
             ("hooks", derivatives.hooks.is_some() && !settings_hooks),
             ("nested", derivatives.nested.is_some()),
-            ("skills", derivatives.skills.is_some()),
         ]
         .into_iter()
         .filter_map(|(name, present)| present.then_some(name))
@@ -289,6 +289,7 @@ impl Composition {
         identity(inputs, &record.repository, derivatives.identity.is_some())?;
         let lines = frozen(inputs, derivatives.permissions)?;
         Ok(Self {
+            skills: derivatives.skills,
             full_body: derivatives.agents.instructions == "full-body",
             settings_hooks,
             preserve,

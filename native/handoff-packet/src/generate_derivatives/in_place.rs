@@ -26,6 +26,7 @@ pub(super) fn run(
     check: bool,
     profile: Profile,
     composition: bool,
+    skill_profile: Option<bool>,
 ) -> Result<i32, Failure> {
     let project = paths::absolute(project)?;
     let device = paths::metadata(&project, 3)?
@@ -57,11 +58,13 @@ pub(super) fn run(
     let preserve = composition
         .as_ref()
         .map_or(&[][..], |c| c.preserve.as_slice());
-    let plan = Plan::build(
-        &destinations,
-        render(&inputs, profile, composition.as_ref())?.0,
-        preserve,
-    )?;
+    let tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    if let Some(c) = &composition
+        && let Some(skills) = &c.skills
+    {
+        super::skills::validate_ownership(&project, c, skills, &tree)?;
+    }
+    let plan = Plan::build(&destinations, tree.0, preserve)?;
     if check {
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.
