@@ -633,10 +633,15 @@ supported events, or remove only `StopFailure`. Missing settings or null/absent
 
 With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
 Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.
-An existing Profile always takes precedence and must match. Reviewer-only forms,
-`nested`, and `config` are
-closed and digest-checked but refused before writing, with a sorted member list.
-Absent `nested` retains native nested-instruction behavior.
+An existing Profile always takes precedence and must match. Reviewer-only forms
+remain digest-checked and refused before writing. Optional `nested` selects `none`,
+`project-recursive` (scripts, src, tests, tools), or `immediate-modules` (visible
+immediate directories, without filename rewriting or links). Absent `nested` retains
+native discovery, including starter. Optional `config` selects `native-agents`,
+`agents-fallback`, or `compact-restricted`: all add the AGENTS.md fallback and place
+MCP tables last; native enables agents, while compact limits documents to 8192 bytes
+and disables default apps and the GitHub plugin. Frozen permission lines stay exact.
+Absent `config` retains the native bytes and plugin-after-MCP order.
 
 Optional `skills` selects `delivery` (`file-link`, `directory-link`,
 `directory-link-staged`, or `file-copy`), `profiles` (`both` or `full-only`), and

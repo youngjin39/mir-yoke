@@ -1,4 +1,202 @@
 #![cfg(unix)]
+mod nested_and_config {
+    use super::*;
+    const HEADER: &str = "# GENERATED FILE: edit scripts/generate_codex_derivatives.sh or .mcp.json and rerun the generator\n\n";
+    const ROOT_KEYS: &str = "approval_policy  = \"never\" # frozen\nweb_search = \"cached\"\npersonality = \"pragmatic\"\n";
+    const FEATURES: &str = "[features]\nhooks = true\nshell_snapshot = true\npersonality = true\nmulti_agent = true # frozen\n\n";
+    const PLUGINS: &str =
+        "[plugins.\"z@mir-yoke\"]\nenabled = true\n\n[plugins.\"a@mir-yoke\"]\nenabled = false\n\n";
+    const MCP: &str = "[mcp_servers.\"second\"]\ncommand = \"two\"\nargs = [\"b\"]\n\n[mcp_servers.\"first\"]\ncommand = \"one\"\nargs = []\n";
+    fn setup(member: &str, mode: Option<&str>) -> tempfile::TempDir {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"]["preserve"] = json!([]);
+        if let Some(mode) = mode {
+            v["derivatives"][member] = json!(mode);
+        }
+        save(root.path(), v);
+        root
+    }
+    fn nested_case(mode: Option<&str>, expected: &[&str]) {
+        let root = setup("nested", mode);
+        for dir in ["scripts", "src/deep", "starter", "docs", ".x", "Zed"] {
+            put(
+                root.path(),
+                &format!("{dir}/CLAUDE.md"),
+                "---\nname: guide\n---\nRead CLAUDE.md.\n",
+            );
+        }
+        fs::create_dir_all(root.path().join("not-file/CLAUDE.md")).unwrap();
+        fs::create_dir(root.path().join("linked-file")).unwrap();
+        std::os::unix::fs::symlink(
+            "../docs/CLAUDE.md",
+            root.path().join("linked-file/CLAUDE.md"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink("docs", root.path().join("linked-dir")).unwrap();
+        put(root.path(), "CLAUDE.md", "# Root CLAUDE.md\n");
+        let mut guides = expected.iter().map(|dir| {
+            let source = format!("{dir}/CLAUDE.md");
+            let header = if *dir == "starter" && mode != Some("immediate-modules") {
+                "<!-- Mir Yoke publication derivative. After adoption, this repository owns this file and HARNESS.md remains canonical. -->".to_owned()
+            } else {
+                format!("<!-- GENERATED FILE: edit {source} and rerun scripts/generate_codex_derivatives.sh -->")
+            };
+            let filename = if mode == Some("immediate-modules") { "CLAUDE.md" } else { "AGENTS.md" };
+            (PathBuf::from(format!("{dir}/AGENTS.md")), format!("{header}\n\nRead {filename}.\n").into_bytes())
+        }).collect::<BTreeMap<_, _>>();
+        let out = tempfile::tempdir().unwrap();
+        ok(run(
+            root.path(),
+            &["--output-root", out.path().to_str().unwrap()],
+        ));
+        guides.insert("AGENTS.md".into(), b"<!-- GENERATED FILE: edit CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\n# Root CLAUDE.md\n".to_vec());
+        let actual = tree(out.path())
+            .into_iter()
+            .filter(|(p, _)| p.file_name().is_some_and(|n| n == "AGENTS.md"))
+            .map(|(p, (bytes, _))| (p, bytes))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(actual, guides);
+        let manifest: Value =
+            serde_json::from_str(&read(out.path(), ".codex-sync/manifest.json")).unwrap();
+        let nested = manifest["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["notes"] == "Path-scoped Codex instructions")
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(nested, expected.iter().map(|dir| json!({"source":format!("{dir}/CLAUDE.md"),"targets":[format!("{dir}/AGENTS.md")],"change_scope":"content","sync_policy":"regenerate","owner":"project-maintainer","notes":"Path-scoped Codex instructions"})).collect::<Vec<_>>());
+        ok(run(root.path(), &[]));
+        for (path, bytes) in &guides {
+            assert_eq!(fs::read(root.path().join(path)).unwrap(), *bytes);
+        }
+        ok(run(root.path(), &["--check"]));
+        let changed = expected
+            .first()
+            .map_or("AGENTS.md".to_owned(), |dir| format!("{dir}/AGENTS.md"));
+        let old = read(root.path(), &changed);
+        put(root.path(), &changed, &old.replacen('G', "g", 1));
+        let before = tree(root.path());
+        assert!(!run(root.path(), &["--check"]).status.success());
+        assert_eq!(tree(root.path()), before);
+    }
+    #[test]
+    fn nested_none() {
+        nested_case(Some("none"), &[]);
+    }
+    #[test]
+    fn nested_project_recursive() {
+        nested_case(Some("project-recursive"), &["scripts", "src/deep"]);
+    }
+    #[test]
+    fn nested_immediate_modules() {
+        nested_case(
+            Some("immediate-modules"),
+            &["Zed", "docs", "scripts", "starter"],
+        );
+    }
+    #[test]
+    fn nested_absent() {
+        nested_case(None, &["scripts", "src/deep", "starter"]);
+    }
+
+    fn config_case(mode: Option<&str>) {
+        for mcp in [false, true] {
+            for plugins in [false, true] {
+                let root = setup("config", mode);
+                if !plugins {
+                    put(root.path(), ".claude/settings.json", "{}");
+                }
+                if mcp {
+                    put(
+                        root.path(),
+                        ".mcp.json",
+                        r#"{"mcpServers":{"second":{"command":"two","args":["b"]},"first":{"command":"one"}}}"#,
+                    );
+                }
+                let mut expected = format!("{HEADER}{ROOT_KEYS}");
+                if mode.is_some() {
+                    expected.push_str("project_doc_fallback_filenames = [\"AGENTS.md\"]\n");
+                }
+                expected.push_str(if mode == Some("compact-restricted") {
+                    "project_doc_max_bytes = 8192\n\n"
+                } else {
+                    "project_doc_max_bytes = 32768\n\n"
+                });
+                if mode == Some("native-agents") {
+                    expected.push_str("[agents]\nenabled = true\n\n");
+                }
+                expected.push_str(FEATURES);
+                if mode == Some("compact-restricted") {
+                    expected.push_str("[apps._default]\nenabled = false\n\n[plugins.\"github@openai-curated\"]\nenabled = false\n\n");
+                }
+                if mode.is_some() {
+                    if plugins {
+                        expected.push_str(PLUGINS);
+                    }
+                    if mcp {
+                        expected.push_str(MCP);
+                    }
+                } else {
+                    if mcp {
+                        expected.push('\n');
+                        expected.push_str(MCP);
+                    }
+                    if plugins {
+                        if !expected.ends_with("\n\n") {
+                            expected.push('\n');
+                        }
+                        expected.push_str(PLUGINS);
+                    }
+                }
+                let out = tempfile::tempdir().unwrap();
+                ok(run(
+                    root.path(),
+                    &["--output-root", out.path().to_str().unwrap()],
+                ));
+                assert_eq!(
+                    read(out.path(), ".codex/config.toml"),
+                    expected,
+                    "{mode:?}, mcp={mcp}, plugins={plugins}"
+                );
+                ok(run(root.path(), &[]));
+                assert_eq!(read(root.path(), ".codex/config.toml"), expected);
+                ok(run(root.path(), &["--check"]));
+                put(
+                    root.path(),
+                    ".codex/config.toml",
+                    &expected.replace("personality = \"pragmatic\"", "personality = \"friendly\""),
+                );
+                let before = tree(root.path());
+                assert!(!run(root.path(), &["--check"]).status.success());
+                assert_eq!(tree(root.path()), before);
+                put(
+                    root.path(),
+                    ".codex/config.toml",
+                    &expected.replace("# frozen", "# changed"),
+                );
+                refusal_message(root.path(), "permissions digest mismatch");
+            }
+        }
+    }
+    #[test]
+    fn config_native_agents() {
+        config_case(Some("native-agents"));
+    }
+    #[test]
+    fn config_agents_fallback() {
+        config_case(Some("agents-fallback"));
+    }
+    #[test]
+    fn config_compact_restricted() {
+        config_case(Some("compact-restricted"));
+    }
+    #[test]
+    fn config_absent() {
+        config_case(None);
+    }
+}
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -697,10 +895,7 @@ fn refusal_message(root: &Path, expected: &str) {
 }
 #[test]
 fn published_vectors_and_digest_precedence() {
-    for (vector, members) in [
-        (REVIEWER_VECTOR, "reviewer"),
-        (SHELL_VECTOR, "config, nested"),
-    ] {
+    for (vector, members) in [(REVIEWER_VECTOR, "reviewer"), (SHELL_VECTOR, "")] {
         let root = fixture();
         put(
             root.path(),
@@ -713,10 +908,20 @@ fn published_vectors_and_digest_precedence() {
             "approval_policy = \"never\" # keep\r\nother = 42\n[features]\n  multi_agent = true\n",
         );
         put(root.path(), "config/mir-derivatives.json", vector);
-        refusal_message(
-            root.path(),
-            &format!("derivatives member not supported by this renderer: {members}"),
-        );
+        if members == "reviewer" {
+            refusal_message(
+                root.path(),
+                "derivatives member not supported by this renderer: reviewer",
+            );
+        } else {
+            put(
+                root.path(),
+                ".claude/skills/demo/SKILL.md",
+                "# Synthetic skill\n",
+            );
+            ok(run(root.path(), &[]));
+            ok(run(root.path(), &["--check"]));
+        }
         put(
             root.path(),
             "config/mir-derivatives.json",
@@ -729,7 +934,7 @@ fn skills() -> Value {
     json!({"delivery":"file-link","profiles":"both","sources":[".claude/skills/demo/SKILL.md"]})
 }
 #[test]
-fn closed_member_values_are_parsed_before_refusal() {
+fn closed_member_values_render_but_reviewer_is_refused() {
     let mut cases = Vec::new();
     for value in ["none", "project-recursive", "immediate-modules"] {
         cases.push(("nested", json!(value)));
@@ -743,10 +948,7 @@ fn closed_member_values_are_parsed_before_refusal() {
         v["derivatives"][member] = value;
         v["derivatives"]["preserve"] = json!([]);
         save(root.path(), v);
-        refusal_message(
-            root.path(),
-            &format!("derivatives member not supported by this renderer: {member}"),
-        );
+        ok(run(root.path(), &[]));
     }
     for value in ["reviewer", "reviewer-and-entrypoint"] {
         let root = fixture();

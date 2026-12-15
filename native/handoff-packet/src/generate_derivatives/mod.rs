@@ -161,7 +161,8 @@ fn render(
         return Err(missing_contract());
     }
     let agents = agent_sources(inputs)?;
-    let nested = nested_sources(inputs)?;
+    let nested_mode = composition.and_then(|c| c.nested);
+    let nested = nested_sources(inputs, nested_mode)?;
     if let Some(c) = composition {
         c.validate_paths(&nested)?;
     }
@@ -221,7 +222,11 @@ fn render(
         if !keeps(&target_path) {
             tree.text(
                 target_path,
-                documents::contract(&source, &inputs.text(&path)?, true),
+                if nested_mode == Some(composition::Nested::ImmediateModules) {
+                    documents::module_contract(&source, &inputs.text(&path)?)
+                } else {
+                    documents::contract(&source, &inputs.text(&path)?, true)
+                },
             )?;
         }
         manifest.add(
@@ -370,10 +375,37 @@ fn agent_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
     paths::sort_sources(sources)
 }
 
-fn nested_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
+fn nested_sources(
+    inputs: &Inputs<'_>,
+    mode: Option<composition::Nested>,
+) -> Result<Vec<PathBuf>, Failure> {
+    use composition::Nested;
     let mut sources = Vec::new();
+    if mode == Some(Nested::None) {
+        return Ok(sources);
+    }
+    if mode == Some(Nested::ImmediateModules) {
+        for child in inputs.children(Path::new(""))? {
+            if child
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+                || !inputs.child_is_dir(&child)?
+            {
+                continue;
+            }
+            let source = child.join("CLAUDE.md");
+            // Links are excluded rather than passed to the strict input reader.
+            if paths::metadata(&inputs.root.join(&source), 1)?
+                .is_some_and(|info| info.is_file() && !crate::adoption_fs::reparse(&info))
+            {
+                sources.push(source);
+            }
+        }
+        return paths::sort_sources(sources);
+    }
     let mut pending: Vec<_> = ["scripts", "src", "starter", "tests", "tools"]
         .into_iter()
+        .filter(|root| mode != Some(Nested::ProjectRecursive) || *root != "starter")
         .map(PathBuf::from)
         .collect();
     while let Some(directory) = pending.pop() {

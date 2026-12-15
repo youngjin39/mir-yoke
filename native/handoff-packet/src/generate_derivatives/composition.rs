@@ -82,14 +82,14 @@ pub(super) enum Hooks {
     SupportedRootPath,
     SharedEvents,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-enum Nested {
+pub(super) enum Nested {
     None,
     ProjectRecursive,
     ImmediateModules,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 enum Config {
     NativeAgents,
@@ -189,6 +189,8 @@ struct Permissions {
     digest: String,
 }
 pub(super) struct Composition {
+    pub(super) nested: Option<Nested>,
+    config: Option<Config>,
     pub(super) skills: Option<Skills>,
     pub(super) full_body: bool,
     pub(super) settings_hooks: Option<Hooks>,
@@ -272,22 +274,11 @@ impl Composition {
         if derivatives.hooks.is_some() && preserved(&preserve, Path::new(".codex/hooks.json")) {
             return Err(invalid("settings hooks cannot also be preserved"));
         }
-        let unsupported = [
-            ("config", derivatives.config.is_some()),
-            ("nested", derivatives.nested.is_some()),
-        ]
-        .into_iter()
-        .filter_map(|(name, present)| present.then_some(name))
-        .collect::<Vec<_>>();
-        if !unsupported.is_empty() {
-            return Err(invalid(format!(
-                "derivatives member not supported by this renderer: {}",
-                unsupported.join(", ")
-            )));
-        }
         identity(inputs, &record.repository, derivatives.identity.is_some())?;
         let lines = frozen(inputs, derivatives.permissions)?;
         Ok(Self {
+            nested: derivatives.nested,
+            config: derivatives.config,
             skills: derivatives.skills,
             full_body: derivatives.agents.instructions == "full-body",
             settings_hooks,
@@ -338,6 +329,32 @@ impl Composition {
         Ok(())
     }
     pub(super) fn config(&self, inputs: &Inputs<'_>, generated: String) -> Result<String, Failure> {
+        // Keep the legacy bytes and plugin-after-MCP order when config is absent.
+        let (generated, mcp) = match self.config {
+            None => (generated, String::new()),
+            Some(mode) => {
+                let (base, mcp) = generated
+                    .split_once("\n[mcp_servers.")
+                    .map_or((generated.as_str(), String::new()), |(base, rest)| {
+                        (base, format!("[mcp_servers.{rest}"))
+                    });
+                let limit = if mode == Config::CompactRestricted {
+                    8192
+                } else {
+                    32768
+                };
+                let mut base = base.replace("project_doc_max_bytes = 32768", &format!(
+                    "project_doc_fallback_filenames = [\"AGENTS.md\"]\nproject_doc_max_bytes = {limit}"
+                ));
+                if mode == Config::NativeAgents {
+                    base = base.replace("[features]", "[agents]\nenabled = true\n\n[features]");
+                }
+                if mode == Config::CompactRestricted {
+                    base.push_str("[apps._default]\nenabled = false\n\n[plugins.\"github@openai-curated\"]\nenabled = false\n\n");
+                }
+                (base, mcp)
+            }
+        };
         let mut result = String::new();
         let (header, rest) = generated
             .split_once("\n\n")
@@ -417,6 +434,7 @@ impl Composition {
                 }
             }
         }
+        result.push_str(&mcp);
         toml::from_str::<toml::Value>(&result).map_err(invalid)?;
         Ok(result)
     }

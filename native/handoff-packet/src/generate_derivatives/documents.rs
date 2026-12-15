@@ -84,6 +84,13 @@ fn body(raw: &str) -> String {
     lines.map(|line| format!("{line}\n")).collect()
 }
 
+pub(super) fn module_contract(source: &str, raw: &str) -> String {
+    format!(
+        "<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->\n\n{}",
+        body(raw)
+    )
+}
+
 pub(super) fn contract(source: &str, raw: &str, nested: bool) -> String {
     let header = if source == "starter/CLAUDE.md" {
         "<!-- Mir Yoke publication derivative. After adoption, this repository owns this \
