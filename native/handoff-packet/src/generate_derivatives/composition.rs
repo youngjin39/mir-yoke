@@ -22,8 +22,17 @@ struct Record {
 #[serde(deny_unknown_fields)]
 struct Derivatives {
     agents: Agents,
+    #[serde(default, deserialize_with = "hooks_mode")]
+    hooks: bool,
     preserve: Vec<String>,
     permissions: Permissions,
+}
+fn hooks_mode<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    if String::deserialize(deserializer)? == "codex-from-settings" {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("unsupported hooks mode"))
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +48,7 @@ struct Permissions {
 }
 pub(super) struct Composition {
     pub(super) full_body: bool,
+    pub(super) settings_hooks: bool,
     pub(super) preserve: Vec<PathBuf>,
     lines: Vec<(String, String)>,
 }
@@ -108,9 +118,14 @@ impl Composition {
             }
             preserve.push(PathBuf::from(path));
         }
+        let settings_hooks = record.derivatives.hooks;
+        if settings_hooks && preserved(&preserve, Path::new(".codex/hooks.json")) {
+            return Err(invalid("settings hooks cannot also be preserved"));
+        }
         let lines = frozen(inputs, record.derivatives.permissions)?;
         Ok(Self {
             full_body: record.derivatives.agents.instructions == "full-body",
+            settings_hooks,
             preserve,
             lines,
         })

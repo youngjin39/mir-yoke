@@ -433,3 +433,252 @@ fn protected_generated_keys_and_full_body_toml_escaping() {
             .contains("Path: C:\\synthetic\\new and \"\"\"quotes\"\"\".")
     );
 }
+
+fn settings_hooks() -> tempfile::TempDir {
+    let root = fixture();
+    let mut v = record();
+    v["derivatives"]["hooks"] = json!("codex-from-settings");
+    v["derivatives"]["preserve"] = json!([".codex/README.md", ".codex/hooks/lib"]);
+    save(root.path(), v);
+    put(
+        root.path(),
+        ".claude/settings.json",
+        &read(Path::new(FIX), "hooks-settings.json"),
+    );
+    put(root.path(), ".claude/settings.local.json", "not JSON");
+    root
+}
+const HOOKS_EXPECTED: &str = r#"{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$PWD\" .claude/hooks/start \u00e9 \ud83d\ude80"
+          },
+          {
+            "command": "echo outside",
+            "type": "command"
+          },
+          {
+            "type": "prompt",
+            "prompt": "synthetic",
+            "extra": [
+              true,
+              null,
+              {},
+              []
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "timeout": 3,
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$PWD\" .claude/hooks/end"
+          },
+          {
+            "type": "prompt",
+            "prompt": "end",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
+"#;
+#[test]
+fn hooks_literal_output_manifest_and_check() {
+    let root = settings_hooks();
+    let out = tempfile::tempdir().unwrap();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().join("output").to_str().unwrap()],
+    ));
+    assert_eq!(read(out.path(), "output/.codex/hooks.json"), HOOKS_EXPECTED);
+    let manifest: Value =
+        serde_json::from_str(&read(out.path(), "output/.codex-sync/manifest.json")).unwrap();
+    let mappings = manifest["mappings"].as_array().unwrap();
+    assert_eq!(mappings[0]["source"], "CLAUDE.md");
+    assert_eq!(
+        mappings[1],
+        json!({"source":".claude/settings.json","targets":[".codex/hooks.json"],"change_scope":"content","sync_policy":"regenerate","owner":"project-maintainer","notes":"Root-resolved shared hooks with Codex event limits"})
+    );
+    ok(run(root.path(), &[]));
+    assert_eq!(read(root.path(), ".codex/hooks.json"), HOOKS_EXPECTED);
+    ok(run(root.path(), &["--check"]));
+    let mut bytes = fs::read(root.path().join(".codex/hooks.json")).unwrap();
+    bytes[0] ^= 1;
+    fs::write(root.path().join(".codex/hooks.json"), bytes).unwrap();
+    let drift = tree(root.path());
+    assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
+    assert_eq!(tree(root.path()), drift);
+}
+#[test]
+fn hooks_empty_and_absent() {
+    for text in [r#"{"hooks":{}}"#, "{}"] {
+        let root = settings_hooks();
+        put(root.path(), ".claude/settings.json", text);
+        ok(run(root.path(), &[]));
+        assert_eq!(
+            read(root.path(), ".codex/hooks.json"),
+            "{\n  \"hooks\": {}\n}\n"
+        );
+    }
+}
+#[test]
+fn hooks_settings_override_central_registrations() {
+    let root = settings_hooks();
+    let renderer = "templates/common-harness/scripts/render-hook-configs.py";
+    put(
+        root.path(),
+        renderer,
+        &read(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            renderer,
+        ),
+    );
+    put(
+        root.path(),
+        "config/project-hooks.json",
+        r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
+    );
+    let out = tempfile::tempdir().unwrap();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().join("output").to_str().unwrap()],
+    ));
+    assert_eq!(read(out.path(), "output/.codex/hooks.json"), HOOKS_EXPECTED);
+    let manifest: Value =
+        serde_json::from_str(&read(out.path(), "output/.codex-sync/manifest.json")).unwrap();
+    let central = manifest["mappings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["source"] == "config/project-hooks.json")
+        .unwrap();
+    assert_eq!(central["targets"], json!([".claude/settings.json"]));
+}
+#[test]
+fn hooks_python_execution_parity() {
+    let root = settings_hooks();
+    let text = read(Path::new(FIX), "hooks-settings.json")
+        .replace("\\u00e9", "\u{e9}")
+        .replace("\\ud83d\\ude80", "\u{1f680}");
+    put(root.path(), ".claude/settings.json", &text);
+    let python = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            r#"
+import json
+from pathlib import Path
+hooks = json.loads(Path(".claude/settings.json").read_text()).get("hooks", {})
+hooks.pop("StopFailure", None)
+for event, groups in hooks.items():
+    for group in groups:
+        for hook in group["hooks"]:
+            command = hook.get("command", "")
+            if hook.get("type") == "command" and command.startswith(".claude/hooks/"):
+                hook["command"] = ('cd "$(git rev-parse --show-toplevel)" && '
+                                   'CLAUDE_PROJECT_DIR="$PWD" ' + command)
+            if event == "SessionEnd":
+                hook["timeout"] = 3
+Path("expected.json").write_text(json.dumps({"hooks": hooks}, indent=2) + "\n")
+"#,
+        ])
+        .current_dir(root.path())
+        .output()
+        .unwrap();
+    ok(python);
+    ok(run(root.path(), &[]));
+    assert_eq!(
+        read(root.path(), ".codex/hooks.json"),
+        read(root.path(), "expected.json")
+    );
+}
+#[test]
+fn hooks_record_refusals() {
+    for bad in [
+        json!("other"),
+        json!("Absent"),
+        json!(true),
+        json!(null),
+        json!([]),
+        json!({}),
+        json!({"codex-from-settings": null}),
+        json!(3),
+    ] {
+        let root = settings_hooks();
+        ok(run(root.path(), &[]));
+        let mut v: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        v["derivatives"]["hooks"] = bad;
+        save(root.path(), v);
+        refuse(root.path());
+    }
+    for preserved in [".codex/hooks.json", ".codex"] {
+        let root = settings_hooks();
+        ok(run(root.path(), &[]));
+        let mut v: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        v["derivatives"]["preserve"] = json!([preserved]);
+        save(root.path(), v);
+        refuse(root.path());
+    }
+    let root = settings_hooks();
+    ok(run(root.path(), &[]));
+    let mut v: Value =
+        serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+    v["derivatives"].as_object_mut().unwrap().remove("hooks");
+    put(root.path(), "config/mir-derivatives.json", &v.to_string());
+    refuse(root.path());
+}
+#[test]
+fn hooks_shape_and_float_refusals() {
+    for text in [
+        r#"{"hooks":null}"#,
+        r#"{"hooks":[]}"#,
+        r#"{"hooks":{"Start":{}}}"#,
+        r#"{"hooks":{"Start":[[]]}}"#,
+        r#"{"hooks":{"Start":[{}]}}"#,
+        r#"{"hooks":{"Start":[{"hooks":{}}]}}"#,
+        r#"{"hooks":{"Start":[{"hooks":[3]}]}}"#,
+        r#"{"hooks":{"Start":[{"hooks":[{"extra":1.0}]}]}}"#,
+        r#"{"hooks":{"Start":[{"hooks":[{"extra":1e3}]}]}}"#,
+    ] {
+        let root = settings_hooks();
+        ok(run(root.path(), &[]));
+        put(root.path(), ".claude/settings.json", text);
+        refuse(root.path());
+    }
+}
+#[test]
+fn hooks_settings_bounded_utf8_no_symlinks() {
+    for case in ["large", "utf8", "missing", "symlink"] {
+        let root = settings_hooks();
+        ok(run(root.path(), &[]));
+        let path = root.path().join(".claude/settings.json");
+        match case {
+            "large" => fs::write(path, " ".repeat(1024 * 1024 + 1)).unwrap(),
+            "utf8" => fs::write(path, [255]).unwrap(),
+            "missing" => fs::remove_file(path).unwrap(),
+            _ => {
+                #[cfg(unix)]
+                {
+                    fs::remove_file(&path).unwrap();
+                    std::os::unix::fs::symlink(Path::new(FIX).join("hooks-settings.json"), path)
+                        .unwrap();
+                }
+            }
+        }
+        refuse(root.path());
+    }
+}

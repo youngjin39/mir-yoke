@@ -7,6 +7,7 @@ mod in_place;
 mod paths;
 #[cfg(unix)]
 mod publish;
+mod settings_hooks;
 mod staging;
 
 use crate::python_json::{self, Value};
@@ -169,6 +170,16 @@ fn render(
         "content",
         "Main Codex instructions",
     );
+    let settings_hooks = composition.is_some_and(|c| c.settings_hooks);
+    if settings_hooks {
+        tree.text(".codex/hooks.json", settings_hooks::render(inputs)?)?;
+        manifest.add(
+            ".claude/settings.json",
+            &[".codex/hooks.json"],
+            "content",
+            "Root-resolved shared hooks with Codex event limits",
+        );
+    }
     if !keeps(Path::new("AGENTS.md")) {
         tree.text(
             "AGENTS.md",
@@ -221,7 +232,11 @@ fn render(
     if hooks::registrations(inputs, &mut tree, profile, composition)? {
         manifest.add(
             "config/project-hooks.json",
-            &[".claude/settings.json", ".codex/hooks.json"],
+            if settings_hooks {
+                &[".claude/settings.json"]
+            } else {
+                &[".claude/settings.json", ".codex/hooks.json"]
+            },
             "config",
             "Generated dual-runtime hook registrations",
         );

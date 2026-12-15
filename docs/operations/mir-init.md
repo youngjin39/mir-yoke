@@ -618,6 +618,13 @@ rendering, comparison, deletion, and the sync manifest. Composition projects the
 tracked Claude settings' boolean `@mir-yoke` switches in source order; local
 settings never supply switches or permissions.
 
+An optional `derivatives.hooks: "codex-from-settings"` member generates
+`.codex/hooks.json` from `.claude/settings.json`, preserving object order and
+escaping non-ASCII text. It drops `StopFailure`, root-resolves shared hook
+commands, and sets every `SessionEnd` hook timeout to 3. For a synthetic project,
+add `"hooks": "codex-from-settings"` inside `derivatives` and remove
+`.codex/hooks.json` from `preserve` before recomputing the record digest.
+
 The repository slug must match `.mir/repo-profile.toml`. The record digest is
 SHA-256 of compact JSON with sorted UTF-8 object keys and the root `digest`
 removed. The permission digest covers the exact selected preimage key lines,

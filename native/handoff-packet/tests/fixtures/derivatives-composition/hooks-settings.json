@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [{"matcher": "startup", "hooks": [
+      {"type": "command", "command": ".claude/hooks/start \u00e9 \ud83d\ude80"},
+      {"command": "echo outside", "type": "command"},
+      {"type": "prompt", "prompt": "synthetic", "extra": [true, null, {}, []]}
+    ]}],
+    "StopFailure": [{"hooks": [{"type": "command", "command": "drop"}]}],
+    "SessionEnd": [{"hooks": [
+      {"timeout": 99, "type": "command", "command": ".claude/hooks/end"},
+      {"type": "prompt", "prompt": "end"}
+    ]}]
+  }
+}

@@ -49,7 +49,8 @@ pub(super) fn registrations(
         .into_iter()
         .zip([".claude/settings.json", ".codex/hooks.json"])
     {
-        if composition.is_some_and(|c| c.keeps(target)) {
+        if composition.is_some_and(|c| c.keeps(target) || (c.settings_hooks && runtime == "codex"))
+        {
             continue;
         }
         let mut rendered = Vec::new();
