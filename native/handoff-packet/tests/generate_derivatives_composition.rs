@@ -671,6 +671,10 @@ fn hooks_settings_bounded_utf8_no_symlinks() {
             "utf8" => fs::write(path, [255]).unwrap(),
             "missing" => fs::remove_file(path).unwrap(),
             _ => {
+                #[cfg(not(unix))]
+                {
+                    continue;
+                }
                 #[cfg(unix)]
                 {
                     fs::remove_file(&path).unwrap();
@@ -681,4 +685,347 @@ fn hooks_settings_bounded_utf8_no_symlinks() {
         }
         refuse(root.path());
     }
+}
+
+const REVIEWER_VECTOR: &str = "{\"derivatives\":{\"only\":\"reviewer\"},\"digest\":\"829c949a9622047595577929ffdc0a8d8909721fb7913268dfc0aab060a7387f\",\"renderer_contract\":1,\"repository\":\"demo\",\"schema\":\"mir.derivatives@1\"}\n";
+const SHELL_VECTOR: &str = "{\"derivatives\":{\"agents\":{\"instructions\":\"full-body\"},\"config\":\"native-agents\",\"hooks\":\"shared-events\",\"identity\":\"family-if-profile-absent\",\"nested\":\"none\",\"permissions\":{\"digest\":\"8ccef35ef19dd19d35e6addb431aa47207b0cc3e97870cc162184280ea39c1c7\",\"keys\":[\"approval_policy\",\"features.multi_agent\"],\"mode\":\"frozen\"},\"preserve\":[],\"skills\":{\"delivery\":\"file-copy\",\"profiles\":\"both\",\"sources\":[\".claude/skills/demo/SKILL.md\"]}},\"digest\":\"7607b91e0e63dff03285350907ac17d385b0ec10bbf6551e981108fc125f67ee\",\"renderer_contract\":1,\"repository\":\"demo\",\"schema\":\"mir.derivatives@1\"}\n";
+fn refusal_message(root: &Path, expected: &str) {
+    refuse(root);
+    let output = run(root, &[]);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.ends_with(&format!("{expected}\n")),
+        "expected {expected:?}: {stderr}"
+    );
+}
+#[test]
+fn published_vectors_and_digest_precedence() {
+    for (vector, members) in [
+        (REVIEWER_VECTOR, "reviewer"),
+        (SHELL_VECTOR, "config, hooks, nested, skills"),
+    ] {
+        let root = fixture();
+        put(
+            root.path(),
+            ".mir/repo-profile.toml",
+            "[repo]\nslug = \"demo\"\n",
+        );
+        put(
+            root.path(),
+            ".codex/config.toml",
+            "approval_policy = \"never\" # keep\r\nother = 42\n[features]\n  multi_agent = true\n",
+        );
+        put(root.path(), "config/mir-derivatives.json", vector);
+        refusal_message(
+            root.path(),
+            &format!("derivatives member not supported by this renderer: {members}"),
+        );
+        put(
+            root.path(),
+            "config/mir-derivatives.json",
+            &vector.replacen("demo", "dEmo", 1),
+        );
+        refusal_message(root.path(), "record digest mismatch");
+    }
+}
+fn skills() -> Value {
+    json!({"delivery":"file-link","profiles":"both","sources":[".claude/skills/demo/SKILL.md"]})
+}
+#[test]
+fn closed_member_values_are_parsed_before_refusal() {
+    let mut cases = Vec::new();
+    for value in ["five-event-project", "supported-root-path", "shared-events"] {
+        cases.push(("hooks", json!(value)));
+    }
+    for value in ["none", "project-recursive", "immediate-modules"] {
+        cases.push(("nested", json!(value)));
+    }
+    for value in ["native-agents", "agents-fallback", "compact-restricted"] {
+        cases.push(("config", json!(value)));
+    }
+    for delivery in [
+        "file-link",
+        "directory-link",
+        "directory-link-staged",
+        "file-copy",
+    ] {
+        for profiles in ["both", "full-only"] {
+            let mut value = skills();
+            value["delivery"] = json!(delivery);
+            value["profiles"] = json!(profiles);
+            cases.push(("skills", value));
+        }
+    }
+    for (member, value) in cases {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"][member] = value;
+        v["derivatives"]["preserve"] = json!([]);
+        save(root.path(), v);
+        refusal_message(
+            root.path(),
+            &format!("derivatives member not supported by this renderer: {member}"),
+        );
+    }
+    for value in ["reviewer", "reviewer-and-entrypoint"] {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"] = json!({"only": value});
+        save(root.path(), v);
+        refusal_message(
+            root.path(),
+            &format!("derivatives member not supported by this renderer: {value}"),
+        );
+    }
+}
+#[test]
+fn new_member_shapes_are_closed() {
+    let mut cases = Vec::new();
+    for member in ["hooks", "nested", "config", "identity", "only", "skills"] {
+        for bad in [
+            json!("wrong"),
+            json!(true),
+            json!(null),
+            json!([]),
+            json!({}),
+        ] {
+            cases.push((member, bad));
+        }
+    }
+    for (key, bad) in [
+        ("delivery", json!({"file-link":null})),
+        ("profiles", json!({"both":null})),
+        ("delivery", json!("wrong")),
+        ("profiles", json!("wrong")),
+        ("extra", json!(true)),
+        ("sources", json!([])),
+        ("sources", json!("wrong")),
+    ] {
+        let mut value = skills();
+        value[key] = bad;
+        cases.push(("skills", value));
+    }
+    for (member, value) in [
+        ("hooks", "shared-events"),
+        ("nested", "none"),
+        ("config", "native-agents"),
+        ("identity", "family-if-profile-absent"),
+    ] {
+        cases.push((member, json!({value:null})));
+    }
+    let mut missing = skills();
+    missing.as_object_mut().unwrap().remove("sources");
+    cases.push(("skills", missing));
+    for sources in [
+        vec![".claude/skills/z/SKILL.md", ".claude/skills/a/SKILL.md"],
+        vec![".claude/skills/a/SKILL.md", ".claude/skills/a/SKILL.md"],
+        vec![".claude/skills//SKILL.md"],
+        vec![".claude/skills/./SKILL.md"],
+        vec![".claude/skills/../SKILL.md"],
+        vec![".claude/skills/a/b/SKILL.md"],
+        vec![".claude/skills/a\\b/SKILL.md"],
+        vec![".claude/skills/a\0b/SKILL.md"],
+        vec!["other/a/SKILL.md"],
+        vec![".claude/skills/a/OTHER.md"],
+    ] {
+        let mut value = skills();
+        value["sources"] = json!(sources);
+        cases.push(("skills", value));
+    }
+    for (member, value) in cases {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"][member] = value;
+        save(root.path(), v);
+        refuse(root.path());
+        assert!(
+            !String::from_utf8_lossy(&run(root.path(), &[]).stderr)
+                .contains("member not supported")
+        );
+    }
+}
+#[test]
+fn hooks_preservation_conflict_for_every_mode() {
+    for mode in [
+        "codex-from-settings",
+        "five-event-project",
+        "supported-root-path",
+        "shared-events",
+    ] {
+        for path in [".codex/hooks.json", ".codex"] {
+            let root = fixture();
+            let mut v = record();
+            v["derivatives"]["hooks"] = json!(mode);
+            v["derivatives"]["preserve"] = json!([path]);
+            save(root.path(), v);
+            refusal_message(root.path(), "hooks cannot also be preserved");
+        }
+    }
+}
+#[test]
+fn identity_profile_and_family_render_the_same_bytes() {
+    let root = fixture();
+    let out = tempfile::tempdir().unwrap();
+    let baseline = out.path().join("baseline");
+    ok(run(
+        root.path(),
+        &["--output-root", baseline.to_str().unwrap()],
+    ));
+    let mut v = record();
+    v["derivatives"]["identity"] = json!("family-if-profile-absent");
+    save(root.path(), v.clone());
+    // A matching Profile does not consult malformed fallback evidence.
+    put(root.path(), ".mir/harness-config.json", "{");
+    let matching = out.path().join("matching");
+    ok(run(
+        root.path(),
+        &["--output-root", matching.to_str().unwrap()],
+    ));
+    assert_eq!(tree_bytes(&baseline), tree_bytes(&matching));
+    fs::remove_file(root.path().join(".mir/repo-profile.toml")).unwrap();
+    put(
+        root.path(),
+        ".mir/harness-config.json",
+        r#"{"family_slug":"synthetic","other":true}"#,
+    );
+    let family = out.path().join("family");
+    ok(run(
+        root.path(),
+        &["--output-root", family.to_str().unwrap()],
+    ));
+    assert_eq!(tree_bytes(&baseline), tree_bytes(&family));
+    ok(run(root.path(), &[]));
+    ok(run(root.path(), &["--check"]));
+    assert!(!root.path().join(".mir/repo-profile.toml").exists());
+    v["derivatives"].as_object_mut().unwrap().remove("identity");
+    save(root.path(), v);
+    refuse(root.path());
+}
+fn tree_bytes(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    tree(root)
+        .into_iter()
+        .map(|(p, (bytes, _))| (p, bytes))
+        .collect()
+}
+#[test]
+fn identity_existing_profile_never_falls_back() {
+    for case in ["mismatch", "malformed", "symlink", "directory"] {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"]["identity"] = json!("family-if-profile-absent");
+        save(root.path(), v);
+        put(
+            root.path(),
+            ".mir/harness-config.json",
+            r#"{"family_slug":"synthetic"}"#,
+        );
+        let profile = root.path().join(".mir/repo-profile.toml");
+        match case {
+            "mismatch" => fs::write(profile, "[repo]\nslug = \"other\"\n").unwrap(),
+            "malformed" => fs::write(profile, "[").unwrap(),
+            "directory" => {
+                fs::remove_file(&profile).unwrap();
+                fs::create_dir(profile).unwrap();
+            }
+            _ => {
+                #[cfg(not(unix))]
+                {
+                    continue;
+                }
+                #[cfg(unix)]
+                {
+                    fs::remove_file(&profile).unwrap();
+                    put(
+                        root.path(),
+                        ".mir/profile-evidence.toml",
+                        "[repo]\nslug = \"synthetic\"\n",
+                    );
+                    std::os::unix::fs::symlink("profile-evidence.toml", profile).unwrap();
+                }
+            }
+        }
+        refuse(root.path());
+    }
+}
+#[test]
+fn identity_family_evidence_is_bounded_regular_utf8_json() {
+    for case in [
+        "missing",
+        "symlink",
+        "malformed",
+        "nonobject",
+        "nonstring",
+        "mismatch",
+        "directory",
+        "large",
+        "utf8",
+        "missing-key",
+    ] {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"]["identity"] = json!("family-if-profile-absent");
+        save(root.path(), v);
+        fs::remove_file(root.path().join(".mir/repo-profile.toml")).unwrap();
+        let path = root.path().join(".mir/harness-config.json");
+        match case {
+            "missing" => (),
+            "symlink" => {
+                #[cfg(not(unix))]
+                {
+                    continue;
+                }
+                #[cfg(unix)]
+                {
+                    put(
+                        root.path(),
+                        ".mir/family-evidence.json",
+                        r#"{"family_slug":"synthetic"}"#,
+                    );
+                    std::os::unix::fs::symlink("family-evidence.json", path).unwrap();
+                }
+            }
+            "directory" => fs::create_dir(path).unwrap(),
+            "large" => fs::write(path, " ".repeat(1024 * 1024 + 1)).unwrap(),
+            "utf8" => fs::write(path, [255]).unwrap(),
+            _ => fs::write(
+                path,
+                match case {
+                    "malformed" => "{",
+                    "nonobject" => "[]",
+                    "nonstring" => r#"{"family_slug":1}"#,
+                    "mismatch" => r#"{"family_slug":"other"}"#,
+                    _ => "{}",
+                },
+            )
+            .unwrap(),
+        }
+        refuse(root.path());
+    }
+}
+#[test]
+fn duplicate_new_fields_and_mixed_forms_are_refused() {
+    for (member, value) in [
+        ("identity", json!("family-if-profile-absent")),
+        ("nested", json!("none")),
+        ("only", json!("reviewer")),
+        ("skills", skills()),
+    ] {
+        let root = fixture();
+        let mut v = record();
+        v["derivatives"][member] = value.clone();
+        save(root.path(), v);
+        let text = read(root.path(), "config/mir-derivatives.json");
+        let needle = format!("\"{member}\":{value}");
+        put(
+            root.path(),
+            "config/mir-derivatives.json",
+            &text.replace(&needle, &format!("{needle},{needle}")),
+        );
+        refuse(root.path());
+    }
+    let root = fixture();
+    let mut v = record();
+    v["derivatives"] = json!({"only":"reviewer", "agents":{"instructions":"full-body"}});
+    save(root.path(), v);
+    refuse(root.path());
 }

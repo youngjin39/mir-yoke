@@ -18,21 +18,163 @@ struct Record {
     derivatives: Derivatives,
     digest: String,
 }
+enum Derivatives {
+    Full(Box<Full>),
+    Reviewer(Reviewer),
+}
+impl<'de> Deserialize<'de> for Derivatives {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Parse each closed form directly from raw JSON. Serde's untagged buffer
+        // would erase duplicate fields before the typed form can reject them.
+        let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+        match serde_json::from_str::<Full>(raw.get()) {
+            Ok(full) => Ok(Self::Full(Box::new(full))),
+            Err(full_error) => {
+                serde_json::from_str(raw.get())
+                    .map(Self::Reviewer)
+                    .map_err(|reviewer_error| {
+                        serde::de::Error::custom(format!(
+                            "invalid derivatives form: {full_error}; {reviewer_error}"
+                        ))
+                    })
+            }
+        }
+    }
+}
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+fn string_value<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(value))
+}
+fn present_string<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    string_value(deserializer).map(Some)
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Derivatives {
+struct Full {
     agents: Agents,
-    #[serde(default, deserialize_with = "hooks_mode")]
-    hooks: bool,
+    #[serde(default, deserialize_with = "present_string")]
+    hooks: Option<Hooks>,
+    #[serde(default, deserialize_with = "present")]
+    skills: Option<Skills>,
+    #[serde(default, deserialize_with = "present_string")]
+    nested: Option<Nested>,
+    #[serde(default, deserialize_with = "present_string")]
+    config: Option<Config>,
+    #[serde(default, deserialize_with = "present_string")]
+    identity: Option<Identity>,
     preserve: Vec<String>,
     permissions: Permissions,
 }
-fn hooks_mode<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    if String::deserialize(deserializer)? == "codex-from-settings" {
-        Ok(true)
-    } else {
-        Err(serde::de::Error::custom("unsupported hooks mode"))
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+enum Hooks {
+    CodexFromSettings,
+    FiveEventProject,
+    SupportedRootPath,
+    SharedEvents,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Nested {
+    None,
+    ProjectRecursive,
+    ImmediateModules,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Config {
+    NativeAgents,
+    AgentsFallback,
+    CompactRestricted,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Identity {
+    FamilyIfProfileAbsent,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reviewer {
+    #[serde(deserialize_with = "string_value")]
+    only: ReviewerKind,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ReviewerKind {
+    Reviewer,
+    ReviewerAndEntrypoint,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Skills {
+    #[serde(rename = "delivery", deserialize_with = "string_value")]
+    _delivery: Delivery,
+    #[serde(rename = "profiles", deserialize_with = "string_value")]
+    _profiles: Profiles,
+    sources: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Delivery {
+    FileLink,
+    DirectoryLink,
+    DirectoryLinkStaged,
+    FileCopy,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Profiles {
+    Both,
+    FullOnly,
+}
+fn validate_sources(skills: &Skills) -> Result<(), Failure> {
+    if skills.sources.is_empty()
+        || skills.sources.windows(2).any(|pair| pair[0] >= pair[1])
+        || skills.sources.iter().any(|source| {
+            let name = source
+                .strip_prefix(".claude/skills/")
+                .and_then(|s| s.strip_suffix("/SKILL.md"));
+            name.is_none_or(|name| {
+                name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0'])
+            })
+        })
+    {
+        return Err(invalid("invalid skills sources"));
     }
+    Ok(())
+}
+fn identity(inputs: &Inputs<'_>, repository: &str, fallback: bool) -> Result<(), Failure> {
+    let path = Path::new(super::PROFILE);
+    let slug = if !fallback || super::paths::metadata(&inputs.root.join(path), 1)?.is_some() {
+        let profile: toml::Value = toml::from_str(&inputs.text(path)?).map_err(invalid)?;
+        profile
+            .get("repo")
+            .and_then(|v| v.get("slug"))
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    } else {
+        let path = Path::new(".mir/harness-config.json");
+        let config: serde_json::Value =
+            serde_json::from_str(&inputs.text(path)?).map_err(|error| failure(1, path, error))?;
+        config
+            .as_object()
+            .and_then(|v| v.get("family_slug"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    if slug.as_deref() != Some(repository) {
+        return Err(invalid("repository slug mismatch"));
+    }
+    Ok(())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,10 +217,6 @@ impl Composition {
         if record.schema != "mir.derivatives@1"
             || record.renderer_contract != 1
             || !hex(&record.digest)
-            || !matches!(
-                record.derivatives.agents.instructions.as_str(),
-                "full-body" | "sections"
-            )
         {
             return Err(invalid("unsupported schema, renderer contract or digest"));
         }
@@ -95,19 +233,30 @@ impl Composition {
         {
             return Err(invalid("record digest mismatch"));
         }
-        let profile: toml::Value =
-            toml::from_str(&inputs.text(Path::new(super::PROFILE))?).map_err(invalid)?;
-        if profile
-            .get("repo")
-            .and_then(|v| v.get("slug"))
-            .and_then(toml::Value::as_str)
-            != Some(record.repository.as_str())
-        {
-            return Err(invalid("repository slug mismatch"));
+        let derivatives = match record.derivatives {
+            Derivatives::Full(full) => full,
+            Derivatives::Reviewer(reviewer) => {
+                let form = match reviewer.only {
+                    ReviewerKind::Reviewer => "reviewer",
+                    ReviewerKind::ReviewerAndEntrypoint => "reviewer-and-entrypoint",
+                };
+                return Err(invalid(format!(
+                    "derivatives member not supported by this renderer: {form}"
+                )));
+            }
+        };
+        if !matches!(
+            derivatives.agents.instructions.as_str(),
+            "full-body" | "sections"
+        ) {
+            return Err(invalid("unsupported agents instructions"));
+        }
+        if let Some(skills) = &derivatives.skills {
+            validate_sources(skills)?;
         }
         let mut seen = BTreeSet::new();
         let mut preserve = Vec::new();
-        for path in record.derivatives.preserve {
+        for path in derivatives.preserve {
             if path.contains('\\')
                 || path.contains(':')
                 || path.starts_with('/')
@@ -118,13 +267,29 @@ impl Composition {
             }
             preserve.push(PathBuf::from(path));
         }
-        let settings_hooks = record.derivatives.hooks;
-        if settings_hooks && preserved(&preserve, Path::new(".codex/hooks.json")) {
+        let settings_hooks = derivatives.hooks == Some(Hooks::CodexFromSettings);
+        if derivatives.hooks.is_some() && preserved(&preserve, Path::new(".codex/hooks.json")) {
             return Err(invalid("settings hooks cannot also be preserved"));
         }
-        let lines = frozen(inputs, record.derivatives.permissions)?;
+        let unsupported = [
+            ("config", derivatives.config.is_some()),
+            ("hooks", derivatives.hooks.is_some() && !settings_hooks),
+            ("nested", derivatives.nested.is_some()),
+            ("skills", derivatives.skills.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(name, present)| present.then_some(name))
+        .collect::<Vec<_>>();
+        if !unsupported.is_empty() {
+            return Err(invalid(format!(
+                "derivatives member not supported by this renderer: {}",
+                unsupported.join(", ")
+            )));
+        }
+        identity(inputs, &record.repository, derivatives.identity.is_some())?;
+        let lines = frozen(inputs, derivatives.permissions)?;
         Ok(Self {
-            full_body: record.derivatives.agents.instructions == "full-body",
+            full_body: derivatives.agents.instructions == "full-body",
             settings_hooks,
             preserve,
             lines,

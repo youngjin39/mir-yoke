@@ -2363,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "dfdb8d41e12bec49294d0594b59203cc40a3fba49d516ad6d00708060f791e6f"
+      "sha256": "79f0d6b0d32c34d42722113121cffaa23f7ba5326c13bda65aa35e47fd0e5e25"
     },
     {
       "classification": "reference",
@@ -3407,7 +3407,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/composition.rs",
-      "sha256": "8c4b8da2259b9486e0e4a710197757df962911e4b59ddc858b40f6034ec609f0"
+      "sha256": "0450d254a1d9a5c608123f2d03ee9db1ed15d580648e08be8b9d38d069400bba"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8633,7 +8633,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_composition.rs",
-      "sha256": "c3bf8f0a6b360c55520cd806df3808dc641e8f68cf8631fd93a2d9c185e9db06"
+      "sha256": "c89a3b157d64f6bd8ee16b9e49b619fb0d6c37ac9f9f824efca1fb4285dd8bd0"
     },
     {
       "classification": "template-maintainer-tool",

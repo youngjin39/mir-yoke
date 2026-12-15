@@ -625,7 +625,14 @@ commands, and sets every `SessionEnd` hook timeout to 3. For a synthetic project
 add `"hooks": "codex-from-settings"` inside `derivatives` and remove
 `.codex/hooks.json` from `preserve` before recomputing the record digest.
 
-The repository slug must match `.mir/repo-profile.toml`. The record digest is
+With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
+Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.
+An existing Profile always takes precedence and must match. Reviewer-only forms,
+`skills`, `nested`, `config`, and hooks modes other than `codex-from-settings` are
+closed and digest-checked but refused before writing, with a sorted member list.
+Absent `nested` retains native nested-instruction behavior.
+
+The repository slug must otherwise match `.mir/repo-profile.toml`. The record digest is
 SHA-256 of compact JSON with sorted UTF-8 object keys and the root `digest`
 removed. The permission digest covers the exact selected preimage key lines,
 including LF, in preimage order. The preimage is always the project's existing
