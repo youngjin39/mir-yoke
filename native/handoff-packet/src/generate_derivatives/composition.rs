@@ -87,6 +87,7 @@ pub(super) enum Hooks {
 pub(super) enum Nested {
     None,
     ProjectRecursive,
+    TrackedRecursive,
     ImmediateModules,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -126,6 +127,7 @@ pub(super) struct Skills {
 #[serde(rename_all = "kebab-case")]
 pub(super) enum Delivery {
     FileLink,
+    FileLinkStaged,
     DirectoryLink,
     DirectoryLinkStaged,
     FileCopy,

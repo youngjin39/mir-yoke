@@ -611,6 +611,11 @@ project-owned `config/mir-derivatives.json` (`mir.derivatives@1`, renderer contr
 1). It also accepts `--check`, `--output-root`, and the platform/shell options.
 Without `--composition`, the existing generator behavior is unchanged.
 
+The full form accepts `nested: "tracked-recursive"` for non-hidden, Git-indexed
+nested `CLAUDE.md` sources; missing files are skipped and linked or nonregular
+sources are refused. `skills.delivery: "file-link-staged"` creates skill file
+links in both `.agents/skills/` and `.codex-sync/staging/.agents/skills/`.
+
 The closed `derivatives: {"only":"reviewer"}` form renders only the slug-bound
 reviewer skill and read-only agent; `reviewer-and-entrypoint` also copies the root
 contract. It requires the exact schema-5 kit inventory and accepts a missing Profile.

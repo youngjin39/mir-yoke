@@ -2126,3 +2126,302 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
         }
     }
 }
+
+mod tracked_and_staged {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn git(root: &Path, args: &[&str]) {
+        ok(Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .unwrap());
+    }
+    fn setup(nested: bool) -> tempfile::TempDir {
+        let root = fixture();
+        let mut v = record();
+        if nested {
+            v["derivatives"]["nested"] = json!("tracked-recursive");
+        } else {
+            v["derivatives"]["skills"] = json!({"delivery":"file-link-staged","profiles":"both","sources":[".claude/skills/demo/SKILL.md"]});
+            put(
+                root.path(),
+                ".claude/skills/demo/SKILL.md",
+                "Synthetic skill.\n",
+            );
+        }
+        save(root.path(), v);
+        root
+    }
+    fn refusal_contains(root: &Path, expected: &str) {
+        refuse(root);
+        let output = run(root, &[]);
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(expected), "{stderr}");
+        assert!(!stderr.contains("unknown variant"), "{stderr}");
+    }
+    fn init(root: &Path) {
+        git(root, &["init", "-q"]);
+        // A configured executable must never be invoked while listing the index.
+        git(root, &["config", "core.fsmonitor", "touch fsmonitor-ran"]);
+    }
+    #[test]
+    fn harness_tracked_staged_vector() {
+        const VECTOR: &str = concat!(
+            r#"{"derivatives":{"agents":{"instructions":"full-body"},"config":"native-agents","hooks":"shared-events","identity":"family-if-profile-absent","nested":"tracked-recursive","permissions":{"digest":"8ccef35ef19dd19d35e6addb431aa47207b0cc3e97870cc162184280ea39c1c7","keys":["approval_policy","features.multi_agent"],"mode":"frozen"},"preserve":[],"skills":{"delivery":"file-link-staged","profiles":"both","sources":[".claude/skills/demo/SKILL.md"]}},"digest":"21cfd30ade32e949553aa1ac25e5fed3c6da596151db32149caf1563e9106025","renderer_contract":1,"repository":"demo","schema":"mir.derivatives@1"}"#,
+            "\n"
+        );
+        let mut v: Value = serde_json::from_str(VECTOR).unwrap();
+        let digest = v.as_object_mut().unwrap().remove("digest").unwrap();
+        assert_eq!(
+            digest,
+            "21cfd30ade32e949553aa1ac25e5fed3c6da596151db32149caf1563e9106025"
+        );
+        assert_eq!(super::digest::sha256(v.to_string().as_bytes()), digest);
+        v["digest"] = digest;
+        assert_eq!(format!("{v}\n"), VECTOR);
+        let root = fixture();
+        init(root.path());
+        put(
+            root.path(),
+            ".mir/repo-profile.toml",
+            "[repo]\nslug = \"demo\"\n",
+        );
+        put(
+            root.path(),
+            ".codex/config.toml",
+            "approval_policy = \"never\" # keep\r\nother = 42\n[features]\n  multi_agent = true\n",
+        );
+        put(
+            root.path(),
+            ".claude/skills/demo/SKILL.md",
+            "Synthetic skill.\n",
+        );
+        put(root.path(), "config/mir-derivatives.json", VECTOR);
+        ok(run(root.path(), &[]));
+        ok(run(root.path(), &["--check"]));
+    }
+    #[test]
+    fn tracked_recursive_bytes_mappings_and_check() {
+        let root = setup(true);
+        init(root.path());
+        for dir in [
+            "z",
+            "alpha/two/three",
+            ".hidden",
+            "visible/.hidden",
+            "deleted",
+            "untracked",
+            "ignored",
+        ] {
+            put(
+                root.path(),
+                &format!("{dir}/CLAUDE.md"),
+                "---\nname: synthetic\n---\nRead CLAUDE.md.\n",
+            );
+        }
+        put(root.path(), ".gitignore", "ignored/\n");
+        git(
+            root.path(),
+            &[
+                "-c",
+                "core.fsmonitor=false",
+                "add",
+                "CLAUDE.md",
+                "z",
+                "alpha",
+                ".hidden",
+                "visible",
+                "deleted",
+            ],
+        );
+        fs::remove_file(root.path().join("deleted/CLAUDE.md")).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        ok(run(
+            root.path(),
+            &["--output-root", out.path().to_str().unwrap()],
+        ));
+        let expected = BTreeMap::from([
+            (PathBuf::from("AGENTS.md"), format!("<!-- GENERATED FILE: edit CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\n{}", read(root.path(), "CLAUDE.md")).into_bytes()),
+            (PathBuf::from("alpha/two/three/AGENTS.md"), b"<!-- GENERATED FILE: edit alpha/two/three/CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\nRead AGENTS.md.\n".to_vec()),
+            (PathBuf::from("z/AGENTS.md"), b"<!-- GENERATED FILE: edit z/CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\nRead AGENTS.md.\n".to_vec()),
+        ]);
+        let guides = |root: &Path| {
+            tree(root)
+                .into_iter()
+                .filter(|(p, _)| p.file_name().is_some_and(|n| n == "AGENTS.md"))
+                .map(|(p, (bytes, _))| (p, bytes))
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert_eq!(guides(out.path()), expected);
+        let manifest: Value =
+            serde_json::from_str(&read(out.path(), ".codex-sync/manifest.json")).unwrap();
+        let mappings: Vec<_> = manifest["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["notes"] == "Path-scoped Codex instructions")
+            .cloned()
+            .collect();
+        assert_eq!(
+            mappings,
+            ["alpha/two/three", "z"].map(|dir| json!({
+                "source":format!("{dir}/CLAUDE.md"),"targets":[format!("{dir}/AGENTS.md")],
+                "change_scope":"content","sync_policy":"regenerate","owner":"project-maintainer",
+                "notes":"Path-scoped Codex instructions"
+            }))
+        );
+        ok(run(root.path(), &[]));
+        assert_eq!(guides(root.path()), expected);
+        ok(run(root.path(), &["--check"]));
+        put(root.path(), "z/AGENTS.md", "Changed byte.\n");
+        let before = tree(root.path());
+        assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
+        assert_eq!(tree(root.path()), before);
+        assert!(!root.path().join("fsmonitor-ran").exists());
+    }
+    #[test]
+    fn tracked_recursive_refuses_non_git_and_failed_git() {
+        let root = setup(true);
+        refusal_contains(root.path(), "git");
+        init(root.path());
+        put(root.path(), ".git/index", "broken index");
+        refusal_contains(root.path(), "git");
+    }
+    #[test]
+    fn tracked_recursive_refuses_bare_git() {
+        let root = setup(true);
+        init(root.path());
+        git(root.path(), &["config", "core.bare", "true"]);
+        refusal_contains(root.path(), "git");
+    }
+    #[test]
+    fn tracked_recursive_paths_are_relative_to_a_subdirectory_project() {
+        let root = setup(true);
+        let outer = tempfile::tempdir().unwrap();
+        let project = outer.path().join("proj");
+        fs::rename(root.path(), &project).unwrap();
+        git(outer.path(), &["init", "-q"]);
+        put(&project, "scope/CLAUDE.md", "Synthetic.\n");
+        git(
+            outer.path(),
+            &["-c", "core.fsmonitor=false", "add", "proj/scope/CLAUDE.md"],
+        );
+        ok(run(&project, &[]));
+        assert!(project.join("scope/AGENTS.md").is_file());
+    }
+    #[test]
+    fn tracked_recursive_refuses_linked_or_nonregular_sources() {
+        for case in ["file-link", "directory-link", "directory"] {
+            let root = setup(true);
+            init(root.path());
+            put(root.path(), "scope/CLAUDE.md", "Synthetic.\n");
+            git(root.path(), &["-c", "core.fsmonitor=false", "add", "scope"]);
+            fs::remove_file(root.path().join("scope/CLAUDE.md")).unwrap();
+            match case {
+                "file-link" => {
+                    symlink("../CLAUDE.md", root.path().join("scope/CLAUDE.md")).unwrap()
+                }
+                "directory-link" => {
+                    fs::remove_dir(root.path().join("scope")).unwrap();
+                    put(root.path(), "other/CLAUDE.md", "Synthetic.\n");
+                    symlink("other", root.path().join("scope")).unwrap();
+                }
+                _ => fs::create_dir(root.path().join("scope/CLAUDE.md")).unwrap(),
+            }
+            refusal_contains(root.path(), "scope");
+        }
+    }
+    const LIVE: &str = ".agents/skills/demo/SKILL.md";
+    const STAGED: &str = ".codex-sync/staging/.agents/skills/demo/SKILL.md";
+    fn links(root: &Path) {
+        assert_eq!(
+            fs::read_link(root.join(LIVE)).unwrap(),
+            Path::new("../../../.claude/skills/demo/SKILL.md")
+        );
+        assert_eq!(
+            fs::read_link(root.join(STAGED)).unwrap(),
+            Path::new("../../../../../.claude/skills/demo/SKILL.md")
+        );
+    }
+    #[test]
+    fn file_link_staged_bytes_manifest_repeat_and_check() {
+        let root = setup(false);
+        let out = tempfile::tempdir().unwrap();
+        ok(run(
+            root.path(),
+            &["--output-root", out.path().to_str().unwrap()],
+        ));
+        links(out.path());
+        let manifest: Value =
+            serde_json::from_str(&read(out.path(), ".codex-sync/manifest.json")).unwrap();
+        assert!(manifest["mappings"].as_array().unwrap().contains(&json!({
+            "source":".claude/skills/demo/SKILL.md","targets":[LIVE, STAGED],
+            "change_scope":"content","sync_policy":"symlink","owner":"project-maintainer",
+            "notes":"Project skill file links with staging"
+        })));
+        ok(run(root.path(), &[]));
+        links(root.path());
+        let before = tree(root.path());
+        ok(run(root.path(), &[]));
+        assert_eq!(tree(root.path()), before);
+        ok(run(root.path(), &["--check"]));
+        fs::remove_file(root.path().join(STAGED)).unwrap();
+        symlink("wrong", root.path().join(STAGED)).unwrap();
+        let before = tree(root.path());
+        for args in [vec![], vec!["--check"]] {
+            assert!(!run(root.path(), &args).status.success());
+            assert_eq!(tree(root.path()), before);
+        }
+    }
+    #[test]
+    fn file_link_staged_foreign_entries_refused_before_writes() {
+        for base in [".agents/skills", ".codex-sync/staging/.agents/skills"] {
+            for name in ["foreign/SKILL.md", "demo/foreign", "demo/SKILL.md"] {
+                let root = setup(false);
+                let out = tempfile::tempdir().unwrap();
+                ok(run(
+                    root.path(),
+                    &["--output-root", out.path().to_str().unwrap()],
+                ));
+                put(root.path(), &format!("{base}/{name}"), "Foreign.\n");
+                let before = tree(root.path());
+                for args in [vec![], vec!["--check"]] {
+                    assert!(!run(root.path(), &args).status.success());
+                    assert_eq!(tree(root.path()), before);
+                }
+            }
+        }
+    }
+    #[test]
+    fn file_link_staged_switch_and_prune_owned_members() {
+        let root = setup(false);
+        for shape in ["file-link", "file-link-staged", "file-link"] {
+            let mut v: Value =
+                serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+            v["derivatives"]["skills"]["delivery"] = json!(shape);
+            save(root.path(), v);
+            ok(run(root.path(), &[]));
+            ok(run(root.path(), &["--check"]));
+            assert_eq!(
+                fs::symlink_metadata(root.path().join(STAGED)).is_ok(),
+                shape == "file-link-staged"
+            );
+        }
+        let mut v: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        v["derivatives"]["skills"]["delivery"] = json!("file-link-staged");
+        save(root.path(), v.clone());
+        ok(run(root.path(), &[]));
+        v["derivatives"]["skills"]["sources"] = json!([".claude/skills/other/SKILL.md"]);
+        put(root.path(), ".claude/skills/other/SKILL.md", "Other.\n");
+        save(root.path(), v);
+        ok(run(root.path(), &[]));
+        for path in [LIVE, STAGED] {
+            assert!(fs::symlink_metadata(root.path().join(path)).is_err());
+        }
+        ok(run(root.path(), &["--check"]));
+    }
+}

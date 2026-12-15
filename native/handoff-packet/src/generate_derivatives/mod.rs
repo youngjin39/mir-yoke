@@ -404,6 +404,9 @@ fn nested_sources(
     if mode == Some(Nested::None) {
         return Ok(sources);
     }
+    if mode == Some(Nested::TrackedRecursive) {
+        return tracked_nested_sources(inputs);
+    }
     if mode == Some(Nested::ImmediateModules) {
         for child in inputs.children(Path::new(""))? {
             if child
@@ -441,6 +444,66 @@ fn nested_sources(
             {
                 sources.push(child);
             }
+        }
+    }
+    paths::sort_sources(sources)
+}
+
+// Disable fsmonitor so Git configuration cannot execute a monitor program.
+fn tracked_git(inputs: &Inputs<'_>, args: &[&str]) -> Result<std::process::Output, Failure> {
+    let mut command = std::process::Command::new("git");
+    command.arg("-C").arg(inputs.root).args([
+        "-c",
+        "core.quotepath=false",
+        "-c",
+        "core.fsmonitor=false",
+    ]);
+    command.args(args);
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+    ] {
+        command.env_remove(key);
+    }
+    let output = command
+        .output()
+        .map_err(|e| failure(1, inputs.root, format!("git source lookup failed: {e}")))?;
+    if !output.status.success() {
+        return Err(failure(
+            1,
+            inputs.root,
+            format!(
+                "git source lookup failed (project must be a git work tree): {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ),
+        ));
+    }
+    Ok(output)
+}
+
+fn tracked_nested_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
+    if tracked_git(inputs, &["rev-parse", "--is-inside-work-tree"])?.stdout != b"true\n" {
+        return Err(failure(1, inputs.root, "project must be a git work tree"));
+    }
+    let output = tracked_git(inputs, &["ls-files", "-z", "--cached", "--", "*/CLAUDE.md"])?;
+    let mut sources = Vec::new();
+    for entry in output.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let text = std::str::from_utf8(entry)
+            .map_err(|e| failure(1, inputs.root, format!("git path is not UTF-8: {e}")))?;
+        let path = PathBuf::from(text);
+        if path
+            .components()
+            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+        {
+            continue;
+        }
+        // Strict input lookup refuses linked parents and linked leaf files.
+        if inputs.is_file(&path)? {
+            sources.push(path);
+        } else if paths::metadata(&inputs.root.join(&path), 1)?.is_some() {
+            return Err(failure(1, &path, "expected a regular tracked input file"));
         }
     }
     paths::sort_sources(sources)

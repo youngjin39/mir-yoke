@@ -21,7 +21,9 @@ fn link(target: String, directory: bool) -> Entry {
 }
 
 fn target(name: &str, staged: bool, file: bool) -> String {
-    let prefix = if staged {
+    let prefix = if staged && file {
+        "../../../../../"
+    } else if staged {
         "../../../../"
     } else if file {
         "../../../"
@@ -52,11 +54,25 @@ pub(super) fn render(
             continue;
         }
         let name = &source[".claude/skills/".len()..source.len() - "/SKILL.md".len()];
-        let file = matches!(skills.delivery, Delivery::FileLink | Delivery::FileCopy);
+        let file = matches!(
+            skills.delivery,
+            Delivery::FileLink | Delivery::FileLinkStaged | Delivery::FileCopy
+        );
         let live = format!("{LIVE}/{name}{}", if file { "/SKILL.md" } else { "" });
         let mut targets = Vec::new();
-        for (path, staged) in [(live, false), (format!("{STAGED}/{name}"), true)] {
-            if staged && skills.delivery != Delivery::DirectoryLinkStaged {
+        for (path, staged) in [
+            (live, false),
+            (
+                format!("{STAGED}/{name}{}", if file { "/SKILL.md" } else { "" }),
+                true,
+            ),
+        ] {
+            if staged
+                && !matches!(
+                    skills.delivery,
+                    Delivery::DirectoryLinkStaged | Delivery::FileLinkStaged
+                )
+            {
                 continue;
             }
             if composition.keeps(&path) {
@@ -91,6 +107,7 @@ pub(super) fn render(
         };
         let notes = match skills.delivery {
             Delivery::FileLink => "Project skill file link",
+            Delivery::FileLinkStaged => "Project skill file links with staging",
             Delivery::DirectoryLink => "Project skill directory link",
             Delivery::DirectoryLinkStaged => "Project skill directory links with staging",
             Delivery::FileCopy => "Project skill file copy",
@@ -149,7 +166,20 @@ pub(super) fn validate_ownership(
         }
     }
     for (path, info) in &existing {
-        if tree.0.contains_key(path) {
+        if let Some(entry) = tree.0.get(path) {
+            if skills.delivery == Delivery::FileLinkStaged {
+                let valid = match entry {
+                    Entry::Link { target, .. } => {
+                        info.is_symlink()
+                            && fs::read_link(project.join(path)).is_ok_and(|t| t == *target)
+                    }
+                    Entry::Directory(_) => info.is_dir(),
+                    Entry::File(_, _) => false,
+                };
+                if !valid {
+                    return Err(failure(3, path, "foreign skill tree entry"));
+                }
+            }
             continue;
         }
         let staged = path.starts_with(STAGED);
@@ -166,8 +196,10 @@ pub(super) fn validate_ownership(
                 !n.is_empty() && !matches!(*n, "." | "..") && !n.contains(['\\', '\0'])
             });
             if let Some(name) = name {
-                let file =
-                    !staged && matches!(skills.delivery, Delivery::FileLink | Delivery::FileCopy);
+                let file = matches!(
+                    skills.delivery,
+                    Delivery::FileLink | Delivery::FileLinkStaged | Delivery::FileCopy
+                ) && (!staged || parts.len() > 1 || info.is_dir());
                 let removable_link = |p: &Path, i: &std::fs::Metadata, file| {
                     i.is_symlink()
                         && fs::read_link(project.join(p))
