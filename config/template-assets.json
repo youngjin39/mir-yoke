@@ -83,6 +83,7 @@
         "config/sub-agent-policy.json",
         "docs/memory-map.md",
         "global-rules/**",
+        "harness/**",
         "harness_a.toml.example",
         "lib/**",
         "setup.ps1",
@@ -93,7 +94,7 @@
         ".claude/agents/template-sync-validator.md",
         ".codex/agents/template-sync-validator.toml"
       ],
-      "reason": "Legacy automated adopter payload retained as optional reference and maintainer regression material outside ADR-81 supported scope."
+      "reason": "Legacy automated adopter payload and Yoke-specific harness declarations retained as optional reference and maintainer regression material outside ADR-81 supported scope."
     },
     {
       "id": "public-references",

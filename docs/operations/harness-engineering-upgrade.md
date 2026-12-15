@@ -201,9 +201,9 @@ Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-del
 for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
 with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
 
-Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke keeps
-`config/project-hooks.json` canonical, renders Claude settings and Codex hooks separately, and
-verifies both. Current runtime references:
+Claude and Codex share outcomes, not necessarily identical event sets or timeouts. Mir Yoke renders
+only its local `SessionStart` from `config/project-hooks.json` for both runtimes. The central
+plugin supplies the other lifecycle jobs. Current runtime references:
 [Codex hooks](https://learn.chatgpt.com/docs/hooks),
 [Codex skills](https://learn.chatgpt.com/docs/build-skills),
 [Claude hooks](https://code.claude.com/docs/en/hooks), and

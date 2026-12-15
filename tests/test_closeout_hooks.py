@@ -67,12 +67,8 @@ def test_session_end_creates_the_compact_handoff_scaffold(tmp_path: Path) -> Non
 
 
 def test_claude_settings_wires_session_end_to_canonical_closeout() -> None:
-    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    commands = [
-        hook["command"]
-        for group in settings["hooks"]["SessionEnd"]
-        for hook in group["hooks"]
-    ]
-    assert commands == [
-        'bash "${CLAUDE_PROJECT_DIR}/.claude/hooks/session-end.sh"'
-    ]
+    from mir.core.capabilities.manager import _project_hook
+
+    manifest = ROOT / "plugins/mir-lifecycle-hooks/hooks/hooks.json"
+    settings = json.loads(manifest.read_text(encoding="utf-8"))
+    assert settings["hooks"]["SessionEnd"] == [{"hooks": [_project_hook("session-end", 3)]}]

@@ -223,16 +223,65 @@ def test_should_inject_bounded_utf8_handoff_only_for_compact_session_start(
     assert [event["name"] for event in _events(project)] == ["compact-resume"]
 
 
+def _kit_with_closeout() -> dict:
+    # The stock Kit covers compact events only. Exercise per-runtime limits alongside it.
+    kit = ROOT / "templates/common-harness/harness/project-hooks.json"
+    definition = json.loads(kit.read_text(encoding="utf-8"))
+    definition["events"]["SessionEnd"] = [{
+        "runtimes": ["claude", "codex"],
+        "hooks": [{
+            "script": ".claude/hooks/session-end.sh",
+            "timeout": 60,
+            "timeout_overrides": {"codex": 3},
+            "statusMessage": "Harness canonical closeout",
+        }],
+    }]
+    return definition
+
+
+def _expected_hooks(runtime: str) -> dict:
+    def group(script: str, timeout: int, status: str) -> dict:
+        command = (
+            f'bash "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/{script}.sh"'
+            if runtime == "claude" else
+            'project_root="$(git rev-parse --show-toplevel)" && '
+            f'CLAUDE_PROJECT_DIR="$project_root" bash "$project_root/.claude/hooks/{script}.sh"'
+        )
+        return {"hooks": [{
+            "type": "command", "command": command, "timeout": timeout, "statusMessage": status,
+        }]}
+
+    payload = {"hooks": {
+        "PreCompact": [group("pre-compact", 60, "Project PreCompact checkpoint")],
+        "PostCompact": [group("post-compact", 60, "Project PostCompact validation")],
+        "SessionStart": [{
+            "matcher": "^compact$",
+            **group("compact-resume", 30, "Project compact resume context"),
+        }],
+        "SessionEnd": [
+            group("session-end", 3 if runtime == "codex" else 60, "Harness canonical closeout")
+        ],
+    }}
+    if runtime == "codex":
+        payload["description"] = (
+            "GENERATED FILE: edit harness/project-hooks.json and run the declared "
+            "hook_render command."
+        )
+    return payload
+
+
 def test_should_render_exact_claude_and_codex_hooks_from_one_definition(
     tmp_path: Path,
 ) -> None:
     renderer = ROOT / "templates" / "common-harness" / "scripts" / "render-hook-configs.py"
+    definition = tmp_path / "project-hooks.json"
+    definition.write_text(json.dumps(_kit_with_closeout()), encoding="utf-8")
     completed = subprocess.run(
         [
             sys.executable,
             str(renderer),
             "--definition",
-            str(ROOT / "config" / "project-hooks.json"),
+            str(definition),
             "--output-root",
             str(tmp_path),
         ],
@@ -245,8 +294,8 @@ def test_should_render_exact_claude_and_codex_hooks_from_one_definition(
     assert completed.returncode == 0, completed.stderr
     claude = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     codex = json.loads((tmp_path / ".codex" / "hooks.json").read_text())
-    assert claude == json.loads((ROOT / ".claude" / "settings.json").read_text())
-    assert codex == json.loads((ROOT / ".codex" / "hooks.json").read_text())
+    assert claude == _expected_hooks("claude")
+    assert codex == _expected_hooks("codex")
     assert set(codex) <= {"description", "hooks"}
     assert isinstance(codex.get("description"), str)
     for runtime in (claude, codex):
@@ -267,7 +316,7 @@ def test_should_render_exact_claude_and_codex_hooks_from_one_definition(
 
 def test_should_reject_boolean_hook_timeouts(tmp_path: Path) -> None:
     renderer = ROOT / "templates" / "common-harness" / "scripts" / "render-hook-configs.py"
-    base = json.loads((ROOT / "config" / "project-hooks.json").read_text())
+    base = _kit_with_closeout()
 
     for field, value in (("timeout", True), ("timeout_overrides", {"codex": False})):
         definition = json.loads(json.dumps(base))

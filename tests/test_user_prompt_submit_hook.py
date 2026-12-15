@@ -33,11 +33,24 @@ HOOK = ROOT / ".claude/hooks/user-prompt-submit.sh"
 def test_should_inject_advisory_without_blocking_when_codex_submits_prompt(
     tmp_path: Path, prompt: str | None, expected: str, warning: str
 ) -> None:
+    # Exercise the shipped scripts as local additions to the compact-only Kit.
+    kit = ROOT / "templates/common-harness/harness/project-hooks.json"
+    definition = json.loads(kit.read_text(encoding="utf-8"))
+    for event, script, runtimes in (
+        ("UserPromptSubmit", HOOK.name, ["claude", "codex"]),
+        ("StopFailure", "stop-failure-audit.sh", ["claude"]),
+    ):
+        definition["events"][event] = [{
+            "runtimes": runtimes,
+            "hooks": [{"script": f".claude/hooks/{script}", "timeout": 30, "statusMessage": event}],
+        }]
+    source = tmp_path / "project-hooks.json"
+    source.write_text(json.dumps(definition), encoding="utf-8")
     rendered = subprocess.run(
         [
             sys.executable,
             str(ROOT / "templates/common-harness/scripts/render-hook-configs.py"),
-            "--definition", str(ROOT / "config/project-hooks.json"),
+            "--definition", str(source),
             "--output-root", str(tmp_path),
         ],
         capture_output=True, text=True, check=False,

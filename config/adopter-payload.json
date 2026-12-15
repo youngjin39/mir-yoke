@@ -299,7 +299,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/settings.json",
-      "sha256": "5669e0dd36c2b62dd9e0e57c8f68e69dc5ad5e126299c2223792f5de768ea96f"
+      "sha256": "500a02e9a5ba1bc57d2f5b1a375c6c6f6281e607c966831d54bc8d61dc9a21f9"
     },
     {
       "classification": "reference",
@@ -395,7 +395,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/hooks.json",
-      "sha256": "f17efbbe9e067703af9fd736b8046c6adaa071c9805f2a8b5a715f5db88f1961"
+      "sha256": "4ed8897b12f23eb61a8d9363cb032779eac35d9158a05b014dfbfafad9cd1f38"
     },
     {
       "classification": "template-maintainer-tool",
@@ -629,7 +629,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/project-hooks.json",
-      "sha256": "61f7651e42d1b67b0d8b67862d6ef5eb6c162a0badc9376d469a14f4d802cd2a"
+      "sha256": "cdc13d0ef630c0f8ccc218582767557afeb727700a7f9f58b7632cb6b24081bc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -707,7 +707,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/template-assets.json",
-      "sha256": "67fdf81fb5d27a6785bb50494106aa00387e82b41722b01fa8e98952463b49ae"
+      "sha256": "d2c7aead204dc5336f7c7e6e20de63953c97a6ff97ec70c4c1849223e530d17c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -2351,7 +2351,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/harness-engineering-upgrade.md",
-      "sha256": "85fb4f5a7032c493a327a903232f9688ea076de37cfd518cef217a67623b2358"
+      "sha256": "6b6c0f0d9017518daf1de94a8b930f7b3c5d66f6b63cbb3c489d2f2a0a10ec12"
     },
     {
       "classification": "reference",
@@ -2844,6 +2844,18 @@
       "disposition": "remove",
       "path": "global-rules/README.md",
       "sha256": "1d982091e3a55dbf45b8489be1a338f11bf558b7f42be6d11dac74a1d082bef5"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "harness/project-hooks.json",
+      "sha256": "43c323033ad43fc838580c7d18c9d869e8cc8c301ae4a9799bc41036016e2329"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "harness/project-kind.json",
+      "sha256": "375d01cddba8213f3ae9fbe59832ad5b5ac90467d901227473b6d42bcaaf54a7"
     },
     {
       "classification": "reference",
@@ -12275,7 +12287,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_closeout_hooks.py",
-      "sha256": "ea7c4ca3b8339e016b8477ca5aefb58d960ea5f17eaf75713db5f366b5fff4db"
+      "sha256": "195f7709f1b1bf64b146c2446e9dcd25b8be4ec28a82b423392bc5f35bdbe395"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12299,7 +12311,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_compact_lifecycle_hooks.py",
-      "sha256": "53db17b877566c1b6e97dcf939189168a0d731953425829117f1881bd7cd5908"
+      "sha256": "cd6142b9c9a013fb8f987829bd0ba9adad86d9b8f0d5dacc5aa1ead1e063828b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13091,7 +13103,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_user_prompt_submit_hook.py",
-      "sha256": "6df538beca079609617ca218fc649c0a44b6fb934f012d4f79dcdc5b3f18094d"
+      "sha256": "40a6c604f71d93229ad55ddb3a83f8d961914b88339821f176f2cfedfdcb2144"
     },
     {
       "classification": "template-maintainer-tool",
