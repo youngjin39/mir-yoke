@@ -909,10 +909,9 @@ fn published_vectors_and_digest_precedence() {
         );
         put(root.path(), "config/mir-derivatives.json", vector);
         if members == "reviewer" {
-            refusal_message(
-                root.path(),
-                "derivatives member not supported by this renderer: reviewer",
-            );
+            reviewer_sources(root.path(), false);
+            ok(run(root.path(), &[]));
+            ok(run(root.path(), &["--check"]));
         } else {
             put(
                 root.path(),
@@ -934,7 +933,7 @@ fn skills() -> Value {
     json!({"delivery":"file-link","profiles":"both","sources":[".claude/skills/demo/SKILL.md"]})
 }
 #[test]
-fn closed_member_values_render_but_reviewer_is_refused() {
+fn closed_member_values_render() {
     let mut cases = Vec::new();
     for value in ["none", "project-recursive", "immediate-modules"] {
         cases.push(("nested", json!(value)));
@@ -954,12 +953,43 @@ fn closed_member_values_render_but_reviewer_is_refused() {
         let root = fixture();
         let mut v = record();
         v["derivatives"] = json!({"only": value});
-        save(root.path(), v);
-        refusal_message(
+        v["repository"] = json!("demo");
+        put(
             root.path(),
-            &format!("derivatives member not supported by this renderer: {value}"),
+            ".mir/repo-profile.toml",
+            "[repo]\nslug = \"demo\"\n",
         );
+        save(root.path(), v);
+        reviewer_sources(root.path(), value == "reviewer-and-entrypoint");
+        ok(run(root.path(), &[]));
+        ok(run(root.path(), &["--check"]));
     }
+}
+fn reviewer_sources(root: &Path, entry: bool) {
+    let (s, a) = (
+        ".claude/skills/demo-code-review/SKILL.md",
+        ".claude/agents/demo-code-reviewer.md",
+    );
+    let (so, ao) = (
+        ".agents/skills/demo-code-review/SKILL.md",
+        ".codex/agents/demo-code-reviewer.toml",
+    );
+    let (mut canonical, mut generated) = (vec![s, a], vec![so, ao]);
+    if entry {
+        canonical.insert(0, "CLAUDE.md");
+        generated.insert(0, "AGENTS.md");
+    }
+    put(root,"harness/project-agent-kit.json", &json!({"schema_version":5,"project_slug":"demo","generation":{"canonical":canonical,"generated":generated}}).to_string());
+    put(
+        root,
+        s,
+        "---\nname: demo-code-review\ndescription: Synthetic skill\n---\nReview evidence.\n",
+    );
+    put(
+        root,
+        a,
+        "---\nname: demo-code-reviewer\ndescription: Synthetic reviewer\ntools: Read, Glob, Grep\ndisallowedTools: Write, Edit\n---\nReview evidence.\n",
+    );
 }
 #[test]
 fn new_member_shapes_are_closed() {

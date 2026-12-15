@@ -39,13 +39,7 @@ pub(super) fn run(
         inputs: &files,
     };
     // Validate shared output parents before looking up any inputs through them.
-    for parent in [
-        ".claude",
-        ".codex",
-        ".codex/hooks",
-        ".codex-sync",
-        ".agents",
-    ] {
+    for parent in [".claude", ".codex", ".agents"] {
         destinations.directory(Path::new(parent))?;
     }
     let inputs = Inputs {
@@ -55,6 +49,12 @@ pub(super) fn run(
     let composition = composition
         .then(|| super::composition::Composition::read(&inputs))
         .transpose()?;
+    // A reviewer composition owns no hook library or sync tree.
+    if !composition.as_ref().is_some_and(|c| c.reviewer.is_some()) {
+        for parent in [".codex/hooks", ".codex-sync"] {
+            destinations.directory(Path::new(parent))?;
+        }
+    }
     let preserve = composition
         .as_ref()
         .map_or(&[][..], |c| c.preserve.as_slice());
@@ -64,7 +64,12 @@ pub(super) fn run(
     {
         super::skills::validate_ownership(&project, c, skills, &tree)?;
     }
-    let plan = Plan::build(&destinations, tree.0, preserve)?;
+    let ownership = if composition.as_ref().is_some_and(|c| c.reviewer.is_some()) {
+        &[][..]
+    } else {
+        &TREES[..]
+    };
+    let plan = Plan::build(&destinations, tree.0, preserve, ownership)?;
     if check {
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.
@@ -101,6 +106,52 @@ fn print_path(path: &Path) -> String {
         }
     }
     display
+}
+
+// Inputs belong to the project; staged checks borrow the ordinary file planner.
+pub(super) fn check_output(
+    project: &Path,
+    output: &Path,
+    profile: Profile,
+    composition: bool,
+    skill_profile: Option<bool>,
+) -> Result<i32, Failure> {
+    let usage = || Failure {
+        code: 2,
+        message: super::USAGE.into(),
+    };
+    if !composition {
+        return Err(usage());
+    }
+    let project = paths::absolute(project)?;
+    if paths::inside(output, &project)? {
+        return Err(usage());
+    }
+    let output = paths::absolute(output)?;
+    let files = InputFiles::default();
+    let inputs = Inputs {
+        root: &project,
+        files: Some(&files),
+    };
+    let composition = super::composition::Composition::read(&inputs)?;
+    if composition.reviewer.is_none() {
+        return Err(usage());
+    }
+    let tree = render(&inputs, profile, Some(&composition), skill_profile)?;
+    let info = paths::metadata(&output, 3)?
+        .filter(|m| m.is_dir())
+        .ok_or_else(|| failure(3, &output, "expected existing output directory"))?;
+    let destinations = Destinations {
+        project: &output,
+        device: info.dev(),
+        inputs: &files,
+    };
+    let plan = Plan::build(&destinations, tree.0, &[], &[])?;
+    let mut stdout = io::stdout().lock();
+    for (path, status) in &plan.changes {
+        writeln!(stdout, "{status} {}", print_path(path)).map_err(|e| failure(3, path, e))?;
+    }
+    Ok(i32::from(!plan.changes.is_empty()))
 }
 
 struct Destinations<'a> {
@@ -241,11 +292,12 @@ impl Plan {
         destinations: &Destinations<'_>,
         entries: BTreeMap<PathBuf, Entry>,
         preserve: &[PathBuf],
+        owned_trees: &[&str],
     ) -> Result<Self, Failure> {
         let mut plan = Self::default();
         let mut scanned = BTreeSet::new();
         let mut roots = Vec::new();
-        for path in TREES {
+        for path in owned_trees {
             owned_roots(
                 destinations,
                 Path::new(path),

@@ -611,6 +611,13 @@ project-owned `config/mir-derivatives.json` (`mir.derivatives@1`, renderer contr
 1). It also accepts `--check`, `--output-root`, and the platform/shell options.
 Without `--composition`, the existing generator behavior is unchanged.
 
+The closed `derivatives: {"only":"reviewer"}` form renders only the slug-bound
+reviewer skill and read-only agent; `reviewer-and-entrypoint` also copies the root
+contract. It requires the exact schema-5 kit inventory and accepts a missing Profile.
+Only these files are owned, with no tree pruning. Agent model/effort metadata stays
+Claude-only. `--check --output-root DIR` compares existing staged files in this form;
+`--skill-profile` is refused.
+
 The closed record selects `agents.instructions` (`full-body` or `sections`),
 relative generator-owned paths to `preserve`, and frozen permission keys such as
 `approval_policy` and `features.multi_agent`. Preserved paths are omitted from

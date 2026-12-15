@@ -7,6 +7,7 @@ mod in_place;
 mod paths;
 #[cfg(unix)]
 mod publish;
+mod reviewer;
 mod settings_hooks;
 mod skills;
 mod staging;
@@ -28,6 +29,7 @@ enum Mode<'a> {
     Output(&'a Path),
     InPlace,
     Check,
+    CheckOutput(&'a Path),
 }
 
 #[derive(Clone, Copy)]
@@ -75,7 +77,7 @@ fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool, Optio
         (None, false) => Mode::InPlace,
         (None, true) => Mode::Check,
         (Some(path), false) => Mode::Output(path),
-        (Some(_), true) => return None,
+        (Some(path), true) => Mode::CheckOutput(path),
     };
     let profile = match (platform.unwrap_or("posix"), shell) {
         ("posix", None) => Profile::Posix,
@@ -96,6 +98,15 @@ pub fn console(args: &[OsString]) -> (i32, String) {
         return (2, USAGE.into());
     };
     let result = match mode {
+        #[cfg(unix)]
+        Mode::CheckOutput(output) => {
+            in_place::check_output(project, output, profile, composition, skill_profile)
+        }
+        #[cfg(windows)]
+        Mode::CheckOutput(_) => Err(Failure {
+            code: 2,
+            message: USAGE.into(),
+        }),
         Mode::Output(output) => {
             generate(project, output, profile, composition, skill_profile).map(|()| 0)
         }
@@ -152,6 +163,15 @@ fn render(
     composition: Option<&composition::Composition>,
     skill_profile: Option<bool>,
 ) -> Result<Tree, Failure> {
+    if let Some(reviewer) = composition.and_then(|c| c.reviewer.as_ref()) {
+        if skill_profile.is_some() {
+            return Err(Failure {
+                code: 2,
+                message: USAGE.into(),
+            });
+        }
+        return reviewer.render(inputs);
+    }
     let mut tree = Tree::default();
     let keeps = |path: &Path| composition.is_some_and(|c| c.keeps(path));
     let preserve = composition.map_or(&[][..], |c| c.preserve.as_slice());

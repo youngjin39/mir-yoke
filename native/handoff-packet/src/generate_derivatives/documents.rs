@@ -190,6 +190,13 @@ fn instructions(raw: &str, name: &str) -> String {
     result
 }
 
+// JSON basic strings share TOML's escapes; DEL must be escaped for TOML.
+pub(super) fn basic_string(value: &str) -> Result<String, Failure> {
+    serde_json::to_string(value)
+        .map(|s| s.replace('\u{7f}', "\\u007f"))
+        .map_err(|e| super::paths::failure(1, std::path::Path::new("reviewer"), e))
+}
+
 pub(super) fn agent(
     source: &str,
     raw: &str,

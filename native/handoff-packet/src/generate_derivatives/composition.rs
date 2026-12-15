@@ -189,6 +189,7 @@ struct Permissions {
     digest: String,
 }
 pub(super) struct Composition {
+    pub(super) reviewer: Option<super::reviewer::Reviewer>,
     pub(super) nested: Option<Nested>,
     config: Option<Config>,
     pub(super) skills: Option<Skills>,
@@ -239,13 +240,21 @@ impl Composition {
         let derivatives = match record.derivatives {
             Derivatives::Full(full) => full,
             Derivatives::Reviewer(reviewer) => {
-                let form = match reviewer.only {
-                    ReviewerKind::Reviewer => "reviewer",
-                    ReviewerKind::ReviewerAndEntrypoint => "reviewer-and-entrypoint",
-                };
-                return Err(invalid(format!(
-                    "derivatives member not supported by this renderer: {form}"
-                )));
+                let reviewer = super::reviewer::Reviewer::read(
+                    inputs,
+                    &record.repository,
+                    matches!(reviewer.only, ReviewerKind::ReviewerAndEntrypoint),
+                )?;
+                return Ok(Self {
+                    reviewer: Some(reviewer),
+                    nested: None,
+                    config: None,
+                    skills: None,
+                    full_body: false,
+                    settings_hooks: None,
+                    preserve: vec![],
+                    lines: vec![],
+                });
             }
         };
         if !matches!(
@@ -277,6 +286,7 @@ impl Composition {
         identity(inputs, &record.repository, derivatives.identity.is_some())?;
         let lines = frozen(inputs, derivatives.permissions)?;
         Ok(Self {
+            reviewer: None,
             nested: derivatives.nested,
             config: derivatives.config,
             skills: derivatives.skills,
