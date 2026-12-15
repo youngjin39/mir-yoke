@@ -544,21 +544,18 @@ pub fn plan_with_options(
     };
     let serves_session_start = serves_side("session-start");
     let serves_pre_merge_gate = serves_side("pre-merge-gate");
+    let provider = crate::bootstrap_state::provider(target);
     if has_project {
         plan.declared = parsed.filter(|_| !central);
-        plan.managed = managed_copies(target, plan.declared.is_some(), opt_in);
+        plan.managed = managed_copies(target, plan.declared.is_some(), opt_in, provider);
         if central || plan.declared.is_some() {
             plan.attention =
                 duplicate_delivery(target, DELIVERY_SETTINGS, plan.declared.as_ref(), &[]);
         }
     }
-    let guards = if selects_after_conversion || excepted {
-        local_guard_registrations(target)
-    } else {
-        Vec::new()
-    };
     let mut conversion = convert::convert(
         target,
+        provider,
         record,
         kit_marker_present,
         declaration,
@@ -568,6 +565,17 @@ pub fn plan_with_options(
         &mut plan,
     );
     policy::check_policy(target, &mut plan, &mut conversion);
+    let guards = if selects_after_conversion || excepted {
+        // The provider keeps the script, so a registration edit can remove the guard on its own.
+        let edits = if provider && selects_after_conversion {
+            conversion.operations.as_slice()
+        } else {
+            &[]
+        };
+        local_guard_registrations(target, edits)
+    } else {
+        Vec::new()
+    };
     // A settings file the conversion deletes registers nothing afterwards.
     let deletes = |path: &str| {
         conversion
@@ -681,7 +689,7 @@ fn git_root(root: &Path) -> bool {
         .is_ok_and(|entry| entry.is_dir() || entry.is_file())
 }
 
-fn local_guard_registrations(root: &Path) -> Vec<&'static str> {
+fn local_guard_registrations(root: &Path, edits: &[ConversionOperation]) -> Vec<&'static str> {
     if !guard_script_present(root) {
         return Vec::new();
     }
@@ -689,7 +697,11 @@ fn local_guard_registrations(root: &Path) -> Vec<&'static str> {
     DELIVERY_SETTINGS
         .iter()
         .filter_map(|&path| {
-            let bytes = read_file(root, Path::new(path)).ok()??;
+            let bytes = edits
+                .iter()
+                .find(|edit| edit.path == path)
+                .and_then(|edit| edit.bytes.clone())
+                .or_else(|| read_file(root, Path::new(path)).ok().flatten())?;
             let published =
                 registrations::published_guard_registered(&bytes, path == GENERATED[1], git_root)?;
             let own = guard_registered_on(&bytes, git_root, &registrations::GUARD_EVENTS);
@@ -868,8 +880,17 @@ fn refuse_kept_duplicates(
     conversion.operations.clear();
 }
 
-fn managed_copies(target: &Path, declared: bool, opt_in: bool) -> Vec<ManagedCopy> {
+fn managed_copies(target: &Path, declared: bool, opt_in: bool, provider: bool) -> Vec<ManagedCopy> {
     let mut index = BTreeMap::<_, Vec<_>>::new();
+    // Some Kit paths are also adoption scripts or guard helpers. Report each path once.
+    let mut sources = std::collections::BTreeSet::new();
+    if provider {
+        sources = guard_copy::paths();
+        sources.extend(ADOPTION_SCRIPTS);
+        for &path in &sources {
+            index.entry(path).or_default();
+        }
+    }
     for (path, digest) in KIT_DIGESTS.lines().filter_map(|line| line.split_once('\t')) {
         if !opt_in || !ADOPTION_SCRIPTS.contains(&path) {
             index.entry(path).or_default().push(digest);
@@ -878,6 +899,16 @@ fn managed_copies(target: &Path, declared: bool, opt_in: bool) -> Vec<ManagedCop
     index
         .into_iter()
         .filter_map(|(path, digests)| {
+            if sources.contains(path) {
+                return matches!(
+                    convert::check_path(target, Path::new(path), false),
+                    Ok(Some(_))
+                )
+                .then_some(ManagedCopy {
+                    path,
+                    state: "source",
+                });
+            }
             if path == DECLARATION && declared {
                 return Some(ManagedCopy {
                     path,

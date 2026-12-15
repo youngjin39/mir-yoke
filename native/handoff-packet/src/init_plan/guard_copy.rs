@@ -34,6 +34,10 @@ fn rows(index: &str) -> impl Iterator<Item = (&str, &str)> {
     index.lines().filter_map(|row| row.split_once('\t'))
 }
 
+pub(super) fn paths() -> BTreeSet<&'static str> {
+    rows(PUBLIC).map(|(path, _)| path).collect()
+}
+
 fn indexed(extra: &str, path: &str, digest: &str) -> bool {
     [PUBLIC, extra]
         .into_iter()
@@ -155,8 +159,7 @@ fn plan_helpers(
             .chain(&result.operations)
             .any(|operation| operation.path == path)
     };
-    let paths: BTreeSet<&'static str> = rows(PUBLIC).map(|(path, _)| path).collect();
-    let mut helpers: Vec<_> = paths
+    let mut helpers: Vec<_> = paths()
         .into_iter()
         .filter(|&path| path != GUARD_SCRIPT && !owned.contains(&path) && !planned(path))
         .filter_map(|path| match read_file(root, Path::new(path)) {

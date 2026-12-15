@@ -83,6 +83,7 @@ type Checked<T> = Result<Option<T>, Refusal>;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn convert(
     root: &Path,
+    provider: bool,
     record: Checked<Vec<u8>>,
     kit_marker_present: bool,
     declaration: Checked<Vec<u8>>,
@@ -93,7 +94,6 @@ pub(super) fn convert(
 ) -> Conversion {
     let keep_wrapper = plan.keep_wrapper;
     let declared = plan.declared.as_ref();
-    let managed = &mut plan.managed;
     let mut result = Conversion {
         state: "convertible",
         operations: Vec::new(),
@@ -122,22 +122,22 @@ pub(super) fn convert(
         Ok(None) => plan_opt_in(
             root,
             declaration,
-            declared,
+            provider,
             except,
             guard,
             &mut result,
-            managed,
+            plan,
         ),
         Err(refusal) if !kit_marker_present => {
             result.refuse(refusal);
             plan_opt_in(
                 root,
                 declaration,
-                declared,
+                provider,
                 except,
                 guard,
                 &mut result,
-                managed,
+                plan,
             );
         }
         record => {
@@ -149,6 +149,7 @@ pub(super) fn convert(
                 except,
                 console_available,
                 keep_wrapper,
+                provider,
                 guard,
                 &mut result,
             )
@@ -170,12 +171,13 @@ pub(super) fn convert(
 fn plan_opt_in(
     root: &Path,
     declaration: Checked<Vec<u8>>,
-    declared: Option<&PluginDeclaration>,
+    provider: bool,
     except: &[&str],
     guard: Option<&str>,
     result: &mut Conversion,
-    managed: &mut Vec<ManagedCopy>,
+    plan: &mut InitPlan,
 ) {
+    let declared = plan.declared.as_ref();
     let proposed_bytes = (!except.is_empty() && matches!(declaration, Ok(None)))
         .then(|| render_plugin_declaration(except));
     let proposed = proposed_bytes.as_deref().and_then(PluginDeclaration::parse);
@@ -184,7 +186,11 @@ fn plan_opt_in(
     // this route cannot remove is attention in the plan, not a refusal.
     let declares =
         declared.is_none() && !matches!(&declaration, Ok(Some(bytes)) if bytes == CENTRAL);
-    let (mut deletes, mut deleted_jobs) = plan_adoption_scripts(root, served, result, managed);
+    let (mut deletes, mut deleted_jobs) = if provider {
+        (Vec::new(), Vec::new())
+    } else {
+        plan_adoption_scripts(root, served, result, &mut plan.managed)
+    };
     // A served guard whose script either index holds goes with its registrations; once its
     // script is gone, the registrations the editor proves and its helpers go too.
     let copy = guard.and_then(|extra| Some((extra, guard_copy::plan_delete(root, extra)?)));
@@ -195,7 +201,8 @@ fn plan_opt_in(
     };
     let first_edit = result.operations.len();
     plan_adoption_registrations(root, served, declares, removal, result);
-    if let Some((extra, delete)) = copy {
+    // Use the same registration proof for sources, but never remove the provider's files.
+    if let Some((extra, delete)) = copy.filter(|_| !provider) {
         if delete.is_some() {
             deleted_jobs.push(&GUARD);
         }
@@ -261,7 +268,7 @@ fn plan_opt_in(
     }
     result.operations.extend(deletes);
     if !deleted_jobs.is_empty() {
-        scan_references(root, result, &deleted_jobs, false);
+        scan_references(root, result, &deleted_jobs, false, &[]);
     }
 }
 
@@ -442,6 +449,7 @@ fn plan_kit_conversion(
     except: &[&str],
     console_available: bool,
     keep_wrapper: bool,
+    provider: bool,
     guard: Option<&str>,
     result: &mut Conversion,
 ) -> bool {
@@ -453,6 +461,7 @@ fn plan_kit_conversion(
     {
         return plan_partial_kit(
             root,
+            provider,
             kit,
             bytes,
             declaration,
@@ -521,8 +530,10 @@ fn plan_kit_conversion(
         }
         Err(refusal) => result.refuse(refusal),
     }
+    // Only the renderer is outside the provider's hook sources.
+    let copies = if provider { &COPIES[..1] } else { COPIES };
     for (paths, index, code) in [
-        (COPIES, KIT_DIGESTS, "copy-changed"),
+        (copies, KIT_DIGESTS, "copy-changed"),
         (GENERATED, RENDERINGS, "generated-changed"),
     ] {
         for &path in paths {
@@ -546,7 +557,7 @@ fn plan_kit_conversion(
     }
     // After the declaration write and before the prunes, which also take the guard's folders.
     if let Some(extra) = guard {
-        plan_kit_guard(root, extra, false, result);
+        plan_kit_guard(root, extra, false, provider, result);
     }
     for &path in PRUNES {
         if let Some(entries) = result.checked(directory(root, Path::new(path)))
@@ -572,7 +583,7 @@ fn plan_kit_conversion(
         result.refuse(Refusal::at("declaration-jobs", Path::new(DECLARATION)));
     }
     result.refuse_duplicate_delivery(root, &[LOCAL_SETTINGS], declared);
-    scan_references(root, result, &[], false);
+    scan_references(root, result, &[], false, &copies[1..]);
     replaces_legacy
 }
 
@@ -596,6 +607,7 @@ fn excepts_compact(except: &[&str], declared: Option<&PluginDeclaration>) -> boo
 #[allow(clippy::too_many_arguments)]
 fn plan_partial_kit(
     root: &Path,
+    provider: bool,
     kit: KitRecord<'_>,
     bytes: &[u8],
     declaration: Checked<Vec<u8>>,
@@ -687,7 +699,7 @@ fn plan_partial_kit(
     }
     // After the declaration write; the compact copies and their folders stay with the route.
     if let Some(extra) = guard {
-        plan_kit_guard(root, extra, true, result);
+        plan_kit_guard(root, extra, true, provider, result);
     }
     // The retained renderer writes the generated documents; a job the declaration serves must
     // not stay registered there, while the compact jobs it keeps are not duplicates.
@@ -696,7 +708,7 @@ fn plan_partial_kit(
     // The retained tools keep their callers; only the definition path changes meaning, at the
     // declaration write, so its callers are checked until a declaration is in place.
     if declared.is_none() {
-        scan_references(root, result, &[], true);
+        scan_references(root, result, &[], true, &[]);
     }
     moves_legacy
 }
@@ -706,9 +718,11 @@ fn plan_partial_kit(
 // `prune`, its folders; once the script is gone, what remains of them goes. A guard script that
 // stays keeps the Kit helper copies it names. A registration in the local settings document of
 // a copy that goes is refused by the reference scan.
-fn plan_kit_guard(root: &Path, extra: &str, prune: bool, result: &mut Conversion) {
+fn plan_kit_guard(root: &Path, extra: &str, prune: bool, provider: bool, result: &mut Conversion) {
     let Some(delete) = guard_copy::plan_delete(root, extra) else {
-        guard_copy::keep_sourced(root, result);
+        if !provider {
+            guard_copy::keep_sourced(root, result);
+        }
         return;
     };
     let deleting = delete.is_some();
@@ -730,11 +744,14 @@ fn plan_kit_guard(root: &Path, extra: &str, prune: bool, result: &mut Conversion
         })
         .collect();
     remove_registrations(root, &kept, &[], removal, result);
+    if provider {
+        return;
+    }
     let mut deletes = Vec::new();
     guard_copy::plan_copy(root, extra, delete, COPIES, prune, &mut deletes, result);
     result.operations.extend(deletes);
     if deleting {
-        scan_references(root, result, &[&GUARD], false);
+        scan_references(root, result, &[&GUARD], false, &[]);
     }
 }
 
@@ -906,7 +923,7 @@ fn display_path(path: &Path) -> String {
         .join("/")
 }
 
-fn check_path(root: &Path, path: &Path, directory: bool) -> Checked<fs::Metadata> {
+pub(super) fn check_path(root: &Path, path: &Path, directory: bool) -> Checked<fs::Metadata> {
     // Strip trailing separators or dots before checking the target root itself.
     let mut resolved: PathBuf = root.components().collect();
     let mut relative = PathBuf::new();
@@ -973,13 +990,20 @@ pub(super) fn directory(root: &Path, path: &Path) -> Checked<Vec<PathBuf>> {
     Ok(Some(entries))
 }
 
-fn scan_references(root: &Path, result: &mut Conversion, deleted_jobs: &[&Job], legacy: bool) {
+fn scan_references(
+    root: &Path,
+    result: &mut Conversion,
+    deleted_jobs: &[&Job],
+    legacy: bool,
+    kit_hooks: &[&str],
+) {
     let mut scan = ReferenceScan {
         root,
         result,
         opened: 0,
         deleted_jobs,
         legacy,
+        kit_hooks,
     };
     if !deleted_jobs.is_empty() {
         for path in [".claude/hooks", ".claude/hooks/_lib"] {
@@ -1008,6 +1032,7 @@ struct ReferenceScan<'a> {
     result: &'a mut Conversion,
     opened: usize,
     deleted_jobs: &'a [&'a Job],
+    kit_hooks: &'a [&'a str],
     // Partial Kit: only the legacy definition path, which becomes the declaration.
     legacy: bool,
 }
@@ -1081,7 +1106,7 @@ impl ReferenceScan<'_> {
             } else if self.deleted_jobs.is_empty() {
                 ["render-hook-configs", "hook_render", "hook_parity"]
                     .into_iter()
-                    .chain(COPIES[1..].iter().copied())
+                    .chain(self.kit_hooks.iter().copied())
                     .chain(GENERATED.iter().copied())
                     .any(|needle| line.contains(needle))
             } else {

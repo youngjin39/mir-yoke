@@ -92,7 +92,7 @@ fn values(value: &Value) -> Vec<&Value> {
         _ => Vec::new(),
     }
 }
-fn provider(root: &Path) -> bool {
+pub(crate) fn provider(root: &Path) -> bool {
     let profile = root.join(".mir/repo-profile.toml");
     if !regular(&profile) {
         return false;

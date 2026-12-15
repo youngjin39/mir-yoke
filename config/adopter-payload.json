@@ -2363,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-init.md",
-      "sha256": "16068cd3cfb7ec08a38fd10f191e418139ae7474eb276b0e01c4c7e5930af10a"
+      "sha256": "fd99cca7cf8bdfdaf0154f4c2ee75ebd490eccbc4d12742f662c98f52bf0663e"
     },
     {
       "classification": "reference",
@@ -3029,7 +3029,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/bootstrap_state.rs",
-      "sha256": "9b0cdd6f45ef9d585810b32aab1c6768d83cc44cf9ce68ded1cbdefc5d3f8524"
+      "sha256": "41f0c106be3c23e9f89cf300532b22fbd2c29d2925d5ffdf9069563e58eeaf28"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3497,7 +3497,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan.rs",
-      "sha256": "10135991fea37c296da3379cb2c924a7d86c3d575a7d5d5e09b55e17a37c6eec"
+      "sha256": "873937bab076a6f00da843448cab8111cbd559ce187a024e9c7d37df9a46ea50"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3509,13 +3509,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/convert.rs",
-      "sha256": "a27da4dfd6ebf84bde0b972357e4ede36b0e664a24262cf42ca20bea4d0687a0"
+      "sha256": "61ebbb3e5e26e4a2e2894165bb9ecdbe36fc055edea5840bbfaa462cf0d0c1e1"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/init_plan/guard_copy.rs",
-      "sha256": "69798fd7241b87cadb245c0eeb6cf34d830f12ce0293b6bae6315ded8af35498"
+      "sha256": "83254047e5058a26166e4f1eab3022c15b7ae06b3caf958fa46f85592191a0bf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8706,6 +8706,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_policy.rs",
       "sha256": "518d52ff6e36c77e940edb282e90a3a79c3b86804fb8cad3c3e3452fcb858619"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/init_provider_source.rs",
+      "sha256": "048bb8d35ab69d9087b4d981a70edda7b1c881d5a07f01aba50d1b34c078cdd8"
     },
     {
       "classification": "template-maintainer-tool",

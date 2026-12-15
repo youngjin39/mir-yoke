@@ -97,6 +97,7 @@ digest index for scripts belonging to served jobs.
   The planner preserves it. Its `jobs` list selects jobs or uses `"all"`, and `except` takes
   precedence over that selection. Unknown names are reported and have no effect on delivery.
 - `shipped` means the target file matches a shipped version byte for byte.
+- `source` means that in the supply repository itself the hook files are sources and are kept.
 - `changed` means the path contains different bytes, a directory or another non-regular file,
   or a file the planner cannot read. A checkout with converted line endings reads a copy that
   is matched by bytes as `changed`, because the conversion changes the bytes.
