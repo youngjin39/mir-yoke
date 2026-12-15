@@ -11476,6 +11476,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/conftest.py",
+      "sha256": "6d8df47ccde75a6aa22a2aa51fddf77bd7b2ed456d9312f5a6e05e9b9391e3d6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/e02a_binary.py",
       "sha256": "a87587b248142ee32a88347e92997f26e3da6f1c302632f1fc07756c0d4438f4"
     },
@@ -12143,7 +12149,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_host_approval.py",
-      "sha256": "51bf6eab622802ffd56e5c274072da994dbd8ad4337fb9bc4e41096ce0ba24fa"
+      "sha256": "8e78ae28d7a4de09529961ebcea692f60cf4cf4ce42b1e691cff7c426db91aa0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12533,7 +12539,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_host_approval_client.py",
-      "sha256": "398dc7ff8a7a9bfa1273d42ffe915fb11423b808bf86468cc41db0564c6a441a"
+      "sha256": "f9ef803b91243e72b2b0f08c4580675f590895304f8eac66242c5b8252920000"
     },
     {
       "classification": "template-maintainer-tool",

@@ -373,7 +373,12 @@ def preview(scenario, monkeypatch):
             ),
         )
         patch.setattr(module, "GitClient", lambda **kwargs: GitClient(work.run, **kwargs))
-        yield work
+        try:
+            yield work
+        finally:
+            # A test's own monkeypatch saved this context's values as the originals: undo it
+            # first, or its teardown writes the temporary HOME back after this context restores.
+            monkeypatch.undo()
 
 
 @contextmanager

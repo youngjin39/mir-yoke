@@ -126,7 +126,12 @@ def scenario(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         env.setenv("MIR_HOST_APPROVAL_HELPER", os.fspath(helper))
         env.setenv("TEST_UNTRUSTED", "fixture")
         _scenario(path, MODE_REQUEST, _line(LEGACY))
-        yield path
+        try:
+            yield path
+        finally:
+            # A test's own monkeypatch saved this context's values as the originals: undo it
+            # first, or its teardown writes the fixture's values back after this context restores.
+            monkeypatch.undo()
 
 
 def _assert_refusal(error: client.HostApprovalRefusal, reason: str, member: str = "helper") -> None:
