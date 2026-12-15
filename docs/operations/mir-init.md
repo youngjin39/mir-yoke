@@ -643,6 +643,11 @@ UTF-8. They respectively wrap five project events, root-resolve hook paths for
 supported events, or remove only `StopFailure`. Missing settings or null/absent
 `hooks` yields an empty hooks map; settings must be an object and numbers integers.
 
+The `shared-events-root-exec` mode keeps every event except `StopFailure` and wraps
+bare `.claude/` or `scripts/` paths in a repository-root command, preserving UTF-8
+and object order. It refuses missing settings or missing/null `hooks`; settings and
+`hooks` must be objects, and path suffixes must match `[A-Za-z0-9._/-]+` to be wrapped.
+
 With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
 Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.
 An existing Profile always takes precedence and must match. Reviewer-only forms

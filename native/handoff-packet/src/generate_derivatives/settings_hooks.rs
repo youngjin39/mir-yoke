@@ -119,6 +119,9 @@ impl Hooks {
             Self::FiveEventProject => "Project hooks for five Codex events",
             Self::SupportedRootPath => "Root-resolved project hooks for supported Codex events",
             Self::SharedEvents => "Shared project hooks without StopFailure",
+            Self::SharedEventsRootExec => {
+                "Shared project hooks run from the repository root without StopFailure"
+            }
         }
     }
 }
@@ -167,6 +170,9 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
     let path = Path::new(SETTINGS);
     let present =
         inputs.is_file(path)? || super::paths::metadata(&inputs.root.join(path), 1)?.is_some();
+    if !present && mode == Hooks::SharedEventsRootExec {
+        return Err(invalid("settings file is missing"));
+    }
     let settings = if present {
         python_json::parse(&inputs.text(path)?).map_err(|e| failure(1, path, e))?
     } else {
@@ -178,7 +184,7 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
     // Validate numbers throughout settings, including dropped fields.
     pretty(&settings, 0)?;
     let events = match source.get("hooks") {
-        None | Some(Value::Null) => Object::default(),
+        None | Some(Value::Null) if mode != Hooks::SharedEventsRootExec => Object::default(),
         Some(Value::Object(events)) => events.clone(),
         _ => return Err(invalid("hooks must be an object")),
     };
@@ -193,7 +199,8 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
         }
     } else {
         for (event, groups) in events.into_entries() {
-            if (mode == Hooks::SharedEvents && event.as_str() != Some("StopFailure"))
+            if (matches!(mode, Hooks::SharedEvents | Hooks::SharedEventsRootExec)
+                && event.as_str() != Some("StopFailure"))
                 || (mode == Hooks::SupportedRootPath
                     && event.as_str().is_some_and(|e| SUPPORTED.contains(&e)))
             {
@@ -239,6 +246,8 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
                         Some(format!(
                             "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" {runtime}\"$project_root/{command}\""
                         ))
+                    } else if mode == Hooks::SharedEventsRootExec {
+                        command.and_then(root_exec_command)
                     } else {
                         command.and_then(root_command)
                     };
@@ -252,7 +261,7 @@ fn render_project(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
         selected = transformed;
     }
     let mut root = Object::default();
-    if mode == Hooks::FiveEventProject {
+    if matches!(mode, Hooks::FiveEventProject | Hooks::SharedEventsRootExec) {
         root.insert("description".into(), Value::String("GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh".into()));
     }
     root.insert("hooks".into(), Value::Object(selected));
@@ -275,5 +284,21 @@ fn root_command(command: &str) -> Option<String> {
         "\"$(git rev-parse --show-toplevel)/{}\"{}",
         &command[..split],
         &command[split..]
+    ))
+}
+
+fn root_exec_command(command: &str) -> Option<String> {
+    let rest = command
+        .strip_prefix(".claude/")
+        .or_else(|| command.strip_prefix("scripts/"))?;
+    if rest.is_empty()
+        || !rest
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || b"._/-".contains(&ch))
+    {
+        return None;
+    }
+    Some(format!(
+        "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/{command}\"'"
     ))
 }

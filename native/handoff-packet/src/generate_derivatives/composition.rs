@@ -81,6 +81,7 @@ pub(super) enum Hooks {
     FiveEventProject,
     SupportedRootPath,
     SharedEvents,
+    SharedEventsRootExec,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]

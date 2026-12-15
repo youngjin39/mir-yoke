@@ -1020,6 +1020,7 @@ fn new_member_shapes_are_closed() {
     }
     for (member, value) in [
         ("hooks", "shared-events"),
+        ("hooks", "shared-events-root-exec"),
         ("nested", "none"),
         ("config", "native-agents"),
         ("identity", "family-if-profile-absent"),
@@ -1064,6 +1065,7 @@ fn hooks_preservation_conflict_for_every_mode() {
         "five-event-project",
         "supported-root-path",
         "shared-events",
+        "shared-events-root-exec",
     ] {
         for path in [".codex/hooks.json", ".codex"] {
             let root = fixture();
@@ -1612,6 +1614,46 @@ elif mode == 'supported-root-path':
                 if match:
                     handler['command'] = '"$(git rev-parse --show-toplevel)/' + match[1] + '"' + match[2]
     doc = {'hooks':hooks}
+elif mode == 'shared-events-root-exec':
+    settings = json.loads(Path('.claude/settings.json').read_text(encoding='utf-8'))
+    hooks = settings.get('hooks')
+    if not isinstance(hooks, dict):
+        raise SystemExit("ERROR: settings has no hooks object")
+    def rooted_command(command):
+        if not re.fullmatch(r"(?:\.claude|scripts)/[A-Za-z0-9._/-]+", command):
+            return command
+        return (
+            "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" "
+            "&& export CLAUDE_PROJECT_DIR=\"$repo_root\" "
+            f"&& exec \"$repo_root/{command}\"'"
+        )
+    generated = {}
+    for event, groups in hooks.items():
+        if event == "StopFailure":
+            continue
+        if not isinstance(groups, list):
+            raise SystemExit("ERROR: invalid hook groups")
+        normalized_groups = []
+        for group in groups:
+            if not isinstance(group, dict):
+                raise SystemExit("ERROR: invalid hook group")
+            normalized = dict(group)
+            handlers = normalized.get("hooks")
+            if not isinstance(handlers, list):
+                raise SystemExit("ERROR: invalid hook handlers")
+            normalized_handlers = []
+            for handler in handlers:
+                if not isinstance(handler, dict):
+                    raise SystemExit("ERROR: invalid hook handler")
+                normalized_handler = dict(handler)
+                command = normalized_handler.get("command")
+                if isinstance(command, str):
+                    normalized_handler["command"] = rooted_command(command)
+                normalized_handlers.append(normalized_handler)
+            normalized["hooks"] = normalized_handlers
+            normalized_groups.append(normalized)
+        generated[event] = normalized_groups
+    doc = {'description':'GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh','hooks':generated}
 else:
     hooks.pop('StopFailure', None)
     doc = {'hooks':hooks}
@@ -1908,6 +1950,85 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
 }
 "#
     );
+    const SOURCE_3: &str = r#"{"hooks":{"StopFailure":false,"Unknown":[{"extra":17,"matcher":"Bash","hooks":[{"type":"command","command":"scripts/build.sh","statusMessage":"Café 🚀"},{"command":".claude/hooks/check.sh"},{"command":".claude/other.sh"},{"command":"scripts/run.sh --arg"},{"command":"scripts/a+b.sh"},{"command":"scripts/"},{"type":"prompt"},{"command":7},{"command":"./scripts/run.sh"},{"command":".claudex/run.sh"},{"command":"scripts/é.sh"},{"command":"scripts/run.sh\n"},{"command":null},{"command":"scripts/A0_-.nested/path.sh"}]}],"Empty":[],"SessionStart":[{"hooks":[{"command":".claude/hooks/session-start.sh"}]}],"SessionEnd":[{"hooks":[{"command":"scripts/end.sh","timeout":29}]}]}}"#;
+    const EXPECTED_3: &str = r#"{
+  "description": "GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh",
+  "hooks": {
+    "Unknown": [
+      {
+        "extra": 17,
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/scripts/build.sh\"'",
+            "statusMessage": "Café 🚀"
+          },
+          {
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/.claude/hooks/check.sh\"'"
+          },
+          {
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/.claude/other.sh\"'"
+          },
+          {
+            "command": "scripts/run.sh --arg"
+          },
+          {
+            "command": "scripts/a+b.sh"
+          },
+          {
+            "command": "scripts/"
+          },
+          {
+            "type": "prompt"
+          },
+          {
+            "command": 7
+          },
+          {
+            "command": "./scripts/run.sh"
+          },
+          {
+            "command": ".claudex/run.sh"
+          },
+          {
+            "command": "scripts/é.sh"
+          },
+          {
+            "command": "scripts/run.sh\n"
+          },
+          {
+            "command": null
+          },
+          {
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/scripts/A0_-.nested/path.sh\"'"
+          }
+        ]
+      }
+    ],
+    "Empty": [],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/.claude/hooks/session-start.sh\"'"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": "bash -c 'repo_root=\"$(git rev-parse --show-toplevel)\" && export CLAUDE_PROJECT_DIR=\"$repo_root\" && exec \"$repo_root/scripts/end.sh\"'",
+            "timeout": 29
+          }
+        ]
+      }
+    ]
+  }
+}
+"#;
     fn setup(mode: &str) -> tempfile::TempDir {
         let root = settings_hooks();
         let mut v = record();
@@ -2024,6 +2145,70 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
     #[test]
     fn shared_events_python() {
         python_case("shared-events", SOURCE_2);
+    }
+    #[test]
+    fn shared_events_root_exec_literal() {
+        literal_case(
+            "shared-events-root-exec",
+            SOURCE_3,
+            EXPECTED_3,
+            "Shared project hooks run from the repository root without StopFailure",
+        );
+    }
+    #[test]
+    fn shared_events_root_exec_python() {
+        python_case("shared-events-root-exec", SOURCE_3);
+    }
+    #[test]
+    fn shared_events_root_exec_refusals_and_empty_hooks() {
+        let mode = "shared-events-root-exec";
+        let root = setup(mode);
+        fs::remove_file(root.path().join(".claude/settings.json")).unwrap();
+        refuse(root.path());
+        for (source, message) in [
+            ("{}", "hooks must be an object"),
+            (r#"{"hooks":null}"#, "hooks must be an object"),
+            ("[]", "settings must be an object"),
+            (r#"{"hooks":[]}"#, "hooks must be an object"),
+            (r#"{"hooks":{"Unknown":null}}"#, "event must be an array"),
+            (r#"{"hooks":{"Unknown":{}}}"#, "event must be an array"),
+            (r#"{"hooks":{"Unknown":[7]}}"#, "group must be an object"),
+            (
+                r#"{"hooks":{"Unknown":[{}]}}"#,
+                "group hooks must be an array",
+            ),
+            (
+                r#"{"hooks":{"Unknown":[{"hooks":null}]}}"#,
+                "group hooks must be an array",
+            ),
+            (
+                r#"{"hooks":{"Unknown":[{"hooks":{}}]}}"#,
+                "group hooks must be an array",
+            ),
+            (
+                r#"{"hooks":{"Unknown":[{"hooks":[7]}]}}"#,
+                "hook must be an object",
+            ),
+            (
+                r#"{"hooks":{},"extra":1.5}"#,
+                "non-integer numbers are unsupported",
+            ),
+            (
+                r#"{"hooks":{"StopFailure":1.0}}"#,
+                "non-integer numbers are unsupported",
+            ),
+        ] {
+            let root = setup(mode);
+            put(root.path(), ".claude/settings.json", source);
+            refusal_message(root.path(), message);
+        }
+        let root = setup(mode);
+        put(root.path(), ".claude/settings.json", r#"{"hooks":{}}"#);
+        ok(run(root.path(), &[]));
+        assert_eq!(
+            read(root.path(), ".codex/hooks.json"),
+            "{\n  \"description\": \"GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh\",\n  \"hooks\": {}\n}\n"
+        );
     }
     #[test]
     fn empty_documents() {
