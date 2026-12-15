@@ -60,6 +60,31 @@ _SECRET = re.compile(
 )
 _EMAIL = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 TARGET_CONTRACT_PATH = Path("harness/project-agent-kit.json")
+CENTRAL_PARITY = [
+    "scripts/mir.sh", "generate-derivatives", "--project-root", ".", "--composition", "--check"
+]
+REVIEWER_RECORD = "config/mir-derivatives.json"
+REVIEWER_ADAPTERS = {
+    "scripts/generate_agent_derivatives.py", "scripts/generate_agent_derivatives.sh"
+}
+
+
+def _central_reviewer(contract: dict[str, Any]) -> bool:
+    return contract["commands"]["generated_parity"] == CENTRAL_PARITY
+
+
+def _reviewer_probes(contract: dict[str, Any]) -> dict[str, tuple[str, list[str]]]:
+    generation = contract["generation"]
+    probes = {}
+    for source, output in zip(generation["canonical"], generation["generated"], strict=True):
+        surface = "entrypoint" if source == "CLAUDE.md" else (
+            "skill" if source.endswith("/SKILL.md") else "agent"
+        )
+        probes[f"parity_{surface}_source"] = (source, contract["commands"]["generated_parity"])
+        probes[f"parity_{surface}"] = (output, contract["commands"]["generated_parity"])
+    return probes
+
+
 BASE_TARGET_FILES = {
     "PROJECT.md",
     "HARNESS.md",
@@ -234,6 +259,10 @@ def _relative_file(value: object, label: str) -> str:
 
 def _target_files(contract: dict[str, Any], *additional_files: str) -> set[str]:
     files = BASE_TARGET_FILES.union(additional_files)
+    if _central_reviewer(contract):
+        files = (BASE_TARGET_FILES - {"scripts/generate_agent_derivatives.py"}) | {
+            REVIEWER_RECORD, *additional_files
+        }
     if contract["schema_version"] in (4, 5):
         return files - FIRST_FORM_ONLY_FILES
     return files
@@ -371,7 +400,7 @@ def _target_contract(target: Path, source_root: Path = ROOT) -> dict[str, Any]:
     for name, expected in EXPECTED_TARGET_COMMANDS.items():
         _require_exact(commands, name, expected)
     parity = commands.get("generated_parity")
-    if (
+    if parity != CENTRAL_PARITY and (
         not isinstance(parity, list)
         or len(parity) < 3
         or not all(isinstance(item, str) and item for item in parity)
@@ -390,6 +419,9 @@ def _target_contract(target: Path, source_root: Path = ROOT) -> dict[str, Any]:
         f".agents/skills/{slug}-code-review/SKILL.md",
         f".codex/agents/{slug}-code-reviewer.toml",
     ]
+    if _central_reviewer(payload) and len(generation["canonical"]) == 3:
+        expected_canonical.insert(0, "CLAUDE.md")
+        expected_generated.insert(0, "AGENTS.md")
     _require_exact(generation, "canonical", expected_canonical)
     _require_exact(generation, "generated", expected_generated)
     return payload
@@ -688,15 +720,35 @@ def _verify_target_checkout(
     elif provider["url"] not in provenance or f"Revision: {provider['revision']}" not in provenance:
         raise ValueError("bootstrap provenance lacks the exact source and revision")
 
-    generator = (target / "scripts/generate_agent_derivatives.py").read_text(
-        encoding="utf-8"
-    )
-    if len(generator) < 200 or "--check" not in generator:
-        raise ValueError("bundled derivative generator is empty or lacks parity mode")
+    central = _central_reviewer(contract)
     generation = _mapping(contract, "generation")
-    for relative in [*generation["canonical"], *generation["generated"]]:
-        if relative not in generator:
-            raise ValueError(f"bundled derivative generator does not own {relative}")
+    adapters = {}
+    if central:
+        if contract["schema_version"] != 5 or REVIEWER_RECORD not in tracked:
+            raise ValueError("central reviewer requires an account kit and tracked record")
+        record = json.loads((target / REVIEWER_RECORD).read_bytes())
+        digest = record.pop("digest", None)
+        expected_record = {
+            "schema": "mir.derivatives@1", "repository": contract["project_slug"],
+            "renderer_contract": 1, "derivatives": {"only": (
+                "reviewer-and-entrypoint" if "CLAUDE.md" in generation["canonical"] else "reviewer"
+            )},
+        }
+        if record != expected_record or digest != hashlib.sha256(
+            json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        ).hexdigest():
+            raise ValueError("central reviewer composition record disagrees with kit")
+        if "scripts/mir.sh" not in tracked:
+            raise ValueError("central reviewer requires the tracked account wrapper")
+        adapters = {p: (target / p).read_text() for p in REVIEWER_ADAPTERS & tracked}
+    else:
+        generator = (target / "scripts/generate_agent_derivatives.py").read_text(encoding="utf-8")
+        if len(generator) < 200 or "--check" not in generator:
+            raise ValueError("bundled derivative generator is empty or lacks parity mode")
+        for relative in [*generation["canonical"], *generation["generated"]]:
+            if relative not in generator:
+                raise ValueError(f"bundled derivative generator does not own {relative}")
+        adapters["scripts/generate_agent_derivatives.py"] = generator
     verify_script = (target / "scripts/verify.sh").read_text(encoding="utf-8")
     forbidden_noops = ("exit 0", "echo skip", "--if-present", " true", "\n:\n")
     if len(verify_script) < 120 or any(item in verify_script for item in forbidden_noops):
@@ -722,13 +774,16 @@ def _verify_target_checkout(
         "rsync ",
     )
     for relative, script in (
-        ("scripts/generate_agent_derivatives.py", generator),
+        *adapters.items(),
         ("scripts/verify.sh", verify_script),
     ):
         if any(marker in script for marker in unsafe_script_markers):
             raise ValueError(
                 f"bundled executable contains an unsafe host-access marker: {relative}"
             )
+    if central and any(any(marker in adapter for marker in forbidden_noops)
+                       for adapter in adapters.values()):
+        raise ValueError("bundled derivative adapter is a placeholder or no-op")
     gitignore = (target / ".gitignore").read_text(encoding="utf-8").splitlines()
     if ".harness-runtime/" not in gitignore:
         raise ValueError("target must ignore the observer's target-local runtime directory")
@@ -744,10 +799,13 @@ def _verify_target_checkout(
         raise ValueError("bundled pre-commit hook contains an unsafe host-access marker")
 
     slug = contract["project_slug"]
-    claude_agents = [target / generation["canonical"][1]]
-    codex_agents = [target / generation["generated"][1]]
-    claude_skills = [target / generation["canonical"][0]]
-    codex_skills = [target / generation["generated"][0]]
+    surfaces = _reviewer_probes(contract)
+    canonical_agent_path = surfaces["parity_agent_source"][0]
+    canonical_skill_path = surfaces["parity_skill_source"][0]
+    claude_agents = [target / canonical_agent_path]
+    codex_agents = [target / surfaces["parity_agent"][0]]
+    claude_skills = [target / canonical_skill_path]
+    codex_skills = [target / surfaces["parity_skill"][0]]
     reviewer_surfaces = (claude_agents, codex_agents, claude_skills, codex_skills)
     if not all(paths[0].is_file() for paths in reviewer_surfaces):
         raise ValueError("bundled target must contain the declared reviewer and skill surfaces")
@@ -755,7 +813,9 @@ def _verify_target_checkout(
     codex_agent = codex_agents[0].read_text(encoding="utf-8")
     claude_skill = claude_skills[0].read_text(encoding="utf-8")
     agent_header, agent_body = _frontmatter(claude_agent, "Claude reviewer agent")
-    if set(agent_header) != {"name", "description", "tools", "disallowedTools"}:
+    required_fields = {"name", "description", "tools", "disallowedTools"}
+    allowed_fields = required_fields | ({"model", "effort"} if central else set())
+    if not required_fields <= set(agent_header) <= allowed_fields:
         raise ValueError("bundled Claude reviewer agent frontmatter is not exact")
     _require_exact(agent_header, "name", f"{slug}-code-reviewer")
     _require_exact(agent_header, "tools", "Read, Glob, Grep")
@@ -778,20 +838,36 @@ def _verify_target_checkout(
     for field in ("description", "developer_instructions"):
         if not isinstance(codex_payload.get(field), str) or not codex_payload[field].strip():
             raise ValueError(f"bundled Codex reviewer lacks {field}")
-    canonical_agent_path = generation["canonical"][1]
     if not codex_agent.startswith(f"# Generated from {canonical_agent_path}\n"):
         raise ValueError("bundled Codex reviewer lacks canonical-source provenance")
-    source_digest = hashlib.sha256(claude_agent.encode()).hexdigest()
+    source_digest = hashlib.sha256(claude_agents[0].read_bytes() if central
+                                   else claude_agent.encode()).hexdigest()
     if f"# Source SHA-256: {source_digest}\n" not in codex_agent:
         raise ValueError("bundled Codex reviewer is stale from its Claude source")
+    if central:
+        if not codex_agent.startswith(
+            f"# Generated from {canonical_agent_path}\n# Source SHA-256: {source_digest}\n"
+        ):
+            raise ValueError("central reviewer provenance is not exact")
+        _require_exact(codex_payload, "description", agent_header["description"])
+        body_lines = agent_body.strip("\n").splitlines(keepends=True)
+        while body_lines and not body_lines[0].strip():
+            body_lines.pop(0)
+        while body_lines and not body_lines[-1].strip():
+            body_lines.pop()
+        _require_exact(codex_payload, "developer_instructions", "".join(body_lines).rstrip("\n"))
+        if "CLAUDE.md" in generation["canonical"] and (target / "AGENTS.md").read_bytes() != (
+            b"<!-- GENERATED from CLAUDE.md; do not edit. -->\n"
+            + (target / "CLAUDE.md").read_bytes()
+        ):
+            raise ValueError("central root entrypoint differs from canonical source")
     skill_header, skill_body = _frontmatter(claude_skill, "Claude reviewer skill")
     if set(skill_header) != {"name", "description"}:
         raise ValueError("bundled Claude reviewer skill frontmatter must be name+description only")
     _require_exact(skill_header, "name", f"{slug}-code-review")
     if not skill_header["description"] or len(skill_body.strip()) < 40:
         raise ValueError("bundled Claude reviewer skill lacks usable instructions")
-    canonical_skill_path = generation["canonical"][0]
-    if canonical_skill_path not in claude_skill:
+    if not central and canonical_skill_path not in claude_skill:
         raise ValueError("bundled reviewer skill lacks canonical-source provenance")
     foundation = _mapping(contract, "foundation")
     project_specific_markers = (
@@ -805,11 +881,16 @@ def _verify_target_checkout(
     )
     if not all(marker.lower() in skill_body.lower() for marker in project_specific_markers):
         raise ValueError("bundled reviewer skill lacks project-specific paths and risks")
-    if claude_skills[0].read_bytes() != codex_skills[0].read_bytes():
+    expected_skill = claude_skills[0].read_bytes()
+    if central:
+        footer = f"\n<!-- GENERATED from {canonical_skill_path}; do not edit. -->\n"
+        expected_skill += footer.encode()
+    if expected_skill != codex_skills[0].read_bytes():
         raise ValueError("bundled generated reviewer skill differs from its Claude source")
 
     allowed = _target_files(
         contract,
+        *adapters,
         foundation["manifest"],
         foundation["lockfile"],
         *foundation["compile_targets"],
@@ -917,18 +998,7 @@ def _verify_run_artifacts(
             raise ValueError(f"common harness missing_database_hook.{stream} must be text")
         reject_sensitive_text(value, f"common harness missing_database_hook.{stream}")
     probes = verification.get("mutation_probes")
-    expected_probe_names = {
-        "parity_skill_source",
-        "parity_agent_source",
-        "parity_skill",
-        "parity_agent",
-        "lint_missing_compile",
-        "build_missing_compile",
-        "build_missing_manifest",
-        "build_missing_lock",
-        "test_missing_smoke",
-    }
-    if not isinstance(probes, dict) or set(probes) != expected_probe_names:
+    if not isinstance(probes, dict):
         raise ValueError("verification.json lacks the exact mutation probes")
     git_observation = _mapping(verification, "git")
     _require_exact(git_observation, "status_porcelain", "")
@@ -1001,7 +1071,6 @@ def _verify_run_artifacts(
             if normalized_purpose not in normalized_context:
                 raise ValueError("observed context pull did not recover project purpose")
         foundation = _mapping(contract, "foundation")
-        generation = _mapping(contract, "generation")
         for name in ("generated_parity", "lint", "build", "test"):
             command = _mapping(commands, name)
             _require_exact(command, "argv", contract_commands[name])
@@ -1017,22 +1086,7 @@ def _verify_run_artifacts(
                     hashlib.sha256(value.encode()).hexdigest(),
                 )
         expected_probes = {
-            "parity_skill_source": (
-                generation["canonical"][0],
-                contract_commands["generated_parity"],
-            ),
-            "parity_agent_source": (
-                generation["canonical"][1],
-                contract_commands["generated_parity"],
-            ),
-            "parity_skill": (
-                generation["generated"][0],
-                contract_commands["generated_parity"],
-            ),
-            "parity_agent": (
-                generation["generated"][1],
-                contract_commands["generated_parity"],
-            ),
+            **_reviewer_probes(contract),
             "lint_missing_compile": (
                 foundation["compile_targets"][0],
                 contract_commands["lint"],
@@ -1054,6 +1108,8 @@ def _verify_run_artifacts(
                 contract_commands["test"],
             ),
         }
+        if set(probes) != set(expected_probes):
+            raise ValueError("verification.json lacks the exact mutation probes")
         for name, (relative, argv) in expected_probes.items():
             probe = _mapping(probes, name)
             _require_exact(probe, "argv", argv)

@@ -280,3 +280,16 @@ def test_should_point_generated_harness_routing_at_the_deployed_lock() -> None:
     assert "Generated `HARNESS.md`" in normalized
     assert "`config/model-routing.lock.json`" in normalized
     assert "never edit" in normalized
+
+
+def test_reviewer_recipe_describes_central_bytes_and_legacy_ownership() -> None:
+    reviewer = _read("recipes/project-agent-kit/reviewer.md")
+    for fragment in (
+        "scripts/mir.sh", "--composition", "reviewer-and-entrypoint",
+        "# Generated from <source>", "# Source SHA-256:", "raw source bytes",
+        "<!-- GENERATED from <source>; do not edit. -->",
+        "<!-- GENERATED from CLAUDE.md; do not edit. -->",
+        "Legacy kits", "scripts/generate_agent_derivatives.py",
+        "`model` and `effort`", "Routing fields never appear in the Codex TOML",
+    ):
+        assert fragment in reviewer

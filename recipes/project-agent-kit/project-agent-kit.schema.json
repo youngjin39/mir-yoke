@@ -133,20 +133,35 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["canonical", "generated"],
-      "properties": {
-        "canonical": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {"$ref": "#/$defs/relativePath"}
-        },
-        "generated": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 2,
-          "items": {"$ref": "#/$defs/relativePath"}
-        }
-      }
+      "properties": {"canonical": true, "generated": true},
+      "oneOf": [
+        {"properties": {
+            "canonical": {"type": "array", "uniqueItems": true, "minItems": 2,
+              "prefixItems": [
+                {"type": "string", "pattern": "^\\.claude/skills/[a-z0-9]+(?:-[a-z0-9]+)*-review/SKILL\\.md$"},
+                {"type": "string", "pattern": "^\\.claude/agents/[a-z0-9]+(?:-[a-z0-9]+)*-reviewer\\.md$"}
+              ], "items": false},
+            "generated": {"type": "array", "uniqueItems": true, "minItems": 2,
+              "prefixItems": [
+                {"type": "string", "pattern": "^\\.agents/skills/[a-z0-9]+(?:-[a-z0-9]+)*-review/SKILL\\.md$"},
+                {"type": "string", "pattern": "^\\.codex/agents/[a-z0-9]+(?:-[a-z0-9]+)*-reviewer\\.toml$"}
+              ], "items": false}
+        }},
+        {"properties": {
+            "canonical": {"type": "array", "uniqueItems": true, "minItems": 3,
+              "prefixItems": [
+                {"const": "CLAUDE.md"},
+                {"type": "string", "pattern": "^\\.claude/skills/[a-z0-9]+(?:-[a-z0-9]+)*-review/SKILL\\.md$"},
+                {"type": "string", "pattern": "^\\.claude/agents/[a-z0-9]+(?:-[a-z0-9]+)*-reviewer\\.md$"}
+              ], "items": false},
+            "generated": {"type": "array", "uniqueItems": true, "minItems": 3,
+              "prefixItems": [
+                {"const": "AGENTS.md"},
+                {"type": "string", "pattern": "^\\.agents/skills/[a-z0-9]+(?:-[a-z0-9]+)*-review/SKILL\\.md$"},
+                {"type": "string", "pattern": "^\\.codex/agents/[a-z0-9]+(?:-[a-z0-9]+)*-reviewer\\.toml$"}
+              ], "items": false}
+        }}
+      ]
     },
     "commands": {
       "type": "object",
@@ -155,6 +170,7 @@
       "properties": {
         "generated_parity": {
           "oneOf": [
+            {"const": ["scripts/mir.sh", "generate-derivatives", "--project-root", ".", "--composition", "--check"]},
             {"const": ["python3", "scripts/generate_agent_derivatives.py", "--check"]},
             {"const": ["python", "scripts/generate_agent_derivatives.py", "--check"]},
             {"const": ["uv", "run", "python", "scripts/generate_agent_derivatives.py", "--check"]}

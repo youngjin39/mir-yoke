@@ -11,7 +11,8 @@ is not successful evidence. If a real command cannot run, the Project Agent Kit 
 For both forms, the release observer confirms that lint and build fail when the declared
 compile probe is absent, build fails when either the manifest or lockfile is absent, test fails
 when the smoke test is absent, and parity fails independently for each canonical and generated
-reviewer surface.
+reviewer surface. When central generation selects the root entrypoint, parity must also
+fail independently for `CLAUDE.md` and `AGENTS.md` (eleven mutation probes instead of nine).
 
 The initial foundation may contain only manifests, a lockfile, a domain-neutral compile target, and
 a smoke test. Those artifacts exist to make lint, build, and test real before product planning; they
@@ -43,7 +44,9 @@ prove it runs again during the initial commit. The final marker contains exactly
 - no unresolved template placeholder or Mir Yoke product identity remains in target-owned files,
   except the exact source URL and revision provenance in `docs/harness-bootstrap.md` and the
   machine-readable `harness/project-agent-kit.json` provider field;
-- the Claude-to-Codex generator is idempotent and its parity check passes;
+- the Claude-to-Codex generator is idempotent and its parity check passes; central account
+  kits use the tracked composition record and account wrapper described in [reviewer.md](reviewer.md),
+  while legacy kits retain their repository-owned Python generator;
 - `harness/project-agent-kit.json` validates against the recipe-owned schema and binds the exact
   purpose and rendered prompt to one manifest, lockfile, domain-neutral compile probe, smoke test,
   both canonical/generated reviewer surfaces, and argv lists for parity, lint, build, and test;

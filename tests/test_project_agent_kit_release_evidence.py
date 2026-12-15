@@ -1099,3 +1099,201 @@ def test_recipe_digest_binds_central_declaration(tmp_path: Path) -> None:
     changed = content_hashes(tmp_path)
     assert changed[:3] == original[:3]
     assert changed[3] != original[3]
+
+
+CENTRAL_PARITY = [
+    "scripts/mir.sh", "generate-derivatives", "--project-root", ".", "--composition", "--check"
+]
+
+
+def _central_reviewer_fixture(target: Path, root: bool) -> dict:
+    """Synthetic central bytes, with no local renderer or consumer material."""
+    _build_valid_target(target, version=5)
+    path = target / "harness/project-agent-kit.json"
+    kit = json.loads(path.read_bytes())
+    kit["commands"]["generated_parity"] = CENTRAL_PARITY
+    generation = kit["generation"]
+    skill, agent = generation["canonical"]
+    skill_out, agent_out = generation["generated"]
+    if root:
+        generation["canonical"].insert(0, "CLAUDE.md")
+        generation["generated"].insert(0, "AGENTS.md")
+        (target / "AGENTS.md").write_bytes(
+            b"<!-- GENERATED from CLAUDE.md; do not edit. -->\n"
+            + (target / "CLAUDE.md").read_bytes()
+        )
+    path.write_text(json.dumps(kit))
+    record = {
+        "schema": "mir.derivatives@1", "repository": "sample", "renderer_contract": 1,
+        "derivatives": {"only": "reviewer-and-entrypoint" if root else "reviewer"},
+    }
+    record["digest"] = hashlib.sha256(
+        json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (target / "config").mkdir()
+    (target / "config/mir-derivatives.json").write_text(json.dumps(record))
+    (target / skill_out).write_bytes(
+        (target / skill).read_bytes()
+        + f"\n<!-- GENERATED from {skill}; do not edit. -->\n".encode()
+    )
+    source = (target / agent).read_text()
+    body = source.split("\n---\n", 1)[1].strip()
+    (target / agent_out).write_text(
+        f"# Generated from {agent}\n"
+        f"# Source SHA-256: {hashlib.sha256((target / agent).read_bytes()).hexdigest()}\n"
+        'name = "sample-code-reviewer"\n'
+        'description = "Read-only evidence reviewer for the sample project."\n'
+        'sandbox_mode = "read-only"\n'
+        f"developer_instructions = {json.dumps(body)}\n"
+    )
+    (target / "scripts/generate_agent_derivatives.py").unlink()
+    _git(target, "add", "-A")
+    _seal_central_fixture(target)
+    return kit
+
+
+def _seal_central_fixture(target: Path) -> None:
+    _git(target, "add", "-A")
+    _git(target, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Evidence Test",
+         "-c", "user.email=evidence@invalid", "commit", "--amend", "--no-edit", "-q")
+
+
+@pytest.mark.parametrize("root", [False, True])
+def test_central_reviewer_checkout_accepts_exact_surfaces(tmp_path: Path, root: bool) -> None:
+    kit = _central_reviewer_fixture(tmp_path, root)
+    assert _verify_target_checkout(tmp_path, _checkout_payload(tmp_path)) == kit
+    assert _product_file_count(tmp_path, kit) == 0
+
+
+@pytest.mark.parametrize("root", [False, True])
+@pytest.mark.parametrize("mutation", [
+    "order", "length", "form", "repository", "missing-record", "missing-wrapper",
+    "digest", "toml-key", "skill-prefix", "skill-footer", "frontmatter", "noop-adapter",
+])
+def test_central_reviewer_checkout_rejects_drift(
+    tmp_path: Path, root: bool, mutation: str
+) -> None:
+    kit = _central_reviewer_fixture(tmp_path, root)
+    _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
+    generation = kit["generation"]
+    agent = tmp_path / generation["canonical"][-1]
+    output = tmp_path / generation["generated"][-1]
+    skill = tmp_path / generation["generated"][-2]
+    record_path = tmp_path / "config/mir-derivatives.json"
+    if mutation in ("order", "length"):
+        if mutation == "order":
+            generation["canonical"].reverse()
+        else:
+            generation["generated"].pop()
+        (tmp_path / "harness/project-agent-kit.json").write_text(json.dumps(kit))
+    elif mutation in ("form", "repository"):
+        record = json.loads(record_path.read_bytes())
+        if mutation == "form":
+            record["derivatives"]["only"] = "reviewer" if root else "reviewer-and-entrypoint"
+        else:
+            record["repository"] = "other"
+        record_path.write_text(json.dumps(record))
+    elif mutation == "missing-record":
+        record_path.unlink()
+    elif mutation == "missing-wrapper":
+        (tmp_path / "scripts/mir.sh").unlink()
+    elif mutation == "digest":
+        output.write_text(re.sub(r"SHA-256: [a-f0-9]{64}", "SHA-256: " + "0" * 64,
+                                 output.read_text()))
+    elif mutation == "toml-key":
+        output.write_text(output.read_text() + 'model = "central"\n')
+    elif mutation == "skill-prefix":
+        skill.write_text(skill.read_text().replace("risk", "stale"))
+    elif mutation == "skill-footer":
+        skill.write_bytes((tmp_path / generation["canonical"][-2]).read_bytes())
+    elif mutation == "frontmatter":
+        agent.write_text(agent.read_text().replace("tools:", "extra: refused\ntools:"))
+    else:
+        adapter = tmp_path / "scripts/generate_agent_derivatives.sh"
+        adapter.write_text("#!/bin/sh\nexit 0\n")
+        adapter.chmod(0o755)
+        _git(tmp_path, "add", "scripts/generate_agent_derivatives.sh")
+    _seal_central_fixture(tmp_path)
+    with pytest.raises((ValueError, OSError)):
+        _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
+
+
+def test_central_reviewer_accepts_routing_metadata(tmp_path: Path) -> None:
+    kit = _central_reviewer_fixture(tmp_path, False)
+    agent = tmp_path / kit["generation"]["canonical"][-1]
+    output = tmp_path / kit["generation"]["generated"][-1]
+    agent.write_text(agent.read_text().replace("tools:", "model: central\neffort: high\ntools:"))
+    digest = hashlib.sha256(agent.read_bytes()).hexdigest()
+    output.write_text(re.sub(r"SHA-256: [a-f0-9]{64}", f"SHA-256: {digest}", output.read_text()))
+    _seal_central_fixture(tmp_path)
+    _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
+    assert "model =" not in output.read_text() and "effort =" not in output.read_text()
+
+
+@pytest.mark.parametrize("root", [False, True])
+def test_central_reviewer_bundled_evidence(
+    tmp_path: Path, kit_run: Callable[[str, int], Path], root: bool
+) -> None:
+    from scripts.observe_project_agent_kit import _reviewer_probes
+
+    run_root = tmp_path / "run"
+    shutil.copytree(kit_run("claude", 4), run_root)
+    target = tmp_path / "central-target"
+    target.mkdir()
+    kit = _central_reviewer_fixture(target, root)
+    bundle = run_root / "target.bundle"
+    bundle.unlink()
+    _git(target, "bundle", "create", str(bundle), "main")
+    payload = json.loads((run_root / "evidence.json").read_bytes())
+    payload["result"]["initial_commit"] = _git(target, "rev-parse", "HEAD")
+    payload["observation"]["target_tree_sha256"] = tracked_tree_sha256(target)
+    payload["observation"]["target_bundle_sha256"] = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    verification_path = run_root / "verification.json"
+    verification = json.loads(verification_path.read_bytes())
+    verification["commands"]["generated_parity"]["argv"] = CENTRAL_PARITY
+    reviewer_probes = _reviewer_probes(kit)
+    assert len(reviewer_probes) == (6 if root else 4)
+    for name, (relative, argv) in reviewer_probes.items():
+        probe = copy.deepcopy(verification["mutation_probes"]["parity_agent"])
+        probe.update(argv=argv, mutation=f"missing:{relative}")
+        verification["mutation_probes"][name] = probe
+    assert len(verification["mutation_probes"]) == (11 if root else 9)
+
+    def save() -> None:
+        verification_path.write_text(json.dumps(verification))
+        payload["observation"]["verification_log_sha256"] = hashlib.sha256(
+            verification_path.read_bytes()
+        ).hexdigest()
+
+    save()
+    _verify_run_artifacts(run_root, payload, ROOT)
+    if root:
+        for name in ("parity_entrypoint_source", "parity_entrypoint"):
+            probe = verification["mutation_probes"].pop(name)
+            save()
+            with pytest.raises(ValueError, match="exact mutation probes"):
+                _verify_run_artifacts(run_root, payload, ROOT)
+            verification["mutation_probes"][name] = probe
+    else:
+        verification["mutation_probes"]["parity_entrypoint"] = copy.deepcopy(
+            verification["mutation_probes"]["parity_agent"]
+        )
+        save()
+        with pytest.raises(ValueError, match="exact mutation probes"):
+            _verify_run_artifacts(run_root, payload, ROOT)
+
+
+@pytest.mark.parametrize("suffix", ["py", "sh"])
+def test_central_reviewer_accepts_thin_adapter(tmp_path: Path, suffix: str) -> None:
+    kit = _central_reviewer_fixture(tmp_path, False)
+    adapter = tmp_path / f"scripts/generate_agent_derivatives.{suffix}"
+    adapter.write_text(
+        '#!/bin/sh\nexec scripts/mir.sh generate-derivatives --project-root . --composition "$@"\n'
+        if suffix == "sh" else
+        'import subprocess\nimport sys\nsubprocess.run(["scripts/mir.sh", "generate-derivatives", '
+        '"--project-root", ".", "--composition", *sys.argv[1:]], check=True)\n'
+    )
+    adapter.chmod(0o755)
+    _seal_central_fixture(tmp_path)
+    _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
+    assert _product_file_count(tmp_path, kit) == 0

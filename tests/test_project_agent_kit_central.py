@@ -270,3 +270,58 @@ def test_existing_stock_project_routes_to_central_conversion() -> None:
     opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
     assert "`mir-init apply <target>`" in opening
     assert "(#central-delivery-second-form" in opening
+
+
+@pytest.mark.parametrize("root", [False, True])
+def test_schema_accepts_central_reviewer_inventory(validator, central_form, root):
+    central_form["commands"]["generated_parity"] = [
+        "scripts/mir.sh", "generate-derivatives", "--project-root", ".", "--composition", "--check"
+    ]
+    if root:
+        central_form["generation"]["canonical"].insert(0, "CLAUDE.md")
+        central_form["generation"]["generated"].insert(0, "AGENTS.md")
+    validator.validate(central_form)
+
+
+@pytest.mark.parametrize("mutation", ["order", "length", "correlation", "path", "argv"])
+def test_schema_rejects_reviewer_inventory_drift(validator, central_form, mutation):
+    generation = central_form["generation"]
+    if mutation == "order":
+        generation["canonical"].reverse()
+    elif mutation == "length":
+        generation["generated"].pop()
+    elif mutation == "correlation":
+        generation["canonical"].insert(0, "CLAUDE.md")
+    elif mutation == "path":
+        generation["canonical"][0] = "arbitrary.md"
+    else:
+        central_form["commands"]["generated_parity"] = [
+            "scripts/mir.sh", "generate-derivatives", "--composition", "--check"
+        ]
+    with pytest.raises(ValidationError):
+        validator.validate(central_form)
+
+
+@pytest.mark.parametrize("root", [False, True])
+def test_central_reviewer_observer_probes_execute_native_parity(tmp_path, binary, root):
+    from scripts.observe_project_agent_kit import _mutation_probe, _reviewer_probes, _run_observed
+    from tests.test_project_agent_kit_release_evidence import _central_reviewer_fixture
+
+    target = tmp_path / "target"
+    target.mkdir()
+    kit = _central_reviewer_fixture(target, root)
+    capability = tmp_path / "capability"
+    console = capability / "active/plugins/mir-lifecycle-hooks/bin/mir"
+    console.parent.mkdir(parents=True)
+    import shutil
+
+    shutil.copyfile(binary.with_name("mir"), console)
+    console.chmod(0o755)
+    environment = dict(os.environ, MIR_CAPABILITY_HOME=str(capability))
+    argv = kit["commands"]["generated_parity"]
+    assert _run_observed(target, argv, {}, environment)["exit_code"] == 0
+    for relative, probe_argv in _reviewer_probes(kit).values():
+        probe = _mutation_probe(target, relative, probe_argv, {}, environment)
+        assert probe["exit_code"] != 0
+        assert probe["mutation"] == f"missing:{relative}"
+    assert _run_observed(target, argv, {}, environment)["exit_code"] == 0

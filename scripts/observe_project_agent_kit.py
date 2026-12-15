@@ -22,9 +22,12 @@ if str(SOURCE_ROOT) not in sys.path:
 
 from scripts.verify_project_agent_kit_evidence import (  # noqa: E402
     ALLOWED_TARGET_LOCAL_GIT_KEYS,
+    REVIEWER_ADAPTERS,
     ROOT,
+    _central_reviewer,
     _common_harness_command_names,
     _mapping,
+    _reviewer_probes,
     _run_git,
     _sha256,
     _target_contract,
@@ -419,6 +422,7 @@ def _product_file_count(target: Path, contract: dict[str, Any]) -> int:
     allowed = _target_files(
         contract,
         *reviewer_paths,
+        *(_tracked_paths(target) & REVIEWER_ADAPTERS if _central_reviewer(contract) else set()),
         foundation["manifest"],
         foundation["lockfile"],
         *foundation["compile_targets"],
@@ -589,18 +593,8 @@ def collect(
                 raise ValueError(f"target command failed: {name}")
 
         foundation = _mapping(contract, "foundation")
-        generation = _mapping(contract, "generation")
         probe_specs = {
-            "parity_skill_source": (
-                generation["canonical"][0],
-                commands["generated_parity"],
-            ),
-            "parity_agent_source": (
-                generation["canonical"][1],
-                commands["generated_parity"],
-            ),
-            "parity_skill": (generation["generated"][0], commands["generated_parity"]),
-            "parity_agent": (generation["generated"][1], commands["generated_parity"]),
+            **_reviewer_probes(contract),
             "lint_missing_compile": (foundation["compile_targets"][0], commands["lint"]),
             "build_missing_compile": (foundation["compile_targets"][0], commands["build"]),
             "build_missing_manifest": (foundation["manifest"], commands["build"]),

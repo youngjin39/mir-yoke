@@ -10313,7 +10313,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/project-agent-kit.schema.json",
-      "sha256": "000cc4639c440b202c3341d1b1bc17784a652c575b31780e35c5657dbafda9f7"
+      "sha256": "4086fbc445537b928ca5dfd937288f2cc9ec3ac69c7408b4b2ba542400d40108"
     },
     {
       "classification": "reference",
@@ -10325,13 +10325,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/reviewer.md",
-      "sha256": "ba23bbc98438ad75a220c2e20953485e35362864c2bdc95c2de32958cbfd9e70"
+      "sha256": "f2de60942a6c63020ab899329fc1e5eda04c6b17bd23f5e81e745e00ddc65c67"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "recipes/project-agent-kit/verification.md",
-      "sha256": "8e0d03ea8fe56caf120b13c941496e064fee394942654e83203310c6bf1a8fbb"
+      "sha256": "bb374bc83f042c491dbe0b67cb00b844e8d6b6bf21e556eefe9917b52f35d1a3"
     },
     {
       "classification": "reference",
@@ -10619,7 +10619,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "scripts/observe_project_agent_kit.py",
-      "sha256": "759de34d3bed2b032e2f0fe6d9995af94882b806987f4a4086d53b347ebf0ae2"
+      "sha256": "8a9204651d5e9bb1d82fe95ac6000bdd42ceb140dca714980f2c29ecd79dce9e"
     },
     {
       "classification": "reference",
@@ -10643,7 +10643,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "scripts/verify_project_agent_kit_evidence.py",
-      "sha256": "dd724fc644abc6151ae8f4a99a789f2de7254bdee2ec583cae2fb955e16e4e6f"
+      "sha256": "c40e33aaac224552178a0d79b729a7b4721aacd1fca6254f3b27b32871fc5e0e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12929,19 +12929,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit.py",
-      "sha256": "5f8b0ee33a0567f2409bfc7924507c01a13879613150d8774310f3e82ad95f31"
+      "sha256": "b21c8002bb05e8be6559872f193c2d095f64d58729c31096b78a0b1476264be6"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit_central.py",
-      "sha256": "4f79207919231d23737fd74b154451c3934f25b28e00191bd30175a7e0a28712"
+      "sha256": "b58b188d748cf82a43f1c945aa742ebd2c8f81aaca8aecc7f869bb2430e6bbb7"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit_release_evidence.py",
-      "sha256": "160b2d33c3e51480a07810de60c3e1ec687fe7a2bc99dcc4438c4b94e6dbc5c8"
+      "sha256": "444613c313d3b330a85f72bfc021dcedee41a2b5dab611dfc0b71e22cce5df53"
     },
     {
       "classification": "template-maintainer-tool",

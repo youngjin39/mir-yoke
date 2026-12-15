@@ -13,13 +13,30 @@ concise and self-contained. The slug `<project-slug>-code-review` must be reposi
 
 The agent slug is `<project-slug>-code-reviewer`. It must be an evidence-first reviewer, not an
 executor. Its Claude frontmatter includes the exact allowlist `tools: Read, Glob, Grep` plus
-`disallowedTools: Write, Edit`. Do not grant Bash, Agent, Skill, MCP, browser, or external-service
+`disallowedTools: Write, Edit`. Optional `model` and `effort` fields belong to central
+model-routing; no other extra fields are admitted. Do not grant Bash, Agent, Skill, MCP, browser, or external-service
 tools. The main agent or Git hook runs lint, build, and test; the reviewer inspects their recorded
 evidence and never fixes its own findings.
 
 ## Generated surfaces
 
-Provide a one-way Claude-to-Codex generator at
+A centrally composed account kit uses a repository-owned thin entry and the account
+wrapper `scripts/mir.sh` to invoke the central generator. No repository Python renderer is
+required. Its parity argv is exactly
+`["scripts/mir.sh", "generate-derivatives", "--project-root", ".", "--composition", "--check"]`.
+The tracked `config/mir-derivatives.json` binds `repository` to `project_slug` and selects
+`{"only": "reviewer"}` for the skill/agent pair or `{"only": "reviewer-and-entrypoint"}`
+for the triple with `CLAUDE.md` / `AGENTS.md` first.
+
+The central agent starts with `# Generated from <source>` and
+`# Source SHA-256: <hex of the raw source bytes>`, each followed by a newline, then exactly
+`name`, `description`, `sandbox_mode = "read-only"`, and `developer_instructions`.
+Routing fields never appear in the Codex TOML. The central skill is the canonical bytes
+followed by `\n<!-- GENERATED from <source>; do not edit. -->\n`. The selected root is
+`<!-- GENERATED from CLAUDE.md; do not edit. -->\n` followed by the canonical `CLAUDE.md`.
+Generation is idempotent; parity must fail independently for every selected source and output.
+
+Legacy kits retain a one-way Claude-to-Codex generator at
 `scripts/generate_agent_derivatives.py`, owned by the target repository. It generates:
 
 - `.agents/skills/<project-slug>-code-review/SKILL.md`; and
