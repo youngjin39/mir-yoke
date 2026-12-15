@@ -483,13 +483,33 @@ def test_removed_symbol_references_reports_retired_symbol(
     assert findings[0].location == "tools/live.py: active_task.json"
 
 
-def test_hook_file_reachability_real_repo_green() -> None:
+def test_hook_file_reachability_real_repo_orphans_are_supply_sources() -> None:
+    # Mir Yoke is converted to central delivery: its settings register only the local
+    # SessionStart, and these product sources are served by the mir-lifecycle-hooks plugin.
     findings = hook_file_reachability(
         PROJECT_ROOT,
         _manifest_inputs("hook_file_reachability"),
     )
 
-    assert findings == []
+    assert [finding.location for finding in findings] == [
+        f".claude/hooks/{name}"
+        for name in (
+            "_lib/invocation_log.sh",
+            "_lib/run-python.sh",
+            "_lib/tier_dispatch.sh",
+            "compact-resume.sh",
+            "mir-stop.sh",
+            "post-compact.sh",
+            "post-edit-check.sh",
+            "post-edit-self-ingest.sh",
+            "pre-commit-verification.sh",
+            "pre-compact.sh",
+            "pre-tool-use.sh",
+            "session-end.sh",
+            "stop-failure-audit.sh",
+            "user-prompt-submit.sh",
+        )
+    ]
 
 
 def test_hook_file_reachability_reports_orphan_hook(tmp_path: Path) -> None:

@@ -22,6 +22,12 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.15.0 to 0.15.1 central delivery in Mir Yoke
+
+Adopters need no action. In a Mir Yoke checkout, contributors now receive
+lifecycle jobs from the installed `mir-lifecycle-hooks` plugin. The checkout
+keeps only its local `SessionStart` registration.
+
 ## 0.15.0 account delivery for project jobs
 
 The account plugin registers nine project jobs gated by a valid plugin-form

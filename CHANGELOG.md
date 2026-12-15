@@ -8,6 +8,20 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.15.1] - 2026-12-15 - Mir Yoke central delivery and the v0.15.0 release fix
+
+- The [conversion guide](docs/operations/mir-init.md) now uses the `bin/mir-init`
+  binary shipped with `mir-lifecycle-hooks` since v0.15.0.
+- Fixed a test fixture that left `HOME` pointing into the checkout. Subsequent
+  Cargo installs there caused the v0.15.0 release job to fail its tree scans.
+  The v0.15.0 tag remains unchanged. Its GitHub Release was never published.
+- In the Mir Yoke supply repository, `mir-init` now marks hook files as `source`
+  and keeps them during conversion.
+- Mir Yoke keeps only its local `SessionStart` registration. The installed
+  `mir-lifecycle-hooks` plugin supplies the remaining jobs and the guard through
+  `harness/project-hooks.json`. The central guard checks every tool call before
+  it runs, so Mir Yoke dropped its separate `PermissionRequest` guard.
+
 ## [v0.15.0] - 2026-12-15 - Central platform: plugin delivery, mir-init conversion and supply records
 
 - ADR-92 and its ADR-90 amendment now cover opt-in delivery of project events through
