@@ -21,7 +21,12 @@ const TREES: [&str; 4] = [
     ".codex-sync/staging/.agents/skills",
 ];
 
-pub(super) fn run(project: &Path, check: bool, profile: Profile) -> Result<i32, Failure> {
+pub(super) fn run(
+    project: &Path,
+    check: bool,
+    profile: Profile,
+    composition: bool,
+) -> Result<i32, Failure> {
     let project = paths::absolute(project)?;
     let device = paths::metadata(&project, 3)?
         .ok_or_else(missing_contract)?
@@ -46,7 +51,17 @@ pub(super) fn run(project: &Path, check: bool, profile: Profile) -> Result<i32, 
         root: &project,
         files: Some(&files),
     };
-    let plan = Plan::build(&destinations, render(&inputs, profile)?.0)?;
+    let composition = composition
+        .then(|| super::composition::Composition::read(&inputs))
+        .transpose()?;
+    let preserve = composition
+        .as_ref()
+        .map_or(&[][..], |c| c.preserve.as_slice());
+    let plan = Plan::build(
+        &destinations,
+        render(&inputs, profile, composition.as_ref())?.0,
+        preserve,
+    )?;
     if check {
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.
@@ -166,6 +181,43 @@ impl Destinations<'_> {
     }
 }
 
+// Split only ancestors of preserved members. Authored subtrees are never scanned
+// or staged; unpreserved siblings retain the existing ownership semantics.
+fn owned_roots(
+    destinations: &Destinations<'_>,
+    path: &Path,
+    preserve: &[PathBuf],
+    entries: &BTreeMap<PathBuf, Entry>,
+    roots: &mut Vec<PathBuf>,
+) -> Result<(), Failure> {
+    if super::composition::preserved(preserve, path) {
+        return Ok(());
+    }
+    if !preserve.iter().any(|p| p.starts_with(path)) {
+        roots.push(path.into());
+        return Ok(());
+    }
+    let mut children = BTreeSet::new();
+    for member in entries.keys().chain(preserve) {
+        if let Ok(suffix) = member.strip_prefix(path)
+            && let Some(first) = suffix.components().next()
+        {
+            children.insert(path.join(first));
+        }
+    }
+    if destinations.directory(path)? {
+        for child in
+            fs::read_dir(destinations.project.join(path)).map_err(|e| failure(3, path, e))?
+        {
+            children.insert(path.join(child.map_err(|e| failure(3, path, e))?.file_name()));
+        }
+    }
+    for child in children {
+        owned_roots(destinations, &child, preserve, entries, roots)?;
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct Plan {
     changes: BTreeMap<PathBuf, &'static str>,
@@ -185,10 +237,21 @@ impl Plan {
     fn build(
         destinations: &Destinations<'_>,
         entries: BTreeMap<PathBuf, Entry>,
+        preserve: &[PathBuf],
     ) -> Result<Self, Failure> {
         let mut plan = Self::default();
         let mut scanned = BTreeSet::new();
-        let mut trees = TREES.map(|path| (Path::new(path), BTreeMap::new()));
+        let mut roots = Vec::new();
+        for path in TREES {
+            owned_roots(
+                destinations,
+                Path::new(path),
+                preserve,
+                &entries,
+                &mut roots,
+            )?;
+        }
+        let mut trees: Vec<_> = roots.into_iter().map(|p| (p, BTreeMap::new())).collect();
         for (path, entry) in entries {
             if let Some((_, members)) = trees.iter_mut().find(|(root, _)| path.starts_with(root)) {
                 members.insert(path, entry);
@@ -218,10 +281,10 @@ impl Plan {
         }
 
         for (path, entries) in trees {
-            plan.parents(destinations, path, !entries.is_empty(), &mut scanned)?;
-            let current = paths::metadata(&destinations.project.join(path), 3)?;
+            plan.parents(destinations, &path, !entries.is_empty(), &mut scanned)?;
+            let current = paths::metadata(&destinations.project.join(&path), 3)?;
             let mut replacement = Replacement {
-                path: path.into(),
+                path,
                 entries,
                 current: current.is_some(),
                 reuse: BTreeSet::new(),
@@ -384,7 +447,10 @@ impl Replacement {
             while let Some((path, info)) = pending.pop() {
                 same_device(&path, destinations.device, info.dev())?;
                 destinations.refuse_input_alias(&path, &info)?;
-                if path == self.path && !info.is_dir() {
+                if path == self.path
+                    && !info.is_dir()
+                    && matches!(self.entries.get(&path), Some(Entry::Directory(_)))
+                {
                     changes.insert(path, status(true, !self.entries.is_empty()));
                     return Ok(true);
                 }
@@ -442,7 +508,8 @@ impl Replacement {
     fn stage(mut self, project: &Path, parent: &Path) -> io::Result<TreeStage> {
         let stage = TreeStage::new(parent)?;
         let staged = stage.tree();
-        if let Some(Entry::Directory(mode)) = self.entries.remove(&self.path) {
+        let root = self.entries.remove(&self.path);
+        if let Some(Entry::Directory(mode)) = root {
             let entries = self
                 .entries
                 .into_iter()
@@ -462,6 +529,13 @@ impl Replacement {
             })?;
             if let Some(mode) = mode {
                 fs::set_permissions(&staged, mode)?;
+            }
+        } else if let Some(entry) = root {
+            match entry {
+                Entry::File(bytes, mode) => staging::write_file(&staged, &bytes, mode)?,
+                #[cfg(unix)]
+                Entry::Link { target } => std::os::unix::fs::symlink(target, &staged)?,
+                Entry::Directory(_) => unreachable!(),
             }
         }
         Ok(stage)

@@ -16,6 +16,7 @@ pub(super) fn registrations(
     inputs: &Inputs<'_>,
     tree: &mut Tree,
     profile: Profile,
+    composition: Option<&super::composition::Composition>,
 ) -> Result<bool, Failure> {
     let renderer = Path::new(RENDERER);
     let definition = Path::new(DEFINITION);
@@ -48,6 +49,9 @@ pub(super) fn registrations(
         .into_iter()
         .zip([".claude/settings.json", ".codex/hooks.json"])
     {
+        if composition.is_some_and(|c| c.keeps(target)) {
+            continue;
+        }
         let mut rendered = Vec::new();
         for (event, groups) in events.iter() {
             let event = event

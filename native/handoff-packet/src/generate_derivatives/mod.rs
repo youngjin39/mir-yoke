@@ -1,4 +1,5 @@
 //! Native port of the portable Codex derivative generator.
+mod composition;
 mod documents;
 mod hooks;
 #[cfg(unix)]
@@ -19,7 +20,7 @@ const PROFILE: &str = ".mir/repo-profile.toml";
 const CATALOG: &str = "config/repo-agent-management.json";
 const MCP: &str = ".mcp.json";
 const LIBRARY: &str = ".claude/hooks/lib";
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--composition] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
 
 enum Mode<'a> {
     Output(&'a Path),
@@ -39,10 +40,11 @@ fn argument_path(value: &OsString) -> Option<&Path> {
     (!value.is_empty() && !value.as_encoded_bytes().starts_with(b"--")).then(|| Path::new(value))
 }
 
-fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile)> {
+fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile, bool)> {
     let mut project = None;
     let mut output = None;
     let mut check = false;
+    let mut composition = false;
     let mut platform = None;
     let mut shell = None;
 
@@ -52,6 +54,7 @@ fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile)> {
             "--project-root" if project.is_none() => project = Some(argument_path(args.next()?)?),
             "--output-root" if output.is_none() => output = Some(argument_path(args.next()?)?),
             "--check" if !check => check = true,
+            "--composition" if !composition => composition = true,
             "--platform" if platform.is_none() => platform = Some(args.next()?.to_str()?),
             "--shell" if shell.is_none() => shell = Some(args.next()?.to_str()?),
             _ => return None,
@@ -71,18 +74,20 @@ fn arguments(args: &[OsString]) -> Option<(&Path, Mode<'_>, Profile)> {
         ("windows", Some("cmd")) => Profile::WindowsCmd,
         _ => return None,
     };
-    Some((project?, mode, profile))
+    Some((project?, mode, profile, composition))
 }
 
 /// Run the native family without compatibility console or project code.
 pub fn console(args: &[OsString]) -> (i32, String) {
-    let Some((project, mode, profile)) = arguments(args) else {
+    let Some((project, mode, profile, composition)) = arguments(args) else {
         return (2, USAGE.into());
     };
     let result = match mode {
-        Mode::Output(output) => generate(project, output, profile).map(|()| 0),
+        Mode::Output(output) => generate(project, output, profile, composition).map(|()| 0),
         #[cfg(unix)]
-        Mode::InPlace | Mode::Check => in_place::run(project, matches!(mode, Mode::Check), profile),
+        Mode::InPlace | Mode::Check => {
+            in_place::run(project, matches!(mode, Mode::Check), profile, composition)
+        }
         #[cfg(windows)]
         Mode::InPlace | Mode::Check => Err(Failure {
             code: 3,
@@ -95,7 +100,12 @@ pub fn console(args: &[OsString]) -> (i32, String) {
     }
 }
 
-fn generate(project: &Path, output: &Path, profile: Profile) -> Result<(), Failure> {
+fn generate(
+    project: &Path,
+    output: &Path,
+    profile: Profile,
+    composition: bool,
+) -> Result<(), Failure> {
     let usage = || Failure {
         code: 2,
         message: USAGE.into(),
@@ -109,11 +119,21 @@ fn generate(project: &Path, output: &Path, profile: Profile) -> Result<(), Failu
     }
     let output = paths::absolute(output)?;
     let existing = paths::empty_output(&output)?;
-    render(&Inputs::new(&project), profile)?.publish(&output, existing)
+    let inputs = Inputs::new(&project);
+    let composition = composition
+        .then(|| composition::Composition::read(&inputs))
+        .transpose()?;
+    render(&inputs, profile, composition.as_ref())?.publish(&output, existing)
 }
 
-fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
+fn render(
+    inputs: &Inputs<'_>,
+    profile: Profile,
+    composition: Option<&composition::Composition>,
+) -> Result<Tree, Failure> {
     let mut tree = Tree::default();
+    let keeps = |path: &Path| composition.is_some_and(|c| c.keeps(path));
+    let preserve = composition.map_or(&[][..], |c| c.preserve.as_slice());
 
     let root = Path::new("CLAUDE.md");
     if !inputs.is_file(root)? {
@@ -121,34 +141,50 @@ fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
     }
     let agents = agent_sources(inputs)?;
     let nested = nested_sources(inputs)?;
-    tree.directory(".codex/agents")?;
-    tree.directory(".codex/hooks")?;
-    tree.directory(".codex-sync")?;
+    if let Some(c) = composition {
+        c.validate_paths(&nested)?;
+    }
+    for path in [".codex/agents", ".codex/hooks", ".codex-sync"] {
+        if !keeps(Path::new(path)) {
+            tree.directory(path)?;
+        }
+    }
     let library = Path::new(LIBRARY);
-    let has_library = inputs.is_dir(library)?;
+    let has_library = if keeps(Path::new(".codex/hooks/lib")) {
+        false
+    } else {
+        inputs.is_dir(library)?
+    };
     if has_library {
-        inputs.copy_library(library, Path::new(".codex/hooks/lib"), &mut tree)?;
+        inputs.copy_library(library, Path::new(".codex/hooks/lib"), &mut tree, preserve)?;
     }
 
-    let mut manifest = Manifest::default();
+    let mut manifest = Manifest {
+        mappings: Vec::new(),
+        preserve,
+    };
     manifest.add(
         "CLAUDE.md",
         &["AGENTS.md"],
         "content",
         "Main Codex instructions",
     );
-    tree.text(
-        "AGENTS.md",
-        documents::contract("CLAUDE.md", &inputs.text(root)?, false),
-    )?;
+    if !keeps(Path::new("AGENTS.md")) {
+        tree.text(
+            "AGENTS.md",
+            documents::contract("CLAUDE.md", &inputs.text(root)?, false),
+        )?;
+    }
     for path in nested {
         let source = paths::posix(&path)?;
         let target_path = path.with_file_name("AGENTS.md");
         let target = paths::posix(&target_path)?;
-        tree.text(
-            target_path,
-            documents::contract(&source, &inputs.text(&path)?, true),
-        )?;
+        if !keeps(&target_path) {
+            tree.text(
+                target_path,
+                documents::contract(&source, &inputs.text(&path)?, true),
+            )?;
+        }
         manifest.add(
             &source,
             &[&target],
@@ -157,23 +193,32 @@ fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
         );
     }
     for path in agents {
+        if keeps(Path::new(".codex/agents")) {
+            continue;
+        }
         let source = paths::posix(&path)?;
         let raw = inputs.text(&path)?;
-        if let Some((name, text)) = documents::agent(&source, &raw)? {
+        if let Some((name, text)) = documents::agent(&source, &raw, composition)? {
             let target = format!(".codex/agents/{name}.toml");
             manifest.add(&source, &[&target], "content", "Generated custom agent");
             tree.text(target, text)?;
         }
     }
-    let (has_mcp, config) = mcp_config(inputs)?;
-    tree.text(".codex/config.toml", config)?;
-    manifest.add(
-        &format!("{GENERATOR}{}", if has_mcp { " + .mcp.json" } else { "" }),
-        &[".codex/config.toml"],
-        "config",
-        "Generated project-owned Codex options and optional MCP settings",
-    );
-    if hooks::registrations(inputs, &mut tree, profile)? {
+    if !keeps(Path::new(".codex/config.toml")) {
+        let (has_mcp, config) = mcp_config(inputs)?;
+        let config = match composition {
+            Some(c) => c.config(inputs, config)?,
+            None => config,
+        };
+        tree.text(".codex/config.toml", config)?;
+        manifest.add(
+            &format!("{GENERATOR}{}", if has_mcp { " + .mcp.json" } else { "" }),
+            &[".codex/config.toml"],
+            "config",
+            "Generated project-owned Codex options and optional MCP settings",
+        );
+    }
+    if hooks::registrations(inputs, &mut tree, profile, composition)? {
         manifest.add(
             "config/project-hooks.json",
             &[".claude/settings.json", ".codex/hooks.json"],
@@ -181,7 +226,9 @@ fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
             "Generated dual-runtime hook registrations",
         );
     }
-    tree.text(".codex/README.md", documents::CODEX_README)?;
+    if !keeps(Path::new(".codex/README.md")) {
+        tree.text(".codex/README.md", documents::CODEX_README)?;
+    }
     manifest.add(
         GENERATOR,
         &[".codex/README.md"],
@@ -196,7 +243,9 @@ fn render(inputs: &Inputs<'_>, profile: Profile) -> Result<Tree, Failure> {
             "Portable Codex hook library copy",
         );
     }
-    tree.text(".codex-sync/manifest.json", manifest.render())?;
+    if !composition.is_some_and(|c| c.keeps(".codex-sync/manifest.json")) {
+        tree.text(".codex-sync/manifest.json", manifest.render())?;
+    }
     Ok(tree)
 }
 
@@ -406,17 +455,26 @@ fn mcp_config(inputs: &Inputs<'_>) -> Result<(bool, String), Failure> {
     Ok((true, text))
 }
 
-#[derive(Default)]
-struct Manifest(Vec<String>);
+struct Manifest<'a> {
+    mappings: Vec<String>,
+    preserve: &'a [PathBuf],
+}
 
-impl Manifest {
+impl Manifest<'_> {
     fn add(&mut self, source: &str, targets: &[&str], scope: &str, notes: &str) {
+        let targets: Vec<_> = targets
+            .iter()
+            .filter(|p| !composition::preserved(self.preserve, Path::new(p)))
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
         let targets = targets
             .iter()
             .map(|target| format!("\"{target}\""))
             .collect::<Vec<_>>()
             .join(", ");
-        self.0.push(format!(
+        self.mappings.push(format!(
             concat!(
                 "    {{\n",
                 "      \"source\": \"{}\",\n",
@@ -440,7 +498,7 @@ impl Manifest {
                 "no repo-local skill derivatives.\",\n  \"mappings\": [\n{}\n  ]\n}}\n"
             ),
             GENERATOR,
-            self.0.join(",\n")
+            self.mappings.join(",\n")
         )
     }
 }

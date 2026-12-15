@@ -1,0 +1,5 @@
+# Authored preimage
+approval_policy  = "never" # frozen
+sandbox_mode = "workspace-write"
+[features]
+multi_agent = true # frozen

@@ -1,0 +1,24 @@
+{
+  "schema": "mir.derivatives@1",
+  "repository": "synthetic",
+  "renderer_contract": 1,
+  "derivatives": {
+    "agents": {
+      "instructions": "full-body"
+    },
+    "preserve": [
+      ".codex/README.md",
+      ".codex/hooks.json",
+      ".codex/hooks/lib"
+    ],
+    "permissions": {
+      "mode": "frozen",
+      "keys": [
+        "features.multi_agent",
+        "approval_policy"
+      ],
+      "digest": "705738e9767fbeef3a971a5336dd721f9b103607f8cecd52fd904beafdd8aefa"
+    }
+  },
+  "digest": "e7447c196f149c790a53c5df1dc00bf5740cb5e36df34e38527a464731ad51e6"
+}

@@ -183,11 +183,18 @@ fn instructions(raw: &str, name: &str) -> String {
     result
 }
 
-pub(super) fn agent(source: &str, raw: &str) -> Result<Option<(String, String)>, Failure> {
+pub(super) fn agent(
+    source: &str,
+    raw: &str,
+    composition: Option<&super::composition::Composition>,
+) -> Result<Option<(String, String)>, Failure> {
     let metadata = frontmatter(source, raw)?;
     let Some(name) = metadata.get("name").filter(|name| !name.is_empty()) else {
         return Ok(None);
     };
+    if composition.is_some_and(|c| c.keeps(format!(".codex/agents/{name}.toml"))) {
+        return Ok(None);
+    }
     let tools = metadata.get("disallowedTools").map_or("", String::as_str);
     let tokens = tools
         .chars()
@@ -211,7 +218,13 @@ pub(super) fn agent(source: &str, raw: &str) -> Result<Option<(String, String)>,
             "Do not use these tools in this generated Codex mirror: {tools}."
         );
     }
-    let instructions = instructions(raw, name).replace("\"\"\"", "\\\"\"\"");
+    let instructions = if composition.is_some_and(|c| c.full_body) {
+        body(&raw.replace("\r\n", "\n").replace('\r', "\n"))
+            .replace('\\', "\\\\")
+            .replace("\"\"\"", "\\\"\"\"")
+    } else {
+        instructions(raw, name).replace("\"\"\"", "\\\"\"\"")
+    };
     let _ = write!(
         output,
         "\n{}\n\"\"\"\n",

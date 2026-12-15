@@ -1,0 +1,19 @@
+[
+  ["/unknown",true],
+  ["/derivatives/unknown",true],
+  ["/derivatives/agents/extra",1],
+  ["/derivatives/permissions/extra",1],
+  ["/schema","mir.derivatives@2"],
+  ["/renderer_contract",2],
+  ["/repository","other"],
+  ["/derivatives/agents/instructions","other"],
+  ["/derivatives/permissions/mode","other"],
+  ["/derivatives/permissions/keys",["features.deep.key"]],
+  ["/derivatives/preserve",[".codex/../README.md"]],
+  ["/derivatives/preserve",["/absolute"]],
+  ["/derivatives/preserve",["unowned"]],
+  ["/derivatives/preserve",[".codex/README.md",".codex/README.md"]],
+  ["/renderer_contract","1"],
+  ["/derivatives/agents/instructions",{"full-body":null}],
+  ["/derivatives/permissions/mode",{"frozen":null}]
+]

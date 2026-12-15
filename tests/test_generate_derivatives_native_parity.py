@@ -31,7 +31,7 @@ HOOK_CASES = (
 )
 USAGE = (
     b"usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] "
-    b"[--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] "
+    b"[--composition] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] "
     b"(--check preserves content, modes, modification times and names; access times may advance)\n"
 )
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")

@@ -267,9 +267,13 @@ impl<'a> Inputs<'a> {
         source: &Path,
         target: &Path,
         tree: &mut Tree,
+        preserve: &[PathBuf],
     ) -> Result<(), Failure> {
         let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
         while let Some((source, target)) = pending.pop() {
+            if super::composition::preserved(preserve, &target) {
+                continue;
+            }
             let path = self.root.join(&source);
             let info = metadata(&path, 1)?
                 .ok_or_else(|| failure(1, &source, "library entry disappeared"))?;

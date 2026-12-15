@@ -604,6 +604,28 @@ PYTHON
 }
 ```
 
+### Native composition mode
+
+`mir generate-derivatives --project-root ./synthetic --composition` reads the
+project-owned `config/mir-derivatives.json` (`mir.derivatives@1`, renderer contract
+1). It also accepts `--check`, `--output-root`, and the platform/shell options.
+Without `--composition`, the existing generator behavior is unchanged.
+
+The closed record selects `agents.instructions` (`full-body` or `sections`),
+relative generator-owned paths to `preserve`, and frozen permission keys such as
+`approval_policy` and `features.multi_agent`. Preserved paths are omitted from
+rendering, comparison, deletion, and the sync manifest. Composition projects the
+tracked Claude settings' boolean `@mir-yoke` switches in source order; local
+settings never supply switches or permissions.
+
+The repository slug must match `.mir/repo-profile.toml`. The record digest is
+SHA-256 of compact JSON with sorted UTF-8 object keys and the root `digest`
+removed. The permission digest covers the exact selected preimage key lines,
+including LF, in preimage order. The preimage is always the project's existing
+`.codex/config.toml`, including with `--output-root`. Invalid records or changed
+frozen lines refuse before writing. A fixed synthetic digest vector is in
+`native/handoff-packet/tests/fixtures/derivatives-composition/record.json`.
+
 ## Applying the conversion
 
 Run `mir-init apply <target>` with an explicit path. The command runs no Git command,

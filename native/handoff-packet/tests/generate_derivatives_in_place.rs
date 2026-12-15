@@ -14,7 +14,7 @@ use std::{
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/derivatives");
 const NEW_CASES: [&str; 2] = ["in-place-fresh", "in-place-stale"];
-const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
+const USAGE: &str = "usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] [--composition] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] (--check preserves content, modes, modification times and names; access times may advance)\n";
 const MIRRORS: [&str; 2] = [".agents/skills", ".codex-sync/staging/.agents/skills"];
 
 #[derive(Debug, PartialEq, Eq)]
