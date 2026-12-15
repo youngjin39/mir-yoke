@@ -2854,12 +2854,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "harness/project-kind.json",
-      "sha256": "375d01cddba8213f3ae9fbe59832ad5b5ac90467d901227473b6d42bcaaf54a7"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "harness_a.toml.example",
       "sha256": "8e35eebe6860926afeddc9fd5249586c8d18e7f4fe9c94312b0ab994eff5e21d"
     },
