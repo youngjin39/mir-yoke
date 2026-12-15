@@ -625,10 +625,16 @@ commands, and sets every `SessionEnd` hook timeout to 3. For a synthetic project
 add `"hooks": "codex-from-settings"` inside `derivatives` and remove
 `.codex/hooks.json` from `preserve` before recomputing the record digest.
 
+The hooks modes `five-event-project`, `supported-root-path`, and `shared-events`
+also read only tracked settings and preserve object order, writing non-ASCII as
+UTF-8. They respectively wrap five project events, root-resolve hook paths for
+supported events, or remove only `StopFailure`. Missing settings or null/absent
+`hooks` yields an empty hooks map; settings must be an object and numbers integers.
+
 With `"identity": "family-if-profile-absent"` inside `derivatives`, an absent
 Profile may use `.mir/harness-config.json`, for example `{"family_slug":"synthetic"}`.
 An existing Profile always takes precedence and must match. Reviewer-only forms,
-`nested`, `config`, and hooks modes other than `codex-from-settings` are
+`nested`, and `config` are
 closed and digest-checked but refused before writing, with a sorted member list.
 Absent `nested` retains native nested-instruction behavior.
 

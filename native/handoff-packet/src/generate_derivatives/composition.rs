@@ -74,9 +74,9 @@ struct Full {
     preserve: Vec<String>,
     permissions: Permissions,
 }
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-enum Hooks {
+pub(super) enum Hooks {
     CodexFromSettings,
     FiveEventProject,
     SupportedRootPath,
@@ -191,7 +191,7 @@ struct Permissions {
 pub(super) struct Composition {
     pub(super) skills: Option<Skills>,
     pub(super) full_body: bool,
-    pub(super) settings_hooks: bool,
+    pub(super) settings_hooks: Option<Hooks>,
     pub(super) preserve: Vec<PathBuf>,
     lines: Vec<(String, String)>,
 }
@@ -268,13 +268,12 @@ impl Composition {
             }
             preserve.push(PathBuf::from(path));
         }
-        let settings_hooks = derivatives.hooks == Some(Hooks::CodexFromSettings);
+        let settings_hooks = derivatives.hooks;
         if derivatives.hooks.is_some() && preserved(&preserve, Path::new(".codex/hooks.json")) {
             return Err(invalid("settings hooks cannot also be preserved"));
         }
         let unsupported = [
             ("config", derivatives.config.is_some()),
-            ("hooks", derivatives.hooks.is_some() && !settings_hooks),
             ("nested", derivatives.nested.is_some()),
         ]
         .into_iter()

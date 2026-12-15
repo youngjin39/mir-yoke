@@ -197,14 +197,15 @@ fn render(
         "content",
         "Main Codex instructions",
     );
-    let settings_hooks = composition.is_some_and(|c| c.settings_hooks);
-    if settings_hooks {
-        tree.text(".codex/hooks.json", settings_hooks::render(inputs)?)?;
+    let hooks_mode = composition.and_then(|c| c.settings_hooks);
+    let settings_hooks = hooks_mode.is_some();
+    if let Some(mode) = hooks_mode {
+        tree.text(".codex/hooks.json", settings_hooks::render(inputs, mode)?)?;
         manifest.add(
             ".claude/settings.json",
             &[".codex/hooks.json"],
             "content",
-            "Root-resolved shared hooks with Codex event limits",
+            mode.notes(),
         );
     }
     if !keeps(Path::new("AGENTS.md")) {

@@ -699,7 +699,7 @@ fn refusal_message(root: &Path, expected: &str) {
 fn published_vectors_and_digest_precedence() {
     for (vector, members) in [
         (REVIEWER_VECTOR, "reviewer"),
-        (SHELL_VECTOR, "config, hooks, nested"),
+        (SHELL_VECTOR, "config, nested"),
     ] {
         let root = fixture();
         put(
@@ -731,9 +731,6 @@ fn skills() -> Value {
 #[test]
 fn closed_member_values_are_parsed_before_refusal() {
     let mut cases = Vec::new();
-    for value in ["five-event-project", "supported-root-path", "shared-events"] {
-        cases.push(("hooks", json!(value)));
-    }
     for value in ["none", "project-recursive", "immediate-modules"] {
         cases.push(("nested", json!(value)));
     }
@@ -1355,5 +1352,545 @@ mod skill_cases {
         let next = out.path().join("with-library");
         ok(run(root.path(), &["--output-root", next.to_str().unwrap()]));
         assert_eq!(read(&next, ".codex/hooks/lib/generated.txt"), "generated\n");
+    }
+}
+
+mod additional_hooks {
+    use super::*;
+    const PYTHON: &str = r#"import json, re, sys
+from pathlib import Path
+mode = sys.argv[1]
+hooks = json.loads(Path('.claude/settings.json').read_text(encoding='utf-8')).get('hooks') or {}
+if mode == 'five-event-project':
+    hooks = {k: hooks[k] for k in ['PreToolUse','PostToolUse','PermissionRequest','SessionStart','PreCompact'] if hooks.get(k) is not None}
+    for event, groups in hooks.items():
+        for group in groups:
+            for handler in group['hooks']:
+                c = handler['command']
+                runtime = 'MIR_RUNTIME=codex ' if event == 'SessionStart' and group.get('matcher') in (None,'') and c == '.claude/hooks/session-start.sh' else ''
+                handler['command'] = 'project_root="$(git rev-parse --show-toplevel)" && CLAUDE_PROJECT_DIR="$project_root" MIR_PROJECT_DIR="$project_root" ' + runtime + '"$project_root/' + c + '"'
+    doc = {'description':'GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh','hooks':hooks}
+elif mode == 'supported-root-path':
+    hooks = {k:v for k,v in hooks.items() if k in ['PreToolUse','PermissionRequest','PostToolUse','PreCompact','PostCompact','SessionStart','SubagentStart','SubagentStop','UserPromptSubmit','Stop']}
+    for groups in hooks.values():
+        for group in groups:
+            for handler in group.setdefault('hooks', []):
+                c = handler.get('command')
+                match = re.fullmatch(r'(\.claude/hooks/[^\s]+)(.*)', c) if isinstance(c,str) else None
+                if match:
+                    handler['command'] = '"$(git rev-parse --show-toplevel)/' + match[1] + '"' + match[2]
+    doc = {'hooks':hooks}
+else:
+    hooks.pop('StopFailure', None)
+    doc = {'hooks':hooks}
+sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
+"#;
+    const SOURCE_0: &str = "{\"hooks\":{\"StopFailure\":[{\"hooks\":[{\"command\":\"ignored\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\".claude/hooks/post --tail\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\",\"extra\":\"\u{e9}\u{1f680}\"}],\"extra\":true},{\"matcher\":null,\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"x\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"hooks\":[{\"command\":\".claude/hooks/other\"}]}],\"PreCompact\":[],\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\".claude/hooks/tool\\t--arg\",\"timeout\":8},{\"command\":\"echo outside\"},{\"command\":\".claude/hooks/session-start.sh\"}],\"extra\":17}],\"PermissionRequest\":[],\"PostToolUse\":[],\"SubagentStart\":[],\"SubagentStop\":[],\"UserPromptSubmit\":[],\"Stop\":[],\"Unknown\":[{\"hooks\":[{\"command\":\"unknown\"}]}],\"SessionEnd\":[{\"hooks\":[{\"command\":\".claude/hooks/end\",\"timeout\":29}]}]}}";
+    const EXPECTED_0: &str = concat!(
+        r#"{
+  "description": "GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" \"$project_root/.claude/hooks/tool\t--arg\"",
+            "timeout": 8
+          },
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" \"$project_root/echo outside\""
+          },
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" \"$project_root/.claude/hooks/session-start.sh\""
+          }
+        ],
+        "extra": 17
+      }
+    ],
+    "PostToolUse": [],
+    "PermissionRequest": [],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" MIR_RUNTIME=codex \"$project_root/.claude/hooks/session-start.sh\"",
+            "extra": ""#,
+        "\u{e9}",
+        "\u{1f680}",
+        r#""
+          }
+        ],
+        "extra": true
+      },
+      {
+        "matcher": null,
+        "hooks": [
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" MIR_RUNTIME=codex \"$project_root/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" MIR_RUNTIME=codex \"$project_root/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "x",
+        "hooks": [
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" \"$project_root/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" MIR_PROJECT_DIR=\"$project_root\" \"$project_root/.claude/hooks/other\""
+          }
+        ]
+      }
+    ],
+    "PreCompact": []
+  }
+}
+"#
+    );
+    const SOURCE_1: &str = "{\"hooks\":{\"StopFailure\":[{\"hooks\":[{\"command\":\"ignored\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\".claude/hooks/post --tail\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\",\"extra\":\"\u{e9}\u{1f680}\"}],\"extra\":true},{\"matcher\":null,\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"x\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"hooks\":[{\"command\":\".claude/hooks/other\"}]}],\"PreCompact\":[],\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\".claude/hooks/tool\\t--arg\",\"timeout\":8},{\"command\":\"echo outside\"},{\"command\":\".claude/hooks/x\\nno\"},{\"command\":\".claude/hooks/x\u{85}tail\"},{\"command\":\".claude/hooks/x\\u001ctail\"},{\"command\":7},{\"type\":\"prompt\"},{\"command\":\".claude/hooks/\"},{\"command\":\".claude/hooks/session-start.sh\"}],\"extra\":17}],\"PermissionRequest\":[],\"PostToolUse\":[],\"SubagentStart\":[],\"SubagentStop\":[],\"UserPromptSubmit\":[],\"Stop\":[{\"extra\":false}],\"Unknown\":[{\"hooks\":[{\"command\":\"unknown\"}]}],\"SessionEnd\":[{\"hooks\":[{\"command\":\".claude/hooks/end\",\"timeout\":29}]}]}}";
+    const EXPECTED_1: &str = concat!(
+        r#"{
+  "hooks": {
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/post\" --tail"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\"",
+            "extra": ""#,
+        "\u{e9}",
+        "\u{1f680}",
+        r#""
+          }
+        ],
+        "extra": true
+      },
+      {
+        "matcher": null,
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "x",
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/other\""
+          }
+        ]
+      }
+    ],
+    "PreCompact": [],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/tool\"\t--arg",
+            "timeout": 8
+          },
+          {
+            "command": "echo outside"
+          },
+          {
+            "command": ".claude/hooks/x\nno"
+          },
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/x\""#,
+        "\u{85}",
+        r#"tail"
+          },
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/x\"\u001ctail"
+          },
+          {
+            "command": 7
+          },
+          {
+            "type": "prompt"
+          },
+          {
+            "command": ".claude/hooks/"
+          },
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.sh\""
+          }
+        ],
+        "extra": 17
+      }
+    ],
+    "PermissionRequest": [],
+    "PostToolUse": [],
+    "SubagentStart": [],
+    "SubagentStop": [],
+    "UserPromptSubmit": [],
+    "Stop": [
+      {
+        "extra": false,
+        "hooks": []
+      }
+    ]
+  }
+}
+"#
+    );
+    const SOURCE_2: &str = "{\"hooks\":{\"StopFailure\":[{\"hooks\":[{\"command\":\"ignored\"}]}],\"PostCompact\":[{\"hooks\":[{\"command\":\".claude/hooks/post --tail\"}]}],\"SessionStart\":[{\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\",\"extra\":\"\u{e9}\u{1f680}\"}],\"extra\":true},{\"matcher\":null,\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"matcher\":\"x\",\"hooks\":[{\"command\":\".claude/hooks/session-start.sh\"}]},{\"hooks\":[{\"command\":\".claude/hooks/other\"}]}],\"PreCompact\":null,\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\".claude/hooks/tool\\t--arg\",\"timeout\":8},{\"command\":\"echo outside\"},{\"command\":\".claude/hooks/session-start.sh\"}],\"extra\":17}],\"PermissionRequest\":[],\"PostToolUse\":[],\"SubagentStart\":[],\"SubagentStop\":[],\"UserPromptSubmit\":[],\"Stop\":[],\"Unknown\":{\"extra\":null,\"hooks\":\"unchanged\"},\"SessionEnd\":[{\"hooks\":[{\"command\":\".claude/hooks/end\",\"timeout\":29}]}]}}";
+    const EXPECTED_2: &str = concat!(
+        r#"{
+  "hooks": {
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "command": ".claude/hooks/post --tail"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": ".claude/hooks/session-start.sh",
+            "extra": ""#,
+        "\u{e9}",
+        "\u{1f680}",
+        r#""
+          }
+        ],
+        "extra": true
+      },
+      {
+        "matcher": null,
+        "hooks": [
+          {
+            "command": ".claude/hooks/session-start.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "command": ".claude/hooks/session-start.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "x",
+        "hooks": [
+          {
+            "command": ".claude/hooks/session-start.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": ".claude/hooks/other"
+          }
+        ]
+      }
+    ],
+    "PreCompact": null,
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".claude/hooks/tool\t--arg",
+            "timeout": 8
+          },
+          {
+            "command": "echo outside"
+          },
+          {
+            "command": ".claude/hooks/session-start.sh"
+          }
+        ],
+        "extra": 17
+      }
+    ],
+    "PermissionRequest": [],
+    "PostToolUse": [],
+    "SubagentStart": [],
+    "SubagentStop": [],
+    "UserPromptSubmit": [],
+    "Stop": [],
+    "Unknown": {
+      "extra": null,
+      "hooks": "unchanged"
+    },
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": ".claude/hooks/end",
+            "timeout": 29
+          }
+        ]
+      }
+    ]
+  }
+}
+"#
+    );
+    fn setup(mode: &str) -> tempfile::TempDir {
+        let root = settings_hooks();
+        let mut v = record();
+        v["derivatives"]["hooks"] = json!(mode);
+        v["derivatives"]["preserve"] = json!([]);
+        save(root.path(), v);
+        put(
+            root.path(),
+            ".claude/settings.local.json",
+            "invalid ignored settings",
+        );
+        root
+    }
+    fn literal_case(mode: &str, source: &str, expected: &str, notes: &str) {
+        let root = setup(mode);
+        put(root.path(), ".claude/settings.json", source);
+        let renderer = "templates/common-harness/scripts/render-hook-configs.py";
+        put(
+            root.path(),
+            renderer,
+            &read(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+                renderer,
+            ),
+        );
+        put(
+            root.path(),
+            "config/project-hooks.json",
+            r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
+        );
+        let out = tempfile::tempdir().unwrap();
+        ok(run(
+            root.path(),
+            &["--output-root", out.path().join("output").to_str().unwrap()],
+        ));
+        assert_eq!(read(out.path(), "output/.codex/hooks.json"), expected);
+        let manifest: Value =
+            serde_json::from_str(&read(out.path(), "output/.codex-sync/manifest.json")).unwrap();
+        assert_eq!(manifest["mappings"][0]["source"], "CLAUDE.md");
+        assert_eq!(
+            manifest["mappings"][1],
+            json!({"source":".claude/settings.json","targets":[".codex/hooks.json"],"change_scope":"content","sync_policy":"regenerate","owner":"project-maintainer","notes":notes})
+        );
+        let central = manifest["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["source"] == "config/project-hooks.json")
+            .unwrap();
+        assert_eq!(central["targets"], json!([".claude/settings.json"]));
+        fs::remove_file(root.path().join("config/project-hooks.json")).unwrap();
+        ok(run(root.path(), &[]));
+        assert_eq!(read(root.path(), ".codex/hooks.json"), expected);
+        ok(run(root.path(), &["--check"]));
+        put(
+            root.path(),
+            ".codex/hooks.json",
+            &expected.replacen('{', "[", 1),
+        );
+        let before = tree(root.path());
+        assert!(!run(root.path(), &["--check"]).status.success());
+        assert_eq!(tree(root.path()), before);
+    }
+    fn python_case(mode: &str, source: &str) {
+        let root = setup(mode);
+        put(root.path(), ".claude/settings.json", source);
+        ok(run(root.path(), &[]));
+        let python = Command::new("python3")
+            .args(["-I", "-c", PYTHON, mode])
+            .current_dir(root.path())
+            .output()
+            .unwrap();
+        assert!(python.status.success(), "{python:?}");
+        assert_eq!(
+            fs::read(root.path().join(".codex/hooks.json")).unwrap(),
+            python.stdout
+        );
+    }
+    #[test]
+    fn five_event_project_literal() {
+        literal_case(
+            "five-event-project",
+            SOURCE_0,
+            EXPECTED_0,
+            "Project hooks for five Codex events",
+        );
+    }
+    #[test]
+    fn five_event_project_python() {
+        python_case("five-event-project", SOURCE_0);
+    }
+    #[test]
+    fn supported_root_path_literal() {
+        literal_case(
+            "supported-root-path",
+            SOURCE_1,
+            EXPECTED_1,
+            "Root-resolved project hooks for supported Codex events",
+        );
+    }
+    #[test]
+    fn supported_root_path_python() {
+        python_case("supported-root-path", SOURCE_1);
+    }
+    #[test]
+    fn shared_events_literal() {
+        literal_case(
+            "shared-events",
+            SOURCE_2,
+            EXPECTED_2,
+            "Shared project hooks without StopFailure",
+        );
+    }
+    #[test]
+    fn shared_events_python() {
+        python_case("shared-events", SOURCE_2);
+    }
+    #[test]
+    fn empty_documents() {
+        for mode in ["five-event-project", "supported-root-path", "shared-events"] {
+            let mut sources = vec![
+                None,
+                Some("{}"),
+                Some(r#"{"hooks":null}"#),
+                Some(r#"{"hooks":{}}"#),
+            ];
+            if mode == "five-event-project" {
+                sources.push(Some(r#"{"hooks":{"PreCompact":null}}"#));
+            }
+            for source in sources {
+                let root = setup(mode);
+                if let Some(source) = source {
+                    put(root.path(), ".claude/settings.json", source);
+                } else {
+                    fs::remove_file(root.path().join(".claude/settings.json")).unwrap();
+                }
+                ok(run(root.path(), &[]));
+                let expected = if mode == "five-event-project" {
+                    "{\n  \"description\": \"GENERATED FILE: edit .claude/settings.json and rerun scripts/generate_codex_derivatives.sh\",\n  \"hooks\": {}\n}\n"
+                } else {
+                    "{\n  \"hooks\": {}\n}\n"
+                };
+                assert_eq!(read(root.path(), ".codex/hooks.json"), expected);
+            }
+        }
+    }
+    #[test]
+    fn shape_number_and_input_refusals() {
+        for mode in ["five-event-project", "supported-root-path", "shared-events"] {
+            let mut cases = vec![
+                "[]",
+                r#"{"hooks":[]}"#,
+                r#"{"hooks":1}"#,
+                r#"{"hooks":{"unknown":1.0}}"#,
+                r#"{"extra":1e3}"#,
+            ];
+            if mode != "shared-events" {
+                cases.extend([
+                    r#"{"hooks":{"PreToolUse":{}}}"#,
+                    r#"{"hooks":{"PreToolUse":[3]}}"#,
+                    r#"{"hooks":{"PreToolUse":[{"hooks":null}]}}"#,
+                    r#"{"hooks":{"PreToolUse":[{"hooks":[3]}]}}"#,
+                ]);
+            }
+            if mode == "five-event-project" {
+                cases.extend([
+                    r#"{"hooks":{"PreToolUse":[{}]}}"#,
+                    r#"{"hooks":{"PreToolUse":[{"hooks":[{}]}]}}"#,
+                    r#"{"hooks":{"PreToolUse":[{"hooks":[{"command":3}]}]}}"#,
+                ]);
+            } else if mode == "supported-root-path" {
+                cases.push(r#"{"hooks":{"PreToolUse":null}}"#);
+            }
+            for text in cases {
+                let root = setup(mode);
+                put(root.path(), ".claude/settings.json", text);
+                refusal_message(
+                    root.path(),
+                    if text.contains("1.0") || text.contains("1e3") {
+                        "non-integer numbers are unsupported"
+                    } else if text == "[]" {
+                        "settings must be an object"
+                    } else if text == r#"{"hooks":[]}"# || text == r#"{"hooks":1}"# {
+                        "hooks must be an object"
+                    } else if text.contains("PreToolUse\":{}") || text.contains("PreToolUse\":null")
+                    {
+                        "event must be an array"
+                    } else if text.contains("PreToolUse\":[3]") {
+                        "group must be an object"
+                    } else if text.contains("hooks\":[3]") {
+                        "hook must be an object"
+                    } else if text.contains("command") || text.contains("hooks\":[{}]") {
+                        "hook command must be a string"
+                    } else {
+                        "group hooks must be an array"
+                    },
+                );
+            }
+            for case in ["utf8", "large", "link", "directory-link"] {
+                let root = setup(mode);
+                let path = root.path().join(".claude/settings.json");
+                match case {
+                    "utf8" => fs::write(path, [255]).unwrap(),
+                    "large" => fs::write(path, vec![b'x'; 1024 * 1024 + 1]).unwrap(),
+                    "link" => {
+                        fs::remove_file(&path).unwrap();
+                        std::os::unix::fs::symlink("settings.local.json", path).unwrap();
+                    }
+                    _ => {
+                        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+                        std::os::unix::fs::symlink("missing", path.parent().unwrap()).unwrap();
+                    }
+                }
+                refuse(root.path());
+            }
+        }
     }
 }
