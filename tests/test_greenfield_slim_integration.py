@@ -59,6 +59,7 @@ def test_should_leave_minimal_starter_and_project_owned_changes_when_candidate_i
 ) -> None:
     candidate = tmp_path / "candidate"
     _materialize_candidate(ROOT, candidate)
+    assert (candidate / "config/mir-derivatives.json").is_file()
 
     assert (
         bootstrap_cli.main(
@@ -116,6 +117,7 @@ def test_should_leave_minimal_starter_and_project_owned_changes_when_candidate_i
     assert not (candidate / "scripts/mir.sh").exists()
     assert not (candidate / ".mir/cli-runtime-lock.json").exists()
     assert not (candidate / "config/adopter-boundary.json").exists()
+    assert not (candidate / "config/mir-derivatives.json").exists()
     assert not (candidate / "config/cli-runtime-constraints.txt").exists()
     assert not (candidate / ".claude/agents/template-sync-validator.md").exists()
     assert not (candidate / ".codex/agents/template-sync-validator.toml").exists()

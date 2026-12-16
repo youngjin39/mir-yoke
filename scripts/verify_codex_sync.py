@@ -329,7 +329,8 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="mir-yoke-codex-sync-") as temp_dir:
         env = os.environ.copy()
-        env["CODEX_DERIVATION_OUTPUT_ROOT"] = temp_dir
+        # Native staging requires an empty external directory with physical parents.
+        env["CODEX_DERIVATION_OUTPUT_ROOT"] = str(Path(temp_dir).resolve())
         generated = subprocess.run(
             ["bash", str(ROOT / "scripts" / "generate_codex_derivatives.sh")],
             cwd=ROOT,
@@ -367,6 +368,17 @@ def main() -> int:
                 source_root=ROOT,
                 output_root=generated_root,
             )
+
+    if not is_product_adopter():
+        checked = subprocess.run(
+            ["bash", str(ROOT / "scripts/generate_codex_derivatives.sh"), "--check"],
+            cwd=ROOT, env={key: value for key, value in os.environ.items()
+                           if key != "CODEX_DERIVATION_OUTPUT_ROOT"},
+            capture_output=True, text=True, check=False,
+        )
+        if checked.returncode != 0:
+            failures.append(checked.stdout.strip() or checked.stderr.strip()
+                            or "native supplier check failed")
 
     if failures:
         for failure in failures:

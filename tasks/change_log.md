@@ -1,3 +1,52 @@
+## 2026-12-16 - Supplier candidate-native self-generation
+
+Authority: the current bounded writer brief, with `tasks/plan.md` as the single
+active intent cursor. This cutover covers supplier dispatch, independent legacy
+coverage, readers, CI, classification and the reviewed composition projection.
+It grants no consumer write or release authority. Ontology navigation:
+`.mir/ontology-map.json`, domain concept `asset classification` and invariant
+`No standing consumer authority`.
+
+Fail-first observations, in execution order before implementation:
+
+1. `supplier_entry_uses_candidate_composition`: **2 failed, 36 deselected**.
+   Shell and Python entries both returned 0 for a damaged composition record.
+2. `supplier_check_reports_drift_without_writing`: **2 failed, 36 deselected**.
+   Both entries returned 0 and overwrote intentional derivative drift.
+3. `test_validate_workflow_requires_candidate_native_self_check`:
+   **1 failed, 163 deselected**. The candidate self-check step was absent.
+
+Observed verification before the final payload refresh:
+
+- `cargo fmt --check`: exit 0.
+- `cargo clippy --offline --locked --all-targets -- -D warnings`: exit 0.
+- Native rendering, composition and in-place suites: **19, 83 and 20 passed**.
+- Generator, capability, hook, Starter, native-release and classification tests
+  excluding payload-dependent cases: **541 passed, 4 deselected**.
+- Staged generation, supplier `--check` and in-place generation: exit 0 each;
+  **19 tracked derivatives retained identical bytes, modes and modification times**.
+- Sync verification: `OK: Codex derivatives match Claude sources`.
+- Asset classification: **2349 classified, zero unclassified, duplicate or prohibited**.
+- Link integrity, schema validity, public-language scanning and Ruff: passed.
+
+The fresh-build test mutates and restores only a disposable checkout's native
+usage text. Candidate CI builds source but never edits it. Existing legacy
+assertions remain. Composition intentionally omits an empty hook-library
+directory while preserving every generated file byte and mode. A pre-existing
+untracked runtime log is preserved and excluded from candidate inventories using
+a scratch-only Git exclusion; no repository Git configuration is changed.
+
+The adopter payload is refreshed only after source edits settle. The final
+writer report carries the combined acceptance run and any remaining cells.
+
+Maintainer review: the shell entry now treats a failed profile probe (for
+example a `python3` without `tomllib`) as an error with exit 2 instead of
+routing the checkout to the supplier path. The new test
+`test_supplier_entry_refuses_when_the_profile_probe_fails` fails on the
+earlier entry and passes now. The Python dispatcher reads a missing profile
+as the supplier, like the shell entry, and unrelated formatting changes
+were reverted.
+
 ## v0.14.2 source preparation (2026-11-24)
 
 Baseline: release/v0.14.2 at 061ecb07. Owner Discord 1574707453637951510

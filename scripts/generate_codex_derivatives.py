@@ -461,4 +461,12 @@ CODEX_README = (
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     sys.stderr.reconfigure(encoding="utf-8", newline="\n")
+    root = Path(__file__).resolve().parents[1]
+    if (root / "native/handoff-packet/Cargo.toml").is_file():
+        import tomllib
+
+        path = root / ".mir/repo-profile.toml"
+        profile = tomllib.loads(path.read_text()) if path.is_file() else {}
+        if profile.get("repo", profile).get("overlay_archetype") != "product_adopter":
+            os.execv("/bin/bash", ["bash", str(root / GENERATOR), *sys.argv[1:]])
     raise SystemExit(main())

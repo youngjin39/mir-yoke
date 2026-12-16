@@ -36,6 +36,16 @@ def test_should_classify_every_tracked_surface_once_when_manifest_is_valid() -> 
     }
 
 
+def test_supplier_composition_record_is_removed_from_adopters() -> None:
+    manifest = load_manifest(ROOT / "config/template-assets.json")
+    boundary = json.loads((ROOT / "config/adopter-boundary.json").read_text())
+    payload = build_adopter_payload(ROOT, manifest, boundary)
+    record = next(item for item in payload["files"]
+                  if item["path"] == "config/mir-derivatives.json")
+    assert record["classification"] == "template-maintainer-tool"
+    assert record["disposition"] == "remove"
+
+
 # @spec FR-003
 def test_should_fail_when_a_surface_has_no_or_multiple_classifications(tmp_path: Path) -> None:
     source = json.loads((ROOT / "config/template-assets.json").read_text())

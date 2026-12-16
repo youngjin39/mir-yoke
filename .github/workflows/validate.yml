@@ -70,6 +70,12 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cargo build --release --locked
         working-directory: native/handoff-packet
+      - name: Candidate-native supplier self-check
+        if: ${{ !cancelled() }}
+        run: bash scripts/generate_codex_derivatives.sh --check
+      - name: Live independent derivative parity
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_generate_derivatives_native_parity.py
       - if: ${{ !cancelled() }}
         run: >-
           uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider
@@ -134,6 +140,8 @@ jobs:
         run: cargo fetch --locked
         working-directory: native/handoff-packet
       - run: cargo build --release --locked --bin project-hooks
+        working-directory: native/handoff-packet
+      - run: cargo build --locked --bin mir
         working-directory: native/handoff-packet
       - run: >-
           uv run pytest -q

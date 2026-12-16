@@ -606,6 +606,29 @@ PYTHON
 
 ### Native composition mode
 
+In the supplier source checkout, `scripts/generate_codex_derivatives.sh` runs the
+candidate `mir` from `native/handoff-packet` through offline, locked Cargo. It
+honors `CARGO_TARGET_DIR` and always selects `--composition` with the reviewed
+`config/mir-derivatives.json`. It never selects an installed console, downloads
+one, or falls back after a native failure. Direct Python entry dispatches to
+the same supplier path; its rendering functions remain the independent legacy
+parity oracle.
+
+Use `scripts/generate_codex_derivatives.sh --check` to detect drift without
+changing derivative contents, modes, modification times or names. For staging,
+set `CODEX_DERIVATION_OUTPUT_ROOT` to an external empty directory; the entry
+resolves it physically before passing `--output-root`. `CODEX_DERIVATION_PROFILE`
+accepts `core` or `full`; platform and shell options remain explicit. A checkout
+whose Profile positively declares `product_adopter` keeps the portable Python
+compatibility path, including before adopter slimming removes the supplier
+record. The record is a maintainer tool with adopter disposition `remove`.
+
+The `native_handoff` validation job checks candidate self-generation and live
+Python/native parity on POSIX. `supported_contracts` builds its own candidate
+`mir` before sync verification and retains the project-hook build. Windows
+continues running the portable legacy tests; native in-place generation and
+check mode are POSIX-only.
+
 `mir generate-derivatives --project-root ./synthetic --composition` reads the
 project-owned `config/mir-derivatives.json` (`mir.derivatives@1`, renderer contract
 1). It also accepts `--check`, `--output-root`, and the platform/shell options.

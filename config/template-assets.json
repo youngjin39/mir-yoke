@@ -255,6 +255,7 @@
         "config/repo-kinds/**",
         "config/mir-executor-common.json",
         "config/mir-executor.local.json",
+        "config/mir-derivatives.json",
         "config/project-hooks.json",
         "config/project-hooks-provider.json",
         "config/template-assets.json",

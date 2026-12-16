@@ -636,6 +636,27 @@ def test_preserves_unrelated_native_records(assets):
     assert set(records) == {*NAMES, 'another-tool'}
 
 
+def test_validate_workflow_requires_candidate_native_self_check():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/validate.yml').read_text())
+    jobs = workflow['jobs']
+    steps = jobs['native_handoff']['steps']
+    check = next((step for step in steps if
+                  'scripts/generate_codex_derivatives.sh --check' in step.get('run', '')), None)
+    assert check is not None, 'Missing candidate-native supplier self-check'
+    assert steps.index(check) > next(index for index, step in enumerate(steps)
+                                    if 'cargo build --release --locked' == step.get('run'))
+    assert any('tests/test_generate_derivatives_native_parity.py' in step.get('run', '')
+               for step in steps)
+    assert any('--bin mir' in step.get('run', '') and '--locked' in step['run']
+               and step.get('working-directory') == 'native/handoff-packet'
+               for step in jobs['supported_contracts']['steps'])
+    assert any('--bin project-hooks' in step.get('run', '')
+               for step in jobs['supported_contracts']['steps'])
+    windows = '\n'.join(step.get('run', '') for step in jobs['windows_native']['steps'])
+    assert 'tests/test_codex_derivation_script.py' in windows
+    assert 'scripts/generate_codex_derivatives.sh --check' not in windows
+
+
 def test_validate_workflow_checks_native_mcp_on_all_platforms():
     workflow = yaml.safe_load((ROOT / '.github/workflows/validate.yml').read_text())
     for job_name in ('native_handoff', 'windows_native'):

@@ -17,6 +17,141 @@ from scripts import verify_codex_sync
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(scope="module")
+def supplier_checkout(tmp_path_factory):
+    """Disposable source checkout; keep the maintainer's derivatives untouched."""
+    if sys.platform == "win32":
+        pytest.skip("Native supplier in-place generation requires POSIX")
+    root = tmp_path_factory.mktemp("supplier").resolve()
+    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+    for relative in [*filter(None, paths), "config/mir-derivatives.json"]:
+        if relative.startswith((".env", "secrets/", ".mir/memory.db")):
+            continue
+        source = ROOT / relative
+        if source.is_file():
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+    return root
+
+
+def supplier_command(root, entry="sh", *args):
+    command = ["bash"] if entry == "sh" else [sys.executable]
+    return subprocess.run(
+        [*command, str(root / f"scripts/generate_codex_derivatives.{entry}"), *args],
+        cwd=root.parent, capture_output=True, text=True, encoding="utf-8",
+        env={key: value for key, value in os.environ.items()
+             if key not in {"CODEX_DERIVATION_OUTPUT_ROOT", "CODEX_DERIVATION_PROFILE"}},
+    )
+
+
+def supplier_state(root):
+    return {path.relative_to(root).as_posix():
+            (path.lstat().st_mode, path.lstat().st_mtime_ns,
+             path.read_bytes() if path.is_file() else None)
+            for path in [root, *root.rglob("*")]}
+
+
+def test_supplier_entry_refuses_when_the_profile_probe_fails(supplier_checkout, tmp_path):
+    # An interpreter without tomllib must not turn an adopter into the supplier.
+    fake = tmp_path / "python3"
+    fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    fake.chmod(0o755)
+    before = supplier_state(supplier_checkout)
+    result = subprocess.run(
+        ["bash", str(supplier_checkout / "scripts/generate_codex_derivatives.sh"), "--check"],
+        cwd=supplier_checkout.parent, capture_output=True, text=True, encoding="utf-8",
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    assert result.returncode == 2, result
+    assert "cannot read .mir/repo-profile.toml" in result.stderr
+    assert supplier_state(supplier_checkout) == before
+
+
+@pytest.mark.parametrize("entry", ["sh", "py"])
+def test_supplier_entry_uses_candidate_composition(supplier_checkout, entry):
+    record = supplier_checkout / "config/mir-derivatives.json"
+    original = record.read_bytes()
+    try:
+        record.write_bytes(original.replace(b'"sections"', b'"invalid!"'))
+        before = supplier_state(supplier_checkout)
+        result = supplier_command(supplier_checkout, entry)
+        assert result.returncode != 0, "Supplier entry ignored the damaged composition record"
+        assert "mir-derivatives.json" in result.stderr
+        assert supplier_state(supplier_checkout) == before
+    finally:
+        record.write_bytes(original)
+
+
+@pytest.mark.parametrize("entry", ["sh", "py"])
+def test_supplier_check_reports_drift_without_writing(supplier_checkout, entry):
+    target = supplier_checkout / "AGENTS.md"
+    original = target.read_bytes()
+    try:
+        target.write_bytes(original + b"\nIntentional fixture drift.\n")
+        before = supplier_state(supplier_checkout)
+        result = supplier_command(supplier_checkout, entry, "--check")
+        assert result.returncode == 1, result.stderr
+        assert result.stdout == "changed AGENTS.md\n"
+        assert supplier_state(supplier_checkout) == before
+    finally:
+        target.write_bytes(original)
+
+
+def test_supplier_rebuilds_changed_candidate_source(supplier_checkout):
+    source = supplier_checkout / "native/handoff-packet/src/generate_derivatives/mod.rs"
+    original = source.read_bytes()
+    marker = b"usage: fixture-candidate generate-derivatives"
+    try:
+        assert b"usage: mir generate-derivatives" in original
+        source.write_bytes(original.replace(b"usage: mir generate-derivatives", marker))
+        result = supplier_command(supplier_checkout, "sh", "--platform", "invalid")
+        assert result.returncode == 2, result.stderr
+        assert marker.decode() in result.stderr
+    finally:
+        source.write_bytes(original)
+
+
+def test_supplier_cleans_stale_owned_files_in_place(supplier_checkout):
+    stale = [supplier_checkout / relative for relative in (
+        ".codex/agents/obsolete.toml", ".agents/skills/obsolete/SKILL.md",
+        ".codex-sync/staging/.agents/skills/obsolete/SKILL.md",
+    )]
+    for path in stale:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Obsolete fixture.\n", encoding="utf-8")
+    manifest = json.loads((supplier_checkout / ".codex-sync/manifest.json").read_text())
+    targets = {target for mapping in manifest["mappings"] for target in mapping["targets"]}
+    targets.add(".codex-sync/manifest.json")
+    targets.add(".agents/plugins/marketplace.json")
+    before = {target: ((supplier_checkout / target).read_bytes(),
+                       (supplier_checkout / target).stat().st_mode) for target in targets}
+    result = supplier_command(supplier_checkout)
+    assert result.returncode == 0, result.stderr
+    assert all(not path.exists() for path in stale)
+    assert not (supplier_checkout / ".agents/skills").exists()
+    assert not (supplier_checkout / ".codex-sync/staging/.agents/skills").exists()
+    assert before == {target: ((supplier_checkout / target).read_bytes(),
+                               (supplier_checkout / target).stat().st_mode) for target in targets}
+    checked = supplier_command(supplier_checkout, "sh", "--check")
+    assert checked.returncode == 0, checked.stderr
+
+
+def test_supplier_refuses_nonempty_output_without_writing(supplier_checkout, tmp_path):
+    output = tmp_path.resolve() / "output"
+    output.mkdir()
+    (output / "sentinel").write_text("Keep fixture.\n", encoding="utf-8")
+    before = supplier_state(output)
+    result = subprocess.run(
+        ["bash", str(supplier_checkout / "scripts/generate_codex_derivatives.sh")],
+        env={**os.environ, "CODEX_DERIVATION_OUTPUT_ROOT": str(output)},
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    assert result.returncode == 3, result.stderr
+    assert "output root must be an empty directory" in result.stderr
+    assert supplier_state(output) == before
+
+
 @pytest.mark.parametrize("invalid", [False, True])
 def test_should_emit_utf8_bytes_under_cp949_locale(tmp_path, invalid):
     source = tmp_path / "fixture—"
@@ -72,14 +207,33 @@ def test_should_decode_generator_output_as_utf8_under_cp949_locale(tmp_path, mon
 def copy_generators(scripts: Path) -> None:
     for suffix in ("sh", "py"):
         shutil.copy2(ROOT / f"scripts/generate_codex_derivatives.{suffix}", scripts)
+    profile = scripts.parent / ".mir/repo-profile.toml"
+    profile.parent.mkdir(exist_ok=True)
+    profile.write_text('[repo]\noverlay_archetype = "product_adopter"\n', encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def portable_checkout(tmp_path_factory):
+    root = tmp_path_factory.mktemp("portable").resolve()
+    for relative in ("CLAUDE.md", "starter/CLAUDE.md", "config/project-hooks.json",
+                     "templates/common-harness/scripts/render-hook-configs.py"):
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, target)
+    shutil.copytree(ROOT / ".claude/agents", root / ".claude/agents")
+    (root / "scripts").mkdir()
+    copy_generators(root / "scripts")
+    return root
 
 
 @pytest.fixture(params=["python", "wrapper"])
-def generator(request):
+def generator(request, portable_checkout):
     if request.param == "wrapper" and (sys.platform == "win32" or shutil.which("bash") is None):
         pytest.skip("Bash wrapper requires a POSIX host with Bash")
 
     def command(root):
+        if root == ROOT:
+            root = portable_checkout
         if request.param == "python":
             return [sys.executable, str(root / "scripts/generate_codex_derivatives.py")]
         return ["bash", str(root / "scripts/generate_codex_derivatives.sh")]
@@ -624,7 +778,7 @@ def test_generator_uses_adopter_catalog_and_optional_mcp(tmp_path, generator, li
     scripts.mkdir()
     copy_generators(scripts)
     (tmp_path / "CLAUDE.md").write_text("# Fixture\n", encoding="utf-8")
-    (tmp_path / ".mir").mkdir()
+    (tmp_path / ".mir").mkdir(exist_ok=True)
     (tmp_path / ".mir/repo-profile.toml").write_bytes(
         ('overlay_archetype = "product_adopter"' + line_ending).encode("utf-8"))
     (tmp_path / "config").mkdir()

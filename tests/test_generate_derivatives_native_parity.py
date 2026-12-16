@@ -104,6 +104,39 @@ def test_fixture_inventory():
     assert {path.name for path in FIXTURES.iterdir()} == expected
 
 
+def test_supplier_sections_composition_matches_independent_python(binary, tmp_path):
+    """The supplier record changes selection authority without changing output bytes."""
+    project = tmp_path.resolve() / "supplier"
+    project.mkdir()
+    for relative in ("CLAUDE.md", "starter/CLAUDE.md", "config/project-hooks.json",
+                     "config/mir-derivatives.json", ".claude/settings.json",
+                     ".codex/config.toml", ".mir/repo-profile.toml", str(GENERATOR),
+                     str(RENDERER)):
+        target = project / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, target)
+    shutil.copytree(ROOT / ".claude/agents", project / ".claude/agents")
+    legacy_output = project.parent / "legacy-output"
+    native_output = project.parent / "native-output"
+    legacy = subprocess.run(
+        [sys.executable, project / GENERATOR], capture_output=True,
+        env={**os.environ, "CODEX_DERIVATION_OUTPUT_ROOT": str(legacy_output)},
+        umask=0o022,
+    )
+    native = subprocess.run(
+        [binary, "generate-derivatives", "--project-root", project,
+         "--composition", "--output-root", native_output],
+        capture_output=True, umask=0o022,
+    )
+    assert legacy.returncode == 0, legacy.stderr
+    assert native.returncode == 0, native.stderr
+    legacy_tree = tree(legacy_output)
+    # Composition deliberately omits the empty hook-library directory. No file differs.
+    assert legacy_tree.pop(".codex/hooks") == (stat.S_IFDIR | 0o755, None)
+    assert ".codex/hooks" not in tree(native_output)
+    assert tree(native_output) == legacy_tree
+
+
 @pytest.mark.parametrize("fixture", CASES)
 def test_live_python_parity(binary, tmp_path, fixture):
     assert_output_parity(binary, tmp_path, FIXTURES / fixture)
