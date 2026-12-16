@@ -8,6 +8,40 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.16.0] - 2026-12-16 - Central derivative composition
+
+- `mir generate-derivatives --composition` reads the Mir Harness projection
+  `config/mir-derivatives.json` (`mir.derivatives@1`) as closed, digest-checked
+  data. It preserves selected paths and exact frozen permission lines, projects
+  tracked plugin switches, and supports `agents.instructions: "full-body"`.
+- Composition records accept the published full and reviewer forms and
+  `identity: "family-if-profile-absent"`, with duplicate keys and mixed forms
+  refused before writing.
+- `hooks: "codex-from-settings"` renders tracked settings as Codex hooks,
+  dropping `StopFailure`, resolving hook paths and setting `SessionEnd` timeouts
+  to 3. The additional `five-event-project`, `supported-root-path`, and
+  `shared-events` values select project event and path transformations.
+- `hooks: "shared-events-root-exec"` keeps every event except `StopFailure`
+  and wraps bare `.claude/` and `scripts/` paths in repository-root exec
+  commands. Missing settings or a missing hooks object is refused.
+- Composition `skills` supports `file-link`, `directory-link`,
+  `directory-link-staged`, and `file-copy` delivery with `--skill-profile core|full`.
+  Foreign skill-tree entries are refused, stale generated members are removed,
+  and empty `.codex/hooks` directories are omitted.
+- Composition `nested` selects `none`, `project-recursive`, or `immediate-modules`;
+  `config` selects `native-agents`, `agents-fallback`, or `compact-restricted`.
+  Frozen permission lines retain their exact bytes.
+- `nested: "tracked-recursive"` selects Git-indexed nested instructions;
+  `skills.delivery: "file-link-staged"` links skill files in live and staging trees.
+- Reviewer forms `only: "reviewer"` and `only: "reviewer-and-entrypoint"` render
+  slug-bound reviewer skills and read-only agents, optionally with the root
+  contract. They bind the kit inventory, preserve sibling files, and support
+  `--check --output-root`.
+- The Project Agent Kit recipe, schema and evidence tools accept central reviewer
+  generation with the account wrapper and composition record. Inventories support
+  a reviewer pair or a root-first triple, with nine or eleven mutation probes.
+  Legacy kits retain their repository-owned generator.
+
 ## [v0.15.1] - 2026-12-15 - Mir Yoke central delivery and the v0.15.0 release fix
 
 - The [conversion guide](docs/operations/mir-init.md) now uses the `bin/mir-init`

@@ -83,7 +83,7 @@
       "sha256": "4a34749ad8306f073feaad21e7735b7d7a8e1026b8f575f689977d7f7ff5a256"
     },
     ".claude-plugin/marketplace.json": {
-      "sha256": "c62f6515b130deacfe90285493b37a0f79abb31b51bc9c6b29b83cce5e9befa0"
+      "sha256": "9fd004f1da76bf957733c912da08bbd8aaf3bae236a6182b9de6abc010ac0f5d"
     }
   },
   "native_artifacts": {
@@ -418,22 +418,22 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "f38906b36d7ac4ebc2e0f8928cd373c6b44786d3f58df2d58b32b1a722d70e2b"
+      "sha256": "c43b9de0704921eb7a00f265654b96c48665d098efa15c8ad4af91874d2f3ccf"
     },
     "mir-content": {
       "package_kind": "skills",
       "path": "plugins/mir-content",
-      "sha256": "a43b78ae3af741c177bf85c236a6b4ab25c90a49187f4bf6033f110d66ff96e1"
+      "sha256": "5119908a5d6b5b0a18232f85f1d9d40a7dc760e06f965dba70cd60c27a961da8"
     },
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "94e7717e623323254e79cd783f9916b6bd99f5467241f5ecc73f6b1840423ee8"
+      "sha256": "ab26f6b1568ac203dcc057a842643725151e73573ea8b07187a6f4c605004582"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "fa720bd5c09c92e16b38ee50fdbecda502346e9aff859121254777b5a4d0adf2"
+      "sha256": "ca2acf75eedd8e2ed4bb0d0d8fb3f5c19b9d5c28777edcf95502333ffc4fa98f"
     },
     "mir-mcp": {
       "mcp": {
@@ -486,7 +486,7 @@
       },
       "package_kind": "mcp-stdio",
       "path": "plugins/mir-mcp",
-      "sha256": "9d6282474b2be2138708ddd0390702e1baf94f69c41054797b69491a894e735c"
+      "sha256": "e15ac1eced3821b58801b62797545af3637066b41019156f63dae54df8917fa9"
     }
   },
   "profile": "hybrid_pipeline",

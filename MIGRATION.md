@@ -22,6 +22,13 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.15.1 to 0.16.0 central derivative composition
+
+Adopters need no action. `mir generate-derivatives --composition` is opt-in
+and reads `config/mir-derivatives.json` (`mir.derivatives@1`), published by
+Mir Harness. Runs without `--composition` behave as before. Kits with their
+own reviewers keep working; legacy kits retain their existing generator.
+
 ## 0.15.0 to 0.15.1 central delivery in Mir Yoke
 
 Adopters need no action. In a Mir Yoke checkout, contributors now receive
