@@ -8,6 +8,9 @@ use std::{
     path::Path,
     process::{Command, Output},
 };
+fn scratch() -> tempfile::TempDir {
+    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+}
 const S: &str = ".claude/skills/demo-code-review/SKILL.md";
 const A: &str = ".claude/agents/demo-code-reviewer.md";
 const SO: &str = ".agents/skills/demo-code-review/SKILL.md";
@@ -33,7 +36,7 @@ fn sha(bytes: &[u8]) -> String {
     digest::sha256(bytes)
 }
 fn fixture(root_entry: bool) -> tempfile::TempDir {
-    let root = tempfile::tempdir().unwrap();
+    let root = scratch();
     put(root.path(), S, SKILL);
     put(root.path(), A, AGENT);
     let (mut canonical, mut generated) = (vec![S, A], vec![SO, AO]);
@@ -104,7 +107,7 @@ fn inventories_and_literal_bytes() {
             let root = fixture(entry);
             let source = AGENT.replacen("---\n\n", &format!("{metadata}---\n\n"), 1);
             put(root.path(), A, &source);
-            let out = tempfile::tempdir().unwrap();
+            let out = scratch();
             ok(run(
                 root.path(),
                 &["--output-root", out.path().to_str().unwrap()],
@@ -285,7 +288,7 @@ fn checks_all_sources_and_outputs() {
 #[test]
 fn staged_check_and_invocations() {
     let root = fixture(true);
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     let args = ["--output-root", out.path().to_str().unwrap()];
     let before = snapshot(root.path());
     ok(run(root.path(), &args));

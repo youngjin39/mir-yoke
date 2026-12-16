@@ -45,7 +45,7 @@ mod nested_and_config {
             let filename = if mode == Some("immediate-modules") { "CLAUDE.md" } else { "AGENTS.md" };
             (PathBuf::from(format!("{dir}/AGENTS.md")), format!("{header}\n\nRead {filename}.\n").into_bytes())
         }).collect::<BTreeMap<_, _>>();
-        let out = tempfile::tempdir().unwrap();
+        let out = scratch();
         ok(run(
             root.path(),
             &["--output-root", out.path().to_str().unwrap()],
@@ -150,7 +150,7 @@ mod nested_and_config {
                         expected.push_str(PLUGINS);
                     }
                 }
-                let out = tempfile::tempdir().unwrap();
+                let out = scratch();
                 ok(run(
                     root.path(),
                     &["--output-root", out.path().to_str().unwrap()],
@@ -206,6 +206,9 @@ use std::{
 };
 #[path = "../src/digest.rs"]
 mod digest;
+fn scratch() -> tempfile::TempDir {
+    tempfile::tempdir_in(fs::canonicalize(std::env::temp_dir()).unwrap()).unwrap()
+}
 const FIX: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/derivatives-composition"
@@ -229,7 +232,7 @@ fn save(root: &Path, mut value: Value) {
     put(root, "config/mir-derivatives.json", &value.to_string());
 }
 fn fixture() -> tempfile::TempDir {
-    let root = tempfile::tempdir().unwrap();
+    let root = scratch();
     for (target, source) in [
         ("CLAUDE.md", "CLAUDE.md"),
         (".claude/agents/role.md", "role.md"),
@@ -315,7 +318,7 @@ fn refuse(root: &Path) {
         );
         assert_eq!(tree(root), before);
     }
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     let output = run(
         root,
         &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -353,7 +356,7 @@ fn switches_frozen_bytes_and_full_body() {
         "config/project-hooks.json",
         r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
     );
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     ok(run(
         root.path(),
         &[
@@ -440,7 +443,7 @@ fn preserve_and_check() {
     generated[0] ^= 1;
     fs::write(root.path().join("AGENTS.md"), generated).unwrap();
     assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     ok(run(
         root.path(),
         &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -696,7 +699,7 @@ const HOOKS_EXPECTED: &str = r#"{
 #[test]
 fn hooks_literal_output_manifest_and_check() {
     let root = settings_hooks();
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     ok(run(
         root.path(),
         &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -749,7 +752,7 @@ fn hooks_settings_override_central_registrations() {
         "config/project-hooks.json",
         r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
     );
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     ok(run(
         root.path(),
         &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -1080,7 +1083,7 @@ fn hooks_preservation_conflict_for_every_mode() {
 #[test]
 fn identity_profile_and_family_render_the_same_bytes() {
     let root = fixture();
-    let out = tempfile::tempdir().unwrap();
+    let out = scratch();
     let baseline = out.path().join("baseline");
     ok(run(
         root.path(),
@@ -1303,7 +1306,7 @@ mod skill_cases {
     fn shapes_manifest_output_in_place_and_drift() {
         for shape in SHAPES {
             let root = fixture(shape, "both");
-            let out = tempfile::tempdir().unwrap();
+            let out = scratch();
             let output = out.path().join("output");
             ok(run(
                 root.path(),
@@ -1568,7 +1571,7 @@ mod skill_cases {
     #[test]
     fn composition_omits_empty_hook_directory() {
         let root = super::fixture();
-        let out = tempfile::tempdir().unwrap();
+        let out = scratch();
         ok(run(
             root.path(),
             &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -2059,7 +2062,7 @@ sys.stdout.buffer.write((json.dumps(doc,ensure_ascii=False,indent=2)+'\n').encod
             "config/project-hooks.json",
             r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
         );
-        let out = tempfile::tempdir().unwrap();
+        let out = scratch();
         ok(run(
             root.path(),
             &["--output-root", out.path().join("output").to_str().unwrap()],
@@ -2423,7 +2426,7 @@ mod tracked_and_staged {
             ],
         );
         fs::remove_file(root.path().join("deleted/CLAUDE.md")).unwrap();
-        let out = tempfile::tempdir().unwrap();
+        let out = scratch();
         ok(run(
             root.path(),
             &["--output-root", out.path().to_str().unwrap()],
@@ -2485,7 +2488,7 @@ mod tracked_and_staged {
     #[test]
     fn tracked_recursive_paths_are_relative_to_a_subdirectory_project() {
         let root = setup(true);
-        let outer = tempfile::tempdir().unwrap();
+        let outer = scratch();
         let project = outer.path().join("proj");
         fs::rename(root.path(), &project).unwrap();
         git(outer.path(), &["init", "-q"]);
@@ -2534,7 +2537,7 @@ mod tracked_and_staged {
     #[test]
     fn file_link_staged_bytes_manifest_repeat_and_check() {
         let root = setup(false);
-        let out = tempfile::tempdir().unwrap();
+        let out = scratch();
         ok(run(
             root.path(),
             &["--output-root", out.path().to_str().unwrap()],
@@ -2566,7 +2569,7 @@ mod tracked_and_staged {
         for base in [".agents/skills", ".codex-sync/staging/.agents/skills"] {
             for name in ["foreign/SKILL.md", "demo/foreign", "demo/SKILL.md"] {
                 let root = setup(false);
-                let out = tempfile::tempdir().unwrap();
+                let out = scratch();
                 ok(run(
                     root.path(),
                     &["--output-root", out.path().to_str().unwrap()],
