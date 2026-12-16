@@ -2613,3 +2613,207 @@ mod tracked_and_staged {
         ok(run(root.path(), &["--check"]));
     }
 }
+
+fn project_hook_fixture() -> tempfile::TempDir {
+    let root = fixture();
+    let renderer = "templates/common-harness/scripts/render-hook-configs.py";
+    put(
+        root.path(),
+        renderer,
+        &read(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            renderer,
+        ),
+    );
+    put(
+        root.path(),
+        "config/project-hooks.json",
+        r#"{"schema_version":2,"events":{"PostCompact":[{"runtimes":["claude","codex"],"hooks":[{"native":{"executable":".mir/bin/project-hooks","args":["post-compact"]},"timeout":5,"statusMessage":"Synthetic hook"}]}]}}"#,
+    );
+    fs::remove_file(root.path().join(".claude/settings.json")).unwrap();
+    root
+}
+#[test]
+fn composition_project_hooks_round_trip() {
+    let root = project_hook_fixture();
+    let out = scratch();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().to_str().unwrap()],
+    ));
+    put(
+        root.path(),
+        ".claude/settings.json",
+        &read(out.path(), ".claude/settings.json"),
+    );
+    ok(run(root.path(), &[]));
+    let before = tree(root.path());
+    ok(run(root.path(), &[]));
+    assert_eq!(tree(root.path()), before);
+    ok(run(root.path(), &["--check"]));
+    let definition =
+        read(root.path(), "config/project-hooks.json").replace("Synthetic hook", "Updated hook");
+    put(root.path(), "config/project-hooks.json", &definition);
+    let before = tree(root.path());
+    assert_eq!(run(root.path(), &["--check"]).status.code(), Some(1));
+    assert_eq!(tree(root.path()), before);
+    ok(run(root.path(), &[]));
+    assert!(read(root.path(), ".claude/settings.json").contains("Updated hook"));
+    ok(run(root.path(), &["--check"]));
+}
+#[test]
+fn composition_projects_mcp_server_cwd() {
+    let root = fixture();
+    let cwd = r#"C:\synthetic folder/é/"quoted""#;
+    put(
+        root.path(),
+        ".mcp.json",
+        &json!({"mcpServers":{"demo":{"command":"demo","cwd":cwd}}}).to_string(),
+    );
+    ok(run(root.path(), &[]));
+    let config: toml::Value = toml::from_str(&read(root.path(), ".codex/config.toml")).unwrap();
+    assert_eq!(config["mcp_servers"]["demo"]["cwd"].as_str(), Some(cwd));
+    ok(run(root.path(), &["--check"]));
+}
+#[test]
+fn composition_without_agents_creates_no_agents_folder() {
+    let root = fixture();
+    fs::remove_dir_all(root.path().join(".claude/agents")).unwrap();
+    let out = scratch();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().to_str().unwrap()],
+    ));
+    assert!(!out.path().join(".codex/agents").exists());
+    ok(run(root.path(), &[]));
+    assert!(!root.path().join(".codex/agents").exists());
+    fs::create_dir(root.path().join(".codex/agents")).unwrap();
+    ok(run(root.path(), &[]));
+    ok(run(root.path(), &["--check"]));
+    assert!(root.path().join(".codex/agents").is_dir());
+}
+
+#[test]
+fn composition_project_hooks_first_generation_and_refusals() {
+    let root = project_hook_fixture();
+    ok(run(root.path(), &[]));
+    ok(run(root.path(), &["--check"]));
+    let generated = read(root.path(), ".claude/settings.json");
+    for settings in [
+        r#"{"permissions":{}}"#,
+        r#"{"hooks":{},"enabledPlugins":{"demo@mir-yoke":true}}"#,
+        r#"{"hooks":[]}"#,
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"prompt","prompt":"Synthetic"}]}]}}"#,
+        "{",
+    ] {
+        let root = project_hook_fixture();
+        put(root.path(), ".claude/settings.json", settings);
+        let before = tree(root.path());
+        for args in [vec![], vec!["--check"]] {
+            assert!(!run(root.path(), &args).status.success());
+            assert_eq!(tree(root.path()), before);
+        }
+    }
+    for case in [
+        "file-link",
+        "directory-link",
+        "hard-link",
+        "cross-path",
+        "unknown-renderer",
+        "large",
+        "utf8",
+    ] {
+        let root = project_hook_fixture();
+        put(root.path(), ".claude/settings.json", &generated);
+        let path = root.path().join(".claude/settings.json");
+        match case {
+            "file-link" => {
+                fs::rename(&path, root.path().join("saved.json")).unwrap();
+                std::os::unix::fs::symlink("../saved.json", &path).unwrap();
+            }
+            "directory-link" => {
+                fs::rename(root.path().join(".claude"), root.path().join("saved")).unwrap();
+                std::os::unix::fs::symlink("saved", root.path().join(".claude")).unwrap();
+            }
+            "hard-link" => fs::hard_link(&path, root.path().join("saved.json")).unwrap(),
+            "cross-path" => {
+                fs::remove_file(root.path().join("CLAUDE.md")).unwrap();
+                fs::hard_link(&path, root.path().join("CLAUDE.md")).unwrap();
+            }
+            "unknown-renderer" => put(
+                root.path(),
+                "templates/common-harness/scripts/render-hook-configs.py",
+                "# Synthetic unrecognized renderer",
+            ),
+            "large" => fs::write(&path, vec![b'x'; 1024 * 1024 + 1]).unwrap(),
+            _ => fs::write(&path, [255]).unwrap(),
+        }
+        let before = tree(root.path());
+        for args in [vec![], vec!["--check"]] {
+            let output = run(root.path(), &args);
+            assert!(!output.status.success(), "{case}");
+            if case == "unknown-renderer" {
+                assert!(
+                    String::from_utf8_lossy(&output.stderr)
+                        .contains("unrecognized project hook renderer")
+                );
+            }
+            assert_eq!(tree(root.path()), before, "{case}");
+        }
+    }
+}
+#[test]
+fn composition_mcp_cwd_refusals_and_legacy_ignores_cwd() {
+    for cwd in [
+        json!(null),
+        json!(false),
+        json!(1),
+        json!([]),
+        json!({}),
+        json!("line\nbreak"),
+        json!("tab\tpath"),
+        json!("delete\u{7f}"),
+    ] {
+        let root = fixture();
+        put(
+            root.path(),
+            ".mcp.json",
+            &json!({"mcpServers":{"demo":{"command":"demo","cwd":cwd}}}).to_string(),
+        );
+        let before = tree(root.path());
+        for args in [vec![], vec!["--check"]] {
+            let output = run(root.path(), &args);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("invalid server cwd: expected a string without control characters")
+            );
+            assert_eq!(tree(root.path()), before);
+        }
+        let out = scratch();
+        ok(Command::new(env!("CARGO_BIN_EXE_mir"))
+            .args(["generate-derivatives", "--project-root"])
+            .arg(root.path())
+            .arg("--output-root")
+            .arg(out.path())
+            .output()
+            .unwrap());
+        assert!(!read(out.path(), ".codex/config.toml").contains("cwd ="));
+    }
+}
+#[test]
+fn composition_no_agents_preserves_foreign_folder_contents() {
+    let root = fixture();
+    fs::remove_dir_all(root.path().join(".claude/agents")).unwrap();
+    put(
+        root.path(),
+        ".codex/agents/authored.txt",
+        "Synthetic authored file.\n",
+    );
+    ok(run(root.path(), &[]));
+    ok(run(root.path(), &["--check"]));
+    assert_eq!(
+        read(root.path(), ".codex/agents/authored.txt"),
+        "Synthetic authored file.\n"
+    );
+}

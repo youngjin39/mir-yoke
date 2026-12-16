@@ -3407,7 +3407,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/composition.rs",
-      "sha256": "1b5a36700708a04f62b6cc5816b59a75b7901ccd3654fd7ba61936bcc6e394d9"
+      "sha256": "1aefdc2488bcbf4c4ada42715706956c369d82f747cf4cb10c0368dfa180e184"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3419,19 +3419,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/hooks.rs",
-      "sha256": "2b7f084bbd05d6bd8868f6a6cf24b920fdbe2b0619e23da8039f0f97f58b53d6"
+      "sha256": "f02cca7496a870f08fe05db3d588cc14906ccf70fd5357bfb3bfd9b5d1056ab0"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/in_place.rs",
-      "sha256": "5219b8454f91923769258f84e9918109b5ef1173c78b6d165ed08daa8958a299"
+      "sha256": "d33a19dde63bff27dcf520b52e2b7734ff6230ce66b1e951cbfcf9743e5bd520"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/mod.rs",
-      "sha256": "f2a0f8539a7f14842b50be124778f031be517da79d9a3587ae2d3cb094b0f3bf"
+      "sha256": "e3be3092c4882c99b1a1a564cf154bcbb72a1cd453cf6549095d9e350d0e936a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8645,7 +8645,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_composition.rs",
-      "sha256": "9b7de3d9a477f16176f553fbbc6d20ac5dd0b42e5bd568fabfea2d7b638d6a2b"
+      "sha256": "c0f5a330314352bf151c5eb6dfacefdd8aca82febf8008385ae7582567829e23"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11459,7 +11459,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "bcc1a9a91d5a3f47031c76773cdcecdb9b83c415e5f54d3f253b31d2175c8ee8"
+      "sha256": "4e531b22fbd62f551c1d8020522d72b5f794b111a7d9d071aabbe0b9fd529ebb"
     },
     {
       "classification": "reference",

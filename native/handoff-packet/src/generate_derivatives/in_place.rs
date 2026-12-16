@@ -69,7 +69,18 @@ pub(super) fn run(
     } else {
         &TREES[..]
     };
-    let plan = Plan::build(&destinations, tree.0, preserve, ownership)?;
+    // Composition owns no agents directory when it renders no agent files.
+    let ownership: Vec<_> = ownership
+        .iter()
+        .copied()
+        .filter(|path| {
+            !(composition.is_some()
+                && *path == ".codex/agents"
+                && !tree.0.keys().any(|p| p.starts_with(path))
+                && !preserve.iter().any(|p| p.starts_with(path)))
+        })
+        .collect();
+    let plan = Plan::build(&destinations, tree.0, preserve, &ownership)?;
     if check {
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.

@@ -422,3 +422,46 @@ fn cmd_command(runtime: &str, subcommand: &str) -> String {
         subcommand = subcommand,
     )
 }
+
+// Accept only the closed registration shape emitted by this renderer. Values
+// may differ after definition edits; unknown fields remain independent inputs.
+pub(super) fn generated_preimage(text: &str) -> bool {
+    use serde::Deserialize;
+    use std::collections::BTreeMap;
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Settings {
+        hooks: BTreeMap<String, Vec<PreimageGroup>>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PreimageGroup {
+        #[serde(default)]
+        matcher: Option<String>,
+        hooks: Vec<PreimageHook>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PreimageHook {
+        #[serde(rename = "type")]
+        kind: String,
+        command: String,
+        timeout: u64,
+        #[serde(rename = "statusMessage")]
+        status: String,
+    }
+    serde_json::from_str::<Settings>(text).is_ok_and(|settings| {
+        settings.hooks.iter().all(|(event, groups)| {
+            !event.is_empty()
+                && !groups.is_empty()
+                && groups.iter().all(|group| {
+                    let _ = &group.matcher;
+                    !group.hooks.is_empty()
+                        && group.hooks.iter().all(|hook| {
+                            let _ = (&hook.command, &hook.status);
+                            hook.kind == "command" && hook.timeout > 0
+                        })
+                })
+        })
+    })
+}

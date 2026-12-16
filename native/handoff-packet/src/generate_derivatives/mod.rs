@@ -187,7 +187,7 @@ fn render(
         c.validate_paths(&nested)?;
     }
     for path in [".codex/agents", ".codex/hooks", ".codex-sync"] {
-        if path == ".codex/hooks" && composition.is_some() {
+        if composition.is_some() && matches!(path, ".codex/hooks" | ".codex/agents") {
             continue;
         }
         if !keeps(Path::new(path)) {
@@ -263,6 +263,9 @@ fn render(
         let source = paths::posix(&path)?;
         let raw = inputs.text(&path)?;
         if let Some((name, text)) = documents::agent(&source, &raw, composition)? {
+            if composition.is_some() && !tree.0.contains_key(Path::new(".codex/agents")) {
+                tree.directory(".codex/agents")?;
+            }
             let target = format!(".codex/agents/{name}.toml");
             manifest.add(&source, &[&target], "content", "Generated custom agent");
             tree.text(target, text)?;
@@ -271,10 +274,11 @@ fn render(
     if let Some(c) = composition {
         skills::render(inputs, c, skill_profile, &mut tree, &mut manifest)?;
     }
+    let project_hooks = hooks::registrations(inputs, &mut tree, profile, composition)?;
     if !keeps(Path::new(".codex/config.toml")) {
-        let (has_mcp, config) = mcp_config(inputs)?;
+        let (has_mcp, config) = mcp_config(inputs, composition.is_some())?;
         let config = match composition {
-            Some(c) => c.config(inputs, config)?,
+            Some(c) => c.config(inputs, config, project_hooks && !settings_hooks)?,
             None => config,
         };
         tree.text(".codex/config.toml", config)?;
@@ -285,7 +289,7 @@ fn render(
             "Generated project-owned Codex options and optional MCP settings",
         );
     }
-    if hooks::registrations(inputs, &mut tree, profile, composition)? {
+    if project_hooks {
         manifest.add(
             "config/project-hooks.json",
             if settings_hooks {
@@ -578,7 +582,7 @@ fn check_command_floats(command: &Value, path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-fn mcp_config(inputs: &Inputs<'_>) -> Result<(bool, String), Failure> {
+fn mcp_config(inputs: &Inputs<'_>, composition: bool) -> Result<(bool, String), Failure> {
     let mut text = format!(
         "# GENERATED FILE: edit {GENERATOR} or .mcp.json and rerun the generator\n\n\
          web_search = \"cached\"\npersonality = \"pragmatic\"\nproject_doc_max_bytes = 32768\n\n\
@@ -612,6 +616,20 @@ fn mcp_config(inputs: &Inputs<'_>) -> Result<(bool, String), Failure> {
             command.py_str(),
             args.join(", ")
         );
+        if composition && let Some(cwd) = server.get("cwd") {
+            let cwd = cwd
+                .as_str()
+                .filter(|cwd| !cwd.chars().any(char::is_control))
+                .ok_or_else(|| {
+                    failure(
+                        1,
+                        path,
+                        "invalid server cwd: expected a string without control characters",
+                    )
+                })?;
+            let quoted = serde_json::to_string(cwd).map_err(|e| failure(1, path, e))?;
+            let _ = writeln!(text, "cwd = {quoted}");
+        }
     }
     Ok((true, text))
 }

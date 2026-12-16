@@ -341,7 +341,12 @@ impl Composition {
         }
         Ok(())
     }
-    pub(super) fn config(&self, inputs: &Inputs<'_>, generated: String) -> Result<String, Failure> {
+    pub(super) fn config(
+        &self,
+        inputs: &Inputs<'_>,
+        generated: String,
+        project_hooks: bool,
+    ) -> Result<String, Failure> {
         // Keep the legacy bytes and plugin-after-MCP order when config is absent.
         let (generated, mcp) = match self.config {
             None => (generated, String::new()),
@@ -426,7 +431,18 @@ impl Composition {
         let path = Path::new(".claude/settings.json");
         if inputs.is_file(path)? {
             // External settings are tolerant; only boolean Yoke switches project.
-            let settings = crate::python_json::parse(&inputs.text(path)?).map_err(invalid)?;
+            // Only a recognized renderer's closed hook surface is its own preimage.
+            let text = if project_hooks && !self.keeps(path) {
+                let text = Inputs::new(inputs.root).text(path)?;
+                if super::hooks::generated_preimage(&text) {
+                    text
+                } else {
+                    inputs.text(path)?
+                }
+            } else {
+                inputs.text(path)?
+            };
+            let settings = crate::python_json::parse(&text).map_err(invalid)?;
             if let Some(switches) = settings
                 .get("enabledPlugins")
                 .and_then(crate::python_json::Value::as_object)
