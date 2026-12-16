@@ -68,7 +68,11 @@ def supplier_checkout(tmp_path_factory):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    return root
+    with pytest.MonkeyPatch.context() as patch:
+        if not os.environ.get("CARGO_TARGET_DIR"):
+            # Cargo's build cache is not a derivative: keep it out of the compared checkout.
+            patch.setenv("CARGO_TARGET_DIR", str(tmp_path_factory.mktemp("supplier-target")))
+        yield root
 
 
 def supplier_command(root, entry="sh", *args):

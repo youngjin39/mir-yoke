@@ -12377,7 +12377,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_codex_derivation_script.py",
-      "sha256": "6e33865f43edd5ba9bff63b8cc223ea24c038b69bd4373f28445e5acfb69088c"
+      "sha256": "a711be2184b2c4268eac91a1db487cdfb8977bf5b517e7780ee8dd102ac49d22"
     },
     {
       "classification": "template-maintainer-tool",
