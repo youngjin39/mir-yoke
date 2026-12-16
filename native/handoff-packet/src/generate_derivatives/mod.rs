@@ -8,6 +8,7 @@ mod paths;
 #[cfg(unix)]
 mod publish;
 mod reviewer;
+mod routing;
 mod settings_hooks;
 mod skills;
 mod staging;
@@ -256,6 +257,7 @@ fn render(
             "Path-scoped Codex instructions",
         );
     }
+    let mut rendered_roles = std::collections::BTreeSet::new();
     for path in agents {
         if keeps(Path::new(".codex/agents")) {
             continue;
@@ -267,14 +269,37 @@ fn render(
                 tree.directory(".codex/agents")?;
             }
             let target = format!(".codex/agents/{name}.toml");
+            rendered_roles.insert(name);
             manifest.add(&source, &[&target], "content", "Generated custom agent");
             tree.text(target, text)?;
+        }
+    }
+    if let Some(routing) = composition.and_then(|c| c.routing.as_ref()) {
+        if rendered_roles != routing.roles {
+            return Err(failure(
+                1,
+                Path::new("config/mir-derivatives.json"),
+                "rendered roles do not cover routing policy",
+            ));
+        }
+        if let Some(path) = &routing.compatibility {
+            tree.text(path, routing.compatibility_text()?)?;
+            manifest.add(
+                &routing.source,
+                &[path],
+                "config",
+                "Generated routing compatibility view",
+            );
         }
     }
     if let Some(c) = composition {
         skills::render(inputs, c, skill_profile, &mut tree, &mut manifest)?;
     }
-    let project_hooks = hooks::registrations(inputs, &mut tree, profile, composition)?;
+    let project_hooks = if hooks_mode == Some(composition::Hooks::SharedEventsRootApproval) {
+        false
+    } else {
+        hooks::registrations(inputs, &mut tree, profile, composition)?
+    };
     if !keeps(Path::new(".codex/config.toml")) {
         let (has_mcp, config) = mcp_config(inputs, composition.is_some())?;
         let config = match composition {

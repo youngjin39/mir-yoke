@@ -71,6 +71,10 @@ struct Full {
     config: Option<Config>,
     #[serde(default, deserialize_with = "present_string")]
     identity: Option<Identity>,
+    #[serde(default, deserialize_with = "present")]
+    routing: Option<super::routing::Record>,
+    #[serde(default, deserialize_with = "present_string")]
+    personality: Option<Personality>,
     preserve: Vec<String>,
     permissions: Permissions,
 }
@@ -82,6 +86,7 @@ pub(super) enum Hooks {
     SupportedRootPath,
     SharedEvents,
     SharedEventsRootExec,
+    SharedEventsRootApproval,
 }
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
@@ -183,6 +188,13 @@ fn identity(inputs: &Inputs<'_>, repository: &str, fallback: bool) -> Result<(),
 #[serde(deny_unknown_fields)]
 struct Agents {
     instructions: String,
+    #[serde(default, deserialize_with = "present")]
+    instruction_prefix: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Personality {
+    Omit,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,6 +204,9 @@ struct Permissions {
     digest: String,
 }
 pub(super) struct Composition {
+    pub(super) instruction_prefix: Option<String>,
+    pub(super) routing: Option<super::routing::Routing>,
+    omit_personality: bool,
     pub(super) reviewer: Option<super::reviewer::Reviewer>,
     pub(super) nested: Option<Nested>,
     config: Option<Config>,
@@ -249,6 +264,9 @@ impl Composition {
                     matches!(reviewer.only, ReviewerKind::ReviewerAndEntrypoint),
                 )?;
                 return Ok(Self {
+                    instruction_prefix: None,
+                    routing: None,
+                    omit_personality: false,
                     reviewer: Some(reviewer),
                     nested: None,
                     config: None,
@@ -287,8 +305,69 @@ impl Composition {
             return Err(invalid("settings hooks cannot also be preserved"));
         }
         identity(inputs, &record.repository, derivatives.identity.is_some())?;
+        let routing = derivatives
+            .routing
+            .map(|r| super::routing::Routing::read(inputs, r))
+            .transpose()?;
+        if routing.is_some()
+            && derivatives
+                .permissions
+                .keys
+                .iter()
+                .any(|k| matches!(k.as_str(), "model" | "model_reasoning_effort"))
+        {
+            return Err(invalid("routing conflicts with frozen model keys"));
+        }
+        if derivatives.personality.is_some()
+            && derivatives
+                .permissions
+                .keys
+                .iter()
+                .any(|k| matches!(k.as_str(), "personality" | "features.personality"))
+        {
+            return Err(invalid(
+                "personality omission conflicts with frozen personality keys",
+            ));
+        }
+        if routing.as_ref().is_some_and(|r| {
+            preserved(&preserve, Path::new(".codex/config.toml"))
+                || r.compatibility
+                    .as_ref()
+                    .is_some_and(|p| preserved(&preserve, Path::new(p)))
+        }) {
+            return Err(invalid("routing output cannot also be preserved"));
+        }
+        let instruction_prefix = derivatives
+            .agents
+            .instruction_prefix
+            .map(|path| {
+                if !super::routing::relative_path(&path) || !path.ends_with(".md") {
+                    return Err(invalid("invalid agent instruction prefix path"));
+                }
+                let text = inputs
+                    .text(Path::new(&path))?
+                    .replace("\r\n", "\n")
+                    .replace('\r', "\n");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if super::paths::metadata(&inputs.root.join(&path), 1)?
+                        .is_some_and(|m| m.nlink() > 1)
+                    {
+                        return Err(invalid("linked agent instruction prefix"));
+                    }
+                }
+                if text.trim().is_empty() {
+                    return Err(invalid("empty agent instruction prefix"));
+                }
+                Ok(text.trim().to_owned())
+            })
+            .transpose()?;
         let lines = frozen(inputs, derivatives.permissions)?;
         Ok(Self {
+            instruction_prefix,
+            routing,
+            omit_personality: derivatives.personality.is_some(),
             reviewer: None,
             nested: derivatives.nested,
             config: derivatives.config,
@@ -373,12 +452,22 @@ impl Composition {
                 (base, mcp)
             }
         };
+        let generated = if self.omit_personality {
+            generated
+                .replace("personality = \"pragmatic\"\n", "")
+                .replace("personality = true\n", "")
+        } else {
+            generated
+        };
         let mut result = String::new();
         let (header, rest) = generated
             .split_once("\n\n")
             .ok_or_else(|| invalid("missing generated header"))?;
         result.push_str(header);
         result.push_str("\n\n");
+        if let Some(routing) = &self.routing {
+            result.push_str(&routing.config_text()?);
+        }
         for (key, line) in &self.lines {
             if !key.starts_with("features.") {
                 result.push_str(line);

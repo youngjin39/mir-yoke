@@ -660,6 +660,53 @@ MCP tables last; native enables agents, while compact limits documents to 8192 b
 and disables default apps and the GitHub plugin. Frozen permission lines stay exact.
 Absent `config` retains the native bytes and plugin-after-MCP order.
 
+Four optional full-composition extensions retain renderer contract 1. Records
+without them retain their exact output bytes; reviewer-only forms reject them.
+All record objects remain closed and reject duplicate members and explicit nulls.
+
+* `agents.instruction_prefix: "config/agent-prefix.md"` reads a bounded UTF-8
+  Markdown source through the normal input inventory, refusing links, aliases,
+  missing/empty files and escaping paths. LF-normalized, trimmed text replaces
+  the fixed role introduction. Prefix, generated tool notice and selected role
+  body have one blank line between them; decoded instructions end in one LF.
+  Backslashes, quotes and Unicode round-trip through TOML, and every composition
+  role TOML is parsed before publication. Role selection and sandbox rules stay
+  unchanged.
+* `routing: {"policy":"config/task-routing.json",
+  "lock":"config/task-routing.lock.json", "role_field":"route_key",
+  "compatibility":"config/runtime.json"}` binds rendered roles to repository
+  routing. Only `compatibility` is optional. Policy `mainRoute` must belong to
+  its nonempty, unique `roles` array. The lock schema is
+  `mir-model-routing-lock/v1`; `routes` maps roles to objects containing exactly
+  nonempty `tier`, `model` and `effort` strings. Effort is `low`, `medium`, `high`,
+  `xhigh` or `max`, also present in `effort_rank` when supplied. Each rendered
+  role declares the selected frontmatter field equal to its name, and the
+  rendered role set equals the policy set. Root TOML model/effort follow the
+  main route; role TOMLs carry no routing metadata. Frozen model/effort keys
+  and preserved routing outputs conflict with routing. Compatibility is a
+  fixed relative JSON destination under `config/`, distinct from inputs and
+  the composition record. Its keys are `_generated`, `model`, then
+  `model_reasoning_effort`, with two-space indentation, UTF-8 and final LF.
+  `_generated` reads `GENERATED FILE: regenerate from POLICY + LOCK`; the
+  manifest maps `POLICY + LOCK` to the compatibility path. Invalid policy,
+  lock, coverage, paths or output ownership refuses before publication.
+* `personality: "omit"` removes exactly the generated top-level pragmatic
+  personality and features personality assignments. Frozen personality keys
+  conflict with this selector. Other configuration bytes stay unchanged.
+* `hooks: "shared-events-root-approval"` emits only `hooks`, retaining event
+  and group order, matchers and handler properties. It rewrites each portable
+  relative script path `P` as
+  `project_root="$(git rev-parse --show-toplevel)" && CLAUDE_PROJECT_DIR="$project_root" "$project_root/P"`,
+  then deep-copies `PreToolUse` into an appended `PermissionRequest`. It never
+  renders Claude settings, even when project-hook definitions exist. It accepts
+  plain paths and paths preceded by either `"$CLAUDE_PROJECT_DIR"/` or
+  `$CLAUDE_PROJECT_DIR/`.
+  Paths use `[A-Za-z0-9._/-]+`, with no empty, `.` or `..` components.
+  Missing/empty `PreToolUse`, existing `PermissionRequest`, malformed groups,
+  empty handlers, non-command handlers, non-string commands, absolute paths,
+  traversal, arguments and shell metacharacters are refused. Output uses
+  UTF-8, two-space indentation and one final LF.
+
 Optional `skills` selects `delivery` (`file-link`, `directory-link`,
 `directory-link-staged`, or `file-copy`), `profiles` (`both` or `full-only`), and
 sorted sources such as `[".claude/skills/demo/SKILL.md"]`. Composition-only

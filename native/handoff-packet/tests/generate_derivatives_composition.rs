@@ -2817,3 +2817,561 @@ fn composition_no_agents_preserves_foreign_folder_contents() {
         "Synthetic authored file.\n"
     );
 }
+
+fn extended_record(root: &Path, edit: impl FnOnce(&mut Value)) {
+    let mut value = record();
+    edit(&mut value["derivatives"]);
+    save(root, value);
+}
+fn routed_fixture() -> tempfile::TempDir {
+    let root = fixture();
+    put(
+        root.path(),
+        "config/policy.json",
+        r#"{"mainRoute":"main-orchestrator","roles":["main-orchestrator","helper"]}"#,
+    );
+    put(
+        root.path(),
+        "config/routes.json",
+        r#"{"schema":"mir-model-routing-lock/v1","routes":{"main-orchestrator":{"tier":"central","model":"sample-main","effort":"high"},"helper":{"tier":"unit","model":"sample-helper","effort":"medium"}}}"#,
+    );
+    let role = read(root.path(), ".claude/agents/role.md").replace(
+        "name: main-orchestrator",
+        "name: main-orchestrator\nroute_key: main-orchestrator",
+    );
+    put(root.path(), ".claude/agents/role.md", &role);
+    put(
+        root.path(),
+        ".claude/agents/helper.md",
+        "---\nname: helper\nroute_key: helper\ndescription: Synthetic helper\n---\nHelp.\n",
+    );
+    extended_record(
+        root.path(),
+        |d| d["routing"] = json!({"policy":"config/policy.json","lock":"config/routes.json","role_field":"route_key","compatibility":"config/runtime.json"}),
+    );
+    root
+}
+#[test]
+fn composition_agent_instruction_prefix_replaces_fixed_introduction() {
+    let root = fixture();
+    let prefix = "Shared é contract.\r\nKeep C:\\sample and \"\"\" plus '\\'.\r\n";
+    put(root.path(), "config/prefix.md", prefix);
+    extended_record(root.path(), |d| {
+        d["agents"]["instruction_prefix"] = json!("config/prefix.md")
+    });
+    ok(run(root.path(), &[]));
+    let text: toml::Value =
+        toml::from_str(&read(root.path(), ".codex/agents/main-orchestrator.toml")).unwrap();
+    let instructions = text["developer_instructions"].as_str().unwrap();
+    assert!(instructions.starts_with(&format!(
+        "{}\n\nDo not use",
+        prefix.replace("\r\n", "\n").trim()
+    )));
+    assert!(!instructions.contains("Apply only the agent-specific"));
+    assert!(instructions.ends_with('\n') && !instructions.ends_with("\n\n"));
+}
+#[test]
+fn composition_routing_projects_main_route_and_compatibility_view() {
+    let root = routed_fixture();
+    ok(run(root.path(), &[]));
+    let config: toml::Value = toml::from_str(&read(root.path(), ".codex/config.toml")).unwrap();
+    assert_eq!(config["model"].as_str(), Some("sample-main"));
+    assert_eq!(config["model_reasoning_effort"].as_str(), Some("high"));
+    assert_eq!(
+        read(root.path(), "config/runtime.json"),
+        "{\n  \"_generated\": \"GENERATED FILE: regenerate from config/policy.json + config/routes.json\",\n  \"model\": \"sample-main\",\n  \"model_reasoning_effort\": \"high\"\n}\n"
+    );
+    let manifest: Value =
+        serde_json::from_str(&read(root.path(), ".codex-sync/manifest.json")).unwrap();
+    assert!(
+        manifest["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["source"] == "config/policy.json + config/routes.json"
+                && m["targets"] == json!(["config/runtime.json"]))
+    );
+    for role in ["main-orchestrator", "helper"] {
+        let agent: toml::Value =
+            toml::from_str(&read(root.path(), &format!(".codex/agents/{role}.toml"))).unwrap();
+        for key in ["model", "model_reasoning_effort", "route_key"] {
+            assert!(agent.get(key).is_none());
+        }
+    }
+    ok(run(root.path(), &["--check"]));
+}
+#[test]
+fn composition_routing_refuses_missing_main_route() {
+    let root = routed_fixture();
+    let mut lock: Value = serde_json::from_str(&read(root.path(), "config/routes.json")).unwrap();
+    lock["routes"]
+        .as_object_mut()
+        .unwrap()
+        .remove("main-orchestrator");
+    put(root.path(), "config/routes.json", &lock.to_string());
+    refusal_message(root.path(), "missing routing lock route");
+}
+#[test]
+fn composition_personality_omit_drops_both_defaults() {
+    let root = fixture();
+    let out = scratch();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().to_str().unwrap()],
+    ));
+    let original = read(out.path(), ".codex/config.toml");
+    extended_record(root.path(), |d| d["personality"] = json!("omit"));
+    ok(run(root.path(), &[]));
+    assert_eq!(
+        read(root.path(), ".codex/config.toml"),
+        original
+            .replace("personality = \"pragmatic\"\n", "")
+            .replace("personality = true\n", "")
+    );
+}
+#[test]
+fn composition_root_approval_hooks_mirror_pre_tool_use() {
+    let root = fixture();
+    let source = r#"{"enabledPlugins":{},"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":".claude/hooks/check.sh","timeout":17,"statusMessage":"Sample"}]}],"Stop":[]}}"#;
+    put(root.path(), ".claude/settings.json", source);
+    extended_record(root.path(), |d| {
+        d["hooks"] = json!("shared-events-root-approval");
+        d["preserve"] = json!([]);
+    });
+    ok(run(root.path(), &[]));
+    let hooks: Value = serde_json::from_str(&read(root.path(), ".codex/hooks.json")).unwrap();
+    assert_eq!(hooks.as_object().unwrap().len(), 1);
+    assert_eq!(
+        hooks["hooks"]["PreToolUse"],
+        hooks["hooks"]["PermissionRequest"]
+    );
+    assert_eq!(
+        hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        r#"project_root="$(git rev-parse --show-toplevel)" && CLAUDE_PROJECT_DIR="$project_root" "$project_root/.claude/hooks/check.sh""#
+    );
+    assert_eq!(hooks["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], 17);
+    assert_eq!(read(root.path(), ".claude/settings.json"), source);
+}
+
+#[test]
+fn composition_prefix_refuses_unsafe_inputs_before_publication() {
+    for case in [
+        "missing",
+        "empty",
+        "utf8",
+        "control",
+        "symlink",
+        "hardlink",
+        "parent",
+        "absolute",
+        "alias",
+        "description",
+    ] {
+        let root = fixture();
+        put(root.path(), "config/prefix.md", "Shared contract.\n");
+        let mut path = "config/prefix.md";
+        match case {
+            "missing" => fs::remove_file(root.path().join(path)).unwrap(),
+            "empty" => put(root.path(), path, " \r\n\t"),
+            "utf8" => fs::write(root.path().join(path), [255]).unwrap(),
+            "control" => put(root.path(), path, "Invalid \u{1} text."),
+            "symlink" => {
+                fs::remove_file(root.path().join(path)).unwrap();
+                std::os::unix::fs::symlink("../CLAUDE.md", root.path().join(path)).unwrap();
+            }
+            "hardlink" | "alias" => {
+                fs::remove_file(root.path().join(path)).unwrap();
+                fs::hard_link(root.path().join("CLAUDE.md"), root.path().join(path)).unwrap();
+            }
+            "parent" => path = "../prefix.md",
+            "absolute" => path = "/prefix.md",
+            "description" => {
+                let raw = read(root.path(), ".claude/agents/role.md")
+                    .replace("Synthetic role", "Invalid \"description\"");
+                put(root.path(), ".claude/agents/role.md", &raw);
+            }
+            _ => unreachable!(),
+        }
+        extended_record(root.path(), |d| {
+            d["agents"]["instruction_prefix"] = json!(path)
+        });
+        refuse(root.path());
+    }
+}
+
+#[test]
+fn composition_prefix_sections_and_notice_are_separated() {
+    for instructions in ["sections", "full-body"] {
+        for deny in [true, false] {
+            let root = fixture();
+            put(
+                root.path(),
+                "config/prefix.md",
+                "\r\n Shared contract.\r\n\r\n",
+            );
+            if !deny {
+                let raw = read(root.path(), ".claude/agents/role.md")
+                    .replace("disallowedTools: Write, Edit\n", "");
+                put(root.path(), ".claude/agents/role.md", &raw);
+            }
+            extended_record(root.path(), |d| {
+                d["agents"]["instruction_prefix"] = json!("config/prefix.md");
+                d["agents"]["instructions"] = json!(instructions);
+            });
+            ok(run(root.path(), &[]));
+            let agent: toml::Value =
+                toml::from_str(&read(root.path(), ".codex/agents/main-orchestrator.toml")).unwrap();
+            let text = agent["developer_instructions"].as_str().unwrap();
+            assert!(text.starts_with("Shared contract.\n\n"));
+            assert_eq!(text.contains("Do not use these tools"), deny);
+            assert_eq!(
+                text.contains("Synthetic Custom Section"),
+                instructions == "full-body"
+            );
+            assert!(!text.contains('\r'));
+            ok(run(root.path(), &["--check"]));
+        }
+    }
+}
+
+#[test]
+fn composition_routing_policy_lock_and_role_refusals() {
+    for case in [
+        "schema",
+        "roles-empty",
+        "roles-duplicate",
+        "roles-invalid",
+        "main",
+        "missing-helper",
+        "extra-role",
+        "mismatch",
+        "missing-field",
+        "duplicate-field",
+        "effort",
+        "rank",
+        "model",
+        "tier",
+        "unknown-route-field",
+        "missing-policy",
+        "bad-lock",
+        "null-route",
+        "preserve",
+    ] {
+        let root = routed_fixture();
+        let mut policy: Value =
+            serde_json::from_str(&read(root.path(), "config/policy.json")).unwrap();
+        let mut lock: Value =
+            serde_json::from_str(&read(root.path(), "config/routes.json")).unwrap();
+        let raw = read(root.path(), ".claude/agents/role.md");
+        match case {
+            "schema" => lock["schema"] = json!("wrong"),
+            "roles-empty" => policy["roles"] = json!([]),
+            "roles-duplicate" => {
+                policy["roles"] = json!(["main-orchestrator", "main-orchestrator"])
+            }
+            "roles-invalid" => policy["roles"] = json!(["main-orchestrator", "../helper"]),
+            "main" => policy["mainRoute"] = json!("absent"),
+            "missing-helper" => {
+                lock["routes"].as_object_mut().unwrap().remove("helper");
+            }
+            "extra-role" => put(
+                root.path(),
+                ".claude/agents/extra.md",
+                "---\nname: extra\nroute_key: extra\n---\nExtra.\n",
+            ),
+            "mismatch" => put(
+                root.path(),
+                ".claude/agents/role.md",
+                &raw.replace("route_key: main-orchestrator", "route_key: helper"),
+            ),
+            "missing-field" => put(
+                root.path(),
+                ".claude/agents/role.md",
+                &raw.replace("route_key: main-orchestrator\n", ""),
+            ),
+            "duplicate-field" => put(
+                root.path(),
+                ".claude/agents/role.md",
+                &raw.replace(
+                    "route_key: main-orchestrator",
+                    "route_key: main-orchestrator\nroute_key: main-orchestrator",
+                ),
+            ),
+            "effort" => lock["routes"]["helper"]["effort"] = json!("unsupported"),
+            "rank" => lock["effort_rank"] = json!(["low"]),
+            "model" => lock["routes"]["helper"]["model"] = json!(" "),
+            "tier" => lock["routes"]["helper"]["tier"] = json!(""),
+            "unknown-route-field" => lock["routes"]["helper"]["other"] = json!("bad"),
+            "null-route" => lock["routes"]["helper"] = json!(null),
+            "preserve" => extended_record(root.path(), |d| {
+                d["routing"] = json!({"policy":"config/policy.json","lock":"config/routes.json","role_field":"route_key"});
+                d["preserve"] = json!([".codex/config.toml"]);
+            }),
+            "missing-policy" | "bad-lock" => {}
+            _ => unreachable!(),
+        }
+        put(root.path(), "config/policy.json", &policy.to_string());
+        put(root.path(), "config/routes.json", &lock.to_string());
+        if case == "missing-policy" {
+            fs::remove_file(root.path().join("config/policy.json")).unwrap();
+        }
+        if case == "bad-lock" {
+            put(root.path(), "config/routes.json", "{");
+        }
+        refuse(root.path());
+    }
+}
+
+#[test]
+fn composition_routing_changes_follow_lock_and_compatibility_is_optional() {
+    let root = routed_fixture();
+    ok(run(root.path(), &[]));
+    let before = tree(root.path());
+    let mut lock: Value = serde_json::from_str(&read(root.path(), "config/routes.json")).unwrap();
+    lock["routes"]["helper"]["model"] = json!("worker-new");
+    put(root.path(), "config/routes.json", &lock.to_string());
+    ok(run(root.path(), &[]));
+    for path in [
+        ".codex/config.toml",
+        "config/runtime.json",
+        ".codex/agents/helper.toml",
+    ] {
+        assert_eq!(tree(root.path())[Path::new(path)], before[Path::new(path)]);
+    }
+    lock["routes"]["main-orchestrator"]["model"] = json!("main-é-\"quoted\"\\path");
+    lock["routes"]["main-orchestrator"]["effort"] = json!("max");
+    put(root.path(), "config/routes.json", &lock.to_string());
+    ok(run(root.path(), &[]));
+    let config: toml::Value = toml::from_str(&read(root.path(), ".codex/config.toml")).unwrap();
+    let compatibility: Value =
+        serde_json::from_str(&read(root.path(), "config/runtime.json")).unwrap();
+    assert_eq!(config["model"].as_str(), compatibility["model"].as_str());
+    assert_eq!(config["model_reasoning_effort"].as_str(), Some("max"));
+    assert!(read(root.path(), "config/runtime.json").contains('é'));
+    let mut value: Value =
+        serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+    value["derivatives"]["routing"]
+        .as_object_mut()
+        .unwrap()
+        .remove("compatibility");
+    save(root.path(), value);
+    let out = scratch();
+    ok(run(
+        root.path(),
+        &["--output-root", out.path().to_str().unwrap()],
+    ));
+    assert!(!out.path().join("config/runtime.json").exists());
+}
+
+#[test]
+fn composition_routing_destinations_and_frozen_conflicts() {
+    for path in [
+        "../runtime.json",
+        "/config/runtime.json",
+        "config/../runtime.json",
+        "other/runtime.json",
+        "config/runtime.toml",
+        "config/mir-derivatives.json",
+        "config/policy.json",
+        "config/routes.json",
+    ] {
+        let root = routed_fixture();
+        let mut v: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        v["derivatives"]["routing"]["compatibility"] = json!(path);
+        save(root.path(), v);
+        refusal_message(root.path(), "invalid routing compatibility destination");
+    }
+    for key in [
+        "model",
+        "model_reasoning_effort",
+        "personality",
+        "features.personality",
+    ] {
+        let root = routed_fixture();
+        let mut v: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        if key.contains("personality") {
+            v["derivatives"]["personality"] = json!("omit");
+        }
+        v["derivatives"]["permissions"]["keys"] = json!([key]);
+        save(root.path(), v);
+        refusal_message(
+            root.path(),
+            if key.contains("personality") {
+                "personality omission conflicts with frozen personality keys"
+            } else {
+                "routing conflicts with frozen model keys"
+            },
+        );
+    }
+}
+
+#[test]
+fn composition_approval_hooks_refuse_unsafe_commands_and_shapes() {
+    for command in [
+        json!(null),
+        json!(false),
+        json!(3),
+        json!("/guard.sh"),
+        json!("../guard.sh"),
+        json!("scripts/../guard.sh"),
+        json!("scripts//guard.sh"),
+        json!("scripts/guard.sh arg"),
+        json!("scripts/guard.sh;true"),
+        json!("$(guard)"),
+        json!("C:/guard.sh"),
+        json!("scripts\\guard.sh"),
+        json!("scripts/guard.sh\n"),
+    ] {
+        let root = fixture();
+        put(
+            root.path(),
+            ".claude/settings.json",
+            &json!({"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":command}]}]}})
+                .to_string(),
+        );
+        extended_record(root.path(), |d| {
+            d["hooks"] = json!("shared-events-root-approval");
+            d["preserve"] = json!([]);
+        });
+        refuse(root.path());
+    }
+    for hooks in [
+        json!({}),
+        json!({"PreToolUse":[]}),
+        json!({"PreToolUse":null}),
+        json!({"PreToolUse":[{}]}),
+        json!({"PreToolUse":[{"hooks":[]}]}),
+        json!({"PreToolUse":[{"hooks":[{"type":"prompt","command":"scripts/guard.sh"}]}]}),
+        json!({"PreToolUse":[{"hooks":[3]}]}),
+        json!({"PreToolUse":[{"matcher":false,"hooks":[{"type":"command","command":"scripts/guard.sh"}]}]}),
+        json!({"PreToolUse":[null]}),
+        json!({"PreToolUse":[{"hooks":[{"type":"command","command":"scripts/guard.sh"}]}],"PermissionRequest":null}),
+    ] {
+        let root = fixture();
+        put(
+            root.path(),
+            ".claude/settings.json",
+            &json!({"hooks":hooks}).to_string(),
+        );
+        extended_record(root.path(), |d| {
+            d["hooks"] = json!("shared-events-root-approval");
+            d["preserve"] = json!([]);
+        });
+        refuse(root.path());
+    }
+}
+
+#[test]
+fn composition_approval_preserves_order_properties_and_legacy_paths() {
+    for prefix in ["", "\"$CLAUDE_PROJECT_DIR\"/", "$CLAUDE_PROJECT_DIR/"] {
+        let root = project_hook_fixture();
+        let source = format!(
+            r#"{{"hooks":{{"StopFailure":[],"PreToolUse":[{{"matcher":"Edit","hooks":[{{"type":"command","command":{},"timeout":7,"statusMessage":"é"}}]}},{{"hooks":[{{"type":"command","command":"scripts/second.sh","async":true}}]}}],"SessionEnd":[]}}}}"#,
+            json!(format!("{prefix}scripts/guard.sh"))
+        );
+        put(root.path(), ".claude/settings.json", &source);
+        extended_record(root.path(), |d| {
+            d["hooks"] = json!("shared-events-root-approval");
+            d["preserve"] = json!([]);
+        });
+        ok(run(root.path(), &[]));
+        let text = read(root.path(), ".codex/hooks.json");
+        let parsed: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            parsed["hooks"]["PreToolUse"],
+            parsed["hooks"]["PermissionRequest"]
+        );
+        assert!(text.find("StopFailure").unwrap() < text.find("PreToolUse").unwrap());
+        assert!(text.find("SessionEnd").unwrap() < text.find("PermissionRequest").unwrap());
+        assert!(text.contains('é'));
+        assert_eq!(parsed["hooks"]["PreToolUse"][1]["hooks"][0]["async"], true);
+        assert_eq!(read(root.path(), ".claude/settings.json"), source);
+        ok(run(root.path(), &["--check"]));
+    }
+}
+
+#[test]
+fn composition_extensions_stay_closed_and_documented() {
+    let docs = read(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        "docs/operations/mir-init.md",
+    );
+    for word in [
+        "instruction_prefix",
+        "role_field",
+        "compatibility",
+        "personality: \"omit\"",
+        "shared-events-root-approval",
+        "retain renderer contract 1",
+    ] {
+        assert!(docs.contains(word), "missing documentation: {word}");
+    }
+    for field in ["routing", "personality"] {
+        let root = fixture();
+        extended_record(root.path(), |d| d[field] = json!(null));
+        refuse(root.path());
+    }
+    for member in ["unknown", "instruction_prefix"] {
+        let root = fixture();
+        extended_record(root.path(), |d| d["agents"][member] = json!(null));
+        refuse(root.path());
+    }
+    for case in [
+        "prefix",
+        "routing",
+        "routing-member",
+        "personality",
+        "reviewer",
+    ] {
+        let root = routed_fixture();
+        put(root.path(), "config/prefix.md", "Shared contract.\n");
+        let mut value: Value =
+            serde_json::from_str(&read(root.path(), "config/mir-derivatives.json")).unwrap();
+        value["derivatives"]["agents"]["instruction_prefix"] = json!("config/prefix.md");
+        value["derivatives"]["personality"] = json!("omit");
+        if case == "reviewer" {
+            value["derivatives"]["only"] = json!("reviewer");
+        }
+        save(root.path(), value);
+        let raw = read(root.path(), "config/mir-derivatives.json");
+        let raw = match case {
+            "prefix" => raw.replacen(
+                "\"instruction_prefix\":",
+                "\"instruction_prefix\":\"config/prefix.md\",\"instruction_prefix\":",
+                1,
+            ),
+            "routing" => raw.replacen("\"routing\":", "\"routing\":{},\"routing\":", 1),
+            "routing-member" => raw.replacen(
+                "\"role_field\":",
+                "\"role_field\":\"route_key\",\"role_field\":",
+                1,
+            ),
+            "personality" => raw.replacen(
+                "\"personality\":",
+                "\"personality\":\"omit\",\"personality\":",
+                1,
+            ),
+            _ => raw,
+        };
+        put(root.path(), "config/mir-derivatives.json", &raw);
+        refuse(root.path());
+    }
+    for text in [
+        r#"{"mainRoute":"main-orchestrator","roles":["main-orchestrator","helper"],"roles":[]}"#,
+        r#"{"schema":"mir-model-routing-lock/v1","routes":{"helper":{"tier":"unit","model":"sample","effort":"low","effort":"high"}}}"#,
+    ] {
+        let root = routed_fixture();
+        put(
+            root.path(),
+            if text.contains("mainRoute") {
+                "config/policy.json"
+            } else {
+                "config/routes.json"
+            },
+            text,
+        );
+        refusal_message(root.path(), "duplicate routing input field");
+    }
+}

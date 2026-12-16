@@ -9,6 +9,9 @@ fn invalid(detail: &str) -> Failure {
     failure(1, Path::new(SETTINGS), detail)
 }
 pub(super) fn render(inputs: &Inputs<'_>, mode: Hooks) -> Result<String, Failure> {
+    if mode == Hooks::SharedEventsRootApproval {
+        return render_approval(inputs);
+    }
     if mode != Hooks::CodexFromSettings {
         return render_project(inputs, mode);
     }
@@ -122,8 +125,85 @@ impl Hooks {
             Self::SharedEventsRootExec => {
                 "Shared project hooks run from the repository root without StopFailure"
             }
+            Self::SharedEventsRootApproval => "Root-resolved shared hooks with approval mirroring",
         }
     }
+}
+
+fn render_approval(inputs: &Inputs<'_>) -> Result<String, Failure> {
+    let settings = python_json::parse(&inputs.text(Path::new(SETTINGS))?)
+        .map_err(|e| failure(1, Path::new(SETTINGS), e))?;
+    let source = settings
+        .as_object()
+        .ok_or_else(|| invalid("settings must be an object"))?;
+    let mut events = match source.get("hooks") {
+        Some(Value::Object(events)) => events.clone(),
+        _ => return Err(invalid("hooks must be an object")),
+    };
+    if events.get("PermissionRequest").is_some() {
+        return Err(invalid("approval hooks already contain PermissionRequest"));
+    }
+    match events.get("PreToolUse") {
+        Some(Value::Array(groups)) if !groups.is_empty() => {}
+        _ => return Err(invalid("approval hooks require nonempty PreToolUse")),
+    }
+    let mut transformed = Object::default();
+    for (event, mut value) in events.into_entries() {
+        let groups = &mut value;
+        let Value::Array(groups) = groups else {
+            return Err(invalid("event must be an array"));
+        };
+        for group in groups {
+            let Value::Object(group) = group else {
+                return Err(invalid("group must be an object"));
+            };
+            if group
+                .get("matcher")
+                .is_some_and(|m| !matches!(m, Value::String(_)))
+            {
+                return Err(invalid("hook matcher must be a string"));
+            }
+            let Some(Value::Array(handlers)) = group.get_mut("hooks") else {
+                return Err(invalid("group hooks must be an array"));
+            };
+            if handlers.is_empty() {
+                return Err(invalid("approval hook handlers must not be empty"));
+            }
+            for handler in handlers {
+                let Value::Object(handler) = handler else {
+                    return Err(invalid("hook must be an object"));
+                };
+                if handler.get("type").and_then(Value::as_str) != Some("command") {
+                    return Err(invalid("approval hook type must be command"));
+                }
+                let command = handler
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid("hook command must be a string"))?;
+                let path = command
+                    .strip_prefix("\"$CLAUDE_PROJECT_DIR\"/")
+                    .or_else(|| command.strip_prefix("$CLAUDE_PROJECT_DIR/"))
+                    .unwrap_or(command);
+                if !super::routing::relative_path(path) {
+                    return Err(invalid("unsafe approval hook script path"));
+                }
+                let command = format!(
+                    "project_root=\"$(git rev-parse --show-toplevel)\" && CLAUDE_PROJECT_DIR=\"$project_root\" \"$project_root/{path}\""
+                );
+                handler.insert("command".into(), Value::String(command.as_str().into()));
+            }
+        }
+        transformed.insert(event, value);
+    }
+    events = transformed;
+    let mirror = events
+        .get("PreToolUse")
+        .cloned()
+        .ok_or_else(|| invalid("approval hooks require nonempty PreToolUse"))?;
+    events.insert("PermissionRequest".into(), mirror);
+    let mut root = Object::default();
+    root.insert("hooks".into(), Value::Object(events));
+    Ok(pretty_mode(&Value::Object(root), 0, false)? + "\n")
 }
 fn quote(text: &python_json::Text, ascii: bool) -> Result<String, Failure> {
     if ascii {

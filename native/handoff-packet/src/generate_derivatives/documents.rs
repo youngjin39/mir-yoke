@@ -14,6 +14,9 @@ static NAME: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\A[a-z][a-z
 static TOOLS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\A[A-Z][A-Za-z]+(?:,[\s\x1c-\x1f]*[A-Z][A-Za-z]+)*\z").ok());
 
+pub(super) fn valid_name(name: &str) -> bool {
+    NAME.as_ref().is_some_and(|r| r.is_match(name))
+}
 fn frontmatter(path: &str, raw: &str) -> Result<BTreeMap<String, String>, Failure> {
     let mut result = BTreeMap::new();
     let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
@@ -209,6 +212,35 @@ pub(super) fn agent(
     if composition.is_some_and(|c| c.keeps(format!(".codex/agents/{name}.toml"))) {
         return Ok(None);
     }
+    if let Some(routing) = composition.and_then(|c| c.routing.as_ref()) {
+        if metadata.get(&routing.role_field) != Some(name) || !routing.roles.contains(name) {
+            return Err(failure(
+                1,
+                Path::new(source),
+                "agent routing declaration disagrees with policy",
+            ));
+        }
+        let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+        let count = FRONTMATTER
+            .as_ref()
+            .and_then(|re| re.captures(&normalized))
+            .map_or(0, |header| {
+                header[1]
+                    .lines()
+                    .filter(|line| {
+                        line.split_once(':')
+                            .is_some_and(|(k, _)| k == routing.role_field)
+                    })
+                    .count()
+            });
+        if count != 1 {
+            return Err(failure(
+                1,
+                Path::new(source),
+                "duplicate agent routing declaration",
+            ));
+        }
+    }
     let tools = metadata.get("disallowedTools").map_or("", String::as_str);
     let tokens = tools
         .chars()
@@ -220,6 +252,37 @@ pub(super) fn agent(
     );
     if tokens.split(',').any(|t| t == "Write") && tokens.split(',').any(|t| t == "Edit") {
         output.push_str("sandbox_mode = \"read-only\"\n");
+    }
+    if let Some(prefix) = composition.and_then(|c| c.instruction_prefix.as_ref()) {
+        let selected = if composition.is_some_and(|c| c.full_body) {
+            body(&raw.replace("\r\n", "\n").replace('\r', "\n"))
+        } else {
+            instructions(raw, name)
+        };
+        let mut parts = vec![prefix.clone()];
+        if !tools.is_empty() {
+            parts.push(format!(
+                "Do not use these tools in this generated Codex mirror: {tools}."
+            ));
+        }
+        parts.push(selected.trim().to_owned());
+        let value = parts.join("\n\n").trim_end().to_owned() + "\n";
+        if value
+            .chars()
+            .any(|c| (c < ' ' && !matches!(c, '\n' | '\t')) || c == '\u{7f}')
+        {
+            return Err(failure(
+                1,
+                Path::new(source),
+                "invalid agent instruction control character",
+            ));
+        }
+        output.push_str(&format!(
+            "developer_instructions = {}\n",
+            basic_string(&value)?
+        ));
+        toml::from_str::<toml::Value>(&output).map_err(|e| failure(1, Path::new(source), e))?;
+        return Ok(Some((name.clone(), output)));
     }
     output.push_str(
         "developer_instructions = \"\"\"\n\
@@ -244,6 +307,9 @@ pub(super) fn agent(
         "\n{}\n\"\"\"\n",
         instructions.trim_end_matches('\n')
     );
+    if composition.is_some() {
+        toml::from_str::<toml::Value>(&output).map_err(|e| failure(1, Path::new(source), e))?;
+    }
     Ok(Some((name.clone(), output)))
 }
 
