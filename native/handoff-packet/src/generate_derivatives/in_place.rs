@@ -388,6 +388,15 @@ impl Plan {
     }
 
     fn apply(self, project: &Path) -> Result<(), Failure> {
+        self.apply_with(project, &mut |_, _| Ok(()))
+    }
+
+    // Internal synchronous seam for deterministic publication/restoration faults.
+    fn apply_with(
+        self,
+        project: &Path,
+        observe: &mut impl FnMut(&str, &Path) -> io::Result<()>,
+    ) -> Result<(), Failure> {
         // A concurrent process of the same user can change the project between
         // the plan and these writes.
         let mut directories = Vec::new();
@@ -410,10 +419,11 @@ impl Plan {
         let mut files = Vec::new();
         for (path, bytes, mode) in self.files {
             let target = stage_destination(project, &path, &directories);
+            let current = mode.is_some();
             let file = publish::parent(&target)
                 .and_then(|parent| publish::stage_file(parent, &bytes, mode))
                 .map_err(|e| failure(3, &path, e))?;
-            files.push((path, target, file));
+            files.push((path, target, file, current));
         }
         let mut trees = Vec::new();
         for replacement in self.trees {
@@ -427,20 +437,49 @@ impl Plan {
             trees.push((path, target, stage, current, planned));
         }
 
-        for (path, target, file) in files {
-            file.persist(target)
-                .map_err(|e| failure(3, &path, e.error))?;
-        }
-        for (path, target, stage, current, planned) in trees {
-            stage
-                .publish(&target, current, planned)
+        let mut journal = publish::Transaction::default();
+        let publication: Result<(), Failure> = (|| {
+            for (path, target, file, current) in files {
+                let publish_file = || -> io::Result<()> {
+                    if target == project.join(&path) {
+                        let stage = TreeStage::new(publish::parent(&target)?)?;
+                        file.persist(stage.tree()).map_err(|e| e.error)?;
+                        journal.replace(stage, &target, current, true)
+                    } else {
+                        // This file is still private beneath a staged new directory.
+                        file.persist(&target).map_err(|e| e.error)?;
+                        Ok(())
+                    }
+                };
+                publish_file().map_err(|e| failure(3, &path, e))?;
+                observe("file", &path).map_err(|e| failure(3, &path, e))?;
+            }
+            for (path, target, stage, current, planned) in trees {
+                if target == project.join(&path) {
+                    journal.replace(stage, &target, current, planned)
+                } else {
+                    stage.publish(&target, current, planned)
+                }
                 .map_err(|e| failure(3, &path, e))?;
+                observe("tree", &path).map_err(|e| failure(3, &path, e))?;
+            }
+            for (path, stage) in directories {
+                journal
+                    .replace(stage, &project.join(&path), false, true)
+                    .map_err(|e| failure(3, &path, e))?;
+                observe("directory", &path).map_err(|e| failure(3, &path, e))?;
+            }
+            Ok(())
+        })();
+        if let Err(mut error) = publication {
+            let recovery = journal.rollback(observe).replace(['\n', '\r'], " ");
+            error.message.truncate(error.message.trim_end().len());
+            error.message.push_str(&recovery);
+            error.message.push('\n');
+            return Err(error);
         }
-        for (path, stage) in directories {
-            stage
-                .publish(&project.join(&path), false, true)
-                .map_err(|e| failure(3, &path, e))?;
-        }
+        // Dropping the journal now discards originals only after full success.
+
         Ok(())
     }
 }
@@ -611,6 +650,227 @@ impl Replacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn transaction_fixture(root: &Path) -> Plan {
+        for path in [
+            "first",
+            "second",
+            "later/previous",
+            "later/reused",
+            "obsolete/old",
+        ] {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"original").unwrap();
+            fs::set_permissions(path, Permissions::from_mode(0o640)).unwrap();
+        }
+        Plan {
+            directories: ["new-a", "new-a/nested", "new-b"].map(PathBuf::from).into(),
+            files: ["first", "second", "absent", "new-a/nested/item"]
+                .map(|path| {
+                    (
+                        path.into(),
+                        b"replacement".to_vec(),
+                        root.join(path)
+                            .exists()
+                            .then(|| Permissions::from_mode(0o640)),
+                    )
+                })
+                .into(),
+            trees: vec![
+                Replacement {
+                    path: "later".into(),
+                    entries: BTreeMap::from([
+                        (PathBuf::from("later"), Entry::Directory(None)),
+                        (
+                            PathBuf::from("later/new"),
+                            Entry::File(b"new".to_vec(), None),
+                        ),
+                        (
+                            PathBuf::from("later/reused"),
+                            Entry::File(b"original".to_vec(), None),
+                        ),
+                        (
+                            PathBuf::from("later/link"),
+                            Entry::Link {
+                                target: "new".into(),
+                            },
+                        ),
+                    ]),
+                    current: true,
+                    reuse: BTreeSet::from([PathBuf::from("later/reused")]),
+                },
+                Replacement {
+                    path: "obsolete".into(),
+                    entries: BTreeMap::new(),
+                    current: true,
+                    reuse: BTreeSet::new(),
+                },
+            ],
+            ..Plan::default()
+        }
+    }
+
+    // Inspect links without following them. Directory timestamps change on rename;
+    // bytes, modes, names and link values must remain identical.
+    fn snapshot(root: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
+        let mut result = BTreeMap::new();
+        let mut pending: Vec<_> = fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        while let Some(path) = pending.pop() {
+            let info = fs::symlink_metadata(&path).unwrap();
+            let bytes = if info.is_symlink() {
+                fs::read_link(&path)
+                    .unwrap()
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .to_vec()
+            } else if info.is_dir() {
+                pending.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+                Vec::new()
+            } else {
+                fs::read(&path).unwrap()
+            };
+            result.insert(
+                path.strip_prefix(root).unwrap().into(),
+                (info.mode(), bytes),
+            );
+        }
+        result
+    }
+
+    #[test]
+    fn in_place_late_failure_restores_every_published_output() {
+        let scratch = tempfile::tempdir().unwrap();
+        let plan = transaction_fixture(scratch.path());
+        let before = snapshot(scratch.path());
+        let error = plan
+            .apply_with(scratch.path(), &mut |boundary, _| {
+                if boundary == "tree" {
+                    Err(io::Error::other("synthetic late failure"))
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap_err();
+        assert!(error.message.contains("synthetic late failure"));
+        assert_eq!(snapshot(scratch.path()), before);
+    }
+
+    #[test]
+    fn in_place_fault_boundaries_restore_unchanged_snapshots() {
+        for (boundary, after) in [
+            ("file", 1),
+            ("file", 2),
+            ("file", 3),
+            ("file", 4),
+            ("tree", 1),
+            ("tree", 2),
+            ("directory", 1),
+            ("directory", 2),
+        ] {
+            let scratch = tempfile::tempdir().unwrap();
+            let plan = transaction_fixture(scratch.path());
+            let before = snapshot(scratch.path());
+            let first = fs::metadata(scratch.path().join("first")).unwrap();
+            let reused = fs::metadata(scratch.path().join("later/reused")).unwrap();
+            let mut count = 0;
+            let error = plan
+                .apply_with(scratch.path(), &mut |event, _| {
+                    if event == boundary {
+                        count += 1;
+                        if count == after {
+                            return Err(io::Error::other("synthetic boundary failure"));
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(error.message.contains("synthetic boundary failure"));
+            assert_eq!(snapshot(scratch.path()), before, "{boundary} {after}");
+            for (path, original) in [("first", first), ("later/reused", reused)] {
+                let restored = fs::metadata(scratch.path().join(path)).unwrap();
+                assert_eq!(restored.ino(), original.ino());
+                assert_eq!(
+                    (restored.mtime(), restored.mtime_nsec()),
+                    (original.mtime(), original.mtime_nsec())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn in_place_two_restoration_failures_retain_and_report_every_original() {
+        let scratch = tempfile::tempdir().unwrap();
+        let plan = transaction_fixture(scratch.path());
+        let before = snapshot(scratch.path());
+        let mut order = Vec::new();
+        let error = plan
+            .apply_with(scratch.path(), &mut |event, path| {
+                if event == "directory" {
+                    return Err(io::Error::other("synthetic publication failure"));
+                }
+                if event == "restore" {
+                    order.push(path.file_name().unwrap().to_string_lossy().into_owned());
+                    if path.ends_with("first") || path.ends_with("later") {
+                        return Err(io::Error::other("synthetic restoration failure"));
+                    }
+                }
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(
+            order,
+            ["new-a", "obsolete", "later", "absent", "second", "first"]
+        );
+        let marker = "recovery entry kept at ";
+        let backups: Vec<_> = error
+            .message
+            .split(marker)
+            .skip(1)
+            .map(|part| PathBuf::from(part.split(';').next().unwrap().trim_end()))
+            .collect();
+        assert_eq!(backups.len(), 2, "{}", error.message);
+        assert_eq!(error.message.lines().count(), 1);
+        assert!(error.message.contains("restoring "));
+        assert_eq!(fs::read(&backups[1]).unwrap(), b"original");
+        assert_eq!(fs::read(backups[0].join("previous")).unwrap(), b"original");
+        assert_eq!(fs::read(backups[0].join("reused")).unwrap(), b"original");
+        // Recover manually from the reported paths and compare the entire snapshot.
+        fs::remove_dir_all(scratch.path().join("later")).unwrap();
+        fs::rename(&backups[0], scratch.path().join("later")).unwrap();
+        fs::remove_file(scratch.path().join("first")).unwrap();
+        fs::rename(&backups[1], scratch.path().join("first")).unwrap();
+        for backup in backups {
+            fs::remove_dir_all(backup.parent().unwrap()).unwrap();
+        }
+        assert_eq!(snapshot(scratch.path()), before);
+    }
+
+    #[test]
+    fn transaction_failed_install_restores_all_previous_entries() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join("first"), b"original").unwrap();
+        fs::write(scratch.path().join("second"), b"second original").unwrap();
+        let before = snapshot(scratch.path());
+        let mut journal = publish::Transaction::default();
+        let first = TreeStage::new(scratch.path()).unwrap();
+        fs::write(first.tree(), b"new").unwrap();
+        journal
+            .replace(first, &scratch.path().join("first"), true, true)
+            .unwrap();
+        // Missing replacement forces a real rename failure after moving the old file.
+        let second = TreeStage::new(scratch.path()).unwrap();
+        assert!(
+            journal
+                .replace(second, &scratch.path().join("second"), true, true)
+                .is_err()
+        );
+        assert!(journal.rollback(&mut |_, _| Ok(())).is_empty());
+        assert_eq!(snapshot(scratch.path()), before);
+    }
 
     #[test]
     fn refuses_device_changes() {

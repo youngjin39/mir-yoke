@@ -3375,3 +3375,62 @@ fn composition_extensions_stay_closed_and_documented() {
         refusal_message(root.path(), "duplicate routing input field");
     }
 }
+
+#[test]
+fn composition_skill_directory_links_cover_every_listed_source() {
+    let root = fixture();
+    let names: Vec<_> = (1..=8).map(|n| format!("skill-{n}")).collect();
+    let sources: Vec<_> = names
+        .iter()
+        .map(|name| format!(".claude/skills/{name}/SKILL.md"))
+        .collect();
+    for source in &sources {
+        put(root.path(), source, "Synthetic skill.\n");
+    }
+    let mut value = record();
+    value["derivatives"]["skills"] = json!({
+        "delivery": "directory-link-staged", "profiles": "both", "sources": sources
+    });
+    save(root.path(), value);
+    for profile in ["full", "core"] {
+        let output = scratch();
+        ok(run(
+            root.path(),
+            &[
+                "--output-root",
+                output.path().to_str().unwrap(),
+                "--skill-profile",
+                profile,
+            ],
+        ));
+        let manifest: Value =
+            serde_json::from_str(&read(output.path(), ".codex-sync/manifest.json")).unwrap();
+        let mut count = 0;
+        for name in &names {
+            let live = format!(".agents/skills/{name}");
+            let staged = format!(".codex-sync/staging/.agents/skills/{name}");
+            for (path, target) in [
+                (&live, format!("../../.claude/skills/{name}")),
+                (&staged, format!("../../../../.claude/skills/{name}")),
+            ] {
+                let path = output.path().join(path);
+                assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+                assert_eq!(fs::read_link(path).unwrap(), PathBuf::from(target));
+                count += 1;
+            }
+            let source = format!(".claude/skills/{name}");
+            let mapping: Vec<_> = manifest["mappings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["source"] == source)
+                .collect();
+            assert_eq!(mapping.len(), 1);
+            assert_eq!(mapping[0]["targets"], json!([live, staged]));
+        }
+        assert_eq!(count, 16);
+        for parent in [".agents/skills", ".codex-sync/staging/.agents/skills"] {
+            assert_eq!(fs::read_dir(output.path().join(parent)).unwrap().count(), 8);
+        }
+    }
+}

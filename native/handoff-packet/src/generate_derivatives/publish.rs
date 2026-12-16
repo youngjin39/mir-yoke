@@ -94,3 +94,89 @@ impl Drop for TreeStage {
         }
     }
 }
+
+/// Originals stay owned by this journal until every publication has succeeded.
+#[derive(Default)]
+pub(super) struct Transaction {
+    entries: Vec<Published>,
+}
+
+struct Published {
+    destination: PathBuf,
+    stage: TreeStage,
+    current: bool,
+    installed: bool,
+}
+
+impl Transaction {
+    pub(super) fn replace(
+        &mut self,
+        stage: TreeStage,
+        destination: &Path,
+        current: bool,
+        replacement: bool,
+    ) -> io::Result<()> {
+        if current {
+            fs::rename(destination, stage.temp.path().join("old"))?;
+        }
+        // Journal the moved original before attempting its replacement.
+        let index = self.entries.len();
+        self.entries.push(Published {
+            destination: destination.into(),
+            stage,
+            current,
+            installed: false,
+        });
+        let entry = &mut self.entries[index];
+        if replacement {
+            fs::rename(entry.stage.tree(), destination)?;
+            entry.installed = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn rollback(
+        mut self,
+        observe: &mut impl FnMut(&str, &Path) -> io::Result<()>,
+    ) -> String {
+        let mut errors = Vec::new();
+        for mut entry in self.entries.drain(..).rev() {
+            let old = entry.stage.temp.path().join("old");
+            let mut restore = || -> io::Result<()> {
+                observe("restore", &entry.destination)?;
+                if entry.installed {
+                    let info = fs::symlink_metadata(&entry.destination)?;
+                    if info.is_dir() {
+                        staging::make_removable(&entry.destination);
+                        fs::remove_dir_all(&entry.destination)?;
+                    } else {
+                        fs::remove_file(&entry.destination)?;
+                    }
+                }
+                if entry.current {
+                    fs::rename(&old, &entry.destination)?;
+                }
+                Ok(())
+            };
+            if let Err(error) = restore() {
+                // Never let TempDir's destructor remove an unrecovered original.
+                entry.stage.disable_cleanup();
+                let retained = if entry.current {
+                    old
+                } else {
+                    entry.stage.temp.path().into()
+                };
+                errors.push(format!(
+                    "restoring {} failed ({error}); recovery entry kept at {}",
+                    entry.destination.display(),
+                    retained.display()
+                ));
+            }
+        }
+        if errors.is_empty() {
+            String::new()
+        } else {
+            format!("; {}", errors.join("; "))
+        }
+    }
+}
