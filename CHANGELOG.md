@@ -8,6 +8,26 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.17.0] - 2026-12-17 - Composition record extensions
+
+- Composition accepts recognized generated project-hook settings as their own
+  destination preimage, projects MCP server `cwd`, and omits an empty
+  `.codex/agents` directory when no agent renders.
+- Optional `agents.instruction_prefix`, `routing`, `personality: "omit"`, and
+  `hooks: "shared-events-root-approval"` extend full composition records.
+  Routing binds roles and the root model and effort to the declared policy
+  and lock; approval hooks mirror root-anchored `PreToolUse` commands into
+  `PermissionRequest`. Unsafe or inconsistent inputs are refused before writing.
+- In-place composition publication restores earlier files, trees and new
+  directories after a failure. Originals that cannot be restored are retained
+  and named in the diagnostic.
+- Mir Yoke renders its own derivatives through the native composition
+  generator built from its own checkout. Adopters retain the portable
+  generator; supplier checks report drift without writing and refuse damaged
+  records.
+- Seven common role bodies accept repository-owned discovery, disclosure
+  boundaries and approved routing extensions within their existing authority.
+
 ## [v0.16.0] - 2026-12-16 - Central derivative composition
 
 - `mir generate-derivatives --composition` reads the Mir Harness projection

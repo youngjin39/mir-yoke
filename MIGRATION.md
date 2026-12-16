@@ -22,6 +22,13 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.16.0 to 0.17.0 composition record extensions
+
+Adopters need no action. The new composition record fields are optional;
+records without them render as before. Runs without `--composition` behave
+as before. Seven common role bodies changed text; their frontmatter authority
+remains unchanged.
+
 ## 0.15.1 to 0.16.0 central derivative composition
 
 Adopters need no action. `mir generate-derivatives --composition` is opt-in

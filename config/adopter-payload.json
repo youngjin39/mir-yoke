@@ -53,7 +53,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": ".claude-plugin/marketplace.json",
-      "sha256": "9fd004f1da76bf957733c912da08bbd8aaf3bae236a6182b9de6abc010ac0f5d"
+      "sha256": "141e79ddf5bcd7cd1ec1eba3ea294ab1091cead66b07fb0fa43f81313206c4cf"
     },
     {
       "classification": "reference",
@@ -449,7 +449,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "daebb3b1235b13f0226d5ef1db2de71227537bf403f78cc78d53e346e6af6f21"
+      "sha256": "52f16f4f4b7b8535c0e009c45e99f2aaaa66ad8ed87eb9914737e3218f8e6cf2"
     },
     {
       "classification": "reference",
@@ -491,7 +491,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "5bec598a8535e8270576227ba44852e68317a8aed09d622400966855da28df15"
+      "sha256": "547d860a48410d73dd3cf57df54dbd9db7266a54a88334f76f30bd23ec284473"
     },
     {
       "classification": "reference",
@@ -515,19 +515,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "b9e39c754a06214d7e57c6b30810c40034cf73ccee2c8d0ff14aca483860eb48"
+      "sha256": "132dc613bbbe948404d35849e03aa4cc0cf4d64ddf4f5c791652e59d7d7f3c45"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "eca130fecd80dafef9a8b6ebb606c219e7c0f1c4070818fd81a36c3323a59a60"
+      "sha256": "f2752d83c3e52e3a1a3ef00caad0d6fa22297c988d1d3b95f0d12a4658eaf7c8"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "VERSION",
-      "sha256": "aa037454b5e8320521a32b278a3f4aff05fc79009ab5503f5d4a1b9a33b38c47"
+      "sha256": "02d38e98e88f4a8dc2ea40dbb769338601066fc94920b52882a14f21ad97f7ee"
     },
     {
       "classification": "reference",
@@ -9665,7 +9665,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/protocol.rs",
-      "sha256": "596edf69bb48fa1f6916d52389dda84bd17c0f6690bbb2c9296b6027eb5456f3"
+      "sha256": "09c696744f5fb30dc6572be0a01234a3b993ad84b18bacc0cc08374e1286bbd9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9701,13 +9701,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/.claude-plugin/plugin.json",
-      "sha256": "869c5a90ce2b7a3684b3b2e9bf80933e0ec53c219e75108a9cab8e3797aaa48f"
+      "sha256": "4023628c46b3289dbbd36d96cb90385cd1b8c2b5d0f11031955c91d75a7a985c"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-code/.codex-plugin/plugin.json",
-      "sha256": "655b147bf2c4faa976c55c0173f5b3b159fee74a3cfdb38231d9463fb8156b8a"
+      "sha256": "b8df46ce567bd09be44eac382795f7e3a069f7a5b9be4fea0e757b3d8c0569a7"
     },
     {
       "classification": "optional-consumer-tool",
@@ -9797,13 +9797,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-content/.claude-plugin/plugin.json",
-      "sha256": "75138789b3007f68a4b392a55915c9201c23c0d129636b7e2798b31406ac99a7"
+      "sha256": "465203770a1bad0b4df25193bbc12f7e4c20471c23412fd0be9d5d4746115b42"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-content/.codex-plugin/plugin.json",
-      "sha256": "0f9489e4f64f9c9e81b12e9948ca6462f5c10f46af8de0cb3a3d319840b65fce"
+      "sha256": "1ae8c94a0dffae13bc409b1a5012b4d35aa5e6e216257607965db92821d5ae76"
     },
     {
       "classification": "optional-consumer-tool",
@@ -9899,13 +9899,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/.claude-plugin/plugin.json",
-      "sha256": "bcf0b61e1fb136d58f20fe1a07ed47648c754cc8f18e3a54f2b254880ff5d031"
+      "sha256": "66ff3cef8d180c49ef41abba78a373d9b1e8de306b67a88326b761fee665f1f7"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-core/.codex-plugin/plugin.json",
-      "sha256": "0f419dfd289fa57d4a782f1c36d33660de50c3668630ed5e5a64a3bc8f95a887"
+      "sha256": "54adfe551c7d78b3fd2de2fc1cb80c115ff405a6d6f52bd461256f4c90d7d896"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10193,13 +10193,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-lifecycle-hooks/.claude-plugin/plugin.json",
-      "sha256": "2a9f46f1cc81b0feaa95b49a473628417029a8dd76322fc6051904d53b315eb2"
+      "sha256": "6351c68e3d9f735302b022b90ffbcb62c314a5fe3cd598f923cdf9b9f5d5963c"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
-      "sha256": "c93fc87cef1131d616a2c9a394f4ed3f6e591ac54a41cb789c20661e5719ac2f"
+      "sha256": "96ca1d31543bd74d06db3e8be6763fd607f253d18ea3963cbf2ff377aa39c921"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10253,13 +10253,13 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/.claude-plugin/plugin.json",
-      "sha256": "1c5ed5c128af8f01d32d77c1614f191bca43190b66963adf7a852283e806deba"
+      "sha256": "c62920ebf5a46c97a1721710fd52c2f41db280caa57c3e80b2afa1440326085d"
     },
     {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/.codex-plugin/plugin.json",
-      "sha256": "a98945988d2ce1b843680b46f1060df41b621635d185a66fcfeb80cb9d48fdad"
+      "sha256": "df5e5b10faf1c7c85f6258b51c014d0960bedce6819e6ffc543e2d82d12de8f9"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10277,7 +10277,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/mir_mcp.py",
-      "sha256": "5daddba185b2dc82cb3d12d48552f885c9fe972a77906641168a410a45ce9663"
+      "sha256": "c231d107eddcb6a222876c738353abf65cde20ae71fa59871bbcfe1b67aa1a70"
     },
     {
       "classification": "optional-consumer-tool",
@@ -10301,7 +10301,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "pyproject.toml",
-      "sha256": "fbc09268c58d34a913d6df9769d98e51842a88c150317b6e977dbd9a3f986517"
+      "sha256": "928f0cfea42f8c7293a4d6c046abc094f8c5ff8f04c1c51c2f422fdf81ff27bb"
     },
     {
       "classification": "reference",
@@ -11423,7 +11423,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/change_log.md",
-      "sha256": "f4e0a7b51be4683fb3ff92090fedb9aee7ea0db26bae6b495737b048bab828c9"
+      "sha256": "66e359ba3d7d59118b3541e58fd935b426045de48a445b155cf5509a37c13116"
     },
     {
       "classification": "reference",
@@ -11441,7 +11441,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/handoffs/session-handoff-LATEST.md",
-      "sha256": "39d927647cf2219d96cf989493b4fce1776cf8e9331082e298d512f152f5b648"
+      "sha256": "db7b15126c193c276fc2cc77b069a5a0a340c14906a3ebe24dda8ec53bb8d163"
     },
     {
       "classification": "reference",
@@ -11471,7 +11471,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "2ca6a58308d9552b8aabc72ef7046b93ed85ee654124211ebbb54b5ebff88fb0"
+      "sha256": "84de5fc82523f76d407b9d9d010e8123d828cc2a75f95013bc75158318878ec4"
     },
     {
       "classification": "reference",
@@ -12341,7 +12341,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_security.py",
-      "sha256": "a322caef7dd0628323cae0fe35d23b6647ad80033e40f0cafca98ed5c513d70d"
+      "sha256": "2ee5c0435daa1f8cc199a3aabe8f6b2f8763a679b1c01193198edcf8e2f4ef00"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12911,7 +12911,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_plugin_skill_packages.py",
-      "sha256": "443437cddea7fe5304580a067d24673da533596d9c100c09562e77c21b755f61"
+      "sha256": "d6b1ab55b6cbe0c63da9f0e416f2b6084a741c4bbc97303405da1ec5b05e0610"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14087,7 +14087,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "uv.lock",
-      "sha256": "dd8a7035df4ce62a33bb64914e26ebacb5d92c5c384d5c587d65341a55fbf1b0"
+      "sha256": "23ac263c3299c39a62181be4063576ea928e00f8e6dd9929bbb54442e5926279"
     }
   ],
   "generated_from": "config/template-assets.json",
