@@ -65,13 +65,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/codex-final-reviewer.md",
-      "sha256": "191993880680b55c95344bd1bd94f46af97054cb6438d1828820bcfb0f348713"
+      "sha256": "a7ec19c4910e587e3e3d139c833a669c331262d1b865dcbebfa3b2c17b8f8e31"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/cwe-auditor.md",
-      "sha256": "b76afb67fd1766f996c67a1b480be7e4deb2c36b472502bc27d270966b2b5838"
+      "sha256": "b34ebb0114bcf3ece5356d038ba9468bef28ca17dd914cd3fcf89a3f1961c3d3"
     },
     {
       "classification": "reference",
@@ -83,19 +83,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/executor-agent.md",
-      "sha256": "6475435d6e2cd3d29555ae6c94d7bfcca5faed6f6ef16beeb461f1489a9ac2bb"
+      "sha256": "a35ab9f399d120edbad770217600a3c90d618d0173c569b1a2c852dbf343bb8c"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/fleet-doc-steward.md",
-      "sha256": "500a2d79c8f9597481a995b2de17b296128297e5520bcee3aa9040048922f2e9"
+      "sha256": "73c600de5dee4a2d52b38a263217adeaf64c147858f2da9882788098349b3ad4"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/main-orchestrator.md",
-      "sha256": "eeff677086b4d9cdf7dc5a6cfdb2841ff30a2d841621740fdf73f92d35f328b0"
+      "sha256": "acf6aee9d235614952cbabb1deb7e943404c6a7be26dad13fa2963039a762dc4"
     },
     {
       "classification": "reference",
@@ -107,13 +107,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/pipeline-validator.md",
-      "sha256": "f690b5ebb80b9e876ff52d06c4966ea925493facf10bee1e434713fcaf0cf467"
+      "sha256": "893bce994c62bec55bd21e3da683c4ce74a0c058d7d2bec7b90df0c6e781520f"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/quality-agent.md",
-      "sha256": "579fc339b4b3f7bc10170325925b22a333ac1a394da8320b57b370e9d98bc82a"
+      "sha256": "b92738ea4bc8e76b132d1283d52fae215ca0560bd96600b91f5a1c81ce0228f2"
     },
     {
       "classification": "reference",
@@ -317,13 +317,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/codex-final-reviewer.toml",
-      "sha256": "ed9f7d71300c777eb0c463f6f2f7dc53ad21fc7d7d6948907ad4896f5d4b703f"
+      "sha256": "5562912c107c1d9574195995ab1345c3cfb97732cc3002bbcc03c06fc598832f"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/cwe-auditor.toml",
-      "sha256": "340b8469c92fa56e49cc2b5ff6e14be197379d57f8dd268d82a00771ac192318"
+      "sha256": "c506aaaa4c7ffabb38d9b6145592d7b41087cdb1eedaa34a47e34522efd284e5"
     },
     {
       "classification": "reference",
@@ -335,19 +335,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/executor-agent.toml",
-      "sha256": "5898f5f964210202b2c0be01e162f20b4583e5a20e4ad8cb3d3e916882fa1bfa"
+      "sha256": "76473219a24610482c7f886c69ec289f3c4f6a12fbb28d45daf3aa802665d271"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/fleet-doc-steward.toml",
-      "sha256": "1631d393deff80c8b16fb6f04f1f34f0c00251c9e1a32d53b93075074fd862a8"
+      "sha256": "5371511f550cd92fd3f9cc8732341fe01fdf015ff0e93f509bd0d5c7b3380f29"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/main-orchestrator.toml",
-      "sha256": "78cefedf97b02eed6b464c16db157e678965d4e8bbf139c451527685facd7747"
+      "sha256": "46fbf1acaee6cf03b1a6eb994bb875ebefb0cc2cc9f03f1e99bddf07afe2fdbc"
     },
     {
       "classification": "reference",
@@ -359,13 +359,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/pipeline-validator.toml",
-      "sha256": "59a02cfe623925eb1db2f973c9cf5c0ed8932ae2292c053932d62f3bec37b8c0"
+      "sha256": "10db4f89c069a8ad354b5686985ab6a038b39b88bc1429c50854b5a49e08b3ee"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/quality-agent.toml",
-      "sha256": "6f313d7058d1ba144c846d2d559a67332e8a317a5da3135b5ee82dab670975af"
+      "sha256": "385a4f2e417b8ca6a193cf9fdce82ef408584f8a7a02ad9187a401ae2ac03ba1"
     },
     {
       "classification": "reference",
@@ -450,12 +450,6 @@
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
       "sha256": "daebb3b1235b13f0226d5ef1db2de71227537bf403f78cc78d53e346e6af6f21"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".mir/codex-jobs.jsonl",
-      "sha256": "4f5da20e1ec6f0bcfc85d797116163d88f522c86ab374b627202a08459d239bc"
     },
     {
       "classification": "reference",
@@ -8663,7 +8657,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_composition.rs",
-      "sha256": "22ec0d373bfdd1d5e45f792e6ef92f0dcb6e0c0f510d67c346941ecc68ec3533"
+      "sha256": "9fb3b0e661223abe5568de38da9bf288da6a60aa8cf119228278fe4fe7550ed6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11477,7 +11471,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "75f8e8a0cd7497e8051619b0dc556522f85f5f86efbe5628e00a9cf20677bae3"
+      "sha256": "2ca6a58308d9552b8aabc72ef7046b93ed85ee654124211ebbb54b5ebff88fb0"
     },
     {
       "classification": "reference",
@@ -12383,7 +12377,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_codex_derivation_script.py",
-      "sha256": "f849928f47b60aeb34e048fc52df56e0c4458ac9f477066cfc77a683346b6a94"
+      "sha256": "6e33865f43edd5ba9bff63b8cc223ea24c038b69bd4373f28445e5acfb69088c"
     },
     {
       "classification": "template-maintainer-tool",

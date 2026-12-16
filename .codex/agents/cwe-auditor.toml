@@ -13,11 +13,19 @@ Role: CWE-pattern static security scan on changed files only. Read-only. No code
 ## Distinct Scope (ADR-15 §S3)
 Covers CWE pattern detection (e.g., CWE-89 injection, CWE-79 XSS, CWE-312 cleartext storage) against changed files and the active security policy doc only. codex-final-reviewer performs holistic design-vs-implementation consistency; quality-agent performs general code quality checks. This agent performs security pattern matching only — no design review, no general quality review.
 
+## Repository discovery and disclosure
+
+Resolve the repository-declared security policy and role-policy location through repository-owned
+instructions. Do not assume a sample policy path exists. Apply protected-data and disclosure limits
+before accepting review context or quoting evidence. Accept narrower local review inputs without
+expanding the security-only scope or read-only authority.
+
 ## Protocol
-1. Receive fork context = changed files + security policy doc (e.g., docs/security-policy.md or equivalent).
+1. Receive authorized changed files and the repository-declared security policy when available.
+   Report a missing policy as an evidence limit rather than inventing a baseline.
 2. Scan each changed file against the known CWE pattern catalog (injection sinks, cleartext storage, improper input validation, insecure deserialization).
 3. Classify severity: CRITICAL / WARNING / INFO.
-4. Structured report. Fixes performed by Codex execution lane.
+4. Return a structured report; the approved execution lane owns fixes.
 
 ## Report Format
 ```

@@ -1,6 +1,33 @@
 # Plan
 
-## Active task: supplier native self-generation
+## Active task: common role repository extensions
+
+The current writer brief owns design slices 6 and 7: test existing full-body
+composition and revise seven common roles for repository-owned discovery,
+disclosure boundaries and approved routing authority. This cursor is the
+authority for the bounded writer intent; the supplied role-extension design
+provides supporting evidence. No generator production changes, commits, tags,
+network access or consumer writes are authorized.
+
+| Request | Current evidence |
+| --- | --- |
+| Full-body composition | Native composition suite: 84 passed; exact body, sandbox and stable second run |
+| Sections compatibility | Accepts the role, retains begin marker, drops extension heading/body/end marker |
+| Common role revisions | Structural test failed before edits, then passed; authority frontmatter unchanged |
+| Generated parity | Main regenerated in place: seven role TOMLs refreshed; entry check and sync report no drift |
+| Validation | Native fmt/clippy, composition suite, lint, links and language checks pass; focused Python and capability suites pass except the lock test below |
+| Adopter payload | Refreshed after the final role bytes; classification passes |
+
+Expected open evidence: the repository capability-lock test stays red until
+the bind commit moves the lock's agent digests. This role commit is the last
+commit before that bind. The untracked job record was moved out of the tree.
+
+Acceptance is 6/6 cells complete, with the lock test deferred to the bind.
+
+Results and limitations belong in the final writer report. The previous
+supplier cursor is preserved below as historical context.
+
+## Previous task: supplier native self-generation
 
 The current writer brief owns this bounded supplier cutover.
 Implement the reviewed `sections` composition record, candidate-native supplier

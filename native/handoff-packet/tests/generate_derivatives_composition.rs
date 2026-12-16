@@ -398,6 +398,59 @@ fn switches_frozen_bytes_and_full_body() {
     assert!(!out.path().join("output/.codex/hooks.json").exists());
 }
 #[test]
+fn full_body_preserves_repository_extension_and_read_only_sandbox() {
+    let root = fixture();
+    let central = "# Role\n\n## Startup Protocol\nCentral read-only instructions.\n";
+    let extension = r#"<!-- mir:role-extension:begin role=main-orchestrator -->
+## Repository-specific requirements
+
+These requirements apply within the shared role's authority.
+They cannot grant permissions or replace shared safety rules.
+Keep synthetic \paths, "quoted values", and triple quotes: """.
+
+<!-- mir:role-extension:end role=main-orchestrator -->
+"#;
+    let body = format!("{central}\n{extension}");
+    put(
+        root.path(),
+        ".claude/agents/role.md",
+        &format!(
+            "---\nname: main-orchestrator\ndescription: Synthetic composed role\ndisallowedTools: Write, Edit\n---\n{body}"
+        ),
+    );
+    ok(run(root.path(), &[]));
+    let rendered = read(root.path(), ".codex/agents/main-orchestrator.toml");
+    let parsed: toml::Value = toml::from_str(&rendered).unwrap();
+    let instructions = parsed["developer_instructions"].as_str().unwrap();
+    assert!(instructions.ends_with(&body));
+    for part in [central, extension, "## Repository-specific requirements"] {
+        assert_eq!(instructions.matches(part).count(), 1);
+    }
+    assert_eq!(parsed["sandbox_mode"].as_str(), Some("read-only"));
+    assert_eq!(rendered.matches("sandbox_mode =").count(), 1);
+    let before = tree(root.path());
+    ok(run(root.path(), &[]));
+    assert_eq!(tree(root.path()), before);
+    ok(run(root.path(), &["--check"]));
+
+    // Current sections mode keeps the begin marker in the preceding section,
+    // but drops the extension heading, body and end marker.
+    // Refusal remains a caller responsibility; this does not add a guard.
+    let mut value = record();
+    value["derivatives"]["agents"]["instructions"] = json!("sections");
+    save(root.path(), value);
+    ok(run(root.path(), &[]));
+    let selected: toml::Value =
+        toml::from_str(&read(root.path(), ".codex/agents/main-orchestrator.toml")).unwrap();
+    let instructions = selected["developer_instructions"].as_str().unwrap();
+    assert!(instructions.contains("Central read-only instructions."));
+    assert_eq!(instructions.matches("mir:role-extension:begin").count(), 1);
+    assert!(!instructions.contains("mir:role-extension:end"));
+    assert!(!instructions.contains("Repository-specific requirements"));
+    assert!(!instructions.contains("triple quotes"));
+    assert_eq!(selected["sandbox_mode"].as_str(), Some("read-only"));
+}
+#[test]
 fn sections_and_read_only_rule() {
     let root = fixture();
     let mut value = record();

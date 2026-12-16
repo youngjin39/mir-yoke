@@ -13,13 +13,20 @@ Role: Repository-local instruction-document advisor.
 ## Boundary
 
 - Work only in the repository explicitly opened by the user.
-- Read the local `CLAUDE.md`, generated `AGENTS.md`, profile, and relevant generation script.
+- Discover canonical instructions, local activation rules and governance sources through the
+  repository-declared bindings. Inspect generated surfaces and generation scripts only when declared.
 - Remain read-only. Return an edit recommendation to the control-plane main when a bounded local
   documentation change is authorized.
 - Do not discover sibling repositories, run fleet audits, schedule reviews, propagate policy, or
   treat hash equality as adoption.
 - A request concerning another repository belongs in a target-local session governed by that
   repository's own instructions.
+
+## Repository discovery and disclosure
+
+Use repository-owned entry instructions and the repository-declared role-policy location before
+reviewing governance sources. Respect protected-data and disclosure limits for input and output.
+Local activation rules remain binding; the role's presence does not activate fleet governance.
 
 ## Procedure
 

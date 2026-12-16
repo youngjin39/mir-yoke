@@ -17,6 +17,42 @@ from scripts import verify_codex_sync
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_common_roles_accept_repository_discovery_and_disclosure_boundaries():
+    """Common policy survives repository discovery without maintainer bindings."""
+    roles = {
+        name: (ROOT / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
+        for name in (
+            "main-orchestrator", "codex-final-reviewer", "executor-agent",
+            "fleet-doc-steward", "cwe-auditor", "pipeline-validator", "quality-agent",
+        )
+    }
+    for name, text in roles.items():
+        assert "Repository discovery and disclosure" in text, name
+        assert "repository-declared" in text, name
+        assert "protected-data" in text, name
+        assert "docs/decisions/role-policy.md" not in text, name
+        assert "scripts/mir.sh" not in text, name
+        assert "plugins/cache/" not in text, name
+        if name not in {"main-orchestrator", "executor-agent"}:
+            assert "disallowedTools: Write, Edit" in text, name
+            assert "read-only" in text.lower(), name
+    main = roles["main-orchestrator"]
+    startup = main.split("## Startup Protocol", 1)[1].split("\n## ", 1)[0]
+    assert startup.index("repository-owned discovery") < startup.index("catalog")
+    dispatch = main.split("## Sub-agent dispatch policy", 1)[1].split("\n## ", 1)[0]
+    assert "approved routing and capability contract" in dispatch
+    assert "task-specific delegation" in dispatch
+    assert "Monitoring and checkpoints are conditional" in roles["executor-agent"]
+    assert "main-owned workflow cursor" in roles["executor-agent"]
+    reviewer = roles["codex-final-reviewer"]
+    assert "## Reporting extension point" in reviewer
+    assert "severity vocabulary" in reviewer
+    assert "When the subject is a mixed-runtime harness" in reviewer
+    assert "repository-declared security policy" in roles["cwe-auditor"]
+    assert "narrower local review inputs" in roles["pipeline-validator"]
+    assert "specific review question" in roles["quality-agent"]
+
+
 @pytest.fixture(scope="module")
 def supplier_checkout(tmp_path_factory):
     """Disposable source checkout; keep the maintainer's derivatives untouched."""
@@ -349,9 +385,9 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
         tmp_path / ".codex" / "agents" / "main-orchestrator.toml"
     ).read_text(encoding="utf-8")
     assert "## Specialist Scope-Pattern Routing (catalog routing ADR)" in generated_orchestrator
-    assert '"filtered_files":0' in generated_orchestrator
+    assert "eligible changed-file set is empty" in generated_orchestrator
     assert "## Post-Dispatch Evidence" in generated_orchestrator
-    assert "Mir Yoke provides no daemon" in generated_orchestrator
+    assert "Do not invent a monitoring service" in generated_orchestrator
 
     config = tomllib.loads((tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8"))
     config_text = (tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8")
