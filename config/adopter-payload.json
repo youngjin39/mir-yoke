@@ -3419,7 +3419,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/documents.rs",
-      "sha256": "068781529fb771484c49eab9e96a0b599647a6e97ae17cb3ee77aa9667abd474"
+      "sha256": "758895084252eec5728b453401cf158a6221ab1ed89f54e379e1e393605c9c0d"
     },
     {
       "classification": "template-maintainer-tool",

@@ -405,14 +405,6 @@ pub(super) fn codex_readme(
     text
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn plain_readme_is_unchanged() {
-        assert_eq!(super::codex_readme(None, true), super::CODEX_README);
-    }
-}
-
 pub(super) const CODEX_README: &str = r#"<!-- GENERATED FILE: edit config/project-hooks.json or scripts/generate_codex_derivatives.sh and regenerate. -->
 
 # Codex runtime
@@ -454,3 +446,11 @@ unified patch in `tool_input.command`; maintained adapters accept that field fir
 
 Regenerate with `scripts/generate_codex_derivatives.sh`. Do not edit generated Codex files directly.
 "#;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_readme_is_unchanged() {
+        assert_eq!(super::codex_readme(None, true), super::CODEX_README);
+    }
+}
