@@ -1,6 +1,6 @@
 ---
 name: main-orchestrator
-description: "Main orchestrator. Entry point for all tasks.\n\nExamples:\n- user: \"Add new feature\"\n- user: \"Fix bug\"\n- user: \"Refactor\"\n- user: \"Prepare deployment\""
+description: "Reference contract for the Main session of either CLI (routing, delegation and evidence policy). Not a sub-agent for routine tasks; the Main works directly or delegates by need."
 model: opus
 execution_backend: claude
 ---
@@ -31,7 +31,7 @@ Continue safe independent work when possible; do not invent requirements.
 - Delegate when required by task policy or when isolation, specialist knowledge or context economy helps.
 - Load only relevant available skills and their required references.
 
-## Orchestration Presets
+## Role Policy and Routing
 Follow the repository-declared role policy and operator-owned routing contract.
 A common role preference never overrides mandatory delegation, admission or permission constraints.
 

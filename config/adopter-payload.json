@@ -95,7 +95,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/agents/main-orchestrator.md",
-      "sha256": "acf6aee9d235614952cbabb1deb7e943404c6a7be26dad13fa2963039a762dc4"
+      "sha256": "8272bef4e43d9ee54e6f3a2b271ecf38ecaf9bd522fbbc8f5003920923b544fb"
     },
     {
       "classification": "reference",
@@ -347,7 +347,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".codex/agents/main-orchestrator.toml",
-      "sha256": "46fbf1acaee6cf03b1a6eb994bb875ebefb0cc2cc9f03f1e99bddf07afe2fdbc"
+      "sha256": "105cdbd95861b7afab00ec55f4535bdeda4561a4ee707158b71169489394d631"
     },
     {
       "classification": "reference",
@@ -3419,7 +3419,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/documents.rs",
-      "sha256": "0a6f15bfb1dfbcc88b0a827157cba17e9899fcc70dd277a05905813902aa0df8"
+      "sha256": "068781529fb771484c49eab9e96a0b599647a6e97ae17cb3ee77aa9667abd474"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10583,7 +10583,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/generate_codex_derivatives.py",
-      "sha256": "3af12b86e9466729e3de1e3365dd3baeb99e40bd9297414c687e99f229a18277"
+      "sha256": "a25454e537c9e3054d173f11e11bec68980878020d6f0912c1d8a085cb708905"
     },
     {
       "classification": "reference",

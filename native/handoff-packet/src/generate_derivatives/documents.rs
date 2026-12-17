@@ -139,6 +139,7 @@ fn instructions(raw: &str, name: &str) -> String {
             "## Task Classification",
             "## Task-Weight Model Routing (ADR-49, advisory)",
             "## Orchestration Presets",
+            "## Role Policy and Routing",
             "## Simple Tasks (direct execution)",
             "## Complex Tasks (pipeline)",
             "## Codex Backend Dispatch Self-Check (ADR-18 \u{a7}S2 Layer 1)",
