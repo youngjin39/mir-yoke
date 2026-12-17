@@ -22,6 +22,19 @@ A red consumer-contract stage blocks tagging. Record the Yoke candidate commit, 
 commit, and each checked artifact's SHA-256 in the release record.
 The hosted tag job does not yet verify the pre-tag consumer-contract result.
 
+## 0.17.0 to 0.18.0 generated config and README fidelity
+
+Generated `.codex/config.toml` drops the default personality assignments and
+ends in one LF, and generated `.codex/README.md` names the selected hook source
+and lists frozen root keys. Repositories with generated Codex derivatives see
+`--check` report drift on these two files until they regenerate once; runs
+with and without `--composition` keep their selection behaviour.
+`personality: "omit"` remains accepted. A record combining
+`agents.instructions: "sections"` with a role extension is refused with
+`extension-requires-full-body` and needs `agents.instructions: "full-body"`.
+The common `main-orchestrator` description and one section heading changed;
+its frontmatter authority remains unchanged.
+
 ## 0.16.0 to 0.17.0 composition record extensions
 
 Adopters need no action. The new composition record fields are optional;

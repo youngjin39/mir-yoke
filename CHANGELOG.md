@@ -8,6 +8,17 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
+
+- Generated `.codex/config.toml` ends in one LF and omits default personality
+  assignments. `personality: "omit"` remains accepted.
+- Generated `.codex/README.md` names the selected hook source and frozen root
+  keys from the composition record.
+- `agents.instructions: "sections"` refuses roles with repository extensions
+  with `extension-requires-full-body`; select `agents.instructions: "full-body"`.
+- The common `main-orchestrator` description identifies its Main-session reference
+  contract, and its routing heading is now "Role Policy and Routing".
+
 ## [v0.17.0] - 2026-12-17 - Composition record extensions
 
 - Composition accepts recognized generated project-hook settings as their own

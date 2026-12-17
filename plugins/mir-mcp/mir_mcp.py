@@ -24,7 +24,7 @@ try:
 except ImportError:
     tomllib = None
 
-VERSION = "0.17.0"
+VERSION = "0.18.0"
 MODERN = "2026-07-28"
 LEGACY = "2025-11-25"
 VERSIONS = [MODERN, LEGACY]
