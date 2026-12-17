@@ -2,8 +2,9 @@
 mod nested_and_config {
     use super::*;
     const HEADER: &str = "# GENERATED FILE: edit scripts/generate_codex_derivatives.sh or .mcp.json and rerun the generator\n\n";
-    const ROOT_KEYS: &str = "approval_policy  = \"never\" # frozen\nweb_search = \"cached\"\npersonality = \"pragmatic\"\n";
-    const FEATURES: &str = "[features]\nhooks = true\nshell_snapshot = true\npersonality = true\nmulti_agent = true # frozen\n\n";
+    const ROOT_KEYS: &str = "approval_policy  = \"never\" # frozen\nweb_search = \"cached\"\n";
+    const FEATURES: &str =
+        "[features]\nhooks = true\nshell_snapshot = true\nmulti_agent = true # frozen\n\n";
     const PLUGINS: &str =
         "[plugins.\"z@mir-yoke\"]\nenabled = true\n\n[plugins.\"a@mir-yoke\"]\nenabled = false\n\n";
     const MCP: &str = "[mcp_servers.\"second\"]\ncommand = \"two\"\nargs = [\"b\"]\n\n[mcp_servers.\"first\"]\ncommand = \"one\"\nargs = []\n";
@@ -150,6 +151,7 @@ mod nested_and_config {
                         expected.push_str(PLUGINS);
                     }
                 }
+                let expected = format!("{}\n", expected.trim_end_matches('\n'));
                 let out = scratch();
                 ok(run(
                     root.path(),
@@ -166,7 +168,7 @@ mod nested_and_config {
                 put(
                     root.path(),
                     ".codex/config.toml",
-                    &expected.replace("personality = \"pragmatic\"", "personality = \"friendly\""),
+                    &expected.replace("web_search = \"cached\"", "web_search = \"disabled\""),
                 );
                 let before = tree(root.path());
                 assert!(!run(root.path(), &["--check"]).status.success());
@@ -370,7 +372,7 @@ fn switches_frozen_bytes_and_full_body() {
     ));
     let config = read(out.path(), "output/.codex/config.toml");
     assert!(config.contains("\n\napproval_policy  = \"never\" # frozen\nweb_search"));
-    assert!(config.contains("personality = true\nmulti_agent = true # frozen\n\n"));
+    assert!(config.contains("shell_snapshot = true\nmulti_agent = true # frozen\n\n"));
     assert!(config.contains("[plugins.\"z@mir-yoke\"]\nenabled = true\n"));
     assert!(config.contains("[plugins.\"a@mir-yoke\"]\nenabled = false\n"));
     assert!(config.find("z@mir-yoke").unwrap() < config.find("a@mir-yoke").unwrap());
@@ -433,22 +435,13 @@ Keep synthetic \paths, "quoted values", and triple quotes: """.
     assert_eq!(tree(root.path()), before);
     ok(run(root.path(), &["--check"]));
 
-    // Current sections mode keeps the begin marker in the preceding section,
-    // but drops the extension heading, body and end marker.
-    // Refusal remains a caller responsibility; this does not add a guard.
     let mut value = record();
     value["derivatives"]["agents"]["instructions"] = json!("sections");
     save(root.path(), value);
-    ok(run(root.path(), &[]));
-    let selected: toml::Value =
-        toml::from_str(&read(root.path(), ".codex/agents/main-orchestrator.toml")).unwrap();
-    let instructions = selected["developer_instructions"].as_str().unwrap();
-    assert!(instructions.contains("Central read-only instructions."));
-    assert_eq!(instructions.matches("mir:role-extension:begin").count(), 1);
-    assert!(!instructions.contains("mir:role-extension:end"));
-    assert!(!instructions.contains("Repository-specific requirements"));
-    assert!(!instructions.contains("triple quotes"));
-    assert_eq!(selected["sandbox_mode"].as_str(), Some("read-only"));
+    refusal_message(
+        root.path(),
+        "extension-requires-full-body: main-orchestrator",
+    );
 }
 #[test]
 fn sections_and_read_only_rule() {
@@ -2965,7 +2958,7 @@ fn composition_routing_refuses_missing_main_route() {
     refusal_message(root.path(), "missing routing lock route");
 }
 #[test]
-fn composition_personality_omit_drops_both_defaults() {
+fn composition_personality_omit_is_accepted_noop() {
     let root = fixture();
     let out = scratch();
     ok(run(
@@ -2975,12 +2968,7 @@ fn composition_personality_omit_drops_both_defaults() {
     let original = read(out.path(), ".codex/config.toml");
     extended_record(root.path(), |d| d["personality"] = json!("omit"));
     ok(run(root.path(), &[]));
-    assert_eq!(
-        read(root.path(), ".codex/config.toml"),
-        original
-            .replace("personality = \"pragmatic\"\n", "")
-            .replace("personality = true\n", "")
-    );
+    assert_eq!(read(root.path(), ".codex/config.toml"), original);
 }
 #[test]
 fn composition_root_approval_hooks_mirror_pre_tool_use() {
@@ -3484,6 +3472,86 @@ fn composition_skill_directory_links_cover_every_listed_source() {
         assert_eq!(count, 16);
         for parent in [".agents/skills", ".codex-sync/staging/.agents/skills"] {
             assert_eq!(fs::read_dir(output.path().join(parent)).unwrap().count(), 8);
+        }
+    }
+}
+
+#[test]
+fn renderer_config_single_final_lf() {
+    let root = fixture();
+    ok(run(root.path(), &[]));
+    let config = read(root.path(), ".codex/config.toml");
+    assert!(config.ends_with('\n'));
+    assert!(!config.ends_with("\n\n"), "extra trailing blank line");
+}
+#[test]
+fn renderer_default_has_no_personality() {
+    let root = fixture();
+    ok(run(root.path(), &[]));
+    let config = read(root.path(), ".codex/config.toml");
+    assert!(
+        !config.contains("personality ="),
+        "unexpected personality default"
+    );
+    assert!(config.contains("multi_agent = true # frozen"));
+}
+#[test]
+fn renderer_readme_tracks_record() {
+    for mode in ["preserved", "settings", "none"] {
+        let root = fixture();
+        extended_record(root.path(), |d| {
+            d["preserve"] = if mode == "preserved" {
+                json!([".codex/hooks.json"])
+            } else {
+                json!([])
+            };
+            if mode == "settings" {
+                d["hooks"] = json!("codex-from-settings");
+            }
+        });
+        ok(run(root.path(), &[]));
+        let readme = read(root.path(), ".codex/README.md");
+        let expected = match mode {
+            "preserved" => "repository-owned",
+            "settings" => "generated from `.claude/settings.json`",
+            _ => "No `.codex/hooks.json` is generated",
+        };
+        assert!(readme.contains(expected), "{mode}: {readme}");
+        assert!(
+            readme
+                .lines()
+                .next()
+                .unwrap()
+                .contains("config/mir-derivatives.json")
+        );
+        assert!(readme.contains("`approval_policy`, `features.multi_agent`"));
+        assert!(!readme.contains("does not select `approval_policy`"));
+    }
+}
+
+#[test]
+fn renderer_readme_frozen_sandbox_and_preserved_config() {
+    for preserved in [false, true] {
+        let root = fixture();
+        extended_record(root.path(), |d| {
+            d["preserve"] = if preserved {
+                json!([".codex/config.toml"])
+            } else {
+                json!([])
+            };
+            d["permissions"]["keys"] =
+                json!(["approval_policy", "sandbox_mode", "features.multi_agent"]);
+            d["permissions"]["digest"] = json!(digest::sha256(
+                b"approval_policy  = \"never\" # frozen\nsandbox_mode = \"workspace-write\"\nmulti_agent = true # frozen\n"
+            ));
+        });
+        ok(run(root.path(), &[]));
+        let readme = read(root.path(), ".codex/README.md");
+        assert!(!readme.contains("does not select"));
+        if preserved {
+            assert!(readme.contains("root configuration is repository-owned"));
+        } else {
+            assert!(readme.contains("`approval_policy`, `sandbox_mode`, `features.multi_agent`"));
         }
     }
 }

@@ -378,6 +378,9 @@ impl Composition {
             lines,
         })
     }
+    pub(super) fn frozen_keys(&self) -> impl Iterator<Item = &str> {
+        self.lines.iter().map(|(key, _)| key.as_str())
+    }
     pub(super) fn keeps(&self, path: impl AsRef<Path>) -> bool {
         preserved(&self.preserve, path.as_ref())
     }
@@ -452,6 +455,8 @@ impl Composition {
                 (base, mcp)
             }
         };
+        // Retain the explicit omission selector as a compatible no-op now that
+        // defaults omit personality; frozen-key conflicts are still validated.
         let generated = if self.omit_personality {
             generated
                 .replace("personality = \"pragmatic\"\n", "")

@@ -306,7 +306,10 @@ fn render(
             Some(c) => c.config(inputs, config, project_hooks && !settings_hooks)?,
             None => config,
         };
-        tree.text(".codex/config.toml", config)?;
+        tree.text(
+            ".codex/config.toml",
+            format!("{}\n", config.trim_end_matches('\n')),
+        )?;
         manifest.add(
             &format!("{GENERATOR}{}", if has_mcp { " + .mcp.json" } else { "" }),
             &[".codex/config.toml"],
@@ -327,7 +330,10 @@ fn render(
         );
     }
     if !keeps(Path::new(".codex/README.md")) {
-        tree.text(".codex/README.md", documents::CODEX_README)?;
+        tree.text(
+            ".codex/README.md",
+            documents::codex_readme(composition, project_hooks),
+        )?;
     }
     manifest.add(
         GENERATOR,
@@ -610,8 +616,8 @@ fn check_command_floats(command: &Value, path: &Path) -> Result<(), Failure> {
 fn mcp_config(inputs: &Inputs<'_>, composition: bool) -> Result<(bool, String), Failure> {
     let mut text = format!(
         "# GENERATED FILE: edit {GENERATOR} or .mcp.json and rerun the generator\n\n\
-         web_search = \"cached\"\npersonality = \"pragmatic\"\nproject_doc_max_bytes = 32768\n\n\
-         [features]\nhooks = true\nshell_snapshot = true\npersonality = true\n\n"
+         web_search = \"cached\"\nproject_doc_max_bytes = 32768\n\n\
+         [features]\nhooks = true\nshell_snapshot = true\n\n"
     );
     let path = Path::new(MCP);
     if !inputs.is_file(path)? {

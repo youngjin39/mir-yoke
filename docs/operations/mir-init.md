@@ -713,9 +713,21 @@ All record objects remain closed and reject duplicate members and explicit nulls
   `_generated` reads `GENERATED FILE: regenerate from POLICY + LOCK`; the
   manifest maps `POLICY + LOCK` to the compatibility path. Invalid policy,
   lock, coverage, paths or output ownership refuses before publication.
-* `personality: "omit"` removes exactly the generated top-level pragmatic
-  personality and features personality assignments. Frozen personality keys
-  conflict with this selector. Other configuration bytes stay unchanged.
+* Generated `.codex/config.toml` ends in exactly one LF and emits no default
+  top-level or features personality assignments. `personality: "omit"` remains
+  an accepted no-op for existing records. It is the only accepted explicit
+  personality value; other values remain invalid. Frozen personality keys
+  still conflict with this selector. Without it, explicitly frozen personality
+  assignments remain repository-owned selections.
+* Generated `.codex/README.md` identifies the actual hook source: project-hook
+  definitions, Claude settings selected by the record, preserved repository-owned
+  hooks, or no generated hooks. Its header names the relevant inputs. It lists
+  frozen root keys (including approval, sandbox and collaboration selections)
+  rather than claiming the generator selects none. The ordinary project-hooks
+  case without frozen keys retains the existing README text.
+* `agents.instructions: "sections"` refuses a role containing a repository
+  extension with `extension-requires-full-body` and the role name. Use
+  `full-body` to retain the complete extension.
 * `hooks: "shared-events-root-approval"` emits only `hooks`, retaining event
   and group order, matchers and handler properties. It rewrites each portable
   relative script path `P` as
