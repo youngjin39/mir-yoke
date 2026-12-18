@@ -232,13 +232,8 @@ fn argument_errors_match_python_argparse() {
 }
 
 #[test]
-fn query_still_requires_bound_python() {
+fn query_runs_without_bound_python() {
     let project = Project::new();
     let out = project.run(&["query", "sample"]);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
-    assert_eq!(
-        out.stderr,
-        b"mir: cannot execute bound Python interpreter: missing or non-executable\n",
-    );
+    assert_ingest_output(&out, 0, "no matches for 'sample'\n", "");
 }

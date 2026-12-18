@@ -227,13 +227,16 @@ fn argument_errors_match_python_argparse() {
 }
 
 #[test]
-fn other_memory_subcommand_still_requires_bound_python() {
+fn query_uses_cwd_default_even_with_doctor_config() {
     let project = Project::new();
     let out = project.run(&["memory", "query", "sample"], &project.root);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("bound Python interpreter"),
-        "{out:?}"
+    let path = project.root.join(".mir/memory.db");
+    let message = format!(
+        "no memory.db at {} — run `mir migrate up` first\n",
+        path.display()
     );
+    #[cfg(windows)]
+    let message = message.replace('\n', "\r\n");
+    assert_output(&out, 2, &message, "");
+    assert!(!path.exists());
 }

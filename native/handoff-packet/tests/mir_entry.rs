@@ -121,7 +121,7 @@ fn write_script(path: &Path, script: &str, mode: u32) {
 }
 
 #[test]
-fn compatibility_families_refuse_unusable_interpreter() {
+fn only_executor_requires_a_usable_interpreter() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mir = install_mir(root);
@@ -147,6 +147,13 @@ fn compatibility_families_refuse_unusable_interpreter() {
                 .output()
                 .unwrap();
             let case = format!("{family}: {state}: {output:?}");
+            if family == "memory" {
+                assert!(output.status.success(), "{case}");
+                assert!(output.stdout.starts_with(b"usage: mir memory "), "{case}");
+                assert!(output.stderr.is_empty(), "{case}");
+                assert!(!root.join("started").exists(), "{case}");
+                continue;
+            }
             assert_eq!(output.status.code(), Some(1), "{case}");
             assert!(output.stdout.is_empty(), "{case}");
             let stderr = std::str::from_utf8(&output.stderr).unwrap();
@@ -164,7 +171,7 @@ fn compatibility_families_refuse_unusable_interpreter() {
 }
 
 #[test]
-fn compatibility_families_exit_one_with_closed_stderr_pipe() {
+fn family_exit_codes_with_closed_stderr_pipe() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mir = install_mir(root);
@@ -176,6 +183,7 @@ fn compatibility_families_exit_one_with_closed_stderr_pipe() {
         drop(reader);
         let status = caller(root, &mir)
             .args([family, "--help"])
+            .stdout(Stdio::null())
             .stderr(Stdio::from(writer))
             .status()
             .unwrap();
@@ -183,7 +191,7 @@ fn compatibility_families_exit_one_with_closed_stderr_pipe() {
     });
     assert_eq!(
         statuses,
-        [("executor", Some(1), None), ("memory", Some(1), None)]
+        [("executor", Some(1), None), ("memory", Some(0), None)]
     );
 }
 
@@ -275,12 +283,21 @@ fn executor_preserves_default_sigpipe() {
 }
 
 #[test]
-fn memory_uses_bound_cli_module() {
-    assert_compatibility_route("memory", 37);
+fn memory_ignores_bound_interpreter() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mir = install_mir(root);
+    write_script(&root.join("tool bin/python"), "#!/bin/sh\nexit 37\n", 0o755);
+    let out = caller(root, &mir)
+        .args(["memory", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.starts_with(b"usage: mir memory "));
 }
 
 #[test]
-fn compatibility_help_matches_real_pinned_python() {
+fn memory_help_matches_real_pinned_python() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
