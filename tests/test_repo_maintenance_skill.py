@@ -18,6 +18,9 @@ def test_repo_maintenance_skill_keeps_the_twenty_two_item_checklist() -> None:
     numbers = [int(match) for match in re.findall(r"^(\d+)\. ", checklist, re.MULTILINE)]
     assert numbers == list(range(1, 23))
     assert "all twenty-two items" in text.split("\n---", 1)[1]
+    delegation = re.search(r"^12\. (.+)$", checklist, re.MULTILINE).group(1)
+    assert "force delegation or assign sub-agents" in delegation
+    assert "force_codex" in delegation and "block on Claude sub-agents" in delegation
 
 
 def test_repo_maintenance_skill_never_fabricates_provenance_or_weakens_guards() -> None:
@@ -78,7 +81,9 @@ def test_should_name_both_harnesses_and_preserve_allowed_runtime_behavior() -> N
 def test_should_require_checkable_main_runtime_parity_probes(requirements: tuple[str, ...]) -> None:
     text = SKILL.read_text(encoding="utf-8")
     checklist = text.split("## Checklist", 1)[1].split("## Workflow", 1)[0]
-    parity = re.search(r"^21\. ([\s\S]+)", checklist, re.MULTILINE)
+    parity = re.search(r"^21\. (.+)$", checklist, re.MULTILINE)
     assert parity is not None, "Missing item 21: parity when either CLI is Main"
+    assert "](references/runtime-parity.md)" in parity.group(1)
+    probes = (SKILL.parent / "references/runtime-parity.md").read_text(encoding="utf-8")
     for requirement in requirements:
-        assert requirement in parity.group(1)
+        assert requirement in parity.group(1) or requirement in probes

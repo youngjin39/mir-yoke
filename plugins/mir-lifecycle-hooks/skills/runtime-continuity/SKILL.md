@@ -1,6 +1,6 @@
 ---
 name: runtime-continuity
-description: Keep work continuous after a runtime lifecycle transition without assuming repository-specific authority. Use when resuming a session, reconciling compacted context, or deciding what must be revalidated before continuing. Also use when a person asks for a harness behaviour in this repository.
+description: "Resume after lifecycle changes, check handoff authority or resolve requested project settings."
 ---
 
 # Runtime Continuity
@@ -24,17 +24,6 @@ uses the native continuity reminder.
 Missing native events, transcript evidence or retry flags are coverage gaps;
 offline fixture checks do not prove live runtime delivery or activation.
 
-The twelve opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionStart`, one with
-`^compact$`, `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionEnd`, two on `PostToolUse` and
-two on `PreToolUse`, one with `^Bash$`) are silent
-without a valid plugin-form declaration in `harness/project-hooks.json`. For an opted-in
-repository, they read and write its handoff file, logs and memory index as their jobs require.
-The published binary pins predate plugin delivery. A release must rebind them before these
-entries can deliver events. Live delivery and hook-trust behavior in either CLI remain unobserved.
-
-Lifecycle event logic runs only in admitted native binaries. The Windows launcher
-still requires Python. Missing or disabled native availability is silent for
-common SessionStart/UserPromptSubmit and reports PreToolUse and Stop unavailability
-with bounded stderr diagnostics and exit 0. See the
-[delivery contract](references/handoff-packet.md#delivery-boundary). Review and
-acknowledge the fresh package tree; recovery uses source/version rollback.
+For opt-in hooks and release pins, read [event delivery](references/handoff-packet.md#events-runtime-evidence-and-budgets).
+For native availability and recovery, read the [delivery contract](references/handoff-packet.md#delivery-boundary).
+Review and acknowledge the fresh package tree. Recover by rolling back the source or version.

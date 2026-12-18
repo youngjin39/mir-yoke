@@ -18,9 +18,8 @@ do not create a workspace merely to conduct an interview.
    recommended answer and brief rationale; phrase it so "yes" accepts that answer.
    Example: "Should exports include archived rows? Recommended answer: yes, because
    the stated audit goal includes historical records." Alternatives remain welcome.
-3. Facts are the agent's job: look up repository/environment evidence yourself, or
-   use an already-available sub-agent when authorized. A pending fact is an unsettled
-   prerequisite: defer its dependent questions while independent questions proceed.
+3. Facts are the agent's job: look up repository and environment evidence.
+   Defer questions that depend on a pending fact. Continue with independent questions.
    Do not make the user research discoverable facts or wait for unrelated research.
 4. Wait for answers. Before recording a decision or recomputing the tree and frontier,
    including newly exposed branches, take each free-text answer carrying scope, constraints

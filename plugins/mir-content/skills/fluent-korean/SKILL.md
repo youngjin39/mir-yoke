@@ -1,6 +1,6 @@
 ---
 name: fluent-korean
-description: "Apply when writing Korean user-facing output or Korean deliverables. Use clear, natural Korean with complete sentences, explicit relationships, appropriate vocabulary and consistent polite speech. Preserve quoted originals and follow explicit language or genre instructions."
+description: "Write Korean user-facing output and Korean deliverables. Preserve quotes and requested genre."
 ---
 
 # Fluent Korean Output Policy

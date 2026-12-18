@@ -25,24 +25,28 @@ CONCEPTS = (
 
 
 @pytest.mark.parametrize(
-    "terms",
+    "trigger,terms",
     [
-        ("two names", "same thing"),
-        ("knew", "believed", "given time", "true"),
-        ("current", "proposed", "historical", "retracted", "superseded"),
-        ("evidence", "valid", "source changed"),
-        ("able", "allowed"),
-        ("relation", "direction", "scope"),
-        ("writing", "receiving", "handoff", "brief", "another agent"),
-        ("selectively", "not for every task"),
+        ("identity", ("two names", "same thing")),
+        ("belief", ("knew", "believed", "given time", "true")),
+        ("status", ("current", "proposed", "historical", "retracted", "superseded")),
+        ("evidence validity", ("evidence", "valid", "source changed")),
+        ("authority", ("able", "allowed")),
+        ("relation scope", ("relation", "direction", "scope")),
+        ("handoff", ("writing", "receiving", "handoff", "brief", "another agent")),
+        ("project map", ("selectively", "not for every task")),
     ],
 )
-def test_should_describe_ordinary_meaning_sensitive_requests(terms: tuple[str, ...]) -> None:
+def test_should_describe_ordinary_meaning_sensitive_requests(
+    trigger: str, terms: tuple[str, ...],
+) -> None:
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     frontmatter = text.split("---", 2)[1]
     description = json.loads(frontmatter.split("description:", 1)[1].strip()).lower()
+    assert trigger in description
+    body = " ".join(text.split("---", 2)[2].lower().split())
     for term in terms:
-        assert term in description, f"description misses ordinary trigger: {term}"
+        assert term in body, f"missing meaning boundary: {term}"
 
 
 @pytest.mark.parametrize(

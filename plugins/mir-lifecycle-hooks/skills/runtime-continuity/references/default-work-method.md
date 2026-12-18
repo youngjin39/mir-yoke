@@ -72,10 +72,10 @@ tools, artifacts or authority. Record inapplicability when relevant.
 - Evaluation: separate evaluation kinds and their criteria.
 - Evidence: read real output, compare the accepted diff with its records and never narrow required verification.
   Check value-level differences even when the change reduces size or line count.
-- Delegation: size dispatch to measured capacity and routing limits. Record the binding limit and clear only accepted, inactive worktree targets.
+- Capacity: record the measured limit and clear only accepted, inactive worktree targets.
 - Briefs: give each child one small slice with a self-contained brief. Use absolute filesystem paths and a quoted heredoc when writing a brief in the shell. Include the repository's required database wording, covering real databases and permitted synthetic fixtures. Tell the child to continue within scope and record routine assumptions.
 - Writer exit: include the host environment and exit checks in the brief. Run the applicable inventory or guardrail, search for tests that read the changed surface, and record the focused results. The orchestrator runs required broad checks once per merge group.
-- Review repairs: the reviewer identifies the exact location and fix where possible. Fix directly or delegate, as the change needs, within what the repository Profile permits; list direct product edits in the repair evidence. A fix that changes state or asynchronous behaviour gets the finish check again.
+- Review repairs: the reviewer identifies the exact location and fix where possible. Keep repairs within the repository Profile and list direct product edits in the repair evidence. A fix that changes state or asynchronous behaviour gets the finish check again.
 - Review limit: use at most two routine review rounds per slice. After the second, the Main rules remaining P2 and P3 as a narrow repair or a justified class-3 ledger entry. Reopen a writer round for P1 or higher, or for an unsafe write. A fix to state or asynchronous behaviour made after the second round gets the finish check, not a third routine round.
 - Repair evidence: record the round, attempts, confirmed retry reason, added and removed product/test/documentation lines, and delegated-agent tokens. Mark missing figures as unknown.
 - Long runs: keep progress observable; retry only for a transient cause or a changed approach.

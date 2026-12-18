@@ -1,6 +1,6 @@
 ---
 name: governance
-description: "Repository governance and instruction-document operations for CLAUDE.md, AGENTS.md, generated derivatives, project health, and agent registries. Use for instruction docs, governance review, project doctor, registry optimization, or multi-repository policy analysis. Trigger: improve a skill from past sessions, skill patch from traces, improve instruction docs from past sessions."
+description: "Audit instruction sources, generated parity and registry policy or improve skills and instructions from past sessions."
 ---
 
 # Repository Governance

@@ -242,6 +242,76 @@ def test_plugin_packages_are_self_contained_in_isolated_copy(tmp_path: Path) -> 
         assert "memory_gc_runner.py" not in text
 
 
+@pytest.mark.parametrize(
+    ("plugin", "skill", "target", "marker"),
+    [
+        (
+            "mir-lifecycle-hooks", "runtime-continuity",
+            "handoff-packet.md#events-runtime-evidence-and-budgets",
+            "twelve opt-in project entries",
+        ),
+        (
+            "mir-lifecycle-hooks", "runtime-continuity",
+            "handoff-packet.md#delivery-boundary", "bounded stderr diagnostics and exit 0",
+        ),
+        (
+            "mir-content", "no-ai-slop",
+            "words-and-patterns.md", "## Words to cut",
+        ),
+        (
+            "mir-content", "no-ai-slop",
+            "words-and-patterns.md", "## Patterns to cut",
+        ),
+        (
+            "mir-core", "ontology",
+            "checker.md#commands", "ontology_check.py contract",
+        ),
+        (
+            "mir-core", "ontology",
+            "checker.md#results", "Exit 0 means no errors",
+        ),
+        (
+            "mir-core", "ontology",
+            "checker.md#external-context", "federation_serve",
+        ),
+        (
+            "mir-core", "repo-maintenance",
+            "runtime-parity.md", "Codex hook trust",
+        ),
+        (
+            "mir-core", "reference-app-profile",
+            "platform-commands.md", "apkanalyzer manifest print",
+        ),
+        (
+            "mir-core", "spec-architect",
+            "00-completeness.md", "## The four layers",
+        ),
+        (
+            "mir-core", "spec-architect",
+            "01-methodology.md", "## §5.5 Scenario completeness",
+        ),
+        (
+            "mir-core", "spec-architect",
+            "02-ai-ready-gate.md", "## The eight gate items",
+        ),
+    ],
+)
+def test_skill_reference_is_reachable(tmp_path, plugin, skill, target, marker):
+    root = tmp_path / skill
+    shutil.copytree(ROOT / "plugins" / plugin / "skills" / skill, root)
+    entry = (root / "SKILL.md").read_text(encoding="utf-8")
+    assert f"](references/{target})" in entry
+    filename, _, anchor = target.partition("#")
+    content = (root / "references" / filename).read_text(encoding="utf-8")
+    if anchor:
+        sections = re.split(r"^## (.+)$", content, flags=re.MULTILINE)
+        content = {
+            title.lower().replace(",", "").replace(" ", "-"): body
+            for title, body in zip(sections[1::2], sections[2::2], strict=True)
+        }[anchor]
+    assert marker in content
+
+
 def test_bluebricks_relation_reference_survives_isolated_plugin_copy(tmp_path: Path) -> None:
     isolated = tmp_path / "mir-code"
     shutil.copytree(ROOT / "plugins" / "mir-code", isolated)

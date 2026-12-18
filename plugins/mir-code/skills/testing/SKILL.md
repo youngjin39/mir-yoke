@@ -1,6 +1,6 @@
 ---
 name: testing
-description: "Test writing and execution.\n\nTrigger: test, TDD, unit test, integration test, experiment, benchmark, performance comparison"
+description: "Write and run scenario tests or compare performance in controlled experiments."
 ---
 
 # Testing
@@ -8,13 +8,12 @@ description: "Test writing and execution.\n\nTrigger: test, TDD, unit test, inte
 ## Procedure
 1. Detect test framework (package.json scripts, config files).
 2. Identify the smallest existing check that can fail for the changed behavior.
-3. Choose direct or delegated execution according to isolation and context value.
-4. When `tasks/tdd.json` is already repository-owned, use it and the full category matrix only when
+3. When `tasks/tdd.json` is already repository-owned, use it and the full category matrix only when
    breadth, risk, release, or restartability warrants it. Otherwise use the repository's existing
    ledger, if any.
-5. Reuse existing coverage; add or extend tests only when the changed behavior lacks evidence.
-6. Follow local test patterns and add only meaningful edge or boundary cases.
-7. Run the selected commands. On failure, inspect the cause before deciding whether to fix, change approach, or return control.
+4. Reuse existing coverage; add or extend tests only when the changed behavior lacks evidence.
+5. Follow local test patterns and add only meaningful edge or boundary cases.
+6. Run the selected commands. On failure, inspect the cause before deciding whether to fix, change approach, or return control.
 
 ## Behaviour scenarios
 
@@ -45,14 +44,6 @@ When the change affects GUI behavior and computer-use MCP is enabled:
 
 ## Output
 Fill Coverage only from a coverage tool's output; otherwise write "not measured".
-```
-## Test Results
-| File | Tests | Pass | Fail | Coverage |
-|---|---|---|---|---|
-| {file} | {N} | {N} | {N} | {% or not measured} |
-
-### Failures (if any)
-- {test_name}: {root cause} → {fix applied}
-```
+Report test totals and outcomes by file. For each failure, name the test, root cause and fix applied.
 
 For authorized performance comparisons, read [the optional reference](references/controlled-experiments.md).

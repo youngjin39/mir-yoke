@@ -1,6 +1,6 @@
 ---
 name: reference-app-profile
-description: "Extract a reference application's shipped metadata into a fixed profile — stack, requested permissions, signing and sandbox, integrations and endpoints, security policy, storage and update mechanism — with each claim labeled Confirmed, Inferred or Unknown. Metadata only: no decompilation or code tracing.\n\nTrigger: reference app, reference program, competitor app, app profile, what does this app use, permissions, entitlements, security headers, inspect app bundle, inspect APK"
+description: "Profile shipped application metadata only. No implementation inspection. Use source for open repositories."
 ---
 
 # Reference Application Profile
@@ -27,20 +27,7 @@ Skip this skill for a complete open-source repository; read its source instead.
 Use what the host has; when a tool is missing, mark the dependent items `Unknown` with the missing tool
 instead of installing software without the owner's approval.
 
-- macOS application (`.app`, or `.dmg`/`.pkg` expanded to one): list `Contents/` (Frameworks, PlugIns,
-  XPC services, helpers, `Resources/app.asar` for Electron); `plutil -p Contents/Info.plist` (bundle id,
-  minimum OS, URL schemes, `NS*UsageDescription`, App Transport Security, update feed keys);
-  `codesign -dv --verbose=4` and `codesign -d --entitlements -` (team, hardened runtime, sandbox and
-  entitlements); `spctl -a -vv` (Gatekeeper and notarization); `otool -L` on the main executable.
-- Electron or other JavaScript bundle: the bundled `package.json` (name, version, dependencies, update
-  library); configuration files shipped beside it. Do not read or trace application source.
-- Android APK: `unzip -l` (native library ABIs and names that identify a framework);
-  `aapt dump badging` or `apkanalyzer manifest print` (SDK levels, permissions, exported components,
-  intent filters, network security config); `apksigner verify --print-certs` (signing scheme, certificate).
-- Web service: `curl -sI` on the pages the owner named (CSP, HSTS, frame and referrer policy, cookie flags,
-  server and CDN hints); `robots.txt`, `/.well-known/security.txt` and other well-known files; framework
-  markers in the returned HTML. Use a browser HAR only when the owner supplies one or asks for it.
-- Other formats: list the container and its signing only; everything else is `Unknown`.
+For the target format, use the [platform metadata commands](references/platform-commands.md).
 
 ## Profile
 Record each claim as one row: claim, status (`Confirmed` read directly from the artifact, `Inferred` from

@@ -403,6 +403,11 @@ establish fresh live-host delivery or activation.
 
 ## Delivery boundary
 
+Lifecycle event logic runs only in admitted native binaries. The Windows launcher
+still requires Python. Missing or disabled native availability is silent for
+common SessionStart/UserPromptSubmit and reports PreToolUse and Stop unavailability
+with bounded stderr diagnostics and exit 0.
+
 The source prepares round-i exclusions, code-mode accounting, retry feedback,
 quoted-command handling, namespace checks and file-write guards.
 Lifecycle Python event implementations are retired. Admission verifies lock-pinned

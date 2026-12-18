@@ -1,24 +1,14 @@
 ---
 name: verify
-description: "Evidence-based completion verification, spec compliance and self-audit. Diff and PR review routes to code-review; architecture analysis routes to bluebricks.\n\nTrigger: verify, done check, proof, self-check, spec check, self-audit, spec audit"
+description: "Check completion evidence, spec compliance or repository self-audits. Use code-review for diffs and bluebricks for architecture."
 ---
 
 # Verify
 
 Routing precedence: diff and PR review → code-review; completion evidence and spec compliance → verify; architecture analysis → bluebricks.
 
-## Use When
-- Before claiming a task is complete.
-- When checking that implementation matches spec or requirements.
-- When running a self-audit against harness compliance baseline.
-- When checking post-completion evidence; route diff and PR review to `mir-code:code-review`.
-
-## Absorbed legacy skills
-- verification — Evidence-gated completion. No unverified completion.
-- verify-against-spec — Check design/requirements/purpose through multi-axis verification, optionally delegated when the host provides sub-agents.
-- self-audit — Repository-contract self-check. Validates only the instructions, generated surfaces,
-  structure, and evidence the current repository actually declares.
-- review-code — Legacy alias: diff and PR review uses `mir-code:code-review`; completion evidence stays here.
+For a self-audit, check only the instructions, generated surfaces, structure and evidence
+the repository declares. Compare the implementation with the design, requirements and purpose.
 
 ## Evidence-claim discipline
 - Completion is an evidence claim, not a confidence statement.

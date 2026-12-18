@@ -1,6 +1,6 @@
 ---
 name: spec-architect
-description: "Turns requirements or existing code into a machine-readable spec tree under spec/. Finds missing requirements with a four-layer lattice, reports coverage as counts, and links requirements to modules to code as a graph.\n\nTrigger: requirements completeness, clarify requirements, write a spec, generate architecture docs, recover requirements from code, legacy analysis, traceability matrix, spec-driven development, spec-code drift\n\nDeciding the design direction is the design skill's job. This skill turns settled intent into an implementable spec structure.\n\nNot for: writing or refactoring code, writing tests, CI/CD setup, general project management except drafting issues from an approved spec."
+description: "Build or audit spec/ YAML from requirements or code. Use design for unsettled intent."
 ---
 
 # spec-architect
@@ -34,7 +34,7 @@ checking a single requirement sentence for ambiguity or gaps.
 
 ## When NOT to Use
 
-| Request | Delegate to |
+| Request | Skill |
 |---|---|
 | Writing, refactoring, or debugging code | `bluebricks` |
 | Writing or running tests | `testing` |
@@ -43,6 +43,8 @@ checking a single requirement sentence for ambiguity or gaps.
 | Direction still open, alternatives to compare | `design` (return here once settled) |
 | UI flows, wireframes | `ui-design` |
 | Harness documents and policy | `governance` |
+
+Also exclude CI/CD setup and general project management except drafting issues from an approved spec.
 
 If the deliverable is code, this is the wrong skill. If the deliverable is an implementable spec,
 this is the right one.
@@ -64,7 +66,6 @@ Read only what is needed. Do not preload everything.
 ## A0 INTAKE — mode
 
 State the mode and its basis in one line in the first response.
-Example: "MODE-R — a source tree exists but there is no requirements document."
 
 | Condition | Mode | Meaning |
 |---|---|---|
@@ -136,8 +137,6 @@ C6 Tasks     tasks.yaml — units of implementation                       (04)
 C7 Verify    Gates plus the four-layer coverage report; shortfalls to gaps.yaml   (00)
 ```
 
-L2 (the seven axes) needs use cases to exist. Do not run it before modelling (F5).
-
 | Step | Rule |
 |---|---|
 | F1 | Split sentences carrying several meanings. Conjunctions and multiple verbs are the signal. An atom is one verifiable statement. Preserve the original; keep the refined form in a separate field |
@@ -152,14 +151,7 @@ L2 (the seven axes) needs use cases to exist. Do not run it before modelling (F5
 ## The completeness lattice — the backbone of this skill
 
 Each layer catches a different class of omission. One layer does not substitute for another. Rules
-and judgements are in 00.
-
-| Layer | Omission caught | When |
-|---|---|---|
-| L1 elicitation | The requirement or feature **itself** is absent (entity x lifecycle, actor x permission, state x event, forward vs reverse, 0/1/N boundaries, operational functions, time, data lifetime) | F4 |
-| L2 scenario | Paths **inside** a use case (seven axes) | F6 |
-| L3 quality | Non-functional requirements (ISO/IEC 25010:2023, nine characteristics) | F4 |
-| L4 implementation | Holes in the blueprint itself | C3 |
+and judgements are in [00](references/00-completeness.md). Check L3 against ISO/IEC 25010:2023.
 
 What the lattice produces is **questions, not requirements**. Filling a blank by guessing violates
 X-1. Every cell closes as `filled` / `derived` plus its basis / `na` plus a reason / `tbd` plus a
@@ -173,18 +165,7 @@ Do not report completeness while unresolved cells remain. Report the four-layer 
 
 ## AI-Ready Gate
 
-A requirement is `status: ready` only when all eight items hold. Full criteria are in 02.
-
-| ID | Item | Criterion |
-|---|---|---|
-| ARR-1 | Identity | Has a unique id, linked to its origin (original text, stakeholder, or code location) |
-| ARR-2 | Singularity | States exactly one thing |
-| ARR-3 | Unambiguity | No forbidden words; the criterion is quantified |
-| ARR-4 | Acceptance | At least one verifiable criterion in given/when/then form |
-| ARR-5 | Data contract | Every input and output item has a name, direction, type, format, unit, and valid range |
-| ARR-6 | Exceptions | Behaviour on failure, invalid input, timeout, and resource exhaustion is stated |
-| ARR-7 | Allocation | A responsible module is named (or the id of one to be created) |
-| ARR-8 | Verification | The means of checking is named (test kind or measurement method) |
+A requirement is `status: ready` only when all eight items in [02](references/02-ai-ready-gate.md) hold.
 
 `status`: `ready` / `incomplete` / `blocked`. Always report the pass rate as counts, for example
 "ready 23 / incomplete 5 / blocked 2".
@@ -193,17 +174,7 @@ A requirement is `status: ready` only when all eight items hold. Full criteria a
 
 Give every use case exactly one basic scenario, then apply all seven axes to each step to derive
 alternative scenarios. An axis that does not apply is closed as `n/a` plus a reason. No axis is left
-blank. Detail is in 01 §5.5.
-
-| Axis | Check |
-|---|---|
-| A. Input validity | Invalid / out of range / malformed / absent |
-| B. Resource availability | No target / insufficient / occupied / over limit |
-| C. External response | Rejection / error code / no response (timeout) / disconnection |
-| D. Device state | Not operating / stuck / faulty / consumable exhausted |
-| E. User choice | Cancel / abort / retry / choose another |
-| F. Time | Longer than expected / earlier than expected / duplicated |
-| G. Permission and policy | Authentication failure / not authorised / policy violation |
+blank. Detail is in [01 §5.5](references/01-methodology.md).
 
 ## Output rules (summary; full text in 04)
 

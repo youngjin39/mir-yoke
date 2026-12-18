@@ -1,16 +1,9 @@
 ---
 name: commit
-description: "Git commit rules + structured trailer enforcement.\n\nTrigger: commit, git, save changes"
+description: "Prepare an authorized commit with evidence trailers."
 ---
 
 # Commit
-
-## Use When
-- When creating a git commit.
-- When staging and committing code changes.
-
-## Absorbed legacy skills
-- git-commit — Git commit rules + structured trailers.
 
 ## Workflow
 1. Inspect `git status --short` and the relevant diff. Separate the requested change from pre-existing user work.

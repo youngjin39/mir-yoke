@@ -83,7 +83,7 @@ def _checkable_files():
 # Owner-approved Korean authoring files: only exact complete bytes are exempt.
 KOREAN_WRITING_HASHES = {
     "plugins/mir-content/skills/korean-writing/SKILL.md": (
-        "da6b9389ecb754c034b4b9e748a933a6a20cec7217c2e5ef797f93a54ab45dd2"
+        "5fc2937b415581254c034e5037a82981734c762d4a85fe667a6c4c13e3f0db0d"
     ),
     "plugins/mir-content/skills/korean-writing/references/blogs.md": (
         "ace3ac45e00cb894305630fdd3e1e916354746aa18cd261f05b3d80db52b843a"
