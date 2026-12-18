@@ -1,6 +1,10 @@
 //! Connection and migration parity with memory/store.py (explicit bundled vec loading).
 use rusqlite::{Connection as Sqlite, OpenFlags};
 use std::{ffi::CString, fmt, path::Path, time::Duration};
+
+mod access;
+pub use access::{MemoryLease, MemoryLock, MemoryMode};
+
 #[derive(Debug)]
 pub enum Error {
     Sql(rusqlite::Error),
