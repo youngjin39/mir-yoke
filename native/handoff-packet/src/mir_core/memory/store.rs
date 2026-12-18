@@ -3,6 +3,7 @@ use rusqlite::{Connection as Sqlite, OpenFlags};
 use std::{ffi::CString, fmt, path::Path, time::Duration};
 
 mod access;
+pub mod ledger;
 pub use access::{MemoryLease, MemoryLock, MemoryMode};
 
 #[derive(Debug)]
@@ -152,10 +153,6 @@ fn load_sqlite_vec(conn: &Sqlite) -> Result<(), rusqlite::Error> {
     }
 }
 pub fn connect(path: &Path, options: impl Into<ConnectOptions>) -> Result<Connection, Error> {
-    let ConnectOptions {
-        timeout,
-        vec_loading,
-    } = options.into();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -165,6 +162,14 @@ pub fn connect(path: &Path, options: impl Into<ConnectOptions>) -> Result<Connec
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
+    configure(conn, options.into())
+}
+
+fn configure(conn: Sqlite, options: ConnectOptions) -> Result<Connection, Error> {
+    let ConnectOptions {
+        timeout,
+        vec_loading,
+    } = options;
     conn.busy_timeout(Duration::from_millis(
         (timeout.unwrap_or(5.0).max(0.0) * 1000.0) as u64,
     ))?;
