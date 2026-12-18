@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const BASE_INSTRUCTIONS: &str = "You are codex-final-reviewer in a separate read-only Mir session. Read .mir-dispatch/brief.md and inspect the current git diff. Check correctness, scope, security, tests, and regressions. Return only strict JSON with keys verdict ('pass' or 'fail'), reason (string), and findings (array of strings).";
+pub const BASE_INSTRUCTIONS: &str = "Perform an independent review in a separate read-only Mir session. Read .mir-dispatch/brief.md and inspect the current git diff. Check correctness, scope, security, tests, and regressions. Return only strict JSON with keys verdict ('pass' or 'fail'), reason (string), and findings (array of strings).";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewEvidence {
     pub passed: bool,
@@ -51,7 +51,7 @@ pub fn evidence(attempt: Option<&CodexAttempt>) -> ReviewEvidence {
         passed: false,
         reason: "reviewer-missing".into(),
         content: String::new(),
-        provider: "codex-final-reviewer".into(),
+        provider: crate::executor_policy::Operation::Review.target().into(),
     };
     let Some(attempt) = attempt else {
         return result;
@@ -193,6 +193,20 @@ fn review_options(
     options.base_instructions = Some(BASE_INSTRUCTIONS.into());
     options.timeout = timeout;
     Ok(options)
+}
+
+/// Apply the same evidence contract to a review dispatched as the primary operation.
+pub(crate) fn checked_attempt(mut attempt: CodexAttempt) -> CodexAttempt {
+    label_provider_failure(&mut attempt);
+    let verdict = evidence(Some(&attempt));
+    if !verdict.passed {
+        if attempt.exit_code == 0 {
+            attempt.exit_code = 1;
+        }
+        attempt.retryable = false;
+        attempt.blocked_reason = Some(verdict.reason);
+    }
+    attempt
 }
 
 fn label_provider_failure(attempt: &mut CodexAttempt) {

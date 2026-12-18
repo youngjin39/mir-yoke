@@ -1,5 +1,6 @@
 //! DispatchBrief builder and atomic persistence, without a live caller.
 use crate::executor_brief_render::{ValidationIssue, python_value_repr, render_errors};
+use crate::executor_policy::Operation;
 use crate::mir_core::contracts::{dispatch_brief::DispatchBrief, task_spec::TaskSpec};
 use serde::{
     Deserialize,
@@ -12,12 +13,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const ROLE_TO_TARGET_AGENT: [(&str, &str); 4] = [
-    ("executor", "executor-agent"),
-    ("reviewer", "codex-final-reviewer"),
-    ("planner", "main-orchestrator"),
-    ("tester", "quality-agent"),
-];
 pub const EXPORTS: [&str; 5] = [
     "build_dispatch_brief",
     "codex_args_from_dispatch_brief",
@@ -212,12 +207,12 @@ fn nonempty(value: String, fallback: &str) -> String {
         value
     }
 }
-pub fn expanded_goal(task: &TaskSpec) -> String {
+fn expanded_goal(task: &TaskSpec, operation: Operation) -> String {
     let data = task.to_dict();
     format!(
-        "{} [role={}, stack={}]",
+        "{} [{}, stack={}]",
         data["intent"].as_str().unwrap_or("").trim(),
-        data["role_binding"].as_str().unwrap_or(""),
+        operation.target(),
         data["stack"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -244,8 +239,32 @@ pub fn build_dispatch_brief(
     verification_commands: &[String],
     phase_ref: &str,
 ) -> Result<DispatchBrief, Error> {
+    build_dispatch_brief_for_operation(task, None, change_id, verification_commands, phase_ref)
+}
+
+/// An explicit operation takes precedence over the legacy TaskSpec binding.
+/// Keep the original binding in task identity so old resume paths remain stable.
+pub fn build_dispatch_brief_for_operation(
+    task: &TaskSpec,
+    operation: Option<&str>,
+    change_id: Option<&str>,
+    verification_commands: &[String],
+    phase_ref: &str,
+) -> Result<DispatchBrief, Error> {
     let data = task.to_dict();
     let role = data["role_binding"].as_str().unwrap_or("");
+    let operation = match operation {
+        Some(name) => Operation::from_target(&format!("operation.{name}"))
+            .map_err(|message| Error::named("ValueError", message))?,
+        None => match role {
+            "executor" => Some(Operation::Implement),
+            "reviewer" => Some(Operation::Review),
+            "planner" => Some(Operation::Plan),
+            "tester" => Some(Operation::Test),
+            _ => None,
+        },
+    }
+    .ok_or_else(|| Error::named("ValueError", "unknown dispatch operation"))?;
     let task_id = derive_task_id(
         data["fingerprint"].as_str(),
         data["intent"].as_str().unwrap_or(""),
@@ -262,10 +281,9 @@ pub fn build_dispatch_brief(
         .unwrap_or_default();
     let brief = json!({
         "version":1, "task_id":task_id, "phase_id":data["phase_tag"], "slice_id":slice_id,
-        "target_agent": ROLE_TO_TARGET_AGENT.iter().find(|(r,_)| *r == role)
-            .map_or("executor-agent", |(_,agent)| *agent),
+        "target_agent": operation.target(),
         "user_intent":data["intent"].as_str().unwrap_or("").trim(),
-        "expanded_goal":expanded_goal(task), "owned_scope":data["scope"],
+        "expanded_goal":expanded_goal(task, operation), "owned_scope":data["scope"],
         "out_of_scope":["Do not edit paths outside owned_scope without orchestration approval."],
         "verification_commands":verification,
         "stop_conditions":stop_conditions(data["scope"].as_array().map_or(&[], Vec::as_slice)),
@@ -396,4 +414,47 @@ pub fn load_dispatch_brief(path: &Path) -> Result<DispatchBrief, Error> {
             .replace("\r\n", "\n")
             .replace('\r', "\n"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operation_briefs_preserve_task_and_slice_identity() {
+        for (binding, operation) in [
+            ("executor", "operation.implement"),
+            ("reviewer", "operation.review"),
+            ("planner", "operation.plan"),
+            ("tester", "operation.test"),
+        ] {
+            let task = validate_task_json(
+                &json!({
+                    "intent":"Check scope", "role_binding":binding, "budget":{},
+                    "scope":["src"], "success_criteria":["pass"], "fingerprint":"pin"
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let brief =
+                build_dispatch_brief(&task, "generic", None, &[], "tasks/phase.json").unwrap();
+            let data = brief.to_dict();
+            assert_eq!(data["target_agent"], operation);
+            let explicit = |name| {
+                build_dispatch_brief_for_operation(&task, Some(name), None, &[], "tasks/phase.json")
+            };
+            let review = explicit("review").unwrap().to_dict();
+            assert_eq!(review["target_agent"], "operation.review");
+            assert_eq!(
+                review["expanded_goal"],
+                "Check scope [operation.review, stack=default]"
+            );
+            assert!(explicit("unknown").is_err());
+            assert_eq!(data["task_id"], "pin");
+            assert_eq!(
+                data["resume_state_ref"],
+                format!("tasks/dispatch/pin/task-{binding}.json")
+            );
+        }
+    }
 }

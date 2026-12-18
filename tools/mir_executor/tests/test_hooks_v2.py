@@ -255,7 +255,8 @@ def test_should_persist_effective_dispatch_options(target, monkeypatch):
     assert options['stall_timeout'] == 47
 
 
-def test_should_include_durable_review_evidence(target, monkeypatch):
+@pytest.mark.parametrize("provider", [None, "codex-final-reviewer", "operation.review"])
+def test_should_include_durable_review_evidence(target, monkeypatch, provider):
     root, hooks = target
     (root / 'config').mkdir()
     (root / 'config/mir-executor.local.json').write_text('{"require_review":true}')
@@ -263,6 +264,8 @@ def test_should_include_durable_review_evidence(target, monkeypatch):
     monkeypatch.setattr(dispatch, 'run_dispatch', lambda *a, **kw:
                         dispatch.DispatchOutcome('completed', 1, False, None, object()))
     evidence = {'passed': True, 'reason': 'approved', 'content': 'review content'}
+    if provider is not None:
+        evidence['provider'] = provider
 
     def finalize(*a, **kw):
         job_id = record(root).job_id

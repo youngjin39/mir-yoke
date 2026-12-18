@@ -90,18 +90,17 @@ fn python_agent_route_goldens() {
     fs::create_dir_all(root.join(".codex/agents")).unwrap();
     let cases: Value = serde_json::from_str(include_str!("fixtures/executor_agents.json")).unwrap();
     for case in cases.as_array().unwrap() {
-        fs::write(
-            root.join(".claude/agents/reviewer.md"),
-            case["source"].as_str().unwrap(),
-        )
-        .unwrap();
-        let path = root.join(".codex/agents/reviewer.toml");
+        let name = case["target"].as_str().unwrap_or("reviewer");
+        if let Some(source) = case["source"].as_str() {
+            fs::write(root.join(format!(".claude/agents/{name}.md")), source).unwrap();
+        }
+        let path = root.join(format!(".codex/agents/{name}.toml"));
         if let Some(text) = case["codex"].as_str() {
             fs::write(&path, text).unwrap()
         } else {
             let _ = fs::remove_file(&path);
         }
-        let actual = match agent_route(&root, "reviewer", &Policy::resolve(&case["policy"])) {
+        let actual = match agent_route(&root, name, &Policy::resolve(&case["policy"])) {
             Ok((route, warning)) => json!({"route":route,"warning":warning}),
             Err(error) => json!({"error":error}),
         };

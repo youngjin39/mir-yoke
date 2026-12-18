@@ -658,5 +658,157 @@
     "expected": {
       "error": "agent 'reviewer' has no executable backend"
     }
+  },
+  {
+    "target": "operation.review",
+    "source": null,
+    "codex": null,
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "route": {
+        "target_agent": "operation.review",
+        "execution_backend": "codex",
+        "model": null,
+        "reasoning_effort": null,
+        "definition_path": "builtin:operation.review",
+        "definition_sha256": "7cc6d336612113b5b11da2178a786be06452b4743858167c9702db61156e4caa",
+        "base_instructions": "Perform an independent review in a separate read-only Mir session. Read .mir-dispatch/brief.md and inspect the current git diff. Check correctness, scope, security, tests, and regressions. Return only strict JSON with keys verdict ('pass' or 'fail'), reason (string), and findings (array of strings).",
+        "sandbox": "read-only"
+      },
+      "warning": ""
+    }
+  },
+  {
+    "target": "operation.implement",
+    "source": null,
+    "codex": null,
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "route": {
+        "target_agent": "operation.implement",
+        "execution_backend": "codex",
+        "model": null,
+        "reasoning_effort": null,
+        "definition_path": "builtin:operation.implement",
+        "definition_sha256": "fbbf2e987507d1a2369d7e12c72654c5973ff698859c86bc38315c9eddd0888d",
+        "base_instructions": "Implement the requested change in an isolated git worktree for the Mir harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify only files inside this worktree, never edit tasks/plan.md, follow existing code style and structure, keep changes minimal and scoped to the brief, when tests are specified make them pass. Report a concise summary of what you changed.",
+        "sandbox": "workspace-write"
+      },
+      "warning": ""
+    }
+  },
+  {
+    "target": "operation.plan",
+    "source": null,
+    "codex": null,
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "route": {
+        "target_agent": "operation.plan",
+        "execution_backend": "codex",
+        "model": null,
+        "reasoning_effort": null,
+        "definition_path": "builtin:operation.plan",
+        "definition_sha256": "f3bdcaf8728850bef859aadecc2299eee7b7e35ffc41ddc4414eb1fbabe99460",
+        "base_instructions": "Read .mir-dispatch/brief.md and plan the requested work within its scope.",
+        "sandbox": "workspace-write"
+      },
+      "warning": ""
+    }
+  },
+  {
+    "target": "operation.test",
+    "source": null,
+    "codex": null,
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "route": {
+        "target_agent": "operation.test",
+        "execution_backend": "codex",
+        "model": null,
+        "reasoning_effort": null,
+        "definition_path": "builtin:operation.test",
+        "definition_sha256": "975f48acab3debd9659e1d1454f0d390c464470f03bc1b95e388386582d1b2d6",
+        "base_instructions": "Read .mir-dispatch/brief.md and report test results without editing files.",
+        "sandbox": "read-only"
+      },
+      "warning": ""
+    }
+  },
+  {
+    "target": "operation.unknown",
+    "source": null,
+    "codex": null,
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "error": "unknown dispatch operation: 'operation.unknown'"
+    }
+  },
+  {
+    "target": "codex-final-reviewer",
+    "source": "---\nexecution_backend: codex\n---\nReview.\n",
+    "codex": "sandbox_mode = \"workspace-write\"\n",
+    "policy": {
+      "mode": "select",
+      "routing": {
+        "default": {
+          "model": "gpt-fixture",
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    "expected": {
+      "route": {
+        "target_agent": "codex-final-reviewer",
+        "execution_backend": "codex",
+        "model": "gpt-fixture",
+        "reasoning_effort": "medium",
+        "definition_path": ".codex/agents/codex-final-reviewer.toml",
+        "definition_sha256": "cc4f8f11ad3b2689b7b36b2ea9161ffb3a65327d60d8c73e508d9f3d378377a8",
+        "base_instructions": "Review.",
+        "sandbox": "read-only"
+      },
+      "warning": ""
+    }
   }
 ]

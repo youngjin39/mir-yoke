@@ -5,7 +5,7 @@
       "passed": true,
       "reason": "ok",
       "content": "{\"verdict\":\"pass\",\"reason\":\"ok\",\"findings\":[]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -14,7 +14,7 @@
       "passed": false,
       "reason": "unsafe",
       "content": "{\"verdict\":\"fail\",\"reason\":\"unsafe\",\"findings\":[\"bug\"]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -23,7 +23,7 @@
       "passed": false,
       "reason": "reviewer-rejected",
       "content": "{\"verdict\":\"pass\",\"reason\":\"\",\"findings\":[\"bug\"]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -32,7 +32,7 @@
       "passed": true,
       "reason": "approved",
       "content": "{\"verdict\":\"pass\",\"reason\":\"\",\"findings\":[]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -41,7 +41,7 @@
       "passed": false,
       "reason": "reviewer-rejected",
       "content": "{\"verdict\":\"fail\",\"reason\":\"\",\"findings\":[]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -50,7 +50,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -59,7 +59,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{bad",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -68,7 +68,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "null",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -77,7 +77,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "[]",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -86,7 +86,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -95,7 +95,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{\"verdict\":\"pass\",\"reason\":\"ok\",\"findings\":[],\"extra\":true}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -104,7 +104,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{\"verdict\":\"pass\",\"reason\":1,\"findings\":[]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -113,7 +113,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{\"verdict\":\"pass\",\"reason\":\"ok\",\"findings\":[1]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -122,7 +122,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{\"verdict\":\"PASS\",\"reason\":\"ok\",\"findings\":[]}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   },
   {
@@ -131,7 +131,7 @@
       "passed": false,
       "reason": "reviewer-malformed",
       "content": "{\"verdict\":\"pass\",\"reason\":\"ok\",\"findings\":null}",
-      "provider": "codex-final-reviewer"
+      "provider": "operation.review"
     }
   }
 ]

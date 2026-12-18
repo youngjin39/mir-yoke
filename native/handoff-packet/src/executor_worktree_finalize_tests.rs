@@ -1951,7 +1951,7 @@ fn account_finalize_archives_confirmed_reviewer_after_tree_write_denied() {
     let archived: Value = serde_json::from_slice(&archived).unwrap();
     assert_eq!(archived["passed"], false);
     assert_eq!(archived["reason"], "fixture-rejected");
-    assert_eq!(archived["provider"], "codex-final-reviewer");
+    assert_eq!(archived["provider"], "operation.review");
 }
 
 #[test]

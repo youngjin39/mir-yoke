@@ -51,7 +51,8 @@ def test_should_preserve_hook_route_when_agent_has_no_read_only_constraint(tmp_p
     assert dispatch.agent_route_expects_changes(route) is (sandbox != "read-only")
 
 
-def test_should_return_read_only_hook_route_when_reviewer_definition_is_absent(tmp_path):
+@pytest.mark.parametrize("target", ["codex-final-reviewer", "operation.review"])
+def test_should_return_read_only_hook_route_when_reviewer_definition_is_absent(tmp_path, target):
     hooks = tmp_path / "tools/mir_executor"
     hooks.mkdir(parents=True)
     (hooks / "local.py").write_text(
@@ -59,6 +60,12 @@ def test_should_return_read_only_hook_route_when_reviewer_definition_is_absent(t
         "def resolve_agent_route(root, name):\n"
         "    return AgentRoute(name, 'codex', None, None, 'local', 'sha', 'review')\n"
     )
-    route = dispatch.resolve_agent_route(tmp_path, "codex-final-reviewer")
+    route = dispatch.resolve_agent_route(tmp_path, target)
     assert route.sandbox == "read-only"
     assert dispatch.agent_route_expects_changes(route) is False
+    if target == "operation.review":
+        assert "strict JSON" in route.base_instructions
+        with pytest.raises(ValueError, match="requires Codex"):
+            dispatch.build_claude_runner(tmp_path, agent_route=route)
+        with pytest.raises(ValueError, match="unknown dispatch operation"):
+            dispatch.resolve_agent_route(tmp_path, "operation.unknown")

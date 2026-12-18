@@ -34,6 +34,59 @@ fn fake(mode: &str) -> Command {
     command
 }
 #[test]
+fn operation_review_dispatch_rejects_malformed_or_negative_verdicts() {
+    use handoff_packet::{
+        executor_dispatch_provider::{CodexRequest, codex_attempt, codex_call_options},
+        executor_policy::{Policy, agent_route},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let (route, _) = agent_route(
+        root.path(),
+        "operation.review",
+        &Policy::resolve(&json!({})),
+    )
+    .unwrap();
+    let mut request = CodexRequest::new("Changed files: [\"pkg/mod.py\"]", root.path());
+    request.agent_route = route.as_ref();
+    for (mode, expected) in [
+        ("approve", None),
+        ("reject", Some("unsafe")),
+        ("malformed", Some("reviewer-malformed")),
+        ("missing", Some("reviewer-unavailable")),
+    ] {
+        let attempt = codex_attempt(
+            fake(mode),
+            codex_call_options(root.path(), &request).unwrap(),
+            Duration::from_secs(15),
+            Duration::from_secs(1),
+            None,
+        )
+        .unwrap();
+        assert_eq!(attempt.exit_code == 0, expected.is_none(), "{mode}");
+        assert_eq!(attempt.blocked_reason.as_deref(), expected, "{mode}");
+    }
+}
+
+#[test]
+fn operation_never_becomes_a_claude_agent_argument() {
+    use handoff_packet::executor_dispatch_provider::{ClaudeOptions, claude_attempt};
+    for target in [
+        "operation.review",
+        "codex-final-reviewer",
+        "operation.implement",
+    ] {
+        let options = ClaudeOptions {
+            target_agent: Some(target.into()),
+            ..Default::default()
+        };
+        let result = claude_attempt(Command::new("must-not-launch"), &options);
+        assert!(
+            matches!(result, Err(Error::Policy(reason)) if reason == "dispatch operation requires Codex")
+        );
+    }
+}
+
+#[test]
 fn strict_review_evidence_matches_python() {
     let rows: Value = serde_json::from_str(include_str!("fixtures/executor_review.json")).unwrap();
     for row in rows.as_array().unwrap() {

@@ -168,7 +168,7 @@ CASES = {
         {"extra": 1}, {"source_refs": {"task_spec": "t", "phase": "p", "plan": "bad"}}]],
     "brief.invalid_load": invalid_load,
     "brief.persistence_failure": persistence_failure,
-    "brief.constants": lambda tmp: [brief._ROLE_TO_TARGET_AGENT, brief.__all__],
+    "brief.constants": lambda tmp: brief.__all__,
     "brief.derive": lambda tmp: [[brief._derive_task_id(NS(fingerprint=f, intent=i)),
                                  brief._derive_slice_id(NS(phase_tag=p, role_binding=r),
                                                        change_id=c),

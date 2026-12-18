@@ -19,7 +19,10 @@ for line in sys.stdin:
         params = request['params']
         assert params['sandbox'] == 'read-only', params
         assert params['approvalPolicy'] == 'never'
-        assert 'codex-final-reviewer' in params['baseInstructions']
+        assert set(params) <= {'cwd', 'sandbox', 'approvalPolicy', 'baseInstructions', 'config'}
+        assert params.get('config', {}) in ({}, {'project_doc_max_bytes': 0})
+        assert 'strict JSON' in params['baseInstructions']
+        assert 'codex-final-reviewer' not in params['baseInstructions']
         send({'id': request['id'], 'result': {
             'thread': {'id': 'review'}, 'model': 'fixture-model'}})
     elif method == 'turn/start':
