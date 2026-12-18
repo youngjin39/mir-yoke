@@ -7600,6 +7600,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/move/j2.json",
+      "sha256": "0865b02284c4f7be026aab2c07bfc2b54c58fc1bc014a8590271dca1e85c1078"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/mutate_y_e18_p2.py",
       "sha256": "5e5572ce52ab3964b9479073385950dffe6fa1ebcb6e4c9d5dacba19dc9069ff"
     },
@@ -9204,6 +9210,18 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_init_options.rs",
       "sha256": "da243d050c322ca1de6fa67314f1cf115af9a768fc6b599aba3cca8145dd7392"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/move_j2.rs",
+      "sha256": "ad62a12018675686efd0429a4f176b59a7d0f926ba7c145122092b7191e5431a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/move_j2/package.rs",
+      "sha256": "ed50cebace9e3ac522d73414ee244c3d338926799ef8aac9e2060b07228737dd"
     },
     {
       "classification": "template-maintainer-tool",
