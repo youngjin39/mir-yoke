@@ -1,6 +1,8 @@
 #![cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "test_console/help.rs"]
+mod help;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -49,7 +51,11 @@ fn frozen_console_processes() {
             Some(r["exit"].as_i64().unwrap() as i32),
             "{i}"
         );
-        assert_eq!(output.stdout, bytes(&r["stdout"]), "stdout {i}");
+        assert_eq!(
+            output.stdout,
+            help::native_help(bytes(&r["stdout"])),
+            "stdout {i}"
+        );
         assert_eq!(output.stderr, bytes(&r["stderr"]), "stderr {i}");
         assert_eq!(
             fs::read_to_string(root.join("tasks/plan.md")).unwrap(),
@@ -77,6 +83,7 @@ fn unbound_families_are_explicit() {
                 | "migrate"
                 | "executor"
                 | "memory"
+                | "test"
         ) {
             continue;
         }

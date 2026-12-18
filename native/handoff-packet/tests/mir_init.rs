@@ -4,8 +4,8 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
-    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
 );
 const REVISION: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const REVISION_64: &str = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";

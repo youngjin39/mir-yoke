@@ -1,3 +1,5 @@
+#[path = "test_console/help.rs"]
+mod help;
 use serde_json::Value;
 use std::process::Command;
 
@@ -63,7 +65,7 @@ fn stdout_dup_injection_is_absent_from_console_binary() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(0));
-    let text = String::from_utf8(unhex(&r["no_dup_console"]["stdout"])).unwrap();
+    let text = String::from_utf8(help::native_help(unhex(&r["no_dup_console"]["stdout"]))).unwrap();
     assert_eq!(
         out.stdout,
         platform::expected_text(&text, cfg!(windows)).as_bytes()

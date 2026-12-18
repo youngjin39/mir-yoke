@@ -9,7 +9,7 @@ pub fn closed_json(path: &Path) -> Option<Value> {
     closed_json_bytes(&fs::read(path).ok()?)
 }
 
-fn closed_json_bytes(bytes: &[u8]) -> Option<Value> {
+pub(crate) fn closed_json_bytes(bytes: &[u8]) -> Option<Value> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     if !value.is_object() {
         return None;

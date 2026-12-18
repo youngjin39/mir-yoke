@@ -89,6 +89,8 @@ pub(crate) fn close_file(file: std::fs::File) -> std::io::Result<()> {
 }
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::single_link;
 #[cfg(all(test, windows))]
 mod windows_entry_tests;
 #[cfg(all(test, windows))]

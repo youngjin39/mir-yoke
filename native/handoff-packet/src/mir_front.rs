@@ -1,7 +1,7 @@
 //! Root classification before subcommand dispatch.
 use std::ffi::OsString;
 
-pub const SUBCOMMANDS: [&str; 13] = [
+pub const SUBCOMMANDS: [&str; 14] = [
     "bootstrap",
     "bootstrap-adoption",
     "capability",
@@ -15,6 +15,7 @@ pub const SUBCOMMANDS: [&str; 13] = [
     "relations",
     "run-python",
     "runtime-manifest",
+    "test",
 ];
 
 /// Return root-owned output, or defer a known command without executing it.

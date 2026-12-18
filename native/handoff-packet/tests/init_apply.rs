@@ -41,8 +41,8 @@ const ISSUED: &str = "receipt: issued\n";
 const UNCHANGED: &str = "conversion: converted\nreceipt: unchanged\n";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
-    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
 );
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {

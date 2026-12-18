@@ -503,6 +503,9 @@ mod tests {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|family| family == "test") {
+        std::process::exit(handoff_packet::test_console::console(&args[1..]));
+    }
     if args
         .first()
         .is_some_and(|family| family == "generate-derivatives")

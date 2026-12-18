@@ -25,6 +25,20 @@ Routing precedence: diff and PR review → code-review; completion evidence and 
 - Verify a recurring-problem remedy with the next period's measurement, not only its closure check; follow the [improvement loop](../repo-maintenance/references/improvement-loop.md).
 - A required check that cannot be evaluated — missing tool, unrunnable command, unreadable output — counts as a failure, not a pass.
 
+## Select a declared check
+
+From the project root, use the verified account console in either client. For example,
+
+```sh
+printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
+```
+
+Set `MIR_CONSOLE` to the verified absolute path. Select the narrowest ID whose claim,
+level, working directory and resolved argv cover the change. Read its reason and gaps.
+Inspection runs nothing. This version blocks execution through `test run` and `test show`.
+Report the ID, scope, blocked reason and untested claims. For a separately authorized
+check, report the actual command, exit, counts or first failure and remaining gaps.
+
 ## Workflow
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.

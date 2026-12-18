@@ -16,8 +16,10 @@ mod knowledge;
 pub(crate) mod policy;
 mod receipt;
 mod registrations;
+mod tests_contract;
 pub use apply::{ApplyError, apply_conversion};
 use convert::{ADOPTION_SCRIPTS, CENTRAL, GENERATED, read_bounded, read_file};
+pub use tests_contract::plan_with_tests;
 const KIT_DIGESTS: &str = include_str!("../data/kit-digests.tsv");
 const MANIFEST: &str = "config/bootstrap-adoption.json";
 const RECEIPT: &str = ".mir/bootstrap-receipt.json";
@@ -46,6 +48,8 @@ pub struct InitPlan {
     policy: Vec<policy::PolicyLine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<kind::KindPlan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tests: Option<tests_contract::TestsReport>,
     attention: Vec<Attention>,
     conversion: Option<Conversion>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -238,6 +242,11 @@ impl InitPlan {
                 let _ = writeln!(text, "{note}");
             }
         }
+        if let Some(tests) = &self.tests
+            && let Ok(report) = serde_json::to_string(tests)
+        {
+            let _ = writeln!(text, "tests: {report}");
+        }
         text
     }
 
@@ -259,6 +268,7 @@ impl InitPlan {
             declared: None,
             policy: Vec::new(),
             kind: None,
+            tests: None,
             attention: Vec::new(),
             conversion: None,
             knowledge: None,
