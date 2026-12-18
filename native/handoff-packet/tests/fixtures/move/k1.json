@@ -1,0 +1,39 @@
+{
+  "sources": [
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:181-203 and native/handoff-packet/src/mir_core/memory/external_store.rs:330-354 (literal observer)",
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/bootstrap_adoption.rs:829-842 (project spelling)",
+    "S@39a6ff1 src/mir/cli/context.py:394 and src/mir/core/engine/memory/external_store.py:485,552 (reference only, no consumer capture)"
+  ],
+  "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k1",
+  "baseline": ["family:your-harness", "your-harness"],
+  "change": "Synthetic K1 API cases. The constant pair misattributes documents even with a valid profile. Bind both fields to the independently expected project or refuse before registration.",
+  "folder": "trial",
+  "archive": "docs-only",
+  "effects": "No file changes. One registration per accepted pair, zero on refusal. No database or process output.",
+  "valid": [
+    ["home-hub", "[repo]\nslug = 'home-hub'\n", "family:home-hub", "home-hub"],
+    ["shortmoviedirector", "[repo]\nslug = 'shortmoviedirector'\n", "family:shortmoviedirector", "shortmoviedirector"],
+    ["homehub", "[repo]\nslug = 'homehub'\n", "family:homehub", "homehub"]
+  ],
+  "upgrade_suffix": "display_name = 'Trial'\n[ownership]\nmain_role = 'control_plane'\n",
+  "invalid_data": {
+    "missing-table": ["home-hub", "slug='home-hub'\n"],
+    "missing-slug": ["home-hub", "[repo]\nname='home-hub'\n"],
+    "malformed": ["home-hub", "[repo]\nslug='home-hub'\n["],
+    "duplicate": ["home-hub", "[repo]\nslug='home-hub'\nslug='home-hub'\n"],
+    "duplicate-table": ["home-hub", "[repo]\nslug='home-hub'\n[repo]\nslug='other'\n"],
+    "wrong-type": ["123", "[repo]\nslug=123\n"],
+    "unknown": ["unknown", "[repo]\nslug='unknown'\n"],
+    "template": ["your-harness", "[repo]\nslug='your-harness'\n"],
+    "template-name": ["template", "[repo]\nslug='template'\n"],
+    "placeholder": ["placeholder", "[repo]\nslug='placeholder'\n"],
+    "non-ascii": ["hôme-hub", "[repo]\nslug='hôme-hub'\n"],
+    "empty": ["", "[repo]\nslug=''\n"],
+    "uppercase": ["Home-hub", "[repo]\nslug='Home-hub'\n"],
+    "leading-hyphen": ["-hub", "[repo]\nslug='-hub'\n"],
+    "whitespace": ["home-hub", "[repo]\nslug='home-hub '\n"],
+    "mismatch": ["homehub", "[repo]\nslug='home-hub'\n"]
+  },
+  "unsafe_paths": ["missing", "directory", "hardlink", "linked-file", "linked-parent", "linked-root"],
+  "after_admission": ["one-byte", "replace-file", "replace-parent", "replace-root", "missing", "hardlink", "linked-parent"]
+}

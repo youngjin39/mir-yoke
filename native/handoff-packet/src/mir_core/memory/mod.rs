@@ -2,6 +2,7 @@
 pub mod backends;
 pub mod distill;
 pub mod external_store;
+pub mod family;
 pub mod predicates;
 pub mod relation_facts;
 pub mod sanitize;
