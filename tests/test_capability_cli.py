@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import stat
 import subprocess
 import sys
 import tomllib
@@ -375,7 +376,6 @@ def test_profiles_are_canonical_and_have_distinct_inventories() -> None:
         ".claude/commands/audit-design-fit.md",
         ".claude/commands/develop-from-design.md",
         ".claude/commands/review-code.md",
-        ".claude/commands/role-split-pipeline.md",
         ".claude/commands/verify-against-spec.md",
     }
     for pack in config.packs.values():
@@ -582,6 +582,15 @@ def test_sync_materializes_exact_lock_and_requires_restart(tmp_path: Path) -> No
     assert manager.status()["active_integrity"] is False
 
 
+def test_review_code_uses_its_declared_skill() -> None:
+    config = load_capability_config(ROOT / "config" / "capability-sources.json")
+    path = ".claude/commands/review-code.md"
+    skill = config.commands[path]
+    command = (ROOT / path).read_text(encoding="utf-8")
+    assert f"using {skill}." in command
+    assert f"Use `{skill}`" in command
+
+
 def test_should_report_and_lock_commands_when_sync_applies(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     capability_home = tmp_path / "capability-home"
@@ -616,6 +625,272 @@ def test_should_report_and_lock_commands_when_sync_applies(tmp_path: Path) -> No
     assert manager.status()["command_status"][command] == "mapping-mismatch"
     with pytest.raises(CapabilityError, match="skill mapping diverged"):
         manager.update("hybrid_pipeline", apply=True)
+
+
+@pytest.mark.parametrize("operation", ["sync", "update"])
+@pytest.mark.parametrize("state", ["unchanged", "edited", "missing", "symlink"])
+def test_retired_project_files(tmp_path, monkeypatch, capsys, operation, state):
+    project = make_project(tmp_path)
+    home, codex = tmp_path / "provider", tmp_path / "codex"
+    runner = runtime_runner(home / "active", codex)
+    config = "config/capability-sources.json"
+    retired = {
+        "commands": ".claude/commands/role-split-pipeline.md",
+        "agents": ".claude/agents/retired.md",
+    }
+    prior = json.loads((project / config).read_bytes())
+    prior["commands"]["allowlist"][retired["commands"]] = "mir-core:design"
+    prior["agents"]["allowlist"].append(retired["agents"])
+    for kind, path in retired.items():
+        prior["profiles"]["packs"]["hybrid_pipeline"][kind].append(path)
+    (project / config).write_text(json.dumps(prior))
+    delivered = b"previous delivery\n"
+
+    class PreviousGit(CopyGit):
+        def export(self, url, ref, commit, paths, destination):
+            current = [p for p in paths if p not in retired.values()]
+            super().export(url, ref, commit, current, destination)
+            shutil.copyfile(project / config, destination / config)
+            for path in retired.values():
+                (destination / path).write_bytes(delivered)
+
+    git = PreviousGit()
+
+    def manager(root, **kwargs):
+        return CapabilityManager(
+            root,
+            **kwargs,
+            user_home=tmp_path / "user",
+            codex_home=codex,
+            git=git,
+            command_runner=runner,
+            which=lambda name: f"/fake/{name}",
+        )
+
+    monkeypatch.setattr(capability_cli, "CapabilityManager", manager)
+
+    def run(command, apply=False, expected=0):
+        args = [
+            command, "--project-root", str(project), "--capability-home", str(home),
+            "--profile", "hybrid_pipeline", "--json",
+        ]
+        code = capability_cli.main(args + (["--apply"] if apply else []))
+        output = capsys.readouterr()
+        assert code == expected, output.err
+        return output.err if code else json.loads(output.out)
+
+    run("sync", apply=True)
+    lock = project / ".mir/capability-lock.json"
+    before = lock.read_bytes()
+    outside = tmp_path / "outside"
+    outside.write_bytes(delivered)
+    edited = b"local edit\r\n\xff"
+    for kind, path in retired.items():
+        target = project / path
+        assert target.read_bytes() == delivered
+        assert json.loads(before)[kind][path]["sha256"] == _file_digest(target)
+        if state == "edited":
+            target.write_bytes(edited)
+        elif state in {"missing", "symlink"}:
+            target.unlink()
+            if state == "symlink":
+                target.symlink_to(outside)
+
+    if operation == "sync":
+        shutil.copyfile(ROOT / config, project / config)
+    git = CopyGit(commit=SHA_A if operation == "sync" else "b" * 40)
+    snapshot = capability_cli.snapshot_project(project)
+    preview = run(operation)
+    assert preview["changed_paths"] == []
+    assert capability_cli.snapshot_project(project) == snapshot
+    assert lock.read_bytes() == before
+    refused = state == "symlink"
+    result = run(operation, apply=True, expected=int(refused))
+    assert preview["ready_to_apply"] == (not refused)
+    if refused:
+        assert retired["agents"] in result
+        if operation == "update":
+            git = PreviousGit()
+        assert run("sync", apply=True, expected=1)
+        assert capability_cli.snapshot_project(project) == snapshot
+        assert lock.read_bytes() == before
+        assert outside.read_bytes() == delivered
+        for kind, path in retired.items():
+            assert preview[kind[:-1] + "_changes"][path] == "diverged"
+            assert (project / path).readlink() == outside
+        return
+
+    after = json.loads(lock.read_bytes())
+    applied = capability_cli.snapshot_project(project)
+    for kind, path in retired.items():
+        key = kind[:-1] + "_changes"
+        target = project / path
+        assert target.parent.is_dir() and not target.is_symlink()
+        if state == "edited":
+            assert target.is_file(), f"deleted locally changed file: {path}"
+            assert target.read_bytes() == edited
+        else:
+            assert not target.exists()
+        assert (path in result["changed_paths"]) == (state == "unchanged")
+        for report in (preview, result):
+            if state == "missing":
+                assert path not in json.dumps(report)
+            elif state == "edited":
+                assert json.dumps(report).count(path) == 1
+                assert report[key][path] == "kept-locally-changed"
+            else:
+                assert report[key][path] == "remove"
+
+    again = run("sync", apply=True)
+    final = json.loads(lock.read_bytes())
+    for kind, path in retired.items():
+        assert path not in final[kind], f"still locked on second sync: {path}"
+        assert path not in after[kind]
+        assert path not in json.dumps(again)
+        assert final[kind] == after[kind]
+    assert set(capability_cli.changed_paths(applied, capability_cli.snapshot_project(project))) <= {
+        ".mir/capability-lock.json"
+    }
+
+
+@pytest.fixture
+def retired_command(tmp_path):
+    project = make_project(tmp_path)
+    home, codex = tmp_path / "provider", tmp_path / "codex"
+    manager = CapabilityManager(
+        project,
+        capability_home=home,
+        user_home=tmp_path / "user",
+        codex_home=codex,
+        git=CopyGit(),
+        command_runner=runtime_runner(home / "active", codex),
+        which=lambda name: f"/fake/{name}",
+    )
+    manager.sync("hybrid_pipeline", apply=True)
+    relative = ".claude/commands/retired.md"
+    target = project / relative
+    target.write_bytes(b"previous delivery\r\n\xff")
+    lock = json.loads(manager.lock_path.read_bytes())
+    lock["commands"][relative] = {
+        "project_path": relative,
+        "sha256": _file_digest(target),
+        "codex_skill": "mir-core:design",
+    }
+    manager.lock_path.write_text(json.dumps(lock))
+    return manager, target
+
+
+@pytest.mark.parametrize(
+    "key, project_path",
+    [
+        pytest.param("notes.md", None, id="elsewhere"),
+        pytest.param(".claude/commands/sub/old.md", None, id="nested"),
+        pytest.param("../outside.md", None, id="traversal"),
+        pytest.param(".claude/agents/old.md", None, id="other-kind"),
+        pytest.param(".claude/commands/old.txt", None, id="non-markdown"),
+        pytest.param(".claude/commands/old.md", "notes.md", id="outside-project-path"),
+        pytest.param(".claude/commands/old.md", ".claude/commands/retired.md", id="mismatch"),
+        pytest.param(".claude/commands/Review-code.md", None, id="current-alias"),
+    ],
+)
+def test_forged_retired_command_refused(retired_command, key, project_path):
+    manager, target = retired_command
+    project = manager.project_root
+    lock = json.loads(manager.lock_path.read_bytes())
+    entry = lock["commands"].pop(target.relative_to(project).as_posix())
+    named = project / key
+    named.parent.mkdir(parents=True, exist_ok=True)
+    if not named.exists():
+        named.write_bytes(target.read_bytes())
+    body = named.read_bytes()
+    if project_path:
+        (project / project_path).write_bytes(body)
+    entry.update(project_path=project_path or key, sha256=_file_digest(named))
+    lock["commands"][key] = entry
+    manager.lock_path.write_text(json.dumps(lock))
+    before = manager.lock_path.read_bytes()
+    snapshot = capability_cli.snapshot_project(project)
+
+    for apply in (False, True):
+        with pytest.raises(CapabilityError, match="invalid retired commands path or lock entry"):
+            manager.update("hybrid_pipeline", apply=apply)
+        assert named.read_bytes() == body
+        assert manager.lock_path.read_bytes() == before
+        assert capability_cli.snapshot_project(project) == snapshot
+
+
+def test_retired_command_with_symlink_parent_refused(retired_command, tmp_path):
+    manager, target = retired_command
+    outside = tmp_path / "commands"
+    target.parent.rename(outside)
+    target.parent.symlink_to(outside, target_is_directory=True)
+    before = manager.lock_path.read_bytes()
+    body = target.read_bytes()
+    snapshot = capability_cli.snapshot_project(manager.project_root)
+    for apply in (False, True):
+        with pytest.raises(CapabilityError, match="project target parent is a symlink"):
+            manager.update("hybrid_pipeline", apply=apply)
+        assert target.parent.readlink() == outside
+        assert (outside / target.name).read_bytes() == body
+        assert manager.lock_path.read_bytes() == before
+        assert capability_cli.snapshot_project(manager.project_root) == snapshot
+
+
+@pytest.mark.parametrize("change", ["edit", "symlink"])
+def test_retired_command_changed_before_apply(retired_command, monkeypatch, tmp_path, change):
+    manager, target = retired_command
+    before = manager.lock_path.read_bytes()
+    lock_inode = manager.lock_path.stat().st_ino
+    outside = tmp_path / "outside"
+    delivered = target.read_bytes()
+    outside.write_bytes(delivered)
+    edited = b"local edit\r\n\xff"
+    apply = manager._apply
+
+    def change_after_plan(**kwargs):
+        relative = target.relative_to(manager.project_root).as_posix()
+        assert kwargs["retired"][relative] == _file_digest(target)
+        if change == "edit":
+            target.write_bytes(edited)
+        else:
+            target.unlink()
+            target.symlink_to(outside)
+        return apply(**kwargs)
+
+    monkeypatch.setattr(manager, "_apply", change_after_plan)
+    with pytest.raises(CapabilityError) as refusal:
+        manager.update("hybrid_pipeline", apply=True)
+    assert manager.lock_path.read_bytes() == before
+    if change == "edit":
+        assert target.read_bytes() == edited
+    else:
+        assert target.readlink() == outside
+        assert outside.read_bytes() == delivered
+    # A late refusal followed by rollback would rewrite even a byte-identical lock.
+    assert manager.lock_path.stat().st_ino == lock_inode, "lock replaced before refusal"
+    assert "retired file plan changed before apply" in str(refusal.value)
+
+
+def test_retired_command_restored_after_registration_failure(retired_command, monkeypatch):
+    manager, target = retired_command
+    target.chmod(0o640)
+    mode = stat.S_IMODE(target.stat().st_mode)
+    body = target.read_bytes()
+    before = manager.lock_path.read_bytes()
+    install = manager._install_and_verify
+
+    def fail(*args, **kwargs):
+        monkeypatch.setattr(manager, "_install_and_verify", install)
+        assert not target.exists()
+        raise CapabilityError("injected registration failure")
+
+    monkeypatch.setattr(manager, "_install_and_verify", fail)
+    with pytest.raises(CapabilityError, match="injected registration failure"):
+        manager.update("hybrid_pipeline", apply=True)
+    assert manager.lock_path.read_bytes() == before
+    assert target.is_file(), "removed command missing after rollback"
+    assert target.read_bytes() == body
+    assert stat.S_IMODE(target.stat().st_mode) == mode
 
 
 def test_provider_update_refreshes_selected_native_plugin_caches(tmp_path: Path) -> None:

@@ -64,12 +64,7 @@
     ".claude/commands/review-code.md": {
       "codex_skill": "mir-core:verify",
       "project_path": ".claude/commands/review-code.md",
-      "sha256": "5c090621662ee0b9b3e0d50055ea1732c9582f299b7e4036155c2b7f22464c59"
-    },
-    ".claude/commands/role-split-pipeline.md": {
-      "codex_skill": "mir-core:design",
-      "project_path": ".claude/commands/role-split-pipeline.md",
-      "sha256": "fb38d44fda02fc2e2ff54e8c4af7c3e7fe93524a17071733a235385c43eafdd2"
+      "sha256": "29e506f681d74091a9049938d23d163891d218404b5c00ab16d467c5ed3fe34e"
     },
     ".claude/commands/verify-against-spec.md": {
       "codex_skill": "mir-core:verify",

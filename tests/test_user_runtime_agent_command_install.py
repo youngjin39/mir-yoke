@@ -417,6 +417,51 @@ def test_allowlist_removal_refuses_diverged_prior_managed_file(
     assert (claude_home / "agents" / "retired.md").read_text(encoding="utf-8") == "custom\n"
 
 
+@pytest.mark.parametrize("ownership", ["delivered", "edited", "unmanaged"])
+def test_role_split_retirement_respects_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    ownership: str,
+) -> None:
+    claude_home = tmp_path / "homes" / "claude"
+    codex_home = tmp_path / "homes" / "codex"
+    command = ".claude/commands/role-split-pipeline.md"
+    target = claude_home / "commands" / "role-split-pipeline.md"
+    receipt = claude_home / "mir-yoke-agent-command-receipt.json"
+    if ownership != "unmanaged":
+        previous = minimal_provider(tmp_path)
+        source = previous.ROOT / command
+        source.parent.mkdir()
+        source.write_text("previous command\n")
+        write_provider_config(previous.ROOT, [], [command])
+        result, _, stderr = run_installer(
+            monkeypatch, capsys, claude_home, codex_home, "--apply", module=previous
+        )
+        assert result == 0, stderr
+        assert target.read_bytes() == source.read_bytes()
+        assert command in json.loads(receipt.read_text())["files"]
+    if ownership != "delivered":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("owner content\n")
+
+    before = runtime_state(claude_home)
+    result, stdout, stderr = run_installer(monkeypatch, capsys, claude_home, codex_home, "--apply")
+    if ownership == "edited":
+        assert result != 0
+        assert "diverged stale managed file" in stderr
+        assert runtime_state(claude_home) == before
+        return
+
+    assert result == 0, stderr
+    removals = json.loads(stdout)["planned_removals"]["claude"]
+    assert command not in json.loads(receipt.read_text())["files"]
+    if ownership == "delivered":
+        assert removals == [command]
+        assert not target.exists()
+    else:
+        assert removals == []
+        assert target.read_text() == "owner content\n"
+
+
 def test_apply_rejects_replaced_home_identity(tmp_path: Path) -> None:
     module = installer_module()
     home = tmp_path / "home"

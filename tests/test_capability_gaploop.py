@@ -483,7 +483,7 @@ def test_should_prefer_local_test_naming_over_the_fallback():
     ), ("7-stage gate", "via multi-axis sub-agents", "optionally delegated")),
     ("mir-core/design", (
         "design fit against the original purpose", "implementation plan or interview",
-    ), ("Claude design → Codex review", "executor dev → Codex eval", "role-split-pipeline")),
+    ), ("Claude design → Codex review", "executor dev → Codex eval")),
 ])
 def test_should_describe_legacy_intent_without_promising_runtimes(target, present, absent):
     text = " ".join(read(target).split())
@@ -513,7 +513,7 @@ def test_should_route_korean_drafts_from_the_local_adaptation_area():
 def test_should_include_grill_requests_in_design_triggers():
     frontmatter = read("mir-core/design").split("---")[1]
     assert "stress-test a plan" in frontmatter
-    assert "interview for requirements" in frontmatter and "role-split" not in frontmatter
+    assert "interview for requirements" in frontmatter
     description = frontmatter.split('description: "', 1)[1].rsplit('"', 1)[0]
     assert len(description) <= 1024
 

@@ -69,7 +69,6 @@
           ".claude/commands/audit-design-fit.md",
           ".claude/commands/develop-from-design.md",
           ".claude/commands/review-code.md",
-          ".claude/commands/role-split-pipeline.md",
           ".claude/commands/verify-against-spec.md"
         ],
         "agents": [
@@ -89,7 +88,6 @@
           ".claude/commands/audit-design-fit.md",
           ".claude/commands/develop-from-design.md",
           ".claude/commands/review-code.md",
-          ".claude/commands/role-split-pipeline.md",
           ".claude/commands/verify-against-spec.md"
         ],
         "agents": [
@@ -113,7 +111,6 @@
           ".claude/commands/audit-design-fit.md",
           ".claude/commands/develop-from-design.md",
           ".claude/commands/review-code.md",
-          ".claude/commands/role-split-pipeline.md",
           ".claude/commands/verify-against-spec.md"
         ],
         "agents": [
@@ -133,7 +130,6 @@
           ".claude/commands/audit-design-fit.md",
           ".claude/commands/develop-from-design.md",
           ".claude/commands/review-code.md",
-          ".claude/commands/role-split-pipeline.md",
           ".claude/commands/verify-against-spec.md"
         ],
         "agents": [
@@ -172,7 +168,6 @@
       ".claude/commands/audit-design-fit.md": "mir-core:design",
       ".claude/commands/develop-from-design.md": "mir-core:design",
       ".claude/commands/review-code.md": "mir-core:verify",
-      ".claude/commands/role-split-pipeline.md": "mir-core:design",
       ".claude/commands/verify-against-spec.md": "mir-core:verify"
     }
   },

@@ -12779,6 +12779,71 @@ def test_converted_transaction_reports_unobservable_guard(private_transaction, m
     assert result["cleanup"].pending == (guard,)
 
 
+@pytest.fixture
+def converted_retirement(private_transaction):
+    case = private_transaction
+    prior = case.fixture.enroll(case.state.capture())
+    project = case.state.work.project
+    lock = json.loads((project / LOCK).read_bytes())
+    removed = ".claude/agents/retired.md"
+    kept = ".claude/commands/retired.md"
+    for kind, path in (("agents", removed), ("commands", kept)):
+        target = put(project, path, "previous delivery")
+        lock.setdefault(kind, {})[path] = {
+            "project_path": path, "sha256": module._file_digest(target)
+        }
+    lock["commands"][kept]["codex_skill"] = f"{CORE}:{CORE}"
+    (project / kept).write_bytes(b"changed locally")
+    data = json.dumps(lock).encode()
+    (project / LOCK).write_bytes(data)
+    for field in ("project_locks", "verified_project_paths"):
+        prior[field][str(project)] = data
+
+    return case.configure(prior), project, removed, kept
+
+
+def test_converted_transaction_retires_only_unchanged_files(converted_retirement):
+    bound, project, removed, kept = converted_retirement
+    result = bound.apply()
+    assert result["applied"], result
+    assert result["agent_changes"][removed] == "remove"
+    assert result["command_changes"][kept] == "kept-locally-changed"
+    assert not (project / removed).exists()
+    assert (project / kept).read_bytes() == b"changed locally"
+    current = json.loads((project / LOCK).read_bytes())
+    assert removed not in current["agents"] and kept not in current["commands"]
+
+
+def test_converted_transaction_restores_retired_agent(
+    converted_retirement, private_transaction, monkeypatch
+):
+    bound, project, removed, _ = converted_retirement
+    target = project / removed
+    target.chmod(0o640)
+    mode = stat.S_IMODE(target.stat().st_mode)
+    body = target.read_bytes()
+    before = (project / LOCK).read_bytes()
+    write = module._write_converted_file
+    observed = []
+
+    # Converted registration precedes removal. Fail the first subsequent state write.
+    def fail_receipt(state, path, data, **options):
+        if path == private_transaction.paths[0] and not options.get("restore"):
+            observed.append(not target.exists())
+            raise OSError("injected receipt failure")
+        return write(state, path, data, **options)
+
+    monkeypatch.setattr(module, "_write_converted_file", fail_receipt)
+    result = bound.apply()
+    assert observed == [True], result
+    assert not result["applied"] and result["member"] == "receipt", result
+    assert (project / LOCK).read_bytes() == before
+    assert target.is_file(), "removed agent missing after rollback"
+    assert target.read_bytes() == body
+    assert stat.S_IMODE(target.stat().st_mode) == mode
+    assert result["recovery"].complete
+
+
 def test_converted_transaction_retains_prepared_output(private_transaction):
     case = private_transaction
     bound = case.configure(case.fixture.enroll(case.state.capture()))

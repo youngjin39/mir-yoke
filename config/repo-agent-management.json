@@ -251,7 +251,6 @@
           "analyze-design",
           "audit-design-fit",
           "develop-from-design",
-          "role-split-pipeline",
           "deep-interview"
         ],
         "scope": "universal",
