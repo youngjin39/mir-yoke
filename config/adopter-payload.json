@@ -7691,7 +7691,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/move/k5.json",
-      "sha256": "fbc64344b6094a964eadae2baa79f481be65d567a611d6998abd911ba8fe5e52"
+      "sha256": "70332d2b4bc11d6daf344ffd73a404d1bbe85dcb5cb80bb72e9e2983d5d5b86d"
     },
     {
       "classification": "template-maintainer-tool",

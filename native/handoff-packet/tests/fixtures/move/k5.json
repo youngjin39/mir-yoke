@@ -78,12 +78,12 @@
     "before":[null,null,"1"], "after":["your-harness","5","5"]
   },
   "renamed": {
-    "slug":"short-movie-director",
+    "slug":"sample-s2",
     "review":{"previous_slug":"sample-s"},
     "seeds":{
       "previous":["family:sample-s","sample-s","sample-s"],
       "mixed":["family:your-harness","sample-s","your-harness"],
-      "current":["family:short-movie-director","short-movie-director","short-movie-director"],
+      "current":["family:sample-s2","sample-s2","sample-s2"],
       "third-source":["family:sample-s","sample-s","other"],
       "third-owner":["family:other","sample-s","sample-s"]
     },
@@ -100,7 +100,7 @@
     "refusal_columns":["case","seed","review fields","stream (preserve seed, zero updates)"],
     "refusals":[
       ["wrong-previous","previous",{"previous_slug":"another"},"refuse"],
-      ["same-as-target","current",{"previous_slug":"short-movie-director"},"refuse"],
+      ["same-as-target","current",{"previous_slug":"sample-s2"},"refuse"],
       ["bad-grammar","current",{"previous_slug":"Invalid!"},"refuse"],
       ["template","current",{"previous_slug":"your-harness"},"refuse"],
       ["reserved","current",{"previous_slug":"unknown"},"refuse"],
