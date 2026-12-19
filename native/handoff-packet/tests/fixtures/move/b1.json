@@ -1,7 +1,7 @@
 {
   "sources": [
     "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/store.rs:343-354,424-475",
-    "mir-agent-hub@1a80cb04 src/mir/core/engine/memory/store.py:88-131 (synthetic peer, no consumer execution)"
+    "U@private src/mir/core/engine/memory/store.py:88-131 (synthetic peer, no consumer execution)"
   ],
   "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b1 with python3 for the isolated fcntl peer.",
   "substitutions": "Replace the scratch prefix with a fresh directory under TMPDIR. Pass its locks directory explicitly to both sides instead of looking up system temp. Substitute 50 ms for 5 s and zero for immediate probes.",

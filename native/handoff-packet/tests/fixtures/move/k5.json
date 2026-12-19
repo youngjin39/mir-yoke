@@ -3,7 +3,7 @@
     "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/external_store.rs:184-244,330-359,508-546 and src/mir/core/engine/memory/migrations/017_adr53_context_metadata.sql:23,40-47",
     "Y@8d70345ef92d9bbd5a336aca4410db7bfcd9306c native/handoff-packet/src/mir_cli/context.rs:181-245, context_sync.rs:32-62 and native/handoff-packet/tests/fixtures/move/k4.json",
     "Legacy keys are synthetic input pairs from the scope in 17-12c/schema-diff.md:86-99. Last two columns cite src/mir/cli/context.py and src/mir/core/engine/memory/external_store.py. No consumer capture or runtime.",
-    "17-13 K5 second pass, Y@450d3211. The renamed rows model S@39a6ff1 (394 and 485,552) with the profile spelling supplied by Main. Only an explicit fleet review admits the previous spelling."
+    "17-13 K5 second pass, Y@450d3211. The renamed rows model S@private (394 and 485,552) with the profile spelling supplied by Main. Only an explicit fleet review admits the previous spelling."
   ],
   "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k5 -- --nocapture",
   "recipe": "Fresh migrated 018 per scenario and direction. Project cwd, empty environment, mir context sync, optionally --scan-approval review.json. Expand absolute paths under the canonical temp directory. Fixed migration and seed times, omit scan and insert clocks. No stream substitutions. Seed x.md and y.md at archive metadata version 5 and preserve their manual status. Count UPDATE OF owner and source_slug, including redundant writes. Repeat each successful scan. On refusal compare paths and bytes.",
@@ -79,13 +79,13 @@
   },
   "renamed": {
     "slug":"short-movie-director",
-    "review":{"previous_slug":"shortmoviedirector"},
+    "review":{"previous_slug":"sample-s"},
     "seeds":{
-      "previous":["family:shortmoviedirector","shortmoviedirector","shortmoviedirector"],
-      "mixed":["family:your-harness","shortmoviedirector","your-harness"],
+      "previous":["family:sample-s","sample-s","sample-s"],
+      "mixed":["family:your-harness","sample-s","your-harness"],
       "current":["family:short-movie-director","short-movie-director","short-movie-director"],
-      "third-source":["family:shortmoviedirector","shortmoviedirector","other"],
-      "third-owner":["family:other","shortmoviedirector","shortmoviedirector"]
+      "third-source":["family:sample-s","sample-s","other"],
+      "third-owner":["family:other","sample-s","sample-s"]
     },
     "shapes":["previous","mixed"],
     "route_columns":["case","include review member","steps (route,stream)"],
@@ -106,10 +106,10 @@
       ["reserved","current",{"previous_slug":"unknown"},"refuse"],
       ["wrong-type","current",{"previous_slug":123},"refuse"],
       ["null-member","current",{"previous_slug":null},"refuse"],
-      ["positional","previous",["shortmoviedirector"],"refuse"],
-      ["unknown-member","current",{"previous_slug":"shortmoviedirector","alias":"other"},"refuse"],
-      ["third-source","third-source",{"previous_slug":"shortmoviedirector"},"refuse"],
-      ["third-owner","third-owner",{"previous_slug":"shortmoviedirector"},"refuse"]
+      ["positional","previous",["sample-s"],"refuse"],
+      ["unknown-member","current",{"previous_slug":"sample-s","alias":"other"},"refuse"],
+      ["third-source","third-source",{"previous_slug":"sample-s"},"refuse"],
+      ["third-owner","third-owner",{"previous_slug":"sample-s"},"refuse"]
     ]
   },
   "order": [
@@ -119,12 +119,12 @@
   "force-content": "INSERT INTO external_store_meta VALUES('force_content_reindex:archive:1','1')",
   "force-metadata": "UPDATE external_store_meta SET value='4' WHERE key='schema_metadata_version:archive:1'",
   "legacy": [
-    ["janus","family:janus","J@9e225dd","419","658,721"],
-    ["quietleaf","family:quietleaf","Q@666509e","420","783,851"],
-    ["hermes","family:hermes","R@480aac4","492","678,741"],
-    ["write-score","family:write-score","X@08a4783","421","658,736"],
-    ["home-hub","family:home-hub","O@f3e1974","425","658,721"],
-    ["mir-agent-hub","family:mir-agent-hub","U@1a80cb04","628,671","685,748"],
-    ["wolha","family:wolha","W@515c8f8","447","658,721"]
+    ["sample-j","family:sample-j","J@private","419","658,721"],
+    ["sample-q","family:sample-q","Q@private","420","783,851"],
+    ["sample-r","family:sample-r","R@private","492","678,741"],
+    ["sample-x","family:sample-x","X@private","421","658,736"],
+    ["sample-o","family:sample-o","O@private","425","658,721"],
+    ["sample-u","family:sample-u","U@private","628,671","685,748"],
+    ["sample-w","family:sample-w","W@private","447","658,721"]
   ]
 }

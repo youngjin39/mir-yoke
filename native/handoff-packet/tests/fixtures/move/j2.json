@@ -1,6 +1,6 @@
 {
   "sources": [
-    "S@39a6ff1 scripts/mir.sh:1-69, mirrored by recipes/project-agent-kit/central/scripts/mir.sh",
+    "S@private scripts/mir.sh:1-69, mirrored by recipes/project-agent-kit/central/scripts/mir.sh",
     "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/tests/mir_entry_memory_ingest.rs:234-244 (shadow stderr)",
     "Y@8b58b6a945e32959e8ae149f7ef6983fd39a683b native/handoff-packet/tests/fixtures/memory-console.json (all cases); native/handoff-packet/tests/mir_entry_memory.rs (D-013/014); native/handoff-packet/src/mir_cli/memory.rs (help and render error)",
     "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/tests/{mir_entry_memory_ingest.rs,fixtures/w2/b11-ingest.json#cli.normal,mir_entry_memory_doctor.rs,fixtures/w2/b14-gc-doctor.json#doctor.ready.False}"

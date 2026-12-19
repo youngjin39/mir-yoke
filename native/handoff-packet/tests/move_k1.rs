@@ -86,7 +86,7 @@ fn unsafe_or_changed_paths_never_register() {
             fs::create_dir_all(&parent).unwrap();
             let text = data["valid"][0][1].as_str().unwrap();
             fs::write(&path, text).unwrap();
-            let read = || unchanged(dir.path(), || admit(&root, "home-hub"));
+            let read = || unchanged(dir.path(), || admit(&root, "sample-o"));
             let admitted = (phase == "after_admission").then(|| read().unwrap());
             match case.as_str().unwrap() {
                 "missing" => fs::remove_file(&path).unwrap(),
