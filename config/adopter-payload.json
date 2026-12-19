@@ -155,13 +155,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".claude/commands/review-code.md",
-      "sha256": "5c090621662ee0b9b3e0d50055ea1732c9582f299b7e4036155c2b7f22464c59"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".claude/commands/role-split-pipeline.md",
-      "sha256": "fb38d44fda02fc2e2ff54e8c4af7c3e7fe93524a17071733a235385c43eafdd2"
+      "sha256": "29e506f681d74091a9049938d23d163891d218404b5c00ab16d467c5ed3fe34e"
     },
     {
       "classification": "reference",
@@ -449,7 +443,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "ae4cd35c45c434de5e575dd7cbc34e5f71f499a77a09e7939371b7b953f470a1"
+      "sha256": "1a0d430d72fb02a78f1c27ae0a4fac43739517ae66f9a5db2a9c5e7439198c3a"
     },
     {
       "classification": "reference",
@@ -563,7 +557,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "config/capability-sources.json",
-      "sha256": "8118b4484dff486b0fb1cf9ca13b701e8c89e09ab01cbf67fad3b6dd642496bb"
+      "sha256": "8ace1aa2002e631d42fbe126d13c524714c92816c37dbfafa511d92e72d598d1"
     },
     {
       "classification": "reference",
@@ -647,7 +641,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "config/repo-agent-management.json",
-      "sha256": "0bb7b3f3b1b23fcce0e6dd921bec3e889c905468547983551f33d0eca1889464"
+      "sha256": "11745b1f0d2a434a5eb36abd9ac0f5d845c5b90233867d5f9cb2b5772e5d0824"
     },
     {
       "classification": "reference",
@@ -11297,7 +11291,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/capabilities/manager.py",
-      "sha256": "e2305170dd768dd4c14db96e3031847d6773207829fb302908e87b91dd991969"
+      "sha256": "6d9dd2ac5fd959d4b2e23bba1f0053de5fce7cbdadc7177f07ae33acd2f4f705"
     },
     {
       "classification": "optional-consumer-tool",
@@ -12101,7 +12095,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/retained_package_closure.json",
-      "sha256": "ecbd5d24c018c77935d87288911f78c5ddde52ff3ec67aa8fd5c37ab0b095d39"
+      "sha256": "25d9da07030b3af854d2312dfc392fffa0c955eeb1ca9a6eb6fb9d7e51eabcfb"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12419,7 +12413,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_cli.py",
-      "sha256": "21d9b650d9c68a023968994e4a21855e6605d1fa1215f16d456118f66da3924e"
+      "sha256": "44073a3a640f2085e45fab43a7e1169674bf1f90a9ac4ffa76138f93f6fc9c71"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12437,7 +12431,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_gaploop.py",
-      "sha256": "449c0dd0f6350e1158f0128f2ae88d9afa15b8bb4e020424dfd18dcde0507535"
+      "sha256": "def6c4b0bd4b249c994c84a1bcb3370db01a1c12431ad1a4d7c2d52ea6572d8d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12449,7 +12443,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_host_approval.py",
-      "sha256": "8e78ae28d7a4de09529961ebcea692f60cf4cf4ce42b1e691cff7c426db91aa0"
+      "sha256": "22295918da98a28a2d763c84390f60d283390ca070f059558bb25d6264cd9e5a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13235,7 +13229,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_retained_package_contract.py",
-      "sha256": "2d5d47f25cc4d5f7df98ae5b8816f69582661b687ed0376b67082b5405e9d235"
+      "sha256": "75abb0fde6785a43b59918a26ced1f4cd0852565634d7454e8a255aea67f0adb"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13391,7 +13385,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_user_runtime_agent_command_install.py",
-      "sha256": "7b687d43069c634affb2f2ce9239aa574cd4777ad009d514690a2ef5d6101dfd"
+      "sha256": "ebf49bde8c38f3b55fe5ff0a110f3571d9209e90e1ff295f13c1379a85764298"
     },
     {
       "classification": "template-maintainer-tool",
