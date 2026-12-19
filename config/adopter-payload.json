@@ -7907,7 +7907,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "3af2e0a5e7026ff47784df1700b08d478c740ff8b540dbe9ce41ac87013b373f"
+      "sha256": "4d4c54a8403ee4a80d794636ffa224d9b1f051aed0b9d3bdaf22ec8762e98a17"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12701,7 +12701,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_dispatch_stage_d.py",
-      "sha256": "bdd46758d8997de0ca4633568b02daf064263775d27986d0b4ff585dadc12582"
+      "sha256": "20f1018e1a90efff957ebb28982209fa82bf89a05bba289ca320d4b1487bec0a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12791,7 +12791,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_resume_stage_d.py",
-      "sha256": "aef356d597df1cb0bfa91e39c1f5738b9dc3da3a97c944353d07a4a5566263b5"
+      "sha256": "2c8a73eff0b0991dfd23056dfa6cfe17c6b59139c44ad286a875a6dabc3e6fc4"
     },
     {
       "classification": "template-maintainer-tool",
