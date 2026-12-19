@@ -542,7 +542,26 @@ the Kit project slug or, without a Kit, the directory name. A project ID starts
 with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
 dots, underscores or hyphens. For other directory names, supply a reviewed
 declaration with a valid project ID. Without eligible commands the draft has
-`checks: []`. A project can declare argv directly.
+`checks: []` and lists the gap `no-checks`. A project can declare argv directly.
+
+The draft gives `test` and `build` the claim `product`, `lint` the claim `safety`
+and `generated_parity` the claim `reader`. `test` uses the `steps` adapter and the
+other three use `validator`.
+
+When the declaration cannot be prepared, the plan is `blocked` and `tests` has
+`action: refuse` with one reason:
+
+| Reason | Cause |
+| --- | --- |
+| `unsafe-path` | The target cannot be made absolute or is not a directory that can be pinned. |
+| `invalid-kit` | The Kit record does not parse. |
+| `invalid-contract` | The existing declaration does not parse. |
+| `invalid-project` | Neither the Kit slug nor the directory name is a valid project ID. |
+
+`invalid-plan` blocks a plan whose conversion operations cannot be encoded.
+`tests.digest` is the SHA-256 of the tag `test-plan-v1`, the target path, the action,
+the declaration bytes, the Kit bytes and the conversion operations, each with its
+length.
 For example, a reviewed project test might use
 
 ```json
