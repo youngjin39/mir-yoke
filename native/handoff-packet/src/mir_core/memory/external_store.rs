@@ -1,6 +1,10 @@
 //! Library-only archive helpers and vector/FTS indexer; Python remains the live reference.
 #![forbid(unsafe_code)]
-use super::{distill::_parse_frontmatter, family::TEMPLATE};
+use super::{
+    approval::{Mismatch, absolute_root},
+    distill::_parse_frontmatter,
+    family::TEMPLATE,
+};
 use crate::{captures, digest::sha256, executor_development_packet::render};
 use serde::Serialize;
 use serde_json::Value;
@@ -101,6 +105,7 @@ type PinnedArchive = (Registration, Option<crate::adoption_fs::Identity>);
 pub(crate) enum ArchivePlan {
     Project,
     Exact,
+    Reviewed(PathBuf),
     Standalone,
 }
 
@@ -111,17 +116,44 @@ pub(crate) struct ArchiveSet {
     pub(crate) previous_slug: Option<String>,
 }
 
+impl ArchivePlan {
+    fn same_root(&self, stored: &str, approved: &str) -> bool {
+        if stored == approved {
+            return true;
+        }
+        let Self::Reviewed(project) = self else {
+            return false;
+        };
+        // Only historical relative spellings get this exception. Never follow
+        // a link in a stored path or resolve it against the process directory.
+        if Path::new(stored).is_absolute() {
+            return false;
+        }
+        let Ok(path) = absolute_root(project, stored) else {
+            return false;
+        };
+        let path = Path::new(&path);
+        crate::adoption_fs::directory_identity(path).is_ok()
+            && path.canonicalize().is_ok_and(|resolved| {
+                resolved.starts_with(project)
+                    && Path::new(approved)
+                        .canonicalize()
+                        .is_ok_and(|root| resolved == root)
+            })
+    }
+}
+
 impl ArchiveSet {
-    pub(crate) fn matches(&self, c: &rusqlite::Connection) -> Result<bool> {
+    pub(crate) fn mismatch(&self, c: &rusqlite::Connection) -> Result<Option<Mismatch>> {
         for (archive, id) in &self.registrations {
             let root = Path::new(&archive.root_path);
             if crate::adoption_fs::directory_identity(root).ok() != *id {
-                return Ok(false);
+                return Ok(Some(Mismatch::new("root").at(&archive.slug)));
             }
             // B18 reports an absent directory as an empty scan. Only allow
             // that result when there are no indexed documents to lose.
             if (id.is_none() || std::fs::read_dir(root).is_err())
-                && (self.plan == ArchivePlan::Exact
+                && (self.plan != ArchivePlan::Project
                     || c.query_row(
                         "SELECT EXISTS(SELECT 1 FROM external_documents d
                      JOIN external_archives a ON a.id=d.archive_id WHERE a.slug=?)",
@@ -129,7 +161,7 @@ impl ArchiveSet {
                         |r| r.get::<_, bool>(0),
                     )?)
             {
-                return Ok(false);
+                return Ok(Some(Mismatch::new("root").at(&archive.slug)));
             }
         }
         let mut query = c.prepare(
@@ -150,26 +182,35 @@ impl ArchiveSet {
         let previous_owner = format!("family:{previous}");
         while let Some(row) = rows.next()? {
             let slug: String = row.get(0)?;
-            let matches_identity = |target: &str| -> rusqlite::Result<bool> {
+            let mismatch = |check| Some(Mismatch::new(check).at(&slug));
+            let identity_error = |target: &str| -> rusqlite::Result<Option<Mismatch>> {
                 use rusqlite::types::ValueRef;
                 let stored = row.get_ref(3)?;
-                Ok((stored == ValueRef::Null
-                    || stored == ValueRef::from(target)
-                    || stored == ValueRef::from(template.as_str())
-                    || stored == ValueRef::from(previous_owner.as_str()))
-                    && !row.get::<_, bool>("foreign_source")?)
+                if stored != ValueRef::Null
+                    && stored != ValueRef::from(target)
+                    && stored != ValueRef::from(template.as_str())
+                    && stored != ValueRef::from(previous_owner.as_str())
+                {
+                    return Ok(mismatch("family"));
+                }
+                if row.get::<_, bool>("foreign_source")? {
+                    return Ok(mismatch("previous-name"));
+                }
+                Ok(None)
             };
             if self.plan == ArchivePlan::Standalone {
                 // Standalone scans retain the library registration. New
                 // documents must still belong to the same family.
                 let path = row.get::<_, String>(1)?;
                 let root = Path::new(&path);
-                if !matches_identity(&owner)?
-                    || (row.get::<_, bool>("has_docs")?
-                        && (crate::adoption_fs::directory_identity(root).is_err()
-                            || std::fs::read_dir(root).is_err()))
+                if let Some(reason) = identity_error(&owner)? {
+                    return Ok(Some(reason));
+                }
+                if row.get::<_, bool>("has_docs")?
+                    && (crate::adoption_fs::directory_identity(root).is_err()
+                        || std::fs::read_dir(root).is_err())
                 {
-                    return Ok(false);
+                    return Ok(mismatch("root"));
                 }
                 continue;
             }
@@ -177,34 +218,55 @@ impl ArchiveSet {
                 if self.plan == ArchivePlan::Project {
                     continue;
                 }
-                return Ok(false);
+                return Ok(mismatch("archive-slug"));
             };
-            if !seen.insert(slug) || !matches_identity(&a.owner)? {
-                return Ok(false);
+            if !seen.insert(&a.slug) {
+                return Ok(mismatch("archive-slug"));
+            }
+            if let Some(reason) = identity_error(&a.owner)? {
+                return Ok(Some(reason));
             }
             // Project edits flow through register_in's original reindex rules.
             // Compare exact plans before splitting or trimming stored globs.
-            if self.plan == ArchivePlan::Exact
-                && (row.get::<_, String>(1)? != a.root_path
-                    || row.get::<_, String>(2)? != a.mode
-                    || row.get::<_, Option<String>>(4)? != joined(&a.glob_include)
-                    || row.get::<_, Option<String>>(5)? != joined(&a.glob_exclude)
-                    || row.get::<_, Option<String>>(6)? != joined(&a.historical_glob)
-                    || row.get::<_, i64>(7)? != a.chunk_size
-                    || row.get::<_, i64>(8)? != a.chunk_overlap)
-            {
-                return Ok(false);
+            if self.plan == ArchivePlan::Project {
+                continue;
+            }
+            if !self.plan.same_root(&row.get::<_, String>(1)?, &a.root_path) {
+                return Ok(mismatch("root"));
+            }
+            if row.get::<_, String>(2)? != a.mode {
+                return Ok(mismatch("mode"));
+            }
+            for (column, patterns, check) in [
+                (4, &a.glob_include, "glob-include"),
+                (5, &a.glob_exclude, "glob-exclude"),
+                (6, &a.historical_glob, "historical-glob"),
+            ] {
+                if row.get::<_, Option<String>>(column)? != joined(patterns) {
+                    return Ok(mismatch(check));
+                }
+            }
+            if row.get::<_, i64>(7)? != a.chunk_size {
+                return Ok(mismatch("chunk-size"));
+            }
+            if row.get::<_, i64>(8)? != a.chunk_overlap {
+                return Ok(mismatch("chunk-overlap"));
             }
         }
-        c.query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM external_documents d
+        let orphan: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM external_documents d
              LEFT JOIN external_archives a ON a.id=d.archive_id
              WHERE a.id IS NULL)",
             [],
             |r| r.get(0),
-        )
-        .map_err(Into::into)
+        )?;
+        Ok(orphan.then(|| Mismatch::new("archive-link")))
     }
+}
+
+pub(crate) enum RegistrationOutcome {
+    Registered(Vec<(i64, String)>),
+    Refused(Mismatch),
 }
 
 #[derive(Debug)]
@@ -321,13 +383,13 @@ impl<'a> ExternalStore<'a> {
     pub(crate) fn direct_registrations(&self) -> Vec<PinnedArchive> {
         self.direct.borrow().clone()
     }
-    pub(crate) fn register_all(&self, set: &ArchiveSet) -> Result<Option<Vec<(i64, String)>>> {
+    pub(crate) fn register_all(&self, set: &ArchiveSet) -> Result<RegistrationOutcome> {
         let tx = rusqlite::Transaction::new_unchecked(
             &self.connection.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        if !set.matches(&tx)? {
-            return Ok(None);
+        if let Some(reason) = set.mismatch(&tx)? {
+            return Ok(RegistrationOutcome::Refused(reason));
         }
         if self.connection.vec_available {
             ensure_external_vec_table(&tx, DEFAULT_EMBED_DIM)?;
@@ -344,6 +406,14 @@ impl<'a> ExternalStore<'a> {
             )?;
         }
         for (archive, _) in &set.registrations {
+            // Under the same write lock the reviewed paths have just matched.
+            // Normalize spelling before register_in detects actual content moves.
+            if matches!(set.plan, ArchivePlan::Reviewed(_)) {
+                tx.execute(
+                    "UPDATE external_archives SET root_path=?1 WHERE slug=?2 AND root_path IS NOT ?1",
+                    rusqlite::params![archive.root_path, archive.slug],
+                )?;
+            }
             rows.push((self.register_in(&tx, archive)?, archive.slug.clone()));
         }
         // The whole selected set passed matches under BEGIN IMMEDIATE. Repair sources
@@ -357,7 +427,7 @@ impl<'a> ExternalStore<'a> {
         }
         tx.commit()?;
         rows.sort_by_key(|row| row.0);
-        Ok(Some(rows))
+        Ok(RegistrationOutcome::Registered(rows))
     }
     pub fn register(&self, a: &Registration) -> Result<i64> {
         let tx = self.connection.conn.unchecked_transaction()?;
@@ -384,11 +454,27 @@ impl<'a> ExternalStore<'a> {
             joined(&a.historical_glob),
         );
         let prior = tx.query_row(
-            "SELECT root_path,glob_include,glob_exclude,historical_glob,chunk_size,chunk_overlap
-             FROM external_archives WHERE slug=?", [&a.slug], |r| Ok((
+            "SELECT root_path,glob_include,glob_exclude,historical_glob,chunk_size,chunk_overlap,
+                    id,mode IS ?2 AND owner IS ?3
+             FROM external_archives WHERE slug=?1", params![a.slug, a.mode, a.owner], |r| Ok((
                 r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?,
                 r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?,
-                r.get::<_, i64>(4)?, r.get::<_, i64>(5)?))).optional()?;
+                r.get::<_, i64>(4)?, r.get::<_, i64>(5)?,
+                r.get::<_,i64>(6)?,r.get::<_,bool>(7)?))).optional()?;
+        let content_changed = prior.as_ref().is_some_and(|p| {
+            p.0 != a.root_path
+                || p.1 != inc
+                || p.2 != exc
+                || p.4 != a.chunk_size
+                || p.5 != a.chunk_overlap
+        });
+        if let Some(p) = &prior
+            && !content_changed
+            && p.3 == hist
+            && p.7
+        {
+            return Ok(p.6);
+        }
         let id: i64 = tx.query_row(
             "INSERT INTO external_archives
              (slug,root_path,mode,glob_include,glob_exclude,historical_glob,
@@ -416,8 +502,6 @@ impl<'a> ExternalStore<'a> {
                 "UPDATE external_archives SET owner=?1 WHERE id=?2 AND owner IS NOT ?1",
                 params![a.owner, id],
             )?;
-            let content_changed = (p.0, p.1, p.2, p.4, p.5)
-                != (a.root_path.clone(), inc, exc, a.chunk_size, a.chunk_overlap);
             if content_changed {
                 tx.execute(
                     "INSERT OR REPLACE INTO external_store_meta(key,value) VALUES (?,'1')",
@@ -971,7 +1055,8 @@ impl<'a> ExternalStore<'a> {
         let tx = c.unchecked_transaction()?;
         if result.failed.is_empty() {
             tx.execute(
-                "INSERT OR REPLACE INTO external_store_meta(key,value) VALUES (?,?)",
+                "INSERT INTO external_store_meta(key,value) VALUES (?,?)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
                 [&meta, CURRENT_METADATA_VERSION],
             )?;
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&content])?;
@@ -1001,13 +1086,16 @@ impl<'a> ExternalStore<'a> {
                 .to_string()
         };
         tx.execute(
-            "INSERT OR REPLACE INTO external_store_meta(key,value)
-            VALUES ('schema_metadata_version',?)",
+            "INSERT INTO external_store_meta(key,value) VALUES ('schema_metadata_version',?)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
             [global],
         )?;
+        // A repeat scan with identical content and markers must not churn the clock.
+        let changed =
+            result.inserted + result.reindexed + result.deleted > 0 || !result.failed.is_empty();
         tx.execute(
-            "UPDATE external_archives SET last_scanned_at=? WHERE id=?",
-            rusqlite::params![(self.clock)(), id],
+            "UPDATE external_archives SET last_scanned_at=? WHERE id=? AND (last_scanned_at IS NULL OR ?)",
+            rusqlite::params![(self.clock)(), id, changed],
         )?;
         tx.commit()?;
         Ok(result)

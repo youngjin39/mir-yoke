@@ -11,6 +11,14 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/move/k5.json")).unwrap()
 }
 
+// K9 outcome 3 keeps the first line and adds the failed admission check.
+fn refusal(f: &Value, id: &str) -> Value {
+    let mut expected = f["outputs"]["refuse"].clone();
+    let check = f["k9_checks"][id].as_str().unwrap();
+    expected[1] = format!("{}check={check}\n", expected[1].as_str().unwrap()).into();
+    expected
+}
+
 fn project(
     f: &Value,
     profile: Option<&str>,
@@ -138,7 +146,12 @@ fn second_run_keeps_converged_rows() {
             } else {
                 (&f["targets"][case[5].as_str().unwrap()], case[6].clone())
             };
-            let expected = json!([f["outputs"][key], rows, writes]);
+            let out = if key == "refuse" {
+                refusal(&f, case[0].as_str().unwrap())
+            } else {
+                f["outputs"][key].clone()
+            };
+            let expected = json!([out, rows, writes]);
             for pass in 1..=if key == "refuse" { 1 } else { 2 } {
                 let actual = observe(root, fleet);
                 eprintln!("{} fleet={fleet} pass={pass} {actual}", case[0]);
@@ -198,7 +211,7 @@ fn renamed_requires_explicit_fleet_review() {
                 let key = step[1].as_str().unwrap();
                 let out = &f["outputs"][key];
                 let expected = if key == "refuse" {
-                    json!([out, seed, []])
+                    json!([refusal(&f, shape.as_str().unwrap()), seed, []])
                 } else {
                     let after = &r["success"];
                     json!([out, r["seeds"][after[0].as_str().unwrap()], after[1]])
@@ -228,7 +241,7 @@ fn invalid_or_insufficient_review_preserves_rows() {
         let tmp = renamed_project(&f, seed, &case[2]);
         let actual = observe(tmp.path(), true);
         eprintln!("{} {actual}", case[0]);
-        let out = &f["outputs"][case[3].as_str().unwrap()];
+        let out = refusal(&f, case[0].as_str().unwrap());
         assert_eq!(actual, json!([out, seed, []]), "{}", case[0]);
     }
 }
@@ -239,7 +252,7 @@ fn copied_database_is_refused() {
     for fleet in [false, true] {
         let profile = f["profiles"]["declared"].as_str();
         let tmp = project(&f, profile, CEDAR, &f["copied"]);
-        assert_eq!(sync(tmp.path(), fleet), f["outputs"]["refuse"]);
+        assert_eq!(sync(tmp.path(), fleet), refusal(&f, "copied-owner"));
     }
 }
 
@@ -250,7 +263,7 @@ fn mismatched_family_is_refused() {
     for names in f["mismatched-family"].as_array().unwrap() {
         let review = (names[0].as_str().unwrap(), names[1].as_str().unwrap());
         let tmp = project(&f, profile, review, &Value::Null);
-        assert_eq!(sync(tmp.path(), true), f["outputs"]["refuse"], "{names}");
+        assert_eq!(sync(tmp.path(), true), refusal(&f, "profile"), "{names}");
     }
 }
 
@@ -261,7 +274,7 @@ fn malformed_declaration_is_not_absence() {
         let profile = f["profiles"][id.as_str().unwrap()].as_str();
         let tmp = project(&f, profile, CEDAR, &Value::Null);
         assert_eq!(sync(tmp.path(), false), f["outputs"]["invalid"], "{id}");
-        assert_eq!(sync(tmp.path(), true), f["outputs"]["refuse"], "{id}");
+        assert_eq!(sync(tmp.path(), true), refusal(&f, "profile"), "{id}");
     }
 }
 
@@ -292,7 +305,13 @@ fn unsafe_profile_is_not_absence() {
             _ => panic!("unknown slot {id}"),
         }
         assert_eq!(sync(root, false), f["outputs"]["invalid"], "{id}");
-        assert_eq!(sync(root, true), f["outputs"]["refuse"], "{id}");
+        // A linked .mir changes the canonical database before Profile admission.
+        let check = if id == "linked-parent" {
+            "linked-parent"
+        } else {
+            "profile"
+        };
+        assert_eq!(sync(root, true), refusal(&f, check), "{id}");
     }
 }
 
@@ -310,7 +329,7 @@ fn unlisted_archive_keeps_both_sources() {
     )
     .unwrap();
     drop(c);
-    assert_eq!(sync(root, true), f["outputs"]["refuse"]);
+    assert_eq!(sync(root, true), refusal(&f, "unlisted"));
     assert_eq!(sync(root, false), f["outputs"]["added-pair"]);
     let stored = read(
         root,

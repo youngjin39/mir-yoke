@@ -8,6 +8,14 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/move/k4.json")).unwrap()
 }
 
+// K9 outcome 3 keeps the first line and identifies the predicate on line two.
+fn refusal(f: &Value, id: &str) -> Value {
+    let mut expected = f["outputs"]["refuse"].clone();
+    let check = f["k9_checks"][id].as_str().unwrap();
+    expected[1] = format!("{}check={check}\n", expected[1].as_str().unwrap()).into();
+    expected
+}
+
 fn outcome(output: std::process::Output) -> Value {
     json!([
         output.status.code(),
@@ -173,10 +181,16 @@ fn replay(f: &Value, case: &Value, fleet: bool) {
         );
         assert_eq!(before, after, "{id}: file effects");
         assert!(!ddl);
-        assert_eq!(actual, f["outputs"][want], "{id} fleet={fleet}");
+        assert_eq!(actual, refusal(f, id), "{id} fleet={fleet}");
     } else {
-        assert_eq!(actual, f["outputs"][want], "{id} fleet={fleet}");
-        assert!(ddl);
+        // K9 outcome 4 leaves a populated, unconfigured registry untouched, even DDL.
+        let untouched = id == "empty-stale";
+        let output = if untouched { "untouched" } else { want };
+        assert_eq!(actual, f["outputs"][output], "{id} fleet={fleet}");
+        assert_eq!(ddl, !untouched);
+        if untouched {
+            assert_eq!(before, after);
+        }
         let rows: Vec<_> = rows
             .iter()
             .filter(|r| r[0] != "stale" && id != "empty-stale")
@@ -422,7 +436,7 @@ fn standalone_library_registration() {
         assert_eq!(do_sync(&other, &omitted, &root, &root).unwrap().0, 2);
         assert_eq!(
             do_sync(&es, &empty, &root, &root).unwrap(),
-            (0, "no archives configured\n".into())
+            (0, f["outputs"]["untouched"][1].as_str().unwrap().into())
         );
         c.conn
             .execute("UPDATE external_archives SET owner='changed'", [])
@@ -440,7 +454,7 @@ fn standalone_library_registration() {
     let expected = &f["daily"]["standalone-library"];
     assert_eq!(
         outcome(command.output().unwrap()),
-        f["outputs"][expected[0].as_str().unwrap()]
+        refusal(&f, "standalone-library")
     );
     assert_eq!(snapshot_project(&root).unwrap(), before);
     Connection::open(&db)

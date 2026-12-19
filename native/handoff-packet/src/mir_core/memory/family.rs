@@ -48,7 +48,12 @@ impl Family {
 
 // Keep the project grammar in sync with bootstrap_adoption.
 pub(crate) fn valid_slug(slug: &str) -> bool {
-    !matches!(slug, "" | "unknown" | TEMPLATE | "template" | "placeholder")
+    !matches!(slug, "unknown" | TEMPLATE | "template" | "placeholder") && slug_syntax(slug)
+}
+
+// Archive labels share the syntax but not the reserved project names.
+pub(crate) fn slug_syntax(slug: &str) -> bool {
+    !slug.is_empty()
         && slug.len() <= 64
         && slug.bytes().enumerate().all(|(i, b)| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"_-".contains(&b))

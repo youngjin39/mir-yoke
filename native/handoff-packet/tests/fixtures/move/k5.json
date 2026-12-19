@@ -24,7 +24,18 @@
     "same":[0,"fresh: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
     "pair":[0,"fresh: inserted=0 reindexed=0 unchanged=2 deleted=0\n",""],
     "refuse":[2,"archive sync refused: archive plan mismatch\n",""],
-    "invalid":[1,"","ValueError: invalid .mir/repo-profile.toml identity\n"]
+    "invalid":[1,"","ValueError: invalid .mir/repo-profile.toml identity\ncheck=family archive=-\n"]
+  },
+  "k9_checks": {
+    "linked-parent":"database archive=-",
+    "profile":"family archive=-", "no-profile":"family archive=-", "no-profile-null":"family archive=-", "no-key":"family archive=-",
+    "copied-owner":"family archive=fresh", "copied-source":"previous-name archive=fresh", "late-foreign":"previous-name archive=fresh",
+    "empty-source":"previous-name archive=fresh", "unlisted":"archive-slug archive=last",
+    "previous":"family archive=fresh", "mixed":"previous-name archive=fresh", "wrong-previous":"family archive=fresh",
+    "same-as-target":"previous-name archive=-", "bad-grammar":"previous-name archive=-", "template":"previous-name archive=-",
+    "reserved":"previous-name archive=-", "wrong-type":"previous-name archive=-", "null-member":"previous-name archive=-",
+    "positional":"previous-name archive=-", "unknown-member":"review archive=-",
+    "third-source":"previous-name archive=fresh", "third-owner":"family archive=fresh"
   },
   "parent": {
     "fresh-daily":["added","family:your-harness","your-harness"],

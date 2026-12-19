@@ -20,7 +20,19 @@
     "changed":[0,"fresh: inserted=0 reindexed=1 unchanged=0 deleted=0\n",""],
     "unchanged":[0,"fresh: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
     "legacy":[0,"last: inserted=1 reindexed=0 unchanged=1 deleted=0\n",""],
+    "untouched":[0,"no archives configured\nstored registrations left untouched: 1\n",""],
     "refuse":[2,"archive sync refused: archive plan mismatch\n",""]
+  },
+  "k9_checks": {
+    "late":"archive-slug archive=stale", "empty-stale":"archive-slug archive=last",
+    "closed-wal":"family archive=last", "owner":"family archive=last", "source":"previous-name archive=last",
+    "missing-tree":"root archive=last", "file-root":"root archive=last", "ancestor":"root archive=last", "renamed-mirror":"root archive=last",
+    "orphan":"archive-link archive=-", "mode":"mode archive=last", "include":"glob-include archive=last",
+    "exclude":"glob-exclude archive=last", "history":"historical-glob archive=last", "size":"chunk-size archive=last", "overlap":"chunk-overlap archive=last",
+    "missing-profile":"family archive=-", "bad-binding":"review archive=-", "unbound":"review archive=-",
+    "wrong-root":"root archive=-", "wrong-database":"database archive=-", "other-database":"database archive=-",
+    "mismatched-family":"family archive=-", "wrong-plan":"root archive=fresh", "unknown-classifier":"classifier archive=fresh",
+    "no-delivery":"delivery archive=fresh", "standalone-library":"family archive=last"
   },
   "daily": {
     "daily-policy-change":["daily","changed","unchanged"],

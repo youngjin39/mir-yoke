@@ -4,7 +4,10 @@ use crate::{
     mir_core::{
         config::loader,
         memory::{
-            approval, backends::omlx_http, classifier::Classifier, external_store, family, store,
+            approval::{self, Mismatch},
+            backends::omlx_http,
+            classifier::Classifier,
+            external_store, family, store,
             store::ledger,
         },
     },
@@ -33,7 +36,10 @@ struct Review {
 
 // Only omission means no previous identity. An explicit null is invalid.
 fn previous_slug<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
-    serde::Deserialize::deserialize(de).map(Some)
+    // Keep a present non-string distinct from omission so the grammar check
+    // below can identify the invalid field without echoing its value.
+    let value: serde_json::Value = serde::Deserialize::deserialize(de)?;
+    Ok(Some(value.as_str().unwrap_or_default().to_owned()))
 }
 
 pub(super) struct ReviewedFamily {
@@ -46,17 +52,24 @@ fn reviewed_config(
     root: &Path,
     db: &Path,
     home: &Path,
-) -> Option<(serde_json::Value, ReviewedFamily)> {
+) -> Result<(serde_json::Value, ReviewedFamily), Mismatch> {
     let config = root.join("harness_a.toml");
-    for path in [file, config.as_path(), db] {
-        if !std::fs::symlink_metadata(path).ok()?.is_file() {
-            return None;
+    for (path, check) in [
+        (file, "review"),
+        (config.as_path(), "archive-list"),
+        (db, "database"),
+    ] {
+        if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+            return Err(Mismatch::new(check));
         }
     }
-    let json = std::fs::read(file).ok()?;
-    let review: Review = serde_json::from_slice(&json).ok()?;
-    if review.root != root || review.database != db.canonicalize().ok()? {
-        return None;
+    let json = std::fs::read(file).map_err(|_| Mismatch::new("review"))?;
+    let review: Review = serde_json::from_slice(&json).map_err(|_| Mismatch::new("review"))?;
+    if review.root != root {
+        return Err(Mismatch::new("root"));
+    }
+    if review.database != db.canonicalize().map_err(|_| Mismatch::new("database"))? {
+        return Err(Mismatch::new("database"));
     }
     // Serde also accepts positional structs. Only a named field can authorize a rename.
     if let Some(previous) = &review.previous_slug
@@ -64,21 +77,23 @@ fn reviewed_config(
             || previous == &review.slug
             || !family::valid_slug(previous))
     {
-        return None;
+        return Err(Mismatch::new("previous-name"));
     }
-    let admission = family::admit(root, &review.slug).ok()?;
-    let text = std::fs::read_to_string(config).ok()?;
-    let family = admission.verify().ok()?;
-    let plan = approval::approve_scan(root, &family, Some(&text), &review.approval).ok()?;
-    if loader::resolve_memory_db(root, &plan.config, home).ok()? != review.database {
-        return None;
+    let admission = family::admit(root, &review.slug).map_err(|_| Mismatch::new("family"))?;
+    let text = std::fs::read_to_string(config).map_err(|_| Mismatch::new("config"))?;
+    let family = admission.verify().map_err(|_| Mismatch::new("family"))?;
+    let plan = approval::approve_detailed(root, &family, Some(&text), &review.approval)?;
+    if loader::resolve_memory_db(root, &plan.config, home).map_err(|_| Mismatch::new("database"))?
+        != review.database
+    {
+        return Err(Mismatch::new("database"));
     }
     let mut cfg = plan.config.to_dict();
     for (i, item) in plan.archives().iter().enumerate() {
-        Classifier::new(root, item).ok()?;
+        Classifier::new(root, item).map_err(|e| Mismatch::from(e).at(&item.archive.slug))?;
         cfg["memory"]["external_archives"][i]["root"] = item.archive.root.clone().into();
     }
-    Some((
+    Ok((
         cfg,
         ReviewedFamily {
             family,
@@ -87,9 +102,47 @@ fn reviewed_config(
     ))
 }
 
-fn refused() -> Output {
-    let (code, out) = super::context::refused();
+fn refused(reason: Mismatch) -> Output {
+    let (code, out) = super::context::refused(reason);
     (code, out, String::new())
+}
+
+// A normal ledger read of a closed WAL database can leave a new empty WAL and
+// SHM. Only SQLite can safely retire them, under its own last-connection lock.
+fn closed_database(db: &Path) -> Option<store::SnapshotFileState> {
+    let db = db.canonicalize().ok()?;
+    let mut shm = db.as_os_str().to_owned();
+    shm.push("-shm");
+    let state = store::immutable_snapshot_state(&db).ok()?;
+    if state["wal"].is_some() || state["journal"].is_some() || Path::new(&shm).try_exists().ok()? {
+        return None;
+    }
+    state["database"]
+}
+
+fn notice_reader(
+    db: &Path,
+    closed: Option<store::SnapshotFileState>,
+) -> rusqlite::Result<rusqlite::Connection> {
+    use rusqlite::{Connection, OpenFlags};
+    let new_empty_wal = closed.is_some_and(|before| {
+        db.canonicalize()
+            .ok()
+            .and_then(|path| store::immutable_snapshot_state(&path).ok())
+            .is_some_and(|state| {
+                state["database"].as_ref() == Some(&before)
+                    && state["journal"].is_none()
+                    && state["wal"].as_ref().is_some_and(|wal| wal.size() == 0)
+            })
+    });
+    if new_empty_wal {
+        // No CREATE, journal-mode pragma or DDL. Allow normal SQLite close on
+        // this verified file, with SQL writes disabled before the first read.
+        let reader = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        reader.pragma_update(None, "query_only", true)?;
+        return Ok(reader);
+    }
+    Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
 }
 fn diag(sync: bool, message: &str) -> Output {
     (
@@ -317,7 +370,7 @@ fn console_parent(
         };
         if option == "--scan-approval" {
             if review.replace(value).is_some() {
-                return refused();
+                return refused(Mismatch::new("review"));
             }
         } else if option == "--db" {
             db = Some(value);
@@ -380,11 +433,10 @@ fn console_parent(
             ));
         }
         let (cfg, family) = if let Some(file) = review {
-            let Some((cfg, family)) = reviewed_config(&path(Path::new(file)), &root, &db, &home)
-            else {
-                return Ok(refused());
-            };
-            (cfg, Some(family))
+            match reviewed_config(&path(Path::new(file)), &root, &db, &home) {
+                Ok((cfg, family)) => (cfg, Some(family)),
+                Err(reason) => return Ok(refused(reason)),
+            }
         } else {
             match loader::load_config(Some(&root), &home, &cwd) {
                 Ok(c) => (c.to_dict(), None),
@@ -409,20 +461,16 @@ fn console_parent(
                 && family.is_none()
                 && parent.file_name().is_none_or(|n| n != ".mir")
                 && matches!(root.join("harness_a.toml").try_exists(), Ok(false))
-                && let Some(set) = &mut set
                 && set.registrations.is_empty()
             {
                 set.plan = external_store::ArchivePlan::Standalone;
             }
-            match set {
-                Some(set)
-                    if set
-                        .matches(reader)
-                        .map_err(|e| format!("{}: {e}", e.kind))? =>
-                {
-                    Ok(Some(set))
-                }
-                _ => Ok(None),
+            match set
+                .mismatch(reader)
+                .map_err(|e| format!("{}: {e}", e.kind))?
+            {
+                Some(reason) => Ok(Err(reason)),
+                None => Ok(Ok(set)),
             }
         };
         // A normal read can create WAL sidecars even on a closed database.
@@ -434,13 +482,19 @@ fn console_parent(
                     .prepare("SELECT historical_glob FROM external_archives LIMIT 0")
                     .is_ok() =>
             {
-                let Some(set) = preflight(&reader.conn)? else {
-                    return Ok(refused());
-                };
-                Some(set)
+                match preflight(&reader.conn)? {
+                    Ok(set) => Some(set),
+                    Err(reason) => return Ok(refused(reason)),
+                }
             }
             _ => None,
         };
+        let closed = preview
+            .as_ref()
+            .filter(|set| {
+                set.plan == external_store::ArchivePlan::Project && set.registrations.is_empty()
+            })
+            .and_then(|_| closed_database(&db));
         let verified = match ledger::inspect(&db) {
             Ok(ledger::Schema::Current018(verified)) => verified,
             Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
@@ -453,19 +507,28 @@ fn console_parent(
             }
             Err(e) => return Err(format!("{}: {e}", e.python_class())),
         };
+        let read_only = || {
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|e| format!("OperationalError: {e}"))
+        };
         let set = if let Some(set) = preview {
             set
         } else {
-            let reader = rusqlite::Connection::open_with_flags(
-                &db,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )
-            .map_err(|e| format!("OperationalError: {e}"))?;
-            let Some(set) = preflight(&reader)? else {
-                return Ok(refused());
-            };
-            set
+            match preflight(&read_only()?)? {
+                Ok(set) => set,
+                Err(reason) => return Ok(refused(reason)),
+            }
         };
+        // A populated registry is evidence for a notice, never a fallback plan.
+        // Count through a live reader before writer configuration or vector DDL.
+        if set.plan == external_store::ArchivePlan::Project
+            && set.registrations.is_empty()
+            && let Some(notice) = notice_reader(&db, closed)
+                .and_then(|reader| super::context::unconfigured(&reader))
+                .map_err(|e| format!("OperationalError: {e}"))?
+        {
+            return Ok((0, notice, String::new()));
+        }
         let conn = verified
             .connect_sync()
             .map_err(|e| format!("{}: {e}", e.python_class()))?;

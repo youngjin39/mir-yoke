@@ -131,6 +131,7 @@ pub fn profile_search_scopes(context: &Value) -> Value {
 use crate::mir_core::{
     config::loader,
     memory::{
+        approval::Mismatch,
         distill, external_store,
         family::{self, Family},
         store,
@@ -168,9 +169,7 @@ pub fn do_sync_with_embedding<'e>(
         external_store::HelperError,
     >,
 ) -> std::result::Result<(i32, String), external_store::HelperError> {
-    let Some(mut set) = archive_set(cfg, project_root, home, None)? else {
-        return Ok(refused());
-    };
+    let mut set = archive_set(cfg, project_root, home, None)?;
     if cfg["memory"].get("external_archives").is_none() {
         set.registrations = db.direct_registrations();
         // The handle supplies the omitted archive list, never a competing family.
@@ -185,8 +184,18 @@ pub fn do_sync_with_embedding<'e>(
     sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
 }
 
-pub(super) fn refused() -> (i32, String) {
-    (2, "archive sync refused: archive plan mismatch\n".into())
+pub(super) fn refused(reason: Mismatch) -> (i32, String) {
+    (
+        2,
+        format!("archive sync refused: archive plan mismatch\n{reason}\n"),
+    )
+}
+
+pub(super) fn unconfigured(reader: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
+    let count: i64 =
+        reader.query_row("SELECT count(*) FROM external_archives", [], |r| r.get(0))?;
+    Ok((count > 0)
+        .then(|| format!("no archives configured\nstored registrations left untouched: {count}\n")))
 }
 
 pub(super) fn archive_set(
@@ -194,7 +203,7 @@ pub(super) fn archive_set(
     project_root: &Path,
     home: &Path,
     review: Option<&super::context_sync::ReviewedFamily>,
-) -> std::result::Result<Option<external_store::ArchiveSet>, external_store::HelperError> {
+) -> std::result::Result<external_store::ArchiveSet, external_store::HelperError> {
     use crate::mir_core::config::loader::resolve_path;
     let family = review.map(|r| &r.family);
     let mut registrations = Vec::new();
@@ -209,7 +218,10 @@ pub(super) fn archive_set(
     let daily = if family.is_none() {
         family::declared(&project_root).map_err(|_| external_store::HelperError {
             kind: "ValueError",
-            message: "invalid .mir/repo-profile.toml identity".into(),
+            message: format!(
+                "invalid .mir/repo-profile.toml identity\n{}",
+                Mismatch::new("family")
+            ),
         })?
     } else {
         None
@@ -252,21 +264,18 @@ pub(super) fn archive_set(
             a.glob_include.push("**/*.md".into());
         }
         let identity = crate::adoption_fs::directory_identity(&root).ok();
-        if family.is_some() && identity.is_none() {
-            return Ok(None);
-        }
         registrations.push((a, identity));
     }
-    Ok(Some(external_store::ArchiveSet {
+    Ok(external_store::ArchiveSet {
         registrations,
         source: source.into(),
         previous_slug: review.and_then(|r| r.previous_slug.clone()),
         plan: if family.is_some() {
-            external_store::ArchivePlan::Exact
+            external_store::ArchivePlan::Reviewed(project_root)
         } else {
             external_store::ArchivePlan::Project
         },
-    }))
+    })
 }
 
 pub(super) fn sync_set<'e>(
@@ -279,8 +288,17 @@ pub(super) fn sync_set<'e>(
         external_store::HelperError,
     >,
 ) -> std::result::Result<(i32, String), external_store::HelperError> {
-    let Some(rows) = db.register_all(set)? else {
-        return Ok(refused());
+    if set.plan == external_store::ArchivePlan::Project && set.registrations.is_empty() {
+        if let Some(reason) = set.mismatch(&db.connection.conn)? {
+            return Ok(refused(reason));
+        }
+        if let Some(notice) = unconfigured(&db.connection.conn)? {
+            return Ok((0, notice));
+        }
+    }
+    let rows = match db.register_all(set)? {
+        external_store::RegistrationOutcome::Registered(rows) => rows,
+        external_store::RegistrationOutcome::Refused(reason) => return Ok(refused(reason)),
     };
     if rows.is_empty() {
         return Ok((0, "no archives configured\n".into()));
