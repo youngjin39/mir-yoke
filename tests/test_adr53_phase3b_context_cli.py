@@ -43,7 +43,7 @@ def _write(root: Path, rel: str, body: str) -> Path:
     return path
 
 
-def _make_db_with_archive(tmp_path: Path) -> tuple[Path, int]:
+def _make_db_with_archive(tmp_path: Path, owner: str = "family:x") -> tuple[Path, int]:
     """Create memory.db, register + scan one archive, return (db_path, archive_id)."""
     db_path = tmp_path / "memory.db"
     c = store.connect(db_path)
@@ -57,7 +57,7 @@ def _make_db_with_archive(tmp_path: Path) -> tuple[Path, int]:
             slug="test-archive",
             root_path=str(root),
             mode="indexed",
-            owner="family:x",
+            owner=owner,
             glob_include=("**/*.md",),
         )
         es.scan(archive_id, embed_fn=None)
@@ -437,8 +437,13 @@ def test_pull_snippet_budget_truncates(tmp_path, installed_mir):
 
 
 def test_sync_prints_scan_result(tmp_path, installed_mir):
-    """sync prints ScanResult info and exits 0 when no failures."""
-    db_path, _ = _make_db_with_archive(tmp_path)
+    """sync prints ScanResult info and exits 0 when no failures.
+
+    A database without project configuration belongs to the template family.
+    The console refuses a registration that another family owns before it writes.
+    """
+    owner = "family:your-harness"
+    db_path, _ = _make_db_with_archive(tmp_path, owner)
     # Add a new file to scan
     _write(tmp_path / "archive", "gamma.md", "new document for sync test")
 
@@ -452,7 +457,7 @@ def test_sync_prints_scan_result(tmp_path, installed_mir):
             slug="test-archive",
             root_path=str(tmp_path / "archive"),
             mode="indexed",
-            owner="family:x",
+            owner=owner,
             glob_include=("**/*.md",),
         )
     finally:

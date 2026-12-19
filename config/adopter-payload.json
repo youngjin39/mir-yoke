@@ -12359,7 +12359,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_adr53_phase3b_context_cli.py",
-      "sha256": "86b57fa7a21e75348a824672ac17a7127b1a3d1ab47ebcbd50973bf4b4e1c77f"
+      "sha256": "20b7177b9614792a1772054cc2397609110889c8844487488b45d960a4106281"
     },
     {
       "classification": "template-maintainer-tool",
