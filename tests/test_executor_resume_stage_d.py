@@ -11,7 +11,11 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from test_executor_dispatch_stage_d import contained_parent_swap_expected
+from test_executor_dispatch_stage_d import (
+    REVIEW_EVIDENCE_SITES,
+    contained_parent_swap_expected,
+    operation_review_expected,
+)
 from test_executor_status_native_parity import binary  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,6 +100,10 @@ def test_resume_frozen_parity(binary, oracle, tmp_path, route, case):  # noqa: F
                 assert b"native_policy" in diagnostic
                 # Compare exit/stdout/effects exactly; no invented full stderr oracle.
                 actual = {**actual, "stderr_hex": expected["stderr_hex"]}
+    if route != "reference":
+        expected = operation_review_expected(
+            expected, REVIEW_EVIDENCE_SITES.get(case["name"].removeprefix("dispatch-"), 0)
+        )
     difference = D["first_difference"](expected, actual)
     assert difference is None, json.dumps(
         dict(name=case["name"], route=route, **(difference or {}))

@@ -90,6 +90,38 @@ def test_first_difference_reports_decoded_byte_offset():
     }
 
 
+# Deliberate change: review evidence names the operation that ran, not an agent role.
+REVIEW_PROVIDER = (b'"provider": "codex-final-reviewer"', b'"provider": "operation.review"')
+# Places where each frozen record names the reviewer: the archived evidence, the
+# worktree copy while it exists, and the finalization hook event.
+REVIEW_EVIDENCE_SITES = {
+    "review_reject": 3,
+    "fault-review-pass": 2,
+    "fault-review-malformed": 3,
+    "fault-review-extra-key": 3,
+    "fault-review-findings": 3,
+    "fault-dispatch-moved": 3,
+}
+
+
+def operation_review_expected(expected, sites):
+    """Deliberate difference: the current executor records the operation as the provider.
+
+    Derive every byte from the frozen Python record with this one substitution.
+    The count is pinned per case, so a new or a missing place fails here.
+    """
+    old, new = REVIEW_PROVIDER
+    expected = copy.deepcopy(expected)
+    found = 0
+    for record in expected["effects"]["files"].values():
+        if "hex" in record:
+            raw = bytes.fromhex(record["hex"])
+            found += raw.count(old)
+            record["hex"] = raw.replace(old, new).hex()
+    assert found == sites, {"review_provider_sites": found, "pinned": sites}
+    return expected
+
+
 def contained_parent_swap_expected(case, *, cases=None, failure_name="artifacts-file"):
     """Owner exception: refuse at the same write boundary as artifacts-file.
 
@@ -137,6 +169,10 @@ def test_dispatch_frozen_parity(binary, oracle, tmp_path, case, route):  # noqa:
     expected = case.get("expected_by_route", {}).get(route, case["expected"])
     if route != "reference" and case["name"] == "fault-artifacts-parent-swap-to-outside":
         expected = contained_parent_swap_expected(case)
+    if route != "reference":
+        expected = operation_review_expected(
+            expected, REVIEW_EVIDENCE_SITES.get(case["name"], 0)
+        )
     difference = SUPPORT["first_difference"](expected, actual)
     if route != "reference" and case["name"] == "fault-artifacts-parent-swap-to-outside":
         assert (home / "fault-parent-swapped").exists(), "directory swap was not reached"
@@ -200,6 +236,8 @@ def test_dispatch_caller_alias_spelling(binary, oracle, tmp_path, name, route): 
                 )
                 script.write_text(text)
         actual, _ = SUPPORT["capture"](home, case, setup, implementation, binary)
+        if implementation == "reference":
+            actual = operation_review_expected(actual, REVIEW_EVIDENCE_SITES.get(name, 0))
         captures.append(alias_observation(actual, (physical / "home").resolve()))
     difference = SUPPORT["first_difference"](*captures)
     assert difference is None, difference
