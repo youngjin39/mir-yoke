@@ -198,3 +198,23 @@ fn reject_aliases_and_replacement() {
         }
     }
 }
+
+#[test]
+fn alias_above_database_parent_and_lock_directory_shares_lock() {
+    let (_dir, locks, db) = case(&fixture());
+    let base = locks.parent().unwrap();
+    let alias = base.join("alias");
+    symlink(base, &alias).unwrap();
+    let via = alias.join(db.strip_prefix(base).unwrap());
+    let (peer, _) = peer(&db, &locks, "exclusive");
+    let acquire = |path: &Path, root: &Path| {
+        outcome(MemoryLock::open(path, root, Write).unwrap().acquire(NOW))
+    };
+    let expected = acquire(&db, &locks);
+    assert_eq!(expected, "TimedOut");
+    assert_eq!(acquire(&via, &locks), expected);
+    assert_eq!(acquire(&db, &alias.join("locks")), expected);
+    drop(peer);
+    assert_eq!(acquire(&via, &alias.join("locks")), "ok");
+    assert_eq!(fs::read_dir(locks).unwrap().count(), 1);
+}

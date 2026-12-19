@@ -367,3 +367,34 @@ fn daily_sync_runs_on_a_deployed_database() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn alias_above_database_parent_is_pinned_between_ledger_opens() {
+    use store::ledger::{Schema, inspect};
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("project");
+    fs::create_dir(&root).unwrap();
+    let db = root.join("memory.db");
+    seed(&db, &json!("018"));
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    let read = |conn: store::Connection| {
+        conn.conn
+            .query_row("SELECT count(*) FROM schema_migrations", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    let Schema::Current018(plain) = inspect(&db).unwrap() else {
+        panic!("expected 018")
+    };
+    let physical = read(plain.connect_sync().unwrap());
+    let via = alias.join("project/memory.db");
+    let Schema::Current018(verified) = inspect(&via).unwrap() else {
+        panic!("expected 018")
+    };
+    fs::remove_file(alias).unwrap();
+    assert_eq!(read(verified.connect_sync().unwrap()), physical);
+}

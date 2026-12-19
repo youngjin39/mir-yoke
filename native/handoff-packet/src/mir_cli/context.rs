@@ -169,7 +169,12 @@ pub fn do_sync_with_embedding<'e>(
         external_store::HelperError,
     >,
 ) -> std::result::Result<(i32, String), external_store::HelperError> {
-    let mut set = archive_set(cfg, project_root, home, None)?;
+    let project_root =
+        loader::resolve_path(project_root, ".", home).map_err(|e| external_store::HelperError {
+            kind: "OSError",
+            message: e.to_string(),
+        })?;
+    let mut set = archive_set(cfg, &project_root, home, SyncRoute::Daily)?;
     if cfg["memory"].get("external_archives").is_none() {
         set.registrations = db.direct_registrations();
         // The handle supplies the omitted archive list, never a competing family.
@@ -198,37 +203,42 @@ pub(super) fn unconfigured(reader: &rusqlite::Connection) -> rusqlite::Result<Op
         .then(|| format!("no archives configured\nstored registrations left untouched: {count}\n")))
 }
 
+pub(super) enum SyncRoute<'a> {
+    Bootstrap,
+    Daily,
+    Reviewed(&'a super::context_sync::ReviewedFamily),
+}
+
 pub(super) fn archive_set(
     cfg: &Value,
     project_root: &Path,
     home: &Path,
-    review: Option<&super::context_sync::ReviewedFamily>,
+    route: SyncRoute<'_>,
 ) -> std::result::Result<external_store::ArchiveSet, external_store::HelperError> {
     use crate::mir_core::config::loader::resolve_path;
-    let family = review.map(|r| &r.family);
     let mut registrations = Vec::new();
     let os_error =
         |e: crate::mir_core::config::loader::ConfigLoadError| external_store::HelperError {
             kind: "OSError",
             message: e.to_string(),
         };
-    // resolve_archive_root: expanduser, join to the resolved project root, resolve(strict=False).
-    let project_root = resolve_path(project_root, ".", home).map_err(os_error)?;
-    // A daily declaration supplies identity only. It never selects the fleet root policy.
-    let daily = if family.is_none() {
-        family::declared(&project_root).map_err(|_| external_store::HelperError {
-            kind: "ValueError",
-            message: format!(
-                "invalid .mir/repo-profile.toml identity\n{}",
-                Mismatch::new("family")
-            ),
-        })?
-    } else {
-        None
+    let daily;
+    let (family, previous_slug) = match route {
+        SyncRoute::Bootstrap => (None, None),
+        SyncRoute::Reviewed(review) => (Some(&review.family), review.previous_slug.clone()),
+        SyncRoute::Daily => {
+            daily = family::declared(project_root).map_err(|_| external_store::HelperError {
+                kind: "ValueError",
+                message: format!(
+                    "invalid .mir/repo-profile.toml identity\n{}",
+                    Mismatch::new("family")
+                ),
+            })?;
+            (daily.as_ref(), None)
+        }
     };
-    let source = family
-        .or(daily.as_ref())
-        .map_or(family::TEMPLATE, Family::document_source);
+    let source = family.map_or(family::TEMPLATE, Family::document_source);
+    let reviewed = matches!(route, SyncRoute::Reviewed(_));
     for archive in cfg["memory"]["external_archives"]
         .as_array()
         .into_iter()
@@ -248,10 +258,10 @@ pub(super) fn archive_set(
         };
         // Fleet roots already have the exact absolute spelling approved by K2.
         // Resolving them again would follow a substituted ancestor.
-        let root = if family.is_some() {
+        let root = if reviewed {
             std::path::PathBuf::from(&a.root_path)
         } else {
-            resolve_path(&project_root, &a.root_path, home).map_err(os_error)?
+            resolve_path(project_root, &a.root_path, home).map_err(os_error)?
         };
         a.root_path = root
             .to_str()
@@ -269,9 +279,10 @@ pub(super) fn archive_set(
     Ok(external_store::ArchiveSet {
         registrations,
         source: source.into(),
-        previous_slug: review.and_then(|r| r.previous_slug.clone()),
-        plan: if family.is_some() {
-            external_store::ArchivePlan::Reviewed(project_root)
+        previous_slug,
+        project: project_root.to_owned(),
+        plan: if reviewed {
+            external_store::ArchivePlan::Reviewed
         } else {
             external_store::ArchivePlan::Project
         },

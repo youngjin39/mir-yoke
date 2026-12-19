@@ -432,3 +432,64 @@ fn hardlinks_and_case_aliases_block_read_and_creation() {
     );
     assert!(!init(&root, &["apply", "--tests"]).status.success());
 }
+
+#[cfg(unix)]
+#[test]
+fn alias_above_target_matches_plain_plan_and_apply() {
+    let tree = fixture("demo");
+    let base = tree.path().canonicalize().unwrap();
+    let root = base.join("demo");
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    let via = alias.join("demo");
+    let args = ["plan", "--tests", "--json"];
+    let plain = init(&root, &args);
+    assert!(plain.status.success());
+    assert_eq!(init(&via, &args), plain);
+    let apply = ["apply", "--tests"];
+    let other = fixture("demo");
+    let physical = other.path().canonicalize().unwrap().join("demo");
+    let plain = init(&physical, &apply);
+    assert!(plain.status.success());
+    let contract = fs::read(physical.join(CONTRACT)).unwrap();
+    assert_eq!(init(&via, &apply), plain);
+    assert_eq!(fs::read(root.join(CONTRACT)).unwrap(), contract);
+    let linked = base.join("linked");
+    std::os::unix::fs::symlink(root, &linked).unwrap();
+    let refused = init(&linked, &args);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&refused.stdout).unwrap()["reason"],
+        "unsafe-path"
+    );
+}
+
+#[test]
+fn apply_refusal_names_the_target_as_given() {
+    for (spelling, inside) in [
+        ("./demo", false),
+        ("./demo", true),
+        (".", false),
+        (".", true),
+    ] {
+        let tree = fixture("demo");
+        let base = tree.path().canonicalize().unwrap();
+        let root = base.join("demo");
+        fs::remove_dir(root.join(".git")).unwrap();
+        if inside {
+            fs::create_dir(base.join(".git")).unwrap();
+        }
+        let out = Command::new(env!("CARGO_BIN_EXE_mir-init"))
+            .args(["apply", spelling, "--tests"])
+            .current_dir(if spelling == "." { &root } else { &base })
+            .env("MIR_CAPABILITY_HOME", root.join("absent"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            format!("mir-init: apply: {spelling} is not the root of a Git work tree\n")
+        );
+        assert!(!root.join(CONTRACT).exists());
+    }
+}

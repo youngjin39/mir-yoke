@@ -79,7 +79,8 @@ fn reviewed_config(
     {
         return Err(Mismatch::new("previous-name"));
     }
-    let admission = family::admit(root, &review.slug).map_err(|_| Mismatch::new("family"))?;
+    let admission =
+        family::admit_resolved(root, &review.slug).map_err(|_| Mismatch::new("family"))?;
     let text = std::fs::read_to_string(config).map_err(|_| Mismatch::new("config"))?;
     let family = admission.verify().map_err(|_| Mismatch::new("family"))?;
     let plan = approval::approve_detailed(root, &family, Some(&text), &review.approval)?;
@@ -453,7 +454,11 @@ fn console_parent(
             }
         };
         let preflight = |reader: &rusqlite::Connection| -> Result<_, String> {
-            let mut set = super::context::archive_set(&cfg, &root, &home, family.as_ref())
+            use super::context::SyncRoute;
+            let route = family
+                .as_ref()
+                .map_or(SyncRoute::Daily, SyncRoute::Reviewed);
+            let mut set = super::context::archive_set(&cfg, &root, &home, route)
                 .map_err(|e| format!("{}: {e}", e.kind))?;
             // The standalone library --db route has no project manifest.
             // An explicit empty project list must not select stored paths.

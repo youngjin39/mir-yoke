@@ -198,12 +198,14 @@ fn run() -> io::Result<ExitCode> {
         if tests_plan.is_some() && result.tests_digest() != tests_plan.as_deref() {
             return apply_error("test plan changed", 3);
         }
-        return apply(Path::new(target), &result);
+        let given = Path::new(target);
+        return apply(given, result.tests_root().unwrap_or(given), &result);
     }
     let mut stdout = io::stdout().lock();
     if json {
         if !result.is_blocked() {
-            result.enrich_knowledge(Path::new(target));
+            let root = result.tests_root().unwrap_or(Path::new(target)).to_owned();
+            result.enrich_knowledge(&root);
         }
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
         writeln!(stdout, "{output}")?;
@@ -252,14 +254,16 @@ fn receipt(stdout: &mut impl Write, target: &Path) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn apply(target: &Path, result: &InitPlan) -> io::Result<ExitCode> {
+// `given` is the caller's spelling and is only printed. `target` is the root
+// that the plan resolved, and every file operation uses it.
+fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode> {
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);
     };
     if result.git() != "root" {
         return apply_error(
-            format_args!("{} is not the root of a Git work tree", target.display()),
+            format_args!("{} is not the root of a Git work tree", given.display()),
             1,
         );
     }

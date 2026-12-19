@@ -1,6 +1,7 @@
 //! Daily sync uses the project's declaration. Fleet sync also requires an independent match.
 use crate::adoption_fs::{Parent, owns_file, parent};
 use std::{
+    borrow::Cow,
     fs::File,
     io::{self, Read, Seek},
     path::Path,
@@ -66,7 +67,7 @@ fn invalid() -> io::Error {
 
 /// Keep each object pinned until the caller is ready to register.
 pub struct Admission<'a> {
-    root: &'a Path,
+    root: Cow<'a, Path>,
     project: Parent,
     profile: Parent,
     file: File,
@@ -75,18 +76,24 @@ pub struct Admission<'a> {
 }
 
 pub fn admit<'a>(root: &'a Path, expected: &str) -> io::Result<Admission<'a>> {
-    load(root, Some(expected))?.ok_or_else(invalid)
+    load(crate::adoption_fs::resolve_ancestors(root), Some(expected))?.ok_or_else(invalid)
+}
+
+pub(crate) fn admit_resolved<'a>(root: &'a Path, expected: &str) -> io::Result<Admission<'a>> {
+    load(Cow::Borrowed(root), Some(expected))?.ok_or_else(invalid)
 }
 
 pub(crate) fn declared(root: &Path) -> io::Result<Option<Family>> {
-    load(root, None)?.map(Admission::verify).transpose()
+    load(Cow::Borrowed(root), None)?
+        .map(Admission::verify)
+        .transpose()
 }
 
-fn load<'a>(root: &'a Path, expected: Option<&str>) -> io::Result<Option<Admission<'a>>> {
+fn load<'a>(root: Cow<'a, Path>, expected: Option<&str>) -> io::Result<Option<Admission<'a>>> {
     // Only the initial lookup can establish absence. A later disappearance is unsafe.
     let lookup = || -> io::Result<_> {
-        let project = parent(root, &root.join(".mir"))?;
-        let profile = parent(root, &root.join(PROFILE))?;
+        let project = parent(&root, &root.join(".mir"))?;
+        let profile = parent(&root, &root.join(PROFILE))?;
         let identity = profile.identity()?.ok_or_else(changed)?;
         Ok((project, profile, identity))
     };
@@ -121,9 +128,9 @@ fn load<'a>(root: &'a Path, expected: Option<&str>) -> io::Result<Option<Admissi
 impl Admission<'_> {
     fn check_path(&self) -> io::Result<()> {
         self.project
-            .verify_parent(self.root, &self.root.join(".mir"))?;
+            .verify_parent(&self.root, &self.root.join(".mir"))?;
         self.profile
-            .verify_parent(self.root, &self.root.join(PROFILE))?;
+            .verify_parent(&self.root, &self.root.join(PROFILE))?;
         if !owns_file(&self.profile, &self.profile.name, &self.file) {
             return Err(changed());
         }

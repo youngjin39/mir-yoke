@@ -478,3 +478,114 @@ fn standalone_library_registration() {
         .unwrap();
     assert_eq!(docs, 2);
 }
+
+fn standalone_sync(root: &std::path::Path, db: &std::path::Path) -> Value {
+    outcome(
+        Command::new(env!("CARGO_BIN_EXE_mir"))
+            .env_clear()
+            .current_dir(root)
+            .args(["context", "sync", "--db"])
+            .arg(db)
+            .output()
+            .unwrap(),
+    )
+}
+
+fn register(db: &Connection, slug: &str, path: &str) {
+    db.execute(
+        "INSERT INTO external_archives(slug,root_path,mode,glob_include,owner,created_at)
+        VALUES(?,?,'indexed','**/*.md','family:your-harness','fixed')",
+        params![slug, path],
+    )
+    .unwrap();
+}
+
+#[test]
+fn empty_absent_registration_keeps_the_other_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = root.join("memory.db");
+    let db = Connection::open(&path).unwrap();
+    store::apply_migrations(&db).unwrap();
+    fs::create_dir(root.join("docs")).unwrap();
+    fs::write(root.join("docs/b.md"), "New.").unwrap();
+    register(&db, "valid", root.join("docs").to_str().unwrap());
+    register(&db, "old", root.join("removed").to_str().unwrap());
+    drop(db);
+    assert_eq!(
+        standalone_sync(&root, &path),
+        json!([
+            0,
+            "valid: inserted=1 reindexed=0 unchanged=0 deleted=0\nold: inserted=0 reindexed=0 unchanged=0 deleted=0\n",
+            ""
+        ])
+    );
+    let db = Connection::open(path).unwrap();
+    let row: (String,String) = db.query_row("SELECT slug,relative_path FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+    assert_eq!(row, ("valid".into(), "b.md".into()));
+}
+
+#[test]
+fn relative_registration_scans_once_then_refuses_populated_root() {
+    for stored in ["docs", "./docs/"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let path = root.join("memory.db");
+        let db = Connection::open(&path).unwrap();
+        store::apply_migrations(&db).unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        fs::write(root.join("docs/a.md"), "First.").unwrap();
+        register(&db, "notes", stored);
+        drop(db);
+        assert_eq!(
+            standalone_sync(&root, &path),
+            json!([
+                0,
+                "notes: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+                ""
+            ])
+        );
+        fs::write(root.join("docs/b.md"), "Second.").unwrap();
+        let before = snapshot_project(&root).unwrap();
+        assert_eq!(
+            standalone_sync(&root, &path),
+            json!([
+                2,
+                "archive sync refused: archive plan mismatch\ncheck=root archive=notes\n",
+                ""
+            ])
+        );
+        assert_eq!(snapshot_project(&root).unwrap(), before);
+        let row:(String,String) = Connection::open(path).unwrap().query_row("SELECT root_path,relative_path FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(row, (stored.into(), "a.md".into()));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn alias_above_standalone_archive_matches_physical_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("project");
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/x.md"), "Sentinel.").unwrap();
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    let run = |project: &std::path::Path, path: std::path::PathBuf| {
+        let db = Connection::open(&path).unwrap();
+        store::apply_migrations(&db).unwrap();
+        register(&db, "notes", project.join("docs").to_str().unwrap());
+        db.execute("INSERT INTO external_documents(archive_id,relative_path,file_hash,source_slug) VALUES(1,'x.md','old','your-harness')",[]).unwrap();
+        drop(db);
+        let out = standalone_sync(&base, &path);
+        let row:(String,String,String,String)=Connection::open(path).unwrap().query_row("SELECT root_path,owner,file_hash,source_slug FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+        (out, row)
+    };
+    let physical = run(&root, root.join("plain.db"));
+    assert_eq!(physical.0[0], 0);
+    let via = alias.join("project");
+    assert_eq!(run(&via, via.join("via.db")), physical);
+    let separate = base.join("separate");
+    fs::create_dir(&separate).unwrap();
+    assert_eq!(run(&via, separate.join("external.db")), physical);
+}

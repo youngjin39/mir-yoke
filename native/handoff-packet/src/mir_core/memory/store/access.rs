@@ -138,13 +138,15 @@ mod unix {
             // An absent leaf cannot be canonicalized. Do not hash a directory spelling.
             require(!db.as_os_str().as_bytes().ends_with(b"/"))?;
             let db = std::path::absolute(db)?;
+            let db = crate::adoption_fs::database_path(&db).into_owned();
+            let root = crate::adoption_fs::resolve_ancestors(root);
             let parent = directory(db.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
             let original = target(&db, mode)?;
-            let root_id = directory(root)?;
+            let root_id = directory(&root)?;
             let dir = File::options()
                 .read(true)
                 .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-                .open(root)?;
+                .open(&root)?;
             require(id(&dir.metadata()?) == root_id)?;
             let name = name(&db);
             let lock = root.join(&name);

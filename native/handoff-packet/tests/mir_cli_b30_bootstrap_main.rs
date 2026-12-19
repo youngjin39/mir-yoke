@@ -1004,3 +1004,53 @@ fn receipt_os_failures_and_leaf_race() {
         );
     }
 }
+
+#[test]
+fn bootstrap_after_daily_adoption_reports_both_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let args = case_args(&root, "synthetic_e2e", true, "");
+    put(
+        &root,
+        "config/adopter-boundary.json",
+        r#"{"schema_version":1,"provider_markers":["provider-marker"],"provider_text_markers":[],"provider_owners":[]}"#,
+    );
+    put(
+        &root,
+        "config/capability-sources.json",
+        r#"{"schema_version":1,"source":{"url":"https://example.invalid/provider","ref":"refs/heads/main"},"plugins":{"mir-core":{"path":"plugins/mir-core"}},"profiles":{"packs":{"code_app":["mir-core"]}}}"#,
+    );
+    put(
+        &root,
+        "harness_a.toml",
+        "[memory]\nenabled=true\nrequired=true\nbackend='sqlite_fts5'\ndb_path='.mir/memory.db'\nvector_mode='off'\n[[memory.external_archives]]\nslug='notes'\nroot='archive'\n",
+    );
+    put(&root, "archive/a.md", "Sentinel.");
+    let bootstrap = || {
+        let mut host = BoundaryHost::new(&root, "synthetic_e2e", None);
+        let out = m::main(&mut host, &args).unwrap();
+        assert_eq!(out.exit, 0, "{:?}", out.stdout.as_str());
+        serde_json::from_str::<Value>(out.stdout.as_str().unwrap()).unwrap()
+    };
+    bootstrap();
+    bootstrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mir"))
+        .env_clear()
+        .current_dir(&root)
+        .args(["context", "sync"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let identity = || {
+        query(
+            &Connection::open(root.join(".mir/memory.db")).unwrap(),
+            "SELECT owner,source_slug FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",
+        )
+    };
+    assert_eq!(identity(), json!([["family:sample", "sample"]]));
+    assert_eq!(
+        bootstrap()["changed_paths"],
+        json!([".mir/bootstrap-receipt.json", ".mir/memory.db"])
+    );
+    assert_eq!(identity(), json!([["family:sample", "sample"]]));
+}

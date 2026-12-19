@@ -105,25 +105,58 @@ type PinnedArchive = (Registration, Option<crate::adoption_fs::Identity>);
 pub(crate) enum ArchivePlan {
     Project,
     Exact,
-    Reviewed(PathBuf),
+    Reviewed,
     Standalone,
 }
 
 pub(crate) struct ArchiveSet {
+    pub(crate) project: PathBuf,
     pub(crate) plan: ArchivePlan,
     pub(crate) registrations: Vec<PinnedArchive>,
     pub(crate) source: String,
     pub(crate) previous_slug: Option<String>,
 }
 
-impl ArchivePlan {
+impl ArchiveSet {
+    // Historical registrations can use an alias above the project. Never
+    // resolve a component in the suffix under that project.
+    fn stored_alias(&self, stored: &str) -> Option<String> {
+        let path = Path::new(stored);
+        if !path.is_absolute() || path.starts_with(&self.project) {
+            return None;
+        }
+        // A standalone database need not be inside its archive's project.
+        if self.plan == ArchivePlan::Standalone {
+            return match crate::adoption_fs::resolve_ancestors(path) {
+                std::borrow::Cow::Owned(real) => real.into_os_string().into_string().ok(),
+                std::borrow::Cow::Borrowed(_) => None,
+            };
+        }
+        let mut prefix = PathBuf::new();
+        for part in path.components() {
+            prefix.push(part);
+            if prefix.file_name() == self.project.file_name()
+                && crate::adoption_fs::resolve_ancestors(&prefix).as_ref() == self.project
+            {
+                return self
+                    .project
+                    .join(path.strip_prefix(prefix).ok()?)
+                    .into_os_string()
+                    .into_string()
+                    .ok();
+            }
+        }
+        None
+    }
+
     fn same_root(&self, stored: &str, approved: &str) -> bool {
         if stored == approved {
             return true;
         }
-        let Self::Reviewed(project) = self else {
+        if self.plan != ArchivePlan::Reviewed {
             return false;
-        };
+        }
+        let project = &self.project;
         // Only historical relative spellings get this exception. Never follow
         // a link in a stored path or resolve it against the process directory.
         if Path::new(stored).is_absolute() {
@@ -145,6 +178,14 @@ impl ArchivePlan {
 
 impl ArchiveSet {
     pub(crate) fn mismatch(&self, c: &rusqlite::Connection) -> Result<Option<Mismatch>> {
+        self.check(c, &mut Vec::new())
+    }
+
+    fn check(
+        &self,
+        c: &rusqlite::Connection,
+        aliases: &mut Vec<(String, String)>,
+    ) -> Result<Option<Mismatch>> {
         for (archive, id) in &self.registrations {
             let root = Path::new(&archive.root_path);
             if crate::adoption_fs::directory_identity(root).ok() != *id {
@@ -202,7 +243,8 @@ impl ArchiveSet {
                 // Standalone scans retain the library registration. New
                 // documents must still belong to the same family.
                 let path = row.get::<_, String>(1)?;
-                let root = Path::new(&path);
+                let alias = self.stored_alias(&path);
+                let root = Path::new(alias.as_deref().unwrap_or(&path));
                 if let Some(reason) = identity_error(&owner)? {
                     return Ok(Some(reason));
                 }
@@ -211,6 +253,9 @@ impl ArchiveSet {
                         || std::fs::read_dir(root).is_err())
                 {
                     return Ok(mismatch("root"));
+                }
+                if let Some(physical) = alias {
+                    aliases.push((slug, physical));
                 }
                 continue;
             }
@@ -226,12 +271,17 @@ impl ArchiveSet {
             if let Some(reason) = identity_error(&a.owner)? {
                 return Ok(Some(reason));
             }
+            let stored: String = row.get(1)?;
+            let alias = self.stored_alias(&stored);
+            if self.plan == ArchivePlan::Project && alias.as_ref() == Some(&a.root_path) {
+                aliases.push((slug.clone(), a.root_path.clone()));
+            }
             // Project edits flow through register_in's original reindex rules.
             // Compare exact plans before splitting or trimming stored globs.
             if self.plan == ArchivePlan::Project {
                 continue;
             }
-            if !self.plan.same_root(&row.get::<_, String>(1)?, &a.root_path) {
+            if !self.same_root(alias.as_deref().unwrap_or(&stored), &a.root_path) {
                 return Ok(mismatch("root"));
             }
             if row.get::<_, String>(2)? != a.mode {
@@ -324,6 +374,7 @@ pub struct ExternalStore<'a> {
     pub connection: &'a super::store::Connection,
     clock: &'a dyn Fn() -> String,
     source: &'a str,
+    staged: bool,
     direct: std::cell::RefCell<Vec<PinnedArchive>>,
 }
 fn store_error(message: impl Into<String>) -> HelperError {
@@ -369,12 +420,18 @@ impl<'a> ExternalStore<'a> {
             connection,
             clock,
             source: TEMPLATE,
+            staged: false,
             direct: Default::default(),
         }
+    }
+    pub(crate) fn for_bootstrap(mut self) -> Self {
+        self.staged = true;
+        self
     }
     pub(crate) fn for_source<'s>(&'s self, source: &'s str) -> ExternalStore<'s> {
         ExternalStore {
             source,
+            staged: self.staged,
             ..ExternalStore::for_sync(self.connection, self.clock)
         }
     }
@@ -388,11 +445,18 @@ impl<'a> ExternalStore<'a> {
             &self.connection.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        if let Some(reason) = set.mismatch(&tx)? {
+        let mut aliases = Vec::new();
+        if let Some(reason) = set.check(&tx, &mut aliases)? {
             return Ok(RegistrationOutcome::Refused(reason));
         }
         if self.connection.vec_available {
             ensure_external_vec_table(&tx, DEFAULT_EMBED_DIM)?;
+        }
+        for (slug, root) in aliases {
+            tx.execute(
+                "UPDATE external_archives SET root_path=? WHERE slug=?",
+                [root, slug],
+            )?;
         }
         let mut rows = Vec::new();
         if set.plan == ArchivePlan::Standalone {
@@ -408,7 +472,7 @@ impl<'a> ExternalStore<'a> {
         for (archive, _) in &set.registrations {
             // Under the same write lock the reviewed paths have just matched.
             // Normalize spelling before register_in detects actual content moves.
-            if matches!(set.plan, ArchivePlan::Reviewed(_)) {
+            if set.plan == ArchivePlan::Reviewed {
                 tx.execute(
                     "UPDATE external_archives SET root_path=?1 WHERE slug=?2 AND root_path IS NOT ?1",
                     rusqlite::params![archive.root_path, archive.slug],
@@ -430,6 +494,21 @@ impl<'a> ExternalStore<'a> {
         Ok(RegistrationOutcome::Registered(rows))
     }
     pub fn register(&self, a: &Registration) -> Result<i64> {
+        let physical;
+        let a = if let std::borrow::Cow::Owned(path) =
+            crate::adoption_fs::resolve_ancestors(Path::new(&a.root_path))
+        {
+            physical = Registration {
+                root_path: path
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| store_error("archive path is not UTF-8"))?,
+                ..a.clone()
+            };
+            &physical
+        } else {
+            a
+        };
         let tx = self.connection.conn.unchecked_transaction()?;
         let id = self.register_in(&tx, a)?;
         tx.commit()?;
@@ -1053,12 +1132,16 @@ impl<'a> ExternalStore<'a> {
             }
         }
         let tx = c.unchecked_transaction()?;
+        // Bootstrap publishes a physical SQLite snapshot. REPLACE assigns the
+        // released marker rowids. Live scans preserve unchanged markers.
+        let marker_sql = if self.staged {
+            "INSERT OR REPLACE INTO external_store_meta(key,value) VALUES (?,?)"
+        } else {
+            "INSERT INTO external_store_meta(key,value) VALUES (?,?)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value"
+        };
         if result.failed.is_empty() {
-            tx.execute(
-                "INSERT INTO external_store_meta(key,value) VALUES (?,?)
-                 ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
-                [&meta, CURRENT_METADATA_VERSION],
-            )?;
+            tx.execute(marker_sql, [&meta, CURRENT_METADATA_VERSION])?;
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&content])?;
         } else {
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&meta])?;
@@ -1085,14 +1168,11 @@ impl<'a> ExternalStore<'a> {
                 .min((current - 1).max(0))
                 .to_string()
         };
-        tx.execute(
-            "INSERT INTO external_store_meta(key,value) VALUES ('schema_metadata_version',?)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value",
-            [global],
-        )?;
+        tx.execute(marker_sql, ["schema_metadata_version", &global])?;
         // A repeat scan with identical content and markers must not churn the clock.
-        let changed =
-            result.inserted + result.reindexed + result.deleted > 0 || !result.failed.is_empty();
+        let changed = self.staged
+            || result.inserted + result.reindexed + result.deleted > 0
+            || !result.failed.is_empty();
         tx.execute(
             "UPDATE external_archives SET last_scanned_at=? WHERE id=? AND (last_scanned_at IS NULL OR ?)",
             rusqlite::params![(self.clock)(), id, changed],

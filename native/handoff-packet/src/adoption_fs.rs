@@ -178,6 +178,28 @@ pub(crate) fn directory_identity(path: &Path) -> io::Result<Identity> {
     // The sentinel is never opened; parent walks and validates every directory.
     file_identity(&parent(path, &path.join(".mir-identity"))?.directory)
 }
+
+/// Preserve ordinary spellings (including case and relative paths). An alias
+/// above the supplied directory must not change checks on its final component.
+pub(crate) fn resolve_ancestors(dir: &Path) -> std::borrow::Cow<'_, Path> {
+    if let (Some(parent), Some(name)) = (dir.parent(), dir.file_name())
+        && parent.ancestors().any(Path::is_symlink)
+        && let Ok(real) = parent.canonicalize()
+    {
+        return std::borrow::Cow::Owned(real.join(name));
+    }
+    std::borrow::Cow::Borrowed(dir)
+}
+
+pub(crate) fn database_path(db: &Path) -> std::borrow::Cow<'_, Path> {
+    if let (Some(parent), Some(name)) = (db.parent(), db.file_name())
+        && let std::borrow::Cow::Owned(dir) = resolve_ancestors(parent)
+    {
+        return std::borrow::Cow::Owned(dir.join(name));
+    }
+    std::borrow::Cow::Borrowed(db)
+}
+
 pub(crate) fn canonical_spelling(home: &Path, canonical: &Path) -> bool {
     #[cfg(unix)]
     {

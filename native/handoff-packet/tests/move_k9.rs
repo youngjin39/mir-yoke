@@ -312,3 +312,110 @@ fn invalid_database_and_review_are_checked_in_order() {
     fs::write(root.join("review.json"), "{}").unwrap();
     sync(&root, &f, true, &f["refusals"][8][2], true);
 }
+
+fn sync_at(root: &Path, db: &Path, reviewed: bool) -> Value {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
+    cmd.env_clear()
+        .current_dir(root)
+        .args(["context", "sync", "--project-root"])
+        .arg(root)
+        .arg("--db")
+        .arg(db);
+    if reviewed {
+        cmd.arg("--scan-approval").arg(root.join("review.json"));
+    }
+    let out = cmd.output().unwrap();
+    json!([
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap()
+    ])
+}
+
+#[test]
+fn reviewed_database_uses_filesystem_case_and_refuses_another_file() {
+    let f = fixture();
+    let tmp = project();
+    let root = tmp.path().join("project");
+    seed(&root, &f, "single", false);
+    let upper = root.join(".mir/MEMORY.DB");
+    let db = root.join(".mir/memory.db");
+    let other = root.join(".mir/other.db");
+    fs::copy(&db, &other).unwrap();
+    assert_eq!(
+        sync_at(&root, &other, true),
+        json!([
+            2,
+            "archive sync refused: archive plan mismatch\ncheck=database archive=-\n",
+            ""
+        ])
+    );
+    if upper.is_file() {
+        assert_eq!(upper.canonicalize().unwrap(), db.canonicalize().unwrap());
+        assert_eq!(sync_at(&root, &upper, true), f["single_output"]);
+    }
+}
+
+#[cfg(unix)]
+fn paired_sync(reviewed: bool) {
+    let f = fixture();
+    let tmp = project();
+    let root = tmp.path().join("project");
+    let alias = tmp.path().join("alias");
+    std::os::unix::fs::symlink(tmp.path(), &alias).unwrap();
+    seed(&root, &f, "single", false);
+    let db = root.join(".mir/memory.db");
+    let original = fs::read(&db).unwrap();
+    let run = |project: &Path| {
+        fs::write(&db, &original).unwrap();
+        let c = connect(&root);
+        c.conn
+            .execute(
+                "UPDATE external_archives SET root_path=?,owner='family:your-harness'",
+                [project.join("docs").to_str()],
+            )
+            .unwrap();
+        c.conn
+            .execute(
+                "UPDATE external_documents SET source_slug='your-harness'",
+                [],
+            )
+            .unwrap();
+        drop(c);
+        let out = sync_at(project, &project.join(".mir/memory.db"), reviewed);
+        let c = connect(&root);
+        (
+            out,
+            rows(
+                &c.conn,
+                "SELECT a.*,d.* FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",
+            ),
+        )
+    };
+    let plain = run(&root);
+    assert_eq!(plain.0, f["single_output"]);
+    assert_eq!(run(&alias.join("project")), plain);
+    if reviewed {
+        std::os::unix::fs::symlink(".mir/..", root.join("back")).unwrap();
+        connect(&root)
+            .conn
+            .execute(
+                "UPDATE external_archives SET root_path=?",
+                [root.join("back/docs").to_str()],
+            )
+            .unwrap();
+        assert_eq!(sync_at(&root, &db, true), f["refusals"][2][2]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn alias_above_project_matches_daily_sync() {
+    paired_sync(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn alias_above_project_matches_reviewed_sync() {
+    paired_sync(true);
+}

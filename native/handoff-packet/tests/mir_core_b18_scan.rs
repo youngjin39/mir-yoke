@@ -401,3 +401,28 @@ fn omitted_list_keeps_the_project_family_on_direct_registrations() {
     db.register(&a).unwrap();
     assert_eq!(run().0, 2);
 }
+
+#[cfg(unix)]
+#[test]
+fn alias_above_direct_archive_matches_physical_registration_and_sync() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("project");
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    write(&root, "docs/x.md", b"Sentinel.");
+    let run = |project: &Path, name: &str| {
+        let c = connect(&base.join(name));
+        store::apply_migrations(&c.conn).unwrap();
+        let db = es::ExternalStore::new(&c, &clock).unwrap();
+        let mut a = registration(&project.join("docs"));
+        a.glob_include.push("**/*.md".into());
+        let id = db.register(&a).unwrap();
+        let before = db.fetch_archive(id).unwrap().registration.root_path;
+        let output = do_sync(&db, &json!({"memory":{}}), project, &base).unwrap();
+        (output, before, state(&c, &base))
+    };
+    let plain = run(&root, "plain.db");
+    assert_eq!(plain.0.0, 0);
+    assert_eq!(run(&alias.join("project"), "via.db"), plain);
+}

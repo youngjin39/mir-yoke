@@ -8,7 +8,7 @@ pub enum Schema<'a> {
     Current018(VerifiedDatabase<'a>),
 }
 
-pub struct VerifiedDatabase<'a>(&'a Path);
+pub struct VerifiedDatabase<'a>(std::borrow::Cow<'a, Path>);
 
 impl VerifiedDatabase<'_> {
     pub fn connect_sync(self) -> Result<Connection, Error> {
@@ -32,7 +32,8 @@ impl VerifiedDatabase<'_> {
 
 pub fn inspect(path: &Path) -> Result<Schema<'_>, Error> {
     // A live memory server can leave committed schema changes in the WAL.
-    let mut reader = Sqlite::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let path = crate::adoption_fs::database_path(path);
+    let mut reader = Sqlite::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     Ok(if check(&mut reader)? {
         Schema::Current018(VerifiedDatabase(path))
     } else {

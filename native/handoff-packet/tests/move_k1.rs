@@ -132,3 +132,20 @@ fn unsafe_or_changed_paths_never_register() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn alias_above_project_is_pinned_at_admission() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let root = base.join("project");
+    let alias = base.join("alias");
+    fs::create_dir_all(root.join(".mir")).unwrap();
+    fs::write(root.join(".mir/repo-profile.toml"), "[repo]\nslug='sample'").unwrap();
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    let expected = admit(&root, "sample").unwrap().verify().unwrap();
+    let via = alias.join("project");
+    let pinned = admit(&via, "sample").unwrap();
+    fs::remove_file(&alias).unwrap();
+    assert_eq!(pinned.verify().unwrap(), expected);
+}

@@ -95,8 +95,7 @@ fn draft(
 }
 
 impl TestsPlan {
-    fn prepare(target: &Path) -> Result<Self, &'static str> {
-        let root = std::path::absolute(target).map_err(|_| "unsafe-path")?;
+    fn prepare(root: PathBuf) -> Result<Self, &'static str> {
         let identity = adoption_fs::directory_identity(&root).map_err(|_| "unsafe-path")?;
         let existing = read(&root, FILE)?;
         let kit = read(&root, KIT)?;
@@ -170,14 +169,16 @@ impl TestsPlan {
 }
 
 pub fn plan_with_tests(target: &Path, provider: Option<&str>, options: &PlanOptions) -> InitPlan {
-    let mut tests = match TestsPlan::prepare(target) {
+    let resolved = std::path::absolute(target)
+        .map(|dir| adoption_fs::resolve_ancestors(&dir).into_owned())
+        .map_err(|_| "unsafe-path");
+    let mut tests = match resolved.clone().and_then(TestsPlan::prepare) {
         Ok(tests) => tests,
         Err(reason) => {
-            let git = if std::path::absolute(target)
-                .and_then(|root| adoption_fs::directory_identity(&root))
-                .is_ok()
+            let git = if let Ok(target) = resolved
+                && adoption_fs::directory_identity(&target).is_ok()
             {
-                super::git_state(target, target.join(".git").symlink_metadata().is_ok())
+                super::git_state(&target, target.join(".git").symlink_metadata().is_ok())
             } else {
                 "none"
             };
@@ -190,7 +191,7 @@ pub fn plan_with_tests(target: &Path, provider: Option<&str>, options: &PlanOpti
             return plan;
         }
     };
-    let mut plan = plan_with_options(target, provider, options);
+    let mut plan = plan_with_options(&tests.root, provider, options);
     if let Some(conversion) = plan.conversion() {
         // A Kit conversion can change the delivery form in the same invocation.
         let rewritten = conversion
@@ -218,6 +219,13 @@ pub fn plan_with_tests(target: &Path, provider: Option<&str>, options: &PlanOpti
 }
 
 impl InitPlan {
+    pub fn tests_root(&self) -> Option<&Path> {
+        match &self.tests {
+            Some(TestsReport::Planned(tests)) => Some(&tests.root),
+            _ => None,
+        }
+    }
+
     pub fn tests_digest(&self) -> Option<&str> {
         match &self.tests {
             Some(TestsReport::Planned(tests)) => Some(&tests.digest),
