@@ -130,7 +130,11 @@ pub fn profile_search_scopes(context: &Value) -> Value {
 
 use crate::mir_core::{
     config::loader,
-    memory::{distill, external_store, family::Family, store},
+    memory::{
+        distill, external_store,
+        family::{self, Family},
+        store,
+    },
 };
 use serde_json::json;
 use std::{collections::BTreeSet, path::Path};
@@ -143,7 +147,7 @@ const VEC_NOTICE: &str = concat!(
 );
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub type Output = (i32, Vec<u8>, Vec<u8>);
-/// Library-only sync. Configuration is supplied by the owner, without discovery.
+/// Library sync uses the supplied configuration and the project's own profile.
 pub fn do_sync(
     db: &external_store::ExternalStore<'_>,
     cfg: &Value,
@@ -169,6 +173,13 @@ pub fn do_sync_with_embedding<'e>(
     };
     if cfg["memory"].get("external_archives").is_none() {
         set.registrations = db.direct_registrations();
+        // The handle supplies the omitted archive list, never a competing family.
+        // Preserve opaque library labels on profile-less stores.
+        for (archive, _) in &mut set.registrations {
+            if set.source != family::TEMPLATE || archive.owner.starts_with("family:") {
+                archive.owner = format!("family:{}", set.source);
+            }
+        }
         set.plan = external_store::ArchivePlan::Exact;
     }
     sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
@@ -182,10 +193,10 @@ pub(super) fn archive_set(
     cfg: &Value,
     project_root: &Path,
     home: &Path,
-    family: Option<&Family>,
+    review: Option<&super::context_sync::ReviewedFamily>,
 ) -> std::result::Result<Option<external_store::ArchiveSet>, external_store::HelperError> {
     use crate::mir_core::config::loader::resolve_path;
-    let source = family.map_or("your-harness", Family::document_source);
+    let family = review.map(|r| &r.family);
     let mut registrations = Vec::new();
     let os_error =
         |e: crate::mir_core::config::loader::ConfigLoadError| external_store::HelperError {
@@ -194,6 +205,18 @@ pub(super) fn archive_set(
         };
     // resolve_archive_root: expanduser, join to the resolved project root, resolve(strict=False).
     let project_root = resolve_path(project_root, ".", home).map_err(os_error)?;
+    // A daily declaration supplies identity only. It never selects the fleet root policy.
+    let daily = if family.is_none() {
+        family::declared(&project_root).map_err(|_| external_store::HelperError {
+            kind: "ValueError",
+            message: "invalid .mir/repo-profile.toml identity".into(),
+        })?
+    } else {
+        None
+    };
+    let source = family
+        .or(daily.as_ref())
+        .map_or(family::TEMPLATE, Family::document_source);
     for archive in cfg["memory"]["external_archives"]
         .as_array()
         .into_iter()
@@ -237,6 +260,7 @@ pub(super) fn archive_set(
     Ok(Some(external_store::ArchiveSet {
         registrations,
         source: source.into(),
+        previous_slug: review.and_then(|r| r.previous_slug.clone()),
         plan: if family.is_some() {
             external_store::ArchivePlan::Exact
         } else {
@@ -261,6 +285,7 @@ pub(super) fn sync_set<'e>(
     if rows.is_empty() {
         return Ok((0, "no archives configured\n".into()));
     }
+    let db = db.for_source(&set.source);
     let (mut failed, mut output) = (false, String::new());
     if reindex_missing_vectors {
         if cfg["memory"]["embedding"]["enabled"] != true {

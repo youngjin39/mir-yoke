@@ -1,4 +1,4 @@
-//! Archive identity comes only from an independently expected project and its profile.
+//! Daily sync uses the project's declaration. Fleet sync also requires an independent match.
 use crate::adoption_fs::{Parent, owns_file, parent};
 use std::{
     fs::File,
@@ -7,6 +7,7 @@ use std::{
 };
 
 const PROFILE: &str = ".mir/repo-profile.toml";
+pub(crate) const TEMPLATE: &str = "your-harness";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Family(String);
@@ -14,29 +15,26 @@ pub struct Family(String);
 impl Family {
     /// Pure decoding for fixtures. For a live root use `admit` and then `Admission::verify`.
     pub fn decode(expected: &str, bytes: &[u8]) -> io::Result<Self> {
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid profile identity");
+        Self::parse(bytes)?
+            .filter(|family| family.document_source() == expected)
+            .ok_or_else(invalid)
+    }
+
+    fn parse(bytes: &[u8]) -> io::Result<Option<Self>> {
         let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
         // Parse the whole document to reject duplicate keys and broken unrelated sections.
         let profile: toml::Table = toml::from_str(text).map_err(|_| invalid())?;
-        let slug = profile
-            .get("repo")
-            .and_then(|repo| repo.get("slug"))
-            .and_then(toml::Value::as_str)
-            .ok_or_else(invalid)?;
-        // Keep the project grammar in sync with bootstrap_adoption.
-        if slug != expected
-            || matches!(
-                slug,
-                "" | "unknown" | "your-harness" | "template" | "placeholder"
-            )
-            || slug.len() > 64
-            || !slug.bytes().enumerate().all(|(i, b)| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"_-".contains(&b))
-            })
-        {
+        let Some(repo) = profile.get("repo") else {
+            return Ok(None);
+        };
+        let Some(slug) = repo.as_table().ok_or_else(invalid)?.get("slug") else {
+            return Ok(None);
+        };
+        let slug = slug.as_str().ok_or_else(invalid)?;
+        if !valid_slug(slug) {
             return Err(invalid());
         }
-        Ok(Self(slug.to_owned()))
+        Ok(Some(Self(slug.to_owned())))
     }
 
     pub fn owner(&self) -> String {
@@ -46,6 +44,19 @@ impl Family {
     pub fn document_source(&self) -> &str {
         &self.0
     }
+}
+
+// Keep the project grammar in sync with bootstrap_adoption.
+pub(crate) fn valid_slug(slug: &str) -> bool {
+    !matches!(slug, "" | "unknown" | TEMPLATE | "template" | "placeholder")
+        && slug.len() <= 64
+        && slug.bytes().enumerate().all(|(i, b)| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"_-".contains(&b))
+        })
+}
+
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid profile identity")
 }
 
 /// Keep each object pinned until the caller is ready to register.
@@ -59,15 +70,37 @@ pub struct Admission<'a> {
 }
 
 pub fn admit<'a>(root: &'a Path, expected: &str) -> io::Result<Admission<'a>> {
-    let project = parent(root, &root.join(".mir"))?;
-    let profile = parent(root, &root.join(PROFILE))?;
-    let identity = profile.identity()?.ok_or_else(changed)?;
+    load(root, Some(expected))?.ok_or_else(invalid)
+}
+
+pub(crate) fn declared(root: &Path) -> io::Result<Option<Family>> {
+    load(root, None)?.map(Admission::verify).transpose()
+}
+
+fn load<'a>(root: &'a Path, expected: Option<&str>) -> io::Result<Option<Admission<'a>>> {
+    // Only the initial lookup can establish absence. A later disappearance is unsafe.
+    let lookup = || -> io::Result<_> {
+        let project = parent(root, &root.join(".mir"))?;
+        let profile = parent(root, &root.join(PROFILE))?;
+        let identity = profile.identity()?.ok_or_else(changed)?;
+        Ok((project, profile, identity))
+    };
+    let (project, profile, identity) = match lookup() {
+        Err(e) if expected.is_none() && e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        other => other?,
+    };
     let mut file = profile.open_file()?;
     if profile.identity()? != Some(identity) || !owns_file(&profile, &profile.name, &file) {
         return Err(changed());
     }
     let bytes = read_profile(&mut file)?;
-    let family = Family::decode(expected, &bytes)?;
+    let family = match expected {
+        Some(slug) => Family::decode(slug, &bytes)?,
+        None => match Family::parse(&bytes)? {
+            Some(family) => family,
+            None => return Ok(None),
+        },
+    };
     let admission = Admission {
         root,
         project,
@@ -77,7 +110,7 @@ pub fn admit<'a>(root: &'a Path, expected: &str) -> io::Result<Admission<'a>> {
         family,
     };
     admission.check_path()?;
-    Ok(admission)
+    Ok(Some(admission))
 }
 
 impl Admission<'_> {

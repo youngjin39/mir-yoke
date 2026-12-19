@@ -1,6 +1,6 @@
 //! Library-only archive helpers and vector/FTS indexer; Python remains the live reference.
 #![forbid(unsafe_code)]
-use super::distill::_parse_frontmatter;
+use super::{distill::_parse_frontmatter, family::TEMPLATE};
 use crate::{captures, digest::sha256, executor_development_packet::render};
 use serde::Serialize;
 use serde_json::Value;
@@ -108,6 +108,7 @@ pub(crate) struct ArchiveSet {
     pub(crate) plan: ArchivePlan,
     pub(crate) registrations: Vec<PinnedArchive>,
     pub(crate) source: String,
+    pub(crate) previous_slug: Option<String>,
 }
 
 impl ArchiveSet {
@@ -135,21 +136,35 @@ impl ArchiveSet {
             "SELECT slug,root_path,mode,owner,glob_include,glob_exclude,historical_glob,
                     chunk_size,chunk_overlap,
                     EXISTS(SELECT 1 FROM external_documents d
-                           WHERE d.archive_id=a.id AND d.source_slug IS NOT ?) AS foreign_source,
+                           WHERE d.archive_id=a.id AND d.source_slug NOT IN (?,?,?)) AS foreign_source,
                     EXISTS(SELECT 1 FROM external_documents d WHERE d.archive_id=a.id) AS has_docs
              FROM external_archives a ORDER BY id",
         )?;
-        let mut rows = query.query([&self.source])?;
+        // A NULL inside NOT IN would also hide foreign sources. Repeat an admitted
+        // value when the review supplies no previous identity.
+        let previous = self.previous_slug.as_deref().unwrap_or(TEMPLATE);
+        let mut rows = query.query([self.source.as_str(), TEMPLATE, previous])?;
         let mut seen = std::collections::BTreeSet::new();
+        let owner = format!("family:{}", self.source);
+        let template = format!("family:{TEMPLATE}");
+        let previous_owner = format!("family:{previous}");
         while let Some(row) = rows.next()? {
             let slug: String = row.get(0)?;
+            let matches_identity = |target: &str| -> rusqlite::Result<bool> {
+                use rusqlite::types::ValueRef;
+                let stored = row.get_ref(3)?;
+                Ok((stored == ValueRef::Null
+                    || stored == ValueRef::from(target)
+                    || stored == ValueRef::from(template.as_str())
+                    || stored == ValueRef::from(previous_owner.as_str()))
+                    && !row.get::<_, bool>("foreign_source")?)
+            };
             if self.plan == ArchivePlan::Standalone {
                 // Standalone scans retain the library registration. New
                 // documents must still belong to the same family.
                 let path = row.get::<_, String>(1)?;
                 let root = Path::new(&path);
-                if row.get::<_, String>(3)? != format!("family:{}", self.source)
-                    || row.get::<_, bool>("foreign_source")?
+                if !matches_identity(&owner)?
                     || (row.get::<_, bool>("has_docs")?
                         && (crate::adoption_fs::directory_identity(root).is_err()
                             || std::fs::read_dir(root).is_err()))
@@ -164,10 +179,7 @@ impl ArchiveSet {
                 }
                 return Ok(false);
             };
-            if !seen.insert(slug)
-                || row.get::<_, String>(3)? != a.owner
-                || row.get::<_, bool>("foreign_source")?
-            {
+            if !seen.insert(slug) || !matches_identity(&a.owner)? {
                 return Ok(false);
             }
             // Project edits flow through register_in's original reindex rules.
@@ -249,6 +261,7 @@ fn vector_error(e: super::vector_index::Error) -> HelperError {
 pub struct ExternalStore<'a> {
     pub connection: &'a super::store::Connection,
     clock: &'a dyn Fn() -> String,
+    source: &'a str,
     direct: std::cell::RefCell<Vec<PinnedArchive>>,
 }
 fn store_error(message: impl Into<String>) -> HelperError {
@@ -293,7 +306,14 @@ impl<'a> ExternalStore<'a> {
         Self {
             connection,
             clock,
+            source: TEMPLATE,
             direct: Default::default(),
+        }
+    }
+    pub(crate) fn for_source<'s>(&'s self, source: &'s str) -> ExternalStore<'s> {
+        ExternalStore {
+            source,
+            ..ExternalStore::for_sync(self.connection, self.clock)
         }
     }
     /// Only explicit registrations made through this handle can supply a
@@ -318,9 +338,22 @@ impl<'a> ExternalStore<'a> {
                 .prepare("SELECT id,slug FROM external_archives ORDER BY id")?
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
+            tx.execute(
+                "UPDATE external_archives SET owner=?1 WHERE owner IS NOT ?1",
+                [format!("family:{}", set.source)],
+            )?;
         }
         for (archive, _) in &set.registrations {
             rows.push((self.register_in(&tx, archive)?, archive.slug.clone()));
+        }
+        // The whole selected set passed matches under BEGIN IMMEDIATE. Repair sources
+        // even when hashes and metadata versions would skip every document below.
+        for (id, _) in &rows {
+            tx.execute(
+                "UPDATE external_documents SET source_slug=?1
+                 WHERE archive_id=?2 AND source_slug IS NOT ?1",
+                rusqlite::params![set.source, id],
+            )?;
         }
         tx.commit()?;
         rows.sort_by_key(|row| row.0);
@@ -363,7 +396,7 @@ impl<'a> ExternalStore<'a> {
              ON CONFLICT(slug) DO UPDATE SET root_path=excluded.root_path,mode=excluded.mode,
              glob_include=excluded.glob_include,glob_exclude=excluded.glob_exclude,
              historical_glob=excluded.historical_glob,chunk_size=excluded.chunk_size,
-             chunk_overlap=excluded.chunk_overlap,owner=excluded.owner RETURNING id",
+             chunk_overlap=excluded.chunk_overlap RETURNING id",
             params![
                 a.slug,
                 a.root_path,
@@ -379,6 +412,10 @@ impl<'a> ExternalStore<'a> {
             |r| r.get(0),
         )?;
         if let Some(p) = prior {
+            tx.execute(
+                "UPDATE external_archives SET owner=?1 WHERE id=?2 AND owner IS NOT ?1",
+                params![a.owner, id],
+            )?;
             let content_changed = (p.0, p.1, p.2, p.4, p.5)
                 != (a.root_path.clone(), inc, exc, a.chunk_size, a.chunk_overlap);
             if content_changed {
@@ -497,7 +534,7 @@ impl<'a> ExternalStore<'a> {
                 &compile_pattern_set(&a.registration.historical_glob)?,
             )?;
         Ok(vec![
-            serde_json::json!("your-harness"),
+            serde_json::json!(self.source),
             serde_json::json!(category),
             serde_json::json!(layer),
             serde_json::json!(if historical { "expired" } else { "active" }),
@@ -691,24 +728,27 @@ impl<'a> ExternalStore<'a> {
             )?
         };
         let tx = self.connection.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
+            params![m[0], doc],
+        )?;
         if metadata_only {
             tx.execute(
-                "UPDATE external_documents SET source_slug=?,doc_category=?,layer=?,
+                "UPDATE external_documents SET doc_category=?,layer=?,
                 status=?,title=?,frontmatter_json=? WHERE id=?",
-                params![m[0], m[1], m[2], m[3], m[4], m[5], doc],
+                params![m[1], m[2], m[3], m[4], m[5], doc],
             )?;
         } else {
             self.delete_document_chunks(doc)?;
             tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
             tx.execute(
                 "UPDATE external_documents SET file_hash=?,byte_len=?,vec_indexed_at=?,
-                source_slug=?,doc_category=?,layer=?,status=?,title=?,frontmatter_json=?
+                doc_category=?,layer=?,status=?,title=?,frontmatter_json=?
                 WHERE id=?",
                 params![
                     hash,
                     len as i64,
                     (embed_fn.is_some() && self.connection.vec_available).then(|| (self.clock)()),
-                    m[0],
                     m[1],
                     m[2],
                     m[3],

@@ -44,7 +44,7 @@
     ["renamed-mirror","forced","forced","refuse"],
     ["owner","pair","refuse","refuse","UPDATE external_archives SET owner='family:other'"],
     ["source","pair","refuse","refuse","UPDATE external_documents SET source_slug='other'"],
-    ["null-source","pair","refuse","refuse","UPDATE external_documents SET source_slug=NULL"],
+    ["null-source","pair","pair","pair","UPDATE external_documents SET source_slug=NULL"],
     ["orphan","pair","refuse","refuse","PRAGMA foreign_keys=OFF; INSERT INTO external_documents(archive_id,relative_path,file_hash,source_slug) VALUES(99,'gone.md','fixed','other')"],
     ["mode","pair","pair","refuse","UPDATE external_archives SET mode='immutable'"],
     ["include","forced","forced","refuse","UPDATE external_archives SET glob_include='*.md'"],

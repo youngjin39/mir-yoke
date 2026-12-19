@@ -27,6 +27,18 @@ struct Review {
     database: PathBuf,
     slug: String,
     approval: approval::ScanApproval,
+    #[serde(default, deserialize_with = "previous_slug")]
+    previous_slug: Option<String>,
+}
+
+// Only omission means no previous identity. An explicit null is invalid.
+fn previous_slug<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+    serde::Deserialize::deserialize(de).map(Some)
+}
+
+pub(super) struct ReviewedFamily {
+    pub family: family::Family,
+    pub previous_slug: Option<String>,
 }
 
 fn reviewed_config(
@@ -34,15 +46,24 @@ fn reviewed_config(
     root: &Path,
     db: &Path,
     home: &Path,
-) -> Option<(serde_json::Value, family::Family)> {
+) -> Option<(serde_json::Value, ReviewedFamily)> {
     let config = root.join("harness_a.toml");
     for path in [file, config.as_path(), db] {
         if !std::fs::symlink_metadata(path).ok()?.is_file() {
             return None;
         }
     }
-    let review: Review = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    let json = std::fs::read(file).ok()?;
+    let review: Review = serde_json::from_slice(&json).ok()?;
     if review.root != root || review.database != db.canonicalize().ok()? {
+        return None;
+    }
+    // Serde also accepts positional structs. Only a named field can authorize a rename.
+    if let Some(previous) = &review.previous_slug
+        && (!json.trim_ascii_start().starts_with(b"{")
+            || previous == &review.slug
+            || !family::valid_slug(previous))
+    {
         return None;
     }
     let admission = family::admit(root, &review.slug).ok()?;
@@ -57,7 +78,13 @@ fn reviewed_config(
         Classifier::new(root, item).ok()?;
         cfg["memory"]["external_archives"][i]["root"] = item.archive.root.clone().into();
     }
-    Some((cfg, family))
+    Some((
+        cfg,
+        ReviewedFamily {
+            family,
+            previous_slug: review.previous_slug,
+        },
+    ))
 }
 
 fn refused() -> Output {
