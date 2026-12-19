@@ -91,6 +91,110 @@ pub struct Registration {
     pub chunk_size: i64,
     pub chunk_overlap: i64,
 }
+fn joined(v: &[String]) -> Option<String> {
+    (!v.is_empty()).then(|| v.join(","))
+}
+
+type PinnedArchive = (Registration, Option<crate::adoption_fs::Identity>);
+
+#[derive(PartialEq)]
+pub(crate) enum ArchivePlan {
+    Project,
+    Exact,
+    Standalone,
+}
+
+pub(crate) struct ArchiveSet {
+    pub(crate) plan: ArchivePlan,
+    pub(crate) registrations: Vec<PinnedArchive>,
+    pub(crate) source: String,
+}
+
+impl ArchiveSet {
+    pub(crate) fn matches(&self, c: &rusqlite::Connection) -> Result<bool> {
+        for (archive, id) in &self.registrations {
+            let root = Path::new(&archive.root_path);
+            if crate::adoption_fs::directory_identity(root).ok() != *id {
+                return Ok(false);
+            }
+            // B18 reports an absent directory as an empty scan. Only allow
+            // that result when there are no indexed documents to lose.
+            if (id.is_none() || std::fs::read_dir(root).is_err())
+                && (self.plan == ArchivePlan::Exact
+                    || c.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM external_documents d
+                     JOIN external_archives a ON a.id=d.archive_id WHERE a.slug=?)",
+                        [&archive.slug],
+                        |r| r.get::<_, bool>(0),
+                    )?)
+            {
+                return Ok(false);
+            }
+        }
+        let mut query = c.prepare(
+            "SELECT slug,root_path,mode,owner,glob_include,glob_exclude,historical_glob,
+                    chunk_size,chunk_overlap,
+                    EXISTS(SELECT 1 FROM external_documents d
+                           WHERE d.archive_id=a.id AND d.source_slug IS NOT ?) AS foreign_source,
+                    EXISTS(SELECT 1 FROM external_documents d WHERE d.archive_id=a.id) AS has_docs
+             FROM external_archives a ORDER BY id",
+        )?;
+        let mut rows = query.query([&self.source])?;
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            let slug: String = row.get(0)?;
+            if self.plan == ArchivePlan::Standalone {
+                // Standalone scans retain the library registration. New
+                // documents must still belong to the same family.
+                let path = row.get::<_, String>(1)?;
+                let root = Path::new(&path);
+                if row.get::<_, String>(3)? != format!("family:{}", self.source)
+                    || row.get::<_, bool>("foreign_source")?
+                    || (row.get::<_, bool>("has_docs")?
+                        && (crate::adoption_fs::directory_identity(root).is_err()
+                            || std::fs::read_dir(root).is_err()))
+                {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let Some((a, _)) = self.registrations.iter().find(|(a, _)| a.slug == slug) else {
+                if self.plan == ArchivePlan::Project {
+                    continue;
+                }
+                return Ok(false);
+            };
+            if !seen.insert(slug)
+                || row.get::<_, String>(3)? != a.owner
+                || row.get::<_, bool>("foreign_source")?
+            {
+                return Ok(false);
+            }
+            // Project edits flow through register_in's original reindex rules.
+            // Compare exact plans before splitting or trimming stored globs.
+            if self.plan == ArchivePlan::Exact
+                && (row.get::<_, String>(1)? != a.root_path
+                    || row.get::<_, String>(2)? != a.mode
+                    || row.get::<_, Option<String>>(4)? != joined(&a.glob_include)
+                    || row.get::<_, Option<String>>(5)? != joined(&a.glob_exclude)
+                    || row.get::<_, Option<String>>(6)? != joined(&a.historical_glob)
+                    || row.get::<_, i64>(7)? != a.chunk_size
+                    || row.get::<_, i64>(8)? != a.chunk_overlap)
+            {
+                return Ok(false);
+            }
+        }
+        c.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM external_documents d
+             LEFT JOIN external_archives a ON a.id=d.archive_id
+             WHERE a.id IS NULL)",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(Into::into)
+    }
+}
+
 #[derive(Debug)]
 pub struct ArchiveRow {
     pub id: i64,
@@ -145,6 +249,7 @@ fn vector_error(e: super::vector_index::Error) -> HelperError {
 pub struct ExternalStore<'a> {
     pub connection: &'a super::store::Connection,
     clock: &'a dyn Fn() -> String,
+    direct: std::cell::RefCell<Vec<PinnedArchive>>,
 }
 fn store_error(message: impl Into<String>) -> HelperError {
     HelperError {
@@ -179,9 +284,60 @@ impl<'a> ExternalStore<'a> {
         if connection.vec_available {
             ensure_external_vec_table(&connection.conn, DEFAULT_EMBED_DIM)?;
         }
-        Ok(Self { connection, clock })
+        Ok(Self::for_sync(connection, clock))
+    }
+    pub(crate) fn for_sync(
+        connection: &'a super::store::Connection,
+        clock: &'a dyn Fn() -> String,
+    ) -> Self {
+        Self {
+            connection,
+            clock,
+            direct: Default::default(),
+        }
+    }
+    /// Only explicit registrations made through this handle can supply a
+    /// library caller's omitted list. Never reconstruct it from stored rows.
+    pub(crate) fn direct_registrations(&self) -> Vec<PinnedArchive> {
+        self.direct.borrow().clone()
+    }
+    pub(crate) fn register_all(&self, set: &ArchiveSet) -> Result<Option<Vec<(i64, String)>>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.connection.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if !set.matches(&tx)? {
+            return Ok(None);
+        }
+        if self.connection.vec_available {
+            ensure_external_vec_table(&tx, DEFAULT_EMBED_DIM)?;
+        }
+        let mut rows = Vec::new();
+        if set.plan == ArchivePlan::Standalone {
+            rows = tx
+                .prepare("SELECT id,slug FROM external_archives ORDER BY id")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        for (archive, _) in &set.registrations {
+            rows.push((self.register_in(&tx, archive)?, archive.slug.clone()));
+        }
+        tx.commit()?;
+        rows.sort_by_key(|row| row.0);
+        Ok(Some(rows))
     }
     pub fn register(&self, a: &Registration) -> Result<i64> {
+        let tx = self.connection.conn.unchecked_transaction()?;
+        let id = self.register_in(&tx, a)?;
+        tx.commit()?;
+        let mut direct = self.direct.borrow_mut();
+        direct.retain(|(prior, _)| prior.slug != a.slug);
+        if let Ok(id) = crate::adoption_fs::directory_identity(Path::new(&a.root_path)) {
+            direct.push((a.clone(), Some(id)));
+        }
+        Ok(id)
+    }
+    fn register_in(&self, tx: &rusqlite::Transaction<'_>, a: &Registration) -> Result<i64> {
         use rusqlite::{OptionalExtension, params};
         if !["indexed", "immutable"].contains(&a.mode.as_str()) {
             return Err(HelperError {
@@ -189,20 +345,17 @@ impl<'a> ExternalStore<'a> {
                 message: format!("invalid mode {}", crate::executor_execute::repr(&a.mode)),
             });
         }
-        let c = &self.connection.conn;
-        let joined = |v: &[String]| (!v.is_empty()).then(|| v.join(","));
         let (inc, exc, hist) = (
             joined(&a.glob_include),
             joined(&a.glob_exclude),
             joined(&a.historical_glob),
         );
-        let prior = c.query_row(
+        let prior = tx.query_row(
             "SELECT root_path,glob_include,glob_exclude,historical_glob,chunk_size,chunk_overlap
              FROM external_archives WHERE slug=?", [&a.slug], |r| Ok((
                 r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?,
                 r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?,
                 r.get::<_, i64>(4)?, r.get::<_, i64>(5)?))).optional()?;
-        let tx = c.unchecked_transaction()?;
         let id: i64 = tx.query_row(
             "INSERT INTO external_archives
              (slug,root_path,mode,glob_include,glob_exclude,historical_glob,
@@ -241,7 +394,6 @@ impl<'a> ExternalStore<'a> {
                 )?;
             }
         }
-        tx.commit()?;
         Ok(id)
     }
     pub fn fetch_archive(&self, id: i64) -> Result<ArchiveRow> {

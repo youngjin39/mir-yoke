@@ -130,7 +130,7 @@ pub fn profile_search_scopes(context: &Value) -> Value {
 
 use crate::mir_core::{
     config::loader,
-    memory::{distill, external_store, store},
+    memory::{distill, external_store, family::Family, store},
 };
 use serde_json::json;
 use std::{collections::BTreeSet, path::Path};
@@ -164,7 +164,29 @@ pub fn do_sync_with_embedding<'e>(
         external_store::HelperError,
     >,
 ) -> std::result::Result<(i32, String), external_store::HelperError> {
+    let Some(mut set) = archive_set(cfg, project_root, home, None)? else {
+        return Ok(refused());
+    };
+    if cfg["memory"].get("external_archives").is_none() {
+        set.registrations = db.direct_registrations();
+        set.plan = external_store::ArchivePlan::Exact;
+    }
+    sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
+}
+
+pub(super) fn refused() -> (i32, String) {
+    (2, "archive sync refused: archive plan mismatch\n".into())
+}
+
+pub(super) fn archive_set(
+    cfg: &Value,
+    project_root: &Path,
+    home: &Path,
+    family: Option<&Family>,
+) -> std::result::Result<Option<external_store::ArchiveSet>, external_store::HelperError> {
     use crate::mir_core::config::loader::resolve_path;
+    let source = family.map_or("your-harness", Family::document_source);
+    let mut registrations = Vec::new();
     let os_error =
         |e: crate::mir_core::config::loader::ConfigLoadError| external_store::HelperError {
             kind: "OSError",
@@ -182,14 +204,20 @@ pub fn do_sync_with_embedding<'e>(
             slug: archive["slug"].as_str().unwrap_or("").into(),
             root_path: archive["root"].as_str().unwrap_or("").into(),
             mode: archive["mode"].as_str().unwrap_or("indexed").into(),
-            owner: "family:your-harness".into(),
+            owner: format!("family:{source}"),
             glob_include: string_list(&archive["glob_include"]),
             glob_exclude: string_list(&archive["glob_exclude"]),
             historical_glob: string_list(&archive["historical_glob"]),
             chunk_size: archive["chunk_size"].as_i64().unwrap_or(800),
             chunk_overlap: archive["chunk_overlap"].as_i64().unwrap_or(100),
         };
-        let root = resolve_path(&project_root, &a.root_path, home).map_err(os_error)?;
+        // Fleet roots already have the exact absolute spelling approved by K2.
+        // Resolving them again would follow a substituted ancestor.
+        let root = if family.is_some() {
+            std::path::PathBuf::from(&a.root_path)
+        } else {
+            resolve_path(&project_root, &a.root_path, home).map_err(os_error)?
+        };
         a.root_path = root
             .to_str()
             .ok_or_else(|| external_store::HelperError {
@@ -200,14 +228,36 @@ pub fn do_sync_with_embedding<'e>(
         if a.glob_include.is_empty() {
             a.glob_include.push("**/*.md".into());
         }
-        db.register(&a)?;
+        let identity = crate::adoption_fs::directory_identity(&root).ok();
+        if family.is_some() && identity.is_none() {
+            return Ok(None);
+        }
+        registrations.push((a, identity));
     }
-    let rows = db
-        .connection
-        .conn
-        .prepare("SELECT id,slug FROM external_archives ORDER BY id")?
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(Some(external_store::ArchiveSet {
+        registrations,
+        source: source.into(),
+        plan: if family.is_some() {
+            external_store::ArchivePlan::Exact
+        } else {
+            external_store::ArchivePlan::Project
+        },
+    }))
+}
+
+pub(super) fn sync_set<'e>(
+    db: &external_store::ExternalStore<'_>,
+    cfg: &Value,
+    set: &external_store::ArchiveSet,
+    reindex_missing_vectors: bool,
+    build_embed_fn: impl FnOnce() -> std::result::Result<
+        Option<&'e mut external_store::EmbedFn<'e>>,
+        external_store::HelperError,
+    >,
+) -> std::result::Result<(i32, String), external_store::HelperError> {
+    let Some(rows) = db.register_all(set)? else {
+        return Ok(refused());
+    };
     if rows.is_empty() {
         return Ok((0, "no archives configured\n".into()));
     }

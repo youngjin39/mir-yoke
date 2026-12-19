@@ -3,7 +3,10 @@ use crate::{
     executor_execute::repr,
     mir_core::{
         config::loader,
-        memory::{backends::omlx_http, external_store, store, store::ledger},
+        memory::{
+            approval, backends::omlx_http, classifier::Classifier, external_store, family, store,
+            store::ledger,
+        },
     },
 };
 use std::path::{Path, PathBuf};
@@ -16,6 +19,51 @@ const OPTIONS: &[&str] = &[
     "--project-root",
 ];
 type Output = (i32, String, String);
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Review {
+    root: PathBuf,
+    database: PathBuf,
+    slug: String,
+    approval: approval::ScanApproval,
+}
+
+fn reviewed_config(
+    file: &Path,
+    root: &Path,
+    db: &Path,
+    home: &Path,
+) -> Option<(serde_json::Value, family::Family)> {
+    let config = root.join("harness_a.toml");
+    for path in [file, config.as_path(), db] {
+        if !std::fs::symlink_metadata(path).ok()?.is_file() {
+            return None;
+        }
+    }
+    let review: Review = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    if review.root != root || review.database != db.canonicalize().ok()? {
+        return None;
+    }
+    let admission = family::admit(root, &review.slug).ok()?;
+    let text = std::fs::read_to_string(config).ok()?;
+    let family = admission.verify().ok()?;
+    let plan = approval::approve_scan(root, &family, Some(&text), &review.approval).ok()?;
+    if loader::resolve_memory_db(root, &plan.config, home).ok()? != review.database {
+        return None;
+    }
+    let mut cfg = plan.config.to_dict();
+    for (i, item) in plan.archives().iter().enumerate() {
+        Classifier::new(root, item).ok()?;
+        cfg["memory"]["external_archives"][i]["root"] = item.archive.root.clone().into();
+    }
+    Some((cfg, family))
+}
+
+fn refused() -> Output {
+    let (code, out) = super::context::refused();
+    (code, out, String::new())
+}
 fn diag(sync: bool, message: &str) -> Output {
     (
         2,
@@ -137,6 +185,7 @@ fn console_parent(
         };
     }
     let (mut db, mut root, mut reindex) = (None, None, false);
+    let mut review = None;
     let (mut unknown, mut i) = (parent_unknown.to_vec(), 0);
     while let Some(&token) = argv.get(i) {
         i += 1;
@@ -187,6 +236,7 @@ fn console_parent(
             })
             .collect();
         let option = match matches.as_slice() {
+            [] if sync && name == "--scan-approval" => name,
             [o] if sync || **o == "--help" => **o,
             [] | [_] => {
                 if !sync && !option_like(token) {
@@ -238,7 +288,11 @@ fn console_parent(
             i += 1;
             v
         };
-        if option == "--db" {
+        if option == "--scan-approval" {
+            if review.replace(value).is_some() {
+                return refused();
+            }
+        } else if option == "--db" {
             db = Some(value);
         } else {
             root = Some(value);
@@ -267,6 +321,7 @@ fn console_parent(
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| cwd.clone());
+        let explicit_db = db.is_some() && root.is_none();
         let db = db
             .map(|s| python_path(&path(Path::new(s))))
             .unwrap_or_else(|| cwd.join(".mir/memory.db"));
@@ -297,25 +352,71 @@ fn console_parent(
                 String::new(),
             ));
         }
-        let cfg = match loader::load_config(Some(&root), &home, &cwd) {
-            Ok(c) => c.to_dict(),
-            Err(e) if e.class == "ValueError" => {
-                return Ok((1, String::new(), format!("ValueError: {e}\n")));
-            }
-            Err(e) => {
-                return Ok((
-                    2,
-                    format!("invalid memory configuration: {e}\n"),
-                    String::new(),
-                ));
+        let (cfg, family) = if let Some(file) = review {
+            let Some((cfg, family)) = reviewed_config(&path(Path::new(file)), &root, &db, &home)
+            else {
+                return Ok(refused());
+            };
+            (cfg, Some(family))
+        } else {
+            match loader::load_config(Some(&root), &home, &cwd) {
+                Ok(c) => (c.to_dict(), None),
+                Err(e) if e.class == "ValueError" => {
+                    return Ok((1, String::new(), format!("ValueError: {e}\n")));
+                }
+                Err(e) => {
+                    return Ok((
+                        2,
+                        format!("invalid memory configuration: {e}\n"),
+                        String::new(),
+                    ));
+                }
             }
         };
-        let conn = match ledger::inspect(&db).and_then(|schema| match schema {
-            ledger::Schema::Legacy017 => Ok(None),
-            ledger::Schema::Current018(db) => db.connect_sync().map(Some),
-        }) {
-            Ok(Some(conn)) => conn,
-            Ok(None) => return Ok(older_schema_outcome(&root, "017")),
+        let preflight = |reader: &rusqlite::Connection| -> Result<_, String> {
+            let mut set = super::context::archive_set(&cfg, &root, &home, family.as_ref())
+                .map_err(|e| format!("{}: {e}", e.kind))?;
+            // The standalone library --db route has no project manifest.
+            // An explicit empty project list must not select stored paths.
+            if explicit_db
+                && family.is_none()
+                && parent.file_name().is_none_or(|n| n != ".mir")
+                && matches!(root.join("harness_a.toml").try_exists(), Ok(false))
+                && let Some(set) = &mut set
+                && set.registrations.is_empty()
+            {
+                set.plan = external_store::ArchivePlan::Standalone;
+            }
+            match set {
+                Some(set)
+                    if set
+                        .matches(reader)
+                        .map_err(|e| format!("{}: {e}", e.kind))? =>
+                {
+                    Ok(Some(set))
+                }
+                _ => Ok(None),
+            }
+        };
+        // A normal read can create WAL sidecars even on a closed database.
+        // This preview can veto a scan, never admit a schema or ignore a live WAL.
+        let preview = match store::connect_read_only(&db) {
+            Ok(reader)
+                if reader
+                    .conn
+                    .prepare("SELECT historical_glob FROM external_archives LIMIT 0")
+                    .is_ok() =>
+            {
+                let Some(set) = preflight(&reader.conn)? else {
+                    return Ok(refused());
+                };
+                Some(set)
+            }
+            _ => None,
+        };
+        let verified = match ledger::inspect(&db) {
+            Ok(ledger::Schema::Current018(verified)) => verified,
+            Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
             Err(store::Error::Snapshot(_)) => {
                 return Ok((
                     2,
@@ -325,6 +426,22 @@ fn console_parent(
             }
             Err(e) => return Err(format!("{}: {e}", e.python_class())),
         };
+        let set = if let Some(set) = preview {
+            set
+        } else {
+            let reader = rusqlite::Connection::open_with_flags(
+                &db,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .map_err(|e| format!("OperationalError: {e}"))?;
+            let Some(set) = preflight(&reader)? else {
+                return Ok(refused());
+            };
+            set
+        };
+        let conn = verified
+            .connect_sync()
+            .map_err(|e| format!("{}: {e}", e.python_class()))?;
         let stderr = if conn.vec_available {
             String::new()
         } else {
@@ -334,8 +451,7 @@ fn console_parent(
             )
         };
         let clock = crate::executor_execute::utc_now;
-        let es = external_store::ExternalStore::new(&conn, &clock)
-            .map_err(|e| format!("{}: {e}", e.kind))?;
+        let es = external_store::ExternalStore::for_sync(&conn, &clock);
         let emb = &cfg["memory"]["embedding"];
         let instance = std::cell::RefCell::new(
             None::<omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>>,
@@ -354,15 +470,14 @@ fn console_parent(
                     message: e.message,
                 })
         };
-        let result =
-            super::context::do_sync_with_embedding(&es, &cfg, &root, &home, reindex, || {
-                if emb["enabled"] == true {
-                    *instance.borrow_mut() = Some(backend(emb)?);
-                    Ok(Some(&mut encode))
-                } else {
-                    Ok(None)
-                }
-            });
+        let result = super::context::sync_set(&es, &cfg, &set, reindex, || {
+            if emb["enabled"] == true {
+                *instance.borrow_mut() = Some(backend(emb)?);
+                Ok(Some(&mut encode))
+            } else {
+                Ok(None)
+            }
+        });
         match result {
             Ok((code, out)) => Ok((code, out, stderr)),
             Err(e) => Ok((1, String::new(), format!("{stderr}{}: {e}\n", e.kind))),

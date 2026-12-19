@@ -59,6 +59,7 @@ pub struct Archive {
 }
 
 pub struct ScanPlan<'a> {
+    pub(crate) config: ResolvedConfig,
     family: &'a Family,
     approval: &'a ScanApproval,
     archives: Vec<&'a ArchiveApproval>,
@@ -146,9 +147,8 @@ pub fn approve_scan<'a>(
     if overflow.is_some() || !raw["memory"].is_object() {
         return Err(Refusal::Config);
     }
-    let cfg = ResolvedConfig::from_dict(&raw)
-        .map_err(|_| Refusal::Config)?
-        .to_dict();
+    let config = ResolvedConfig::from_dict(&raw).map_err(|_| Refusal::Config)?;
+    let cfg = config.to_dict();
     let memory = &cfg["memory"];
     if memory["enabled"] != true {
         return Err(Refusal::Config);
@@ -195,6 +195,7 @@ pub fn approve_scan<'a>(
         archives.push(approved);
     }
     Ok(ScanPlan {
+        config,
         family,
         approval,
         archives,
