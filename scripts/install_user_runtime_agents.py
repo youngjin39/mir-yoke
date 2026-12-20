@@ -345,7 +345,8 @@ def stale_files(
         target_relative = receipt_path_is_safe(runtime, source_relative, target_value)
         target = safe_target(home, target_relative)
         if target.exists() and sha256_bytes(target.read_bytes()) != digest:
-            raise SyncError(f"diverged stale managed file; refusing removal: {target}")
+            print(f"kept-locally-changed: {target}", file=sys.stderr)
+            continue
         if target.exists():
             stale.append(StaleFile(source_relative, target_relative, digest))
     return stale

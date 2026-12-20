@@ -1,0 +1,16 @@
+{
+  "action": "preview then apply role retirement",
+  "selection": [],
+  "edit": null,
+  "expected_visible_result": {
+    "exit": 0,
+    "removals": [
+      "keep",
+      "retire"
+    ],
+    "kept": []
+  },
+  "expected_durable_bytes": "Selected and unmanaged files unchanged; proved removals absent; edited bytes preserved; kept paths omitted from receipt.",
+  "platform": "POSIX native and Python algorithm; Windows I/O not exercised",
+  "producer": "Production installers with synthetic provider and fake Git identity"
+}

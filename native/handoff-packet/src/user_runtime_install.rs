@@ -570,10 +570,8 @@ pub fn stale_files(
         let relative = path;
         let path = safe_target(home, &relative)?;
         if exists(&path)? && sha256_bytes(&read_target(&path)?) != digest {
-            return Err(sync(format!(
-                "diverged stale managed file; refusing removal: {}",
-                path.display()
-            )));
+            eprintln!("kept-locally-changed: {}", path.display());
+            continue;
         }
         if exists(&path)? {
             stale.push(StaleFile {

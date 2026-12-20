@@ -395,7 +395,7 @@ def test_allowlist_removal_plans_and_removes_only_prior_managed_files(
     assert unknown.read_text(encoding="utf-8") == "user-owned\n"
 
 
-def test_allowlist_removal_refuses_diverged_prior_managed_file(
+def test_allowlist_removal_keeps_diverged_prior_managed_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = minimal_provider(tmp_path)
@@ -412,8 +412,8 @@ def test_allowlist_removal_refuses_diverged_prior_managed_file(
         monkeypatch, capsys, claude_home, codex_home, "--apply", module=module
     )
 
-    assert result != 0
-    assert "diverged stale managed file" in stderr
+    assert result == 0
+    assert f"kept-locally-changed: {claude_home / 'agents' / 'retired.md'}" in stderr
     assert (claude_home / "agents" / "retired.md").read_text(encoding="utf-8") == "custom\n"
 
 
@@ -446,10 +446,9 @@ def test_role_split_retirement_respects_ownership(
     before = runtime_state(claude_home)
     result, stdout, stderr = run_installer(monkeypatch, capsys, claude_home, codex_home, "--apply")
     if ownership == "edited":
-        assert result != 0
-        assert "diverged stale managed file" in stderr
-        assert runtime_state(claude_home) == before
-        return
+        assert result == 0
+        assert f"kept-locally-changed: {target}" in stderr
+        assert target.read_bytes() == before["commands/role-split-pipeline.md"]
 
     assert result == 0, stderr
     removals = json.loads(stdout)["planned_removals"]["claude"]

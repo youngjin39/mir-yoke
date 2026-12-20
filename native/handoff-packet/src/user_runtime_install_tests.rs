@@ -117,6 +117,10 @@ fn frozen_receipts() {
         if input.get("unreadable").is_some() {fs::set_permissions(unreadable,fs::Permissions::from_mode(0o600)).unwrap();}
         let actual=match result {Ok(v)=>json!({"value":v,"stdout":"","stderr":""}),Err(e)=>json!({"error":e.class,"message":e.message,"stdout":"","stderr":""})};
         let mut expected=record.clone();expected.as_object_mut().unwrap().remove("input");
+        // Edited stale files now leave management; preserve the frozen reference record.
+        if name == "receipt-case-stale-divergent" {
+            expected = json!({"value":[format!("{{ROOT}}/receipt-home/{RECEIPT_NAME}"),[]],"stdout":"","stderr":""});
+        }
         let actual:J=serde_json::from_str(&actual.to_string().replace(root.to_str().unwrap(),"{ROOT}")).unwrap();
         assert_eq!(actual,expected,"{name}");
     }

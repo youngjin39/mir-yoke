@@ -4481,7 +4481,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/user_runtime_install.rs",
-      "sha256": "82ccb0b0095df8cce58c4b0d24de26488699326982723c965af815dffa7516a6"
+      "sha256": "10fc0b9a2e66bde2cd89941f037aea5e66ca4f45e567343ef7ce147ea77d458a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4493,7 +4493,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/user_runtime_install_tests.rs",
-      "sha256": "604bc899559d61dcffe9de32681d868336146591ff7209159926a453f433e397"
+      "sha256": "c2139d27673bc501f83256b09cd0b0ee82d08bdc4c2aa73faf83ae06c69fcd2d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7804,6 +7804,60 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/empty-mixed.json",
+      "sha256": "6c963c4eb3a19defaa42cb5c18de0d8e54e2b88f325bd625c82c23d101c8c14f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/empty-proved.json",
+      "sha256": "62c3c5e9fa1b212ba9dfb99aa0fe32170b9cf0f1f6000f8fa22c341ae150a587"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/invalid-receipt.json",
+      "sha256": "185df5db9558290342b5301dca064e48b1ad6f811cc8c850c5f96fa332527c22"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/late-edit.json",
+      "sha256": "f076a3a1579b4608f7296302016e01aebd18810f899be13c0125134f3fd2ba17"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/no-receipt.json",
+      "sha256": "78de157893671404cfa87b0db29b1f5e6694ca30e1e616123080bbc2490fa79f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/second-run.json",
+      "sha256": "71761255483abe670768a5fb27a8b1753993ce52d6c0e8eb3afcff814b9b7681"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/single-edited.json",
+      "sha256": "3ae34f1296d5e2b68dea805569e8759394569833e71b6a5ae06552299adcf30e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/single-proved.json",
+      "sha256": "c310d020e9c15261e84d6fa3f8a3c605353c6882c89a8050ab64f85eda4c493d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-account-retirement/unmanaged.json",
+      "sha256": "62c3c5e9fa1b212ba9dfb99aa0fe32170b9cf0f1f6000f8fa22c341ae150a587"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/s14-symlink.json",
       "sha256": "8082db8c8e0792979b9c4b81d4ee4c7b63876421d345e3f0526ccb61d78b4ebf"
     },
@@ -9586,6 +9640,18 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/role_account_retirement.py",
+      "sha256": "349913f8752d8cfa5d8b0ef1df78b7bffd5bce499fe3b95abb4c58b5752da7b7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/role_account_retirement.rs",
+      "sha256": "7e7ee98038707a356ef8725f60487cd85c74f99499d91df22d432c70f97d50ea"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/run_python_project_env.rs",
       "sha256": "6af925fc62f3cf576cc50bd0a80fd36d6260e9e645ff32353e4e27e46e85ba17"
     },
@@ -10835,7 +10901,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/install_user_runtime_agents.py",
-      "sha256": "d4acf43a000c4c3256cf80b91dcf2d6b9d4308f864244c340d00f707f8f9a64d"
+      "sha256": "e681d3eebf27d8807c84be1da9ae1c5b10ab311636228a5ac719a548ee9b013e"
     },
     {
       "classification": "reference",
@@ -13451,7 +13517,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_user_runtime_agent_command_install.py",
-      "sha256": "ebf49bde8c38f3b55fe5ff0a110f3571d9209e90e1ff295f13c1379a85764298"
+      "sha256": "d1cf1c035f9117e9579a9c1c22e319fa707ffd02fbcb42332e5be4fa488e5f37"
     },
     {
       "classification": "template-maintainer-tool",

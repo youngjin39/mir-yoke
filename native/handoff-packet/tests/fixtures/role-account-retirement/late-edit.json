@@ -1,0 +1,11 @@
+{
+  "action": "Edit after planning before removal",
+  "selection": [],
+  "edit": null,
+  "expected_visible_result": {
+    "error": "diverged stale managed file; refusing removal"
+  },
+  "expected_durable_bytes": "Late owner edit survives refusal and rollback.",
+  "platform": "POSIX native and Python algorithm; Windows I/O not exercised",
+  "producer": "Production installers with synthetic provider and fake Git identity"
+}
