@@ -268,3 +268,65 @@ def test_review_scalar(rules_project, case, scalar, expected):
         test_invalid_description_refuses_without_writes(rules_project, scalar)
     else:
         test_description_round_trip(rules_project, scalar, expected)
+
+
+G1B_CASES = [
+    ('new-bool-true', 'true', None),
+    ('new-bool-false', 'False', None),
+    ('new-null', 'null', None),
+    ('new-null-tilde', '~', None),
+    ('new-int', '42', None),
+    ('new-negative-int', '-3', None),
+    ('new-float-version', '1.2', None),
+    ('new-semver', '1.2.3', '1.2.3'),
+    ('new-digit-sentence', '2 reviewers handle this task', '2 reviewers handle this task'),
+    ('new-zero-sentence', '0 failures are expected', '0 failures are expected'),
+    ('new-dotnet', '.NET role reviewer', '.NET role reviewer'),
+    ('new-dash-word', '-reviewer', '-reviewer'),
+    ('new-plus-word', '+reviewer', '+reviewer'),
+    ('new-question-word', '?reviewer', '?reviewer'),
+    ('new-colon-word', ':reviewer', ':reviewer'),
+    ('new-yes', 'yes', None),
+    ('new-on', 'ON', None),
+    ('new-yes-sentence', 'yes please review', 'yes please review'),
+    ('new-url', 'https://example.test/docs', 'https://example.test/docs'),
+    ('new-url-port', 'http://localhost:3000/docs', 'http://localhost:3000/docs'),
+    ('new-url-fragment', 'https://example.test/docs#review', 'https://example.test/docs#review'),
+    ('new-plain-tab', 'alpha\tbeta', None),
+    ('new-nel-plain', 'alpha\x85beta', None),
+    ('new-ls-plain', 'alpha\u2028beta', None),
+    ('new-ps-plain', 'alpha\u2029beta', None),
+    ('new-bom-plain', 'alpha\ufeffbeta', None),
+    ('new-nel-quoted', '"alpha\x85beta"', None),
+    ('new-ls-quoted', '"alpha\u2028beta"', None),
+    ('new-ps-quoted', '"alpha\u2029beta"', None),
+    ('new-bom-quoted', '"alpha\ufeffbeta"', None),
+    ('new-comment-only', '# comment', None),
+    ('new-comment-continuation', 'alpha # comment\n  beta', None),
+    ('new-comment-colon', 'alpha # See: docs', 'alpha'),
+    ('new-comment-terminal-colon', 'alpha # Notes:', 'alpha'),
+    ('new-continuation-digit', 'Review the implementation\n  2 times',
+     'Review the implementation 2 times'),
+    ('new-continuation-boolean', 'The answer is\n  yes', 'The answer is yes'),
+    ('new-fold-indent', '>\n  alpha\n    beta', None),
+    ('new-fold-leading-empty', '>\n\n  alpha', None),
+    ('new-fold-trailing-space', '>\n  alpha  ', None),
+    ('new-fold-space-empty', '>\n  alpha\n    \n  beta', None),
+    ('new-next-empty', '', ''),
+    ('new-next-comment', '\n# comment\n  beta', None),
+    ('new-empty-quoted', '""', ''),
+    ('new-unicode-nbsp', 'alpha\n  \xa0beta\xa0', 'alpha \xa0beta\xa0'),
+    ('trailing-tab', 'alpha\t', None),
+    ('first-line-trailing-tab', 'alpha\t\n  beta', None),
+    ('continuation-trailing-tab', 'alpha\n  beta\t', None),
+    ('comment-tab', 'alpha #\tcomment', 'alpha'),
+    ('continued-boolean', 'true\n  role', 'true role'),
+]
+
+
+@pytest.mark.parametrize(("case", "scalar", "expected"), G1B_CASES)
+def test_g1b_scalar(rules_project, case, scalar, expected):
+    if expected is None:
+        test_invalid_description_refuses_without_writes(rules_project, scalar)
+    else:
+        test_description_round_trip(rules_project, scalar, expected)

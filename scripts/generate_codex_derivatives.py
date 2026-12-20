@@ -37,6 +37,34 @@ def fold_scalar(text):
     return result
 
 
+def non_string_plain(value):
+    """Resolve non-string plain forms only after the complete scalar is folded."""
+    return (
+        re.fullmatch(
+            r"""(?x:(?:(?:yes|Yes|YES|no|No|NO
+                    |true|True|TRUE|false|False|FALSE
+                    |on|On|ON|off|Off|OFF))|(?:(?: ~
+                    |null|Null|NULL
+                    | ))|(?:(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?
+                    |\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?
+                    |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*
+                    |[-+]?\.(?:inf|Inf|INF)
+                    |\.(?:nan|NaN|NAN)))|(?:(?:[-+]?0b[0-1_]+
+                    |[-+]?0[0-7_]+
+                    |[-+]?(?:0|[1-9][0-9_]*)
+                    |[-+]?0x[0-9a-fA-F_]+
+                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+))|(?:(?:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]
+                    |[0-9][0-9][0-9][0-9] -[0-9][0-9]? -[0-9][0-9]?
+                     (?:[Tt]|[ \t]+)[0-9][0-9]?
+                     :[0-9][0-9] :[0-9][0-9] (?:\.[0-9]*)?
+                     (?:[ \t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?))
+                    |(?:(?:<<))|(?:(?:=))|(?:(?:!|&|\*)))""",
+            value,
+        )
+        is not None
+    )
+
+
 def role_scalar(lines, index, value):
     """Decode the bounded YAML scalar forms supported by role metadata."""
     def validate(text):
@@ -51,6 +79,7 @@ def role_scalar(lines, index, value):
         if line and line[0] not in " \t":
             break
         validate(line)
+    raw_value = value
     value = value.strip(" \t")
     if not value:
         for line in lines[index:]:
@@ -168,34 +197,40 @@ def role_scalar(lines, index, value):
     if value.startswith(("&", "!", "*", "[", "{")):
         raise ValueError("unsupported scalar")
     def plain(line):
-        if "\t" in line:
-            raise ValueError("plain tab")
-        if ": " in line or ":\t" in line or line.endswith(":"):
-            raise ValueError("plain colon")
         match = re.search(r"(?:^|[ \t])#", line)
-        content = line[:match.start()].rstrip(" \t") if match else line
-        if content and (content[0] in "-+0123456789.~?:%@`!,{}[]&*|>\"'"
-                        or content.lower() in ("true", "false", "null", "yes", "no", "on", "off")):
-            raise ValueError("unsupported plain syntax or resolution")
+        content = line[: line.index("#", match.start())] if match else line
+        if "\t" in content:
+            raise ValueError("plain tab")
+        content = content.rstrip(" ")
+        if ": " in content or content.endswith(":"):
+            raise ValueError("plain colon")
         if match and not content:
             raise ValueError("comment-only scalar")
         return content, bool(match)
 
-    first, commented = plain(value)
+    first, commented = plain(raw_value)
+    if first and (
+        first[0] in ",[]{}#&*!|>\"'%@`"
+        or (first[0] in "-?:" and (len(first) == 1 or first[1] == " "))
+    ):
+        raise ValueError("unsupported plain syntax")
     parts = [first]
     while index < len(lines):
         line = lines[index]
         if line and line[0] not in " \t":
             break
-        if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+        if "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
             raise ValueError("tab indentation")
         if commented and line.strip(" \t"):
             raise ValueError("continuation after comment")
-        part, comment = plain(line.strip(" \t"))
+        part, comment = plain(line.lstrip(" "))
         parts.append(part)
         commented |= comment
         index += 1
-    return fold_scalar("\n".join(parts).rstrip("\n")), index
+    result = fold_scalar("\n".join(parts).rstrip("\n"))
+    if non_string_plain(result):
+        raise ValueError("non-string plain scalar")
+    return result, index
 
 
 def toml_basic_string(value):

@@ -2167,4 +2167,439 @@ mod role_scalars {
             refuses(true, "{a: b}");
         }
     }
+    mod g1b {
+        use super::*;
+        #[test]
+        fn native_00() {
+            refuses(false, "true");
+        } // new-bool-true
+        #[test]
+        fn native_01() {
+            refuses(false, "False");
+        } // new-bool-false
+        #[test]
+        fn native_02() {
+            refuses(false, "null");
+        } // new-null
+        #[test]
+        fn native_03() {
+            refuses(false, "~");
+        } // new-null-tilde
+        #[test]
+        fn native_04() {
+            refuses(false, "42");
+        } // new-int
+        #[test]
+        fn native_05() {
+            refuses(false, "-3");
+        } // new-negative-int
+        #[test]
+        fn native_06() {
+            refuses(false, "1.2");
+        } // new-float-version
+        #[test]
+        fn native_07() {
+            round_trip(false, "1.2.3", "1.2.3");
+        } // new-semver
+        #[test]
+        fn native_08() {
+            round_trip(
+                false,
+                "2 reviewers handle this task",
+                "2 reviewers handle this task",
+            );
+        } // new-digit-sentence
+        #[test]
+        fn native_09() {
+            round_trip(false, "0 failures are expected", "0 failures are expected");
+        } // new-zero-sentence
+        #[test]
+        fn native_10() {
+            round_trip(false, ".NET role reviewer", ".NET role reviewer");
+        } // new-dotnet
+        #[test]
+        fn native_11() {
+            round_trip(false, "-reviewer", "-reviewer");
+        } // new-dash-word
+        #[test]
+        fn native_12() {
+            round_trip(false, "+reviewer", "+reviewer");
+        } // new-plus-word
+        #[test]
+        fn native_13() {
+            round_trip(false, "?reviewer", "?reviewer");
+        } // new-question-word
+        #[test]
+        fn native_14() {
+            round_trip(false, ":reviewer", ":reviewer");
+        } // new-colon-word
+        #[test]
+        fn native_15() {
+            refuses(false, "yes");
+        } // new-yes
+        #[test]
+        fn native_16() {
+            refuses(false, "ON");
+        } // new-on
+        #[test]
+        fn native_17() {
+            round_trip(false, "yes please review", "yes please review");
+        } // new-yes-sentence
+        #[test]
+        fn native_18() {
+            round_trip(
+                false,
+                "https://example.test/docs",
+                "https://example.test/docs",
+            );
+        } // new-url
+        #[test]
+        fn native_19() {
+            round_trip(
+                false,
+                "http://localhost:3000/docs",
+                "http://localhost:3000/docs",
+            );
+        } // new-url-port
+        #[test]
+        fn native_20() {
+            round_trip(
+                false,
+                "https://example.test/docs#review",
+                "https://example.test/docs#review",
+            );
+        } // new-url-fragment
+        #[test]
+        fn native_21() {
+            refuses(false, "alpha\tbeta");
+        } // new-plain-tab
+        #[test]
+        fn native_22() {
+            refuses(false, "alphabeta");
+        } // new-nel-plain
+        #[test]
+        fn native_23() {
+            refuses(false, "alpha beta");
+        } // new-ls-plain
+        #[test]
+        fn native_24() {
+            refuses(false, "alpha beta");
+        } // new-ps-plain
+        #[test]
+        fn native_25() {
+            refuses(false, "alpha﻿beta");
+        } // new-bom-plain
+        #[test]
+        fn native_26() {
+            refuses(false, "\"alphabeta\"");
+        } // new-nel-quoted
+        #[test]
+        fn native_27() {
+            refuses(false, "\"alpha beta\"");
+        } // new-ls-quoted
+        #[test]
+        fn native_28() {
+            refuses(false, "\"alpha beta\"");
+        } // new-ps-quoted
+        #[test]
+        fn native_29() {
+            refuses(false, "\"alpha﻿beta\"");
+        } // new-bom-quoted
+        #[test]
+        fn native_30() {
+            refuses(false, "# comment");
+        } // new-comment-only
+        #[test]
+        fn native_31() {
+            refuses(false, "alpha # comment\n  beta");
+        } // new-comment-continuation
+        #[test]
+        fn native_32() {
+            round_trip(false, "alpha # See: docs", "alpha");
+        } // new-comment-colon
+        #[test]
+        fn native_33() {
+            round_trip(false, "alpha # Notes:", "alpha");
+        } // new-comment-terminal-colon
+        #[test]
+        fn native_34() {
+            round_trip(
+                false,
+                "Review the implementation\n  2 times",
+                "Review the implementation 2 times",
+            );
+        } // new-continuation-digit
+        #[test]
+        fn native_35() {
+            round_trip(false, "The answer is\n  yes", "The answer is yes");
+        } // new-continuation-boolean
+        #[test]
+        fn native_36() {
+            refuses(false, ">\n  alpha\n    beta");
+        } // new-fold-indent
+        #[test]
+        fn native_37() {
+            refuses(false, ">\n\n  alpha");
+        } // new-fold-leading-empty
+        #[test]
+        fn native_38() {
+            refuses(false, ">\n  alpha  ");
+        } // new-fold-trailing-space
+        #[test]
+        fn native_39() {
+            refuses(false, ">\n  alpha\n    \n  beta");
+        } // new-fold-space-empty
+        #[test]
+        fn native_40() {
+            round_trip(false, "", "");
+        } // new-next-empty
+        #[test]
+        fn native_41() {
+            refuses(false, "\n# comment\n  beta");
+        } // new-next-comment
+        #[test]
+        fn native_42() {
+            round_trip(false, "\"\"", "");
+        } // new-empty-quoted
+        #[test]
+        fn native_43() {
+            round_trip(false, "alpha\n   beta ", "alpha  beta ");
+        } // new-unicode-nbsp
+        #[test]
+        fn native_44() {
+            refuses(false, "alpha\t");
+        } // trailing-tab
+        #[test]
+        fn native_45() {
+            refuses(false, "alpha\t\n  beta");
+        } // first-line-trailing-tab
+        #[test]
+        fn native_46() {
+            refuses(false, "alpha\n  beta\t");
+        } // continuation-trailing-tab
+        #[test]
+        fn native_47() {
+            round_trip(false, "alpha #\tcomment", "alpha");
+        } // comment-tab
+        #[test]
+        fn native_48() {
+            round_trip(false, "true\n  role", "true role");
+        } // continued-boolean
+        #[test]
+        fn composition_00() {
+            refuses(true, "true");
+        } // new-bool-true
+        #[test]
+        fn composition_01() {
+            refuses(true, "False");
+        } // new-bool-false
+        #[test]
+        fn composition_02() {
+            refuses(true, "null");
+        } // new-null
+        #[test]
+        fn composition_03() {
+            refuses(true, "~");
+        } // new-null-tilde
+        #[test]
+        fn composition_04() {
+            refuses(true, "42");
+        } // new-int
+        #[test]
+        fn composition_05() {
+            refuses(true, "-3");
+        } // new-negative-int
+        #[test]
+        fn composition_06() {
+            refuses(true, "1.2");
+        } // new-float-version
+        #[test]
+        fn composition_07() {
+            round_trip(true, "1.2.3", "1.2.3");
+        } // new-semver
+        #[test]
+        fn composition_08() {
+            round_trip(
+                true,
+                "2 reviewers handle this task",
+                "2 reviewers handle this task",
+            );
+        } // new-digit-sentence
+        #[test]
+        fn composition_09() {
+            round_trip(true, "0 failures are expected", "0 failures are expected");
+        } // new-zero-sentence
+        #[test]
+        fn composition_10() {
+            round_trip(true, ".NET role reviewer", ".NET role reviewer");
+        } // new-dotnet
+        #[test]
+        fn composition_11() {
+            round_trip(true, "-reviewer", "-reviewer");
+        } // new-dash-word
+        #[test]
+        fn composition_12() {
+            round_trip(true, "+reviewer", "+reviewer");
+        } // new-plus-word
+        #[test]
+        fn composition_13() {
+            round_trip(true, "?reviewer", "?reviewer");
+        } // new-question-word
+        #[test]
+        fn composition_14() {
+            round_trip(true, ":reviewer", ":reviewer");
+        } // new-colon-word
+        #[test]
+        fn composition_15() {
+            refuses(true, "yes");
+        } // new-yes
+        #[test]
+        fn composition_16() {
+            refuses(true, "ON");
+        } // new-on
+        #[test]
+        fn composition_17() {
+            round_trip(true, "yes please review", "yes please review");
+        } // new-yes-sentence
+        #[test]
+        fn composition_18() {
+            round_trip(
+                true,
+                "https://example.test/docs",
+                "https://example.test/docs",
+            );
+        } // new-url
+        #[test]
+        fn composition_19() {
+            round_trip(
+                true,
+                "http://localhost:3000/docs",
+                "http://localhost:3000/docs",
+            );
+        } // new-url-port
+        #[test]
+        fn composition_20() {
+            round_trip(
+                true,
+                "https://example.test/docs#review",
+                "https://example.test/docs#review",
+            );
+        } // new-url-fragment
+        #[test]
+        fn composition_21() {
+            refuses(true, "alpha\tbeta");
+        } // new-plain-tab
+        #[test]
+        fn composition_22() {
+            refuses(true, "alphabeta");
+        } // new-nel-plain
+        #[test]
+        fn composition_23() {
+            refuses(true, "alpha beta");
+        } // new-ls-plain
+        #[test]
+        fn composition_24() {
+            refuses(true, "alpha beta");
+        } // new-ps-plain
+        #[test]
+        fn composition_25() {
+            refuses(true, "alpha﻿beta");
+        } // new-bom-plain
+        #[test]
+        fn composition_26() {
+            refuses(true, "\"alphabeta\"");
+        } // new-nel-quoted
+        #[test]
+        fn composition_27() {
+            refuses(true, "\"alpha beta\"");
+        } // new-ls-quoted
+        #[test]
+        fn composition_28() {
+            refuses(true, "\"alpha beta\"");
+        } // new-ps-quoted
+        #[test]
+        fn composition_29() {
+            refuses(true, "\"alpha﻿beta\"");
+        } // new-bom-quoted
+        #[test]
+        fn composition_30() {
+            refuses(true, "# comment");
+        } // new-comment-only
+        #[test]
+        fn composition_31() {
+            refuses(true, "alpha # comment\n  beta");
+        } // new-comment-continuation
+        #[test]
+        fn composition_32() {
+            round_trip(true, "alpha # See: docs", "alpha");
+        } // new-comment-colon
+        #[test]
+        fn composition_33() {
+            round_trip(true, "alpha # Notes:", "alpha");
+        } // new-comment-terminal-colon
+        #[test]
+        fn composition_34() {
+            round_trip(
+                true,
+                "Review the implementation\n  2 times",
+                "Review the implementation 2 times",
+            );
+        } // new-continuation-digit
+        #[test]
+        fn composition_35() {
+            round_trip(true, "The answer is\n  yes", "The answer is yes");
+        } // new-continuation-boolean
+        #[test]
+        fn composition_36() {
+            refuses(true, ">\n  alpha\n    beta");
+        } // new-fold-indent
+        #[test]
+        fn composition_37() {
+            refuses(true, ">\n\n  alpha");
+        } // new-fold-leading-empty
+        #[test]
+        fn composition_38() {
+            refuses(true, ">\n  alpha  ");
+        } // new-fold-trailing-space
+        #[test]
+        fn composition_39() {
+            refuses(true, ">\n  alpha\n    \n  beta");
+        } // new-fold-space-empty
+        #[test]
+        fn composition_40() {
+            round_trip(true, "", "");
+        } // new-next-empty
+        #[test]
+        fn composition_41() {
+            refuses(true, "\n# comment\n  beta");
+        } // new-next-comment
+        #[test]
+        fn composition_42() {
+            round_trip(true, "\"\"", "");
+        } // new-empty-quoted
+        #[test]
+        fn composition_43() {
+            round_trip(true, "alpha\n   beta ", "alpha  beta ");
+        } // new-unicode-nbsp
+        #[test]
+        fn composition_44() {
+            refuses(true, "alpha\t");
+        } // trailing-tab
+        #[test]
+        fn composition_45() {
+            refuses(true, "alpha\t\n  beta");
+        } // first-line-trailing-tab
+        #[test]
+        fn composition_46() {
+            refuses(true, "alpha\n  beta\t");
+        } // continuation-trailing-tab
+        #[test]
+        fn composition_47() {
+            round_trip(true, "alpha #\tcomment", "alpha");
+        } // comment-tab
+        #[test]
+        fn composition_48() {
+            round_trip(true, "true\n  role", "true role");
+        } // continued-boolean
+    }
 }

@@ -9,6 +9,30 @@ use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::LazyLock};
 mod scalars {
     //! Bounded YAML scalar decoding for role description fields.
 
+    fn non_string_plain(value: &str) -> bool {
+        use super::{LazyLock, Regex};
+        static NON_STRING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+            Regex::new(r"\A(?x:(?:(?:yes|Yes|YES|no|No|NO
+                    |true|True|TRUE|false|False|FALSE
+                    |on|On|ON|off|Off|OFF))|(?:(?: ~
+                    |null|Null|NULL
+                    | ))|(?:(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?
+                    |\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?
+                    |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*
+                    |[-+]?\.(?:inf|Inf|INF)
+                    |\.(?:nan|NaN|NAN)))|(?:(?:[-+]?0b[0-1_]+
+                    |[-+]?0[0-7_]+
+                    |[-+]?(?:0|[1-9][0-9_]*)
+                    |[-+]?0x[0-9a-fA-F_]+
+                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+))|(?:(?:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]
+                    |[0-9][0-9][0-9][0-9] -[0-9][0-9]? -[0-9][0-9]?
+                     (?:[Tt]|[\x20\t]+)[0-9][0-9]?
+                     :[0-9][0-9] :[0-9][0-9] (?:\.[0-9]*)?
+                     (?:[\x20\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?))|(?:(?:<<))|(?:(?:=))|(?:(?:!|&|\*)))\z").ok()
+        });
+        NON_STRING.as_ref().is_none_or(|rule| rule.is_match(value))
+    }
+
     fn indentation(line: &str) -> Result<usize, &'static str> {
         let prefix = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
         if prefix.contains('\t') {
@@ -60,6 +84,7 @@ mod scalars {
             }
             validate(line)?;
         }
+        let raw_value = value;
         let value = value.trim_matches([' ', '\t']);
         if value.is_empty() {
             for line in &lines[*index..] {
@@ -215,43 +240,42 @@ mod scalars {
             return Err("unsupported scalar");
         }
         fn plain(line: &str) -> Result<(&str, bool), &'static str> {
-            if line.contains('\t') {
-                return Err("plain tab");
-            }
-            if line.contains(": ") || line.contains(":\t") || line.ends_with(':') {
-                return Err("plain colon");
-            }
             let mut content = line;
             let mut comment = false;
             for (i, ch) in line.char_indices() {
                 if ch == '#' && (i == 0 || line[..i].ends_with([' ', '\t'])) {
-                    content = line[..i].trim_end_matches([' ', '\t']);
+                    content = &line[..i];
                     comment = true;
                     break;
                 }
             }
-            if content
-                .chars()
-                .next()
-                .is_some_and(|ch| "-+0123456789.~?:%@`!,{}[]&*|>\"'".contains(ch))
-                || ["true", "false", "null", "yes", "no", "on", "off"]
-                    .contains(&content.to_ascii_lowercase().as_str())
-            {
-                return Err("unsupported plain syntax or resolution");
+            if content.contains('\t') {
+                return Err("plain tab");
+            }
+            content = content.trim_end_matches(' ');
+            if content.contains(": ") || content.ends_with(':') {
+                return Err("plain colon");
             }
             if comment && content.is_empty() {
                 return Err("comment-only scalar");
             }
             Ok((content, comment))
         }
-        let (first, mut commented) = plain(value)?;
+        let (first, mut commented) = plain(raw_value)?;
+        if first.starts_with([
+            ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '"', '\'', '%', '@', '`',
+        ]) || (first.starts_with(['-', '?', ':'])
+            && (first.len() == 1 || first.as_bytes()[1] == b' '))
+        {
+            return Err("unsupported plain syntax");
+        }
         let mut parts = vec![first];
         while let Some(line) = lines.get(*index) {
             if !line.is_empty() && !line.starts_with([' ', '\t']) {
                 break;
             }
             indentation(line)?;
-            let line = line.trim_matches([' ', '\t']);
+            let line = line.trim_start_matches(' ');
             if commented && !line.is_empty() {
                 return Err("continuation after comment");
             }
@@ -260,7 +284,11 @@ mod scalars {
             commented |= comment;
             *index += 1;
         }
-        Ok(fold(parts.join("\n").trim_end_matches('\n')))
+        let result = fold(parts.join("\n").trim_end_matches('\n'));
+        if non_string_plain(&result) {
+            return Err("non-string plain scalar");
+        }
+        Ok(result)
     }
 }
 

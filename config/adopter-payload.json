@@ -3413,7 +3413,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/documents.rs",
-      "sha256": "29b97cfb2fb0221899ca04c3ee78dc704fce14ffacc1f887be3abe51e5a270e3"
+      "sha256": "c44157b8fc3a18c52923177676c12a47b3ddc3b271d1f1d03572a8eb928b9e22"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8801,7 +8801,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_rules.rs",
-      "sha256": "3e7b2f51852ddd949757b444b7337cc1d4ce0df207915f31629f775cecd5a7e9"
+      "sha256": "c1df7582d57ee6b2815697fb0d609a992e1b0b0fe722017cb5fb76cdac4b016a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10817,7 +10817,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/generate_codex_derivatives.py",
-      "sha256": "55455bb767d11c3bf93766e4ee4a1dbdf37d7da8b201dc5a5b3a44e0df763a1a"
+      "sha256": "a82e37ed6db762c3a55f12c00830b7e5f18a43e17b083f131e51ebe10885af18"
     },
     {
       "classification": "reference",
@@ -13283,7 +13283,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_role_scalar_rules.py",
-      "sha256": "67d05b3bf60f5e6c73fe1afff71d8a14898a530a5711271040e309e41173ea1e"
+      "sha256": "27a2de892bd4e64fe3288a693adf8bfa7f9b3a418b9eb9e9552d269ee95a3d0b"
     },
     {
       "classification": "template-maintainer-tool",
