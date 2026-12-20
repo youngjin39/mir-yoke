@@ -1,0 +1,11 @@
+{
+  "action": "explicit-empty",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": true,
+  "expected_durable_bytes": "compiled empty catalog",
+  "selected_agents": [],
+  "expected_visible_result": "success"
+}

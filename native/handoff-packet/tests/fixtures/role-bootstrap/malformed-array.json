@@ -1,0 +1,11 @@
+{
+  "action": "malformed-array",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "selected_agents": "main",
+  "expected_success": false,
+  "expected_visible_result": "refusal before publication",
+  "expected_durable_bytes": "unchanged catalog"
+}

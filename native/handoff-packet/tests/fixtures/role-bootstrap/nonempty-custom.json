@@ -1,0 +1,13 @@
+{
+  "action": "nonempty-custom",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": true,
+  "expected_durable_bytes": "compiled catalog with main orchestrator",
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_visible_result": "success"
+}

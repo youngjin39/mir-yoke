@@ -1,0 +1,10 @@
+{
+  "action": "surface",
+  "pack": {
+    "agents": [
+      ".claude/agents/main-orchestrator.md"
+    ]
+  },
+  "requires_roles": true,
+  "invalid": true
+}

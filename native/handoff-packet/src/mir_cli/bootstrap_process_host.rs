@@ -44,6 +44,13 @@ fn os_error(path: &Path, error: std::io::Error) -> Error {
 }
 
 impl Host for ProductionHost {
+    fn validate_surfaces_for_profile(
+        &mut self,
+        root: &Path,
+        profile: &str,
+    ) -> Result<(Vec<String>, serde_json::Value), Error> {
+        super::surfaces::validate_surfaces_for_profile(root, profile, self)
+    }
     #[cfg(unix)]
     fn capability_import_for(&mut self, root: &Path, finalize: bool) -> Result<(), Error> {
         use crate::mir_cli::capability_manager::Output;

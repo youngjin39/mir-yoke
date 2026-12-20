@@ -3659,7 +3659,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap.rs",
-      "sha256": "6a4f00378e00e04cd5b79c6c03ed62b9978e0d13c091185d8ce7627cad25e22a"
+      "sha256": "ecf773cd663b2668ddf7624b44f77bfb4b72804609a3dfc94752a195247f8919"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3683,7 +3683,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_authored.rs",
-      "sha256": "9d0471ba595e1633f57c9c392a22fdb424962666fc767313e7f6a06286a346a0"
+      "sha256": "167fd4c2a16674dcab9e1d05274bef42d2091209f07aee29973c76750acecf5b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3695,7 +3695,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_capabilities.rs",
-      "sha256": "ba783e0ae4163955750d4dc933beb660a10395012e535abecb96654184c42e95"
+      "sha256": "5ef32fa952f71a0536fd2fb21a26c8fd22cdf2aa4691daa37c820d420c949bbb"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3719,7 +3719,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_main.rs",
-      "sha256": "e364eacf6be174da1d7722c084e440e93792aacbfeb866f1a55e587f1300cd71"
+      "sha256": "e7aca4feb2644a664feedb8b410310bf3238ad489fb728338f549050eb6c6b58"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3737,7 +3737,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_process_host.rs",
-      "sha256": "75b151e524a36bd48780afa6fe729f1af42a07a206200174a784201ab025b107"
+      "sha256": "f58ff309eb47c5fef1af9fe8de39f23de7045fd19f9626b81e0a1b1fc929d49f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3761,7 +3761,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_surfaces.rs",
-      "sha256": "8b497810219dc2c1b4c1c2534a6f0bc71e4acc85fdcc4e9dc79fcd9b0736604f"
+      "sha256": "9300552e8bac8d3a3f506d57f4618341be5368e7f028a984220ce1869b7aba9b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7858,6 +7858,228 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/alias-array.json",
+      "sha256": "96b606fca262be0a45d8e31560cbfce42ecd1b7665d34e8b0fdcf219d19f4f17"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/alias-null.json",
+      "sha256": "c229555257b61c2d582c6d66daa91627ee886ddd54dda59c0db5a815d965d217"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/alias-string.json",
+      "sha256": "630daec0f552435692fa247127ac9b6657fdfb5cbc906ddc104243a9f04d3014"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/alias-value-null.json",
+      "sha256": "12e19ccffc3c9260b53701b2daec865bf8c9ed5644fcfb0476c1a80baa39f41f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/authored-refusal.json",
+      "sha256": "7326f636c04a60c76de637d0e5b79d9d20f617f9c99e79aeec94fd20313efb0e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/blocked-retry.json",
+      "sha256": "a9e0ba05bc0d2e8a462e410383b36b2c362e608f55007fc841d83f45c7c9a8a8"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/blocked-selected-retry.json",
+      "sha256": "1e9ed646092b6c16f79be0f974e54531180602d2e7674a0285aec1e040b4466d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/combined-errors.json",
+      "sha256": "0f906ad541c9c7de71b60f3dc68dc95fa234c577b8395deaa360f259d57dc74b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/duplicate.json",
+      "sha256": "00b1900c878dfdb51b4d17c72a45ad0692d1f4de03bb46606d813b93e12763b9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/explicit-empty.json",
+      "sha256": "fbaffcf8d8f0f736cdfd65deebf07f58f329c1330ea6ca6651b7ad44e0da8cfe"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/historic-minimal.json",
+      "sha256": "7e672380649bd22991283fbb174692e0f3031f2ef3c5ed518f6b25d93d0297d1"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/invalid-path.json",
+      "sha256": "b78f6dc94890a23fbd3ae93542d95196f6ba67090b9f2f14aaec17aad8784bed"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/malformed-array.json",
+      "sha256": "caad60634a2a694a77bd18f8fbf4e7f336c29570fe1114e00f00a6d9c26e85b6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/missing-array.json",
+      "sha256": "7e196f76554c154748e8311df59b00cff0938f63f47d9a7e344a68f004e7f4bb"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/missing-md.json",
+      "sha256": "3e19a48343ee461e61a42c95cee2bf70adfb51b0cb5529a94f6d4bbb11a738dc"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/missing-toml.json",
+      "sha256": "1d9f975204fc93945cdaf2b714fb01e644d5b194329e1e96aab4e357870e396d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/mixed-format.json",
+      "sha256": "ac836e33445e3b109ec0894c91e2a2862247f16a7fba90efc4f98ceb9c993ddc"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/no-source.json",
+      "sha256": "8cbed48e5d4ff793ce1b4a9b710ed2aee5f5e31fe7c6894ef12916e967f29115"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/nonempty-custom.json",
+      "sha256": "5f861a9950c78db079c6d2b27c4d3a4ab6a920682ae41130f5207194ddd77e0d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/nonempty-no-orchestrator.json",
+      "sha256": "50bbbc57d3571e678f3e45c883232085a5355278dd54bc360fcae91703543e43"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/null-agent-inventory.json",
+      "sha256": "eb1b917917dcab4541d3ec9dac5363b724590c648a922af787d6c2695c35d37d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/null-array.json",
+      "sha256": "6592c13003afeeace0aed9e7e089a72f59d39c33f4cd6407cb2e76de7e5f1712"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/null-catalog.json",
+      "sha256": "ba1f78d6f510784fa053c3227dd18b16e7dfddf3a2c24d1b235a50c8e35ff005"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/null-inventory.json",
+      "sha256": "2c6911cbb61eff2a4775d5612bf1531e3ef661cecc7daa09f3f3d509faeefb06"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/shared-source.json",
+      "sha256": "1c68c0a228139f77633bb3a6c47af4d73cb4b771401120564bf67d524daf8402"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/source-alias.json",
+      "sha256": "27eb85e55fab33cea7f196dcd1b6f01e5d785b5207226b75908bf7d133a93810"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-empty.json",
+      "sha256": "3a139292fcfc6c72c56df6d05b3cb1acf0b56d4913dc3fedb402b06ce4ec0676"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-list.json",
+      "sha256": "6ad901705e148c516565c2422fdbe55935419b4b29fed4f5f84e6efc1084b3c7"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-malformed.json",
+      "sha256": "7e0faf0bb15b0d8608292483bda5cb39ae32a541a3b1da8a0f8ec9a223130953"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-missing-md.json",
+      "sha256": "c9aeb4a9d8372a3c0194d13ec6f398fa2c5a2b77ede6cd80452ac7084fe2b9fa"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-missing-toml.json",
+      "sha256": "e737e98deccae3f9cb72ef666872d15c33ebc59ba8335c8e769ba7fca0a2e196"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-missing.json",
+      "sha256": "b9476da03a78cb195815d57176e4fba994f75a826ccbf8a4bede361e60ed4067"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-null.json",
+      "sha256": "a670d1c72a765d31f56c0c40416fc9b37daab09efd2b495868ea80f07eb773d2"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-order.json",
+      "sha256": "15d9eb8c1310357963ad3f64ccfc04d0674f3b41b6136f863b39e693ce8273e6"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-selected.json",
+      "sha256": "8ecc7a0631ac8a82c08b319268f0857123156e0dfd868efc35e0b4677d602922"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-unreadable.json",
+      "sha256": "1772baef90fd9cc74aeb536a9345bee4092dbf0fdc98e3f0d952d2c5b4f3c704"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/unused-null.json",
+      "sha256": "a8aa18e7b8678e062919d5f357d52c69a3e5324cc4925d55a8c19b17d2b0348d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/s14-symlink.json",
       "sha256": "8082db8c8e0792979b9c4b81d4ee4c7b63876421d345e3f0526ccb61d78b4ebf"
     },
@@ -9083,7 +9305,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_cli_b30_bootstrap_capabilities.rs",
-      "sha256": "c85df684ff16f171b27ea2c8fa6dc8b8200241ae653b045d6f0df6dac2805cde"
+      "sha256": "440e0c25d2583df1fde7164959237a346c23995013e5e84d57c467325ad85575"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9101,7 +9323,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_cli_b30_bootstrap_surfaces.rs",
-      "sha256": "8f09c36674f8c9d58166f2f073ba0abf018b712b031b9b65fd00f6b4537f672b"
+      "sha256": "b5321e0894a1f65cf97917b79491af39c84471c3fca46e4186651fb703169a4f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9648,6 +9870,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/role_account_retirement.rs",
       "sha256": "7e7ee98038707a356ef8725f60487cd85c74f99499d91df22d432c70f97d50ea"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/role_bootstrap.rs",
+      "sha256": "7a2742d7243483a00f3e3cdfd459c41537ba03c1439a9eee17f4a1f3bee32191"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11267,7 +11495,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/bootstrap.py",
-      "sha256": "7b387d947308178ee1200d2fb2a5d8c015d29dcdf71dc3f8c684206ec4ab8f83"
+      "sha256": "90887b146185518a7d69656297688531c370c1262b9ef081ea20a251a958a568"
     },
     {
       "classification": "optional-consumer-tool",

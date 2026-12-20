@@ -1,0 +1,10 @@
+{
+  "action": "missing-array",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": false,
+  "expected_durable_bytes": "unchanged catalog",
+  "expected_visible_result": "explicit array"
+}

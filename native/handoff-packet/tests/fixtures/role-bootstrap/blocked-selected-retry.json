@@ -1,0 +1,5 @@
+{
+  "action": "blocked-selected-retry",
+  "selected_agents": [".claude/agents/main.md"],
+  "expected_success": true
+}

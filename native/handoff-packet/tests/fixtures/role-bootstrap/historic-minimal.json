@@ -1,0 +1,7 @@
+{
+  "action": "historic-minimal",
+  "selected_agents": [
+    "agents/main.md"
+  ],
+  "expected_success": true
+}

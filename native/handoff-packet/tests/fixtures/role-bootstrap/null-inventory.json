@@ -1,0 +1,7 @@
+{
+  "action": "null-inventory",
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_success": false
+}

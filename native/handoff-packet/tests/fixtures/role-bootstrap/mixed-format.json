@@ -1,0 +1,8 @@
+{
+  "action": "mixed-format",
+  "selected_agents": [
+    ".claude/agents/main.md",
+    "agents/worker.md"
+  ],
+  "expected_success": false
+}

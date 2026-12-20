@@ -349,7 +349,71 @@ fn filter_skills(doc: &mut Doc, skills: &Doc) {
         values.retain(|v| v.text().is_some_and(|s| skills.has(s)));
     }
 }
-pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<String>, Error> {
+pub(super) fn historic_agent_selection(pack: &Value, catalog: &Value) -> bool {
+    // Historic means nonempty, no modern path, and no inventory agent has source_path.
+    pack["agents"].as_array().is_some_and(|paths| {
+        !paths.is_empty()
+            && !paths
+                .iter()
+                .any(|p| p.as_str().is_some_and(|s| s.starts_with(".claude/agents/")))
+            && !catalog["catalog"]["agents"]
+                .as_object()
+                .is_some_and(|agents| agents.values().any(|a| a.get("source_path").is_some()))
+    })
+}
+
+pub(super) fn selected_agent_paths(pack: &Value) -> Result<Vec<String>, Error> {
+    let paths = pack["agents"]
+        .as_array()
+        .ok_or_else(|| value_error("selected agents must be an explicit array"))?;
+    let mut seen = BTreeSet::new();
+    let mut result = Vec::new();
+    for path in paths {
+        let path = path
+            .as_str()
+            .ok_or_else(|| value_error("invalid selected agent path"))?;
+        let parts: Vec<_> = path.split('/').collect();
+        if parts.len() != 3
+            || parts[0] != ".claude"
+            || parts[1] != "agents"
+            || !parts[2].ends_with(".md")
+            || [".md", "..md"].contains(&parts[2])
+            || path.contains('\\')
+        {
+            return Err(value_error("invalid selected agent path"));
+        }
+        if !seen.insert(path.to_owned()) {
+            return Err(value_error("duplicate selected agent"));
+        }
+        result.push(path.to_owned());
+    }
+    Ok(result)
+}
+
+pub(super) fn validate_selected_agent_files(root: &Path, paths: &[String]) -> Result<(), Error> {
+    for path in paths {
+        let slug = path
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .strip_suffix(".md")
+            .unwrap_or_default();
+        let mirror = format!(".codex/agents/{slug}.toml");
+        for name in [path.as_str(), mirror.as_str()] {
+            if !release::is_safe_existing_project_file(root, &root.join(name)) {
+                return Err(value_error(format!(
+                    "required harness surface is missing or unsafe: {name}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn plan_adopter_agent_catalog(
+    root: &Path,
+    profile: &str,
+) -> Result<Vec<(String, String)>, Error> {
     let relative = "config/repo-agent-management.json";
     let path = root.join(relative);
     let digests = release::release_payload_digests(root)?;
@@ -390,11 +454,29 @@ pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<S
             repr(profile)
         )));
     }
-    let agent_names = pack["agents"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
+    let historic = historic_agent_selection(pack, &raw);
+    if !historic
+        && capabilities
+            .get("agents")
+            .is_some_and(|agents| !agents.is_object())
+    {
+        return Err(value_error("invalid agent inventory"));
+    }
+    let selected_paths = if historic {
+        pack["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    } else {
+        let paths = selected_agent_paths(pack)?;
+        validate_selected_agent_files(root, &paths)?;
+        paths
+    };
+    let agent_names = selected_paths
+        .iter()
         .map(|p| {
             // Python Path.stem keeps a trailing dot; handle it independently of Rust's stem.
             let p = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
@@ -440,6 +522,15 @@ pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<S
             repr(profile)
         )));
     }
+    if !historic
+        && inventory
+            .get("agents")
+            .items()
+            .iter()
+            .any(|(_, entry)| !is_object(entry))
+    {
+        return Err(value_error("invalid agent inventory"));
+    }
     let mut agents = selected(inventory.get("agents"), &agent_names);
     missing(&agent_names, &agents, "agents")?;
     let mut skills = selected(inventory.get("skills"), &skill_names);
@@ -450,6 +541,27 @@ pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<S
         }
     }
     missing(&skill_names, &skills, "skills")?;
+    for path in selected_paths.iter().filter(|_| !historic) {
+        let slug = path
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .strip_suffix(".md")
+            .unwrap_or_default();
+        if agents.get(slug).get("source_path").text() != Some(path.as_str())
+            || inventory
+                .get("agents")
+                .items()
+                .iter()
+                .filter(|(_, metadata)| metadata.get("source_path").text() == Some(path.as_str()))
+                .count()
+                != 1
+        {
+            return Err(value_error(
+                "selected agent source does not match inventory",
+            ));
+        }
+    }
     if let Doc::Object(entries) = &mut agents {
         for (_, metadata) in entries {
             if let Doc::Object(fields) = metadata {
@@ -472,16 +584,17 @@ pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<S
                 .collect()
         })
         .collect();
-    if roles[0].len() != 1 || roles[1].len() > 1 {
+    if (historic || !selected_paths.is_empty()) && (roles[0].len() != 1 || roles[1].len() > 1) {
         return Err(value_error(
             "selected adopter catalog requires one orchestrator and at most one executor",
         ));
     }
-    let mut agent_pack = object(vec![
-        ("orchestrator", roles[0][0].clone()),
-        ("reviewers", Doc::Array(roles[2].clone())),
-        ("specialists", Doc::Array(roles[3].clone())),
-    ]);
+    let mut agent_pack = object(vec![]);
+    if let Some(orchestrator) = roles[0].first() {
+        agent_pack.set("orchestrator", orchestrator.clone());
+    }
+    agent_pack.set("reviewers", Doc::Array(roles[2].clone()));
+    agent_pack.set("specialists", Doc::Array(roles[3].clone()));
     if !roles[1].is_empty() {
         agent_pack.set("executor", roles[1][0].clone());
     }
@@ -531,8 +644,9 @@ pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<S
             "Mir capabilities."
         ))),
     );
-    release::rewrite_release_matched(
-        root,
-        &[(relative.into(), catalog.dump(false, Some(2)) + "\n")],
-    )
+    Ok(vec![(relative.into(), catalog.dump(false, Some(2)) + "\n")])
+}
+
+pub fn compile_adopter_agent_catalog(root: &Path, profile: &str) -> Result<Vec<String>, Error> {
+    release::rewrite_release_matched(root, &plan_adopter_agent_catalog(root, profile)?)
 }

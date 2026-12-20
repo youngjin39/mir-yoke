@@ -21,7 +21,7 @@ mod surfaces;
 pub use memory::{build_projection_updates, stage_memory_db, validate_content_memory_acceptance};
 pub use surfaces::{
     ARCHITECTURE_OUTPUTS, ARCHITECTURE_SEQUENCE, validate_architecture_evidence,
-    validate_json_file, validate_surfaces,
+    validate_json_file, validate_surfaces, validate_surfaces_for_profile,
 };
 #[path = "bootstrap_authored_text.rs"]
 mod authored_text;
@@ -242,6 +242,13 @@ pub trait Host: Sized {
     }
     fn validate_surfaces(&mut self, root: &Path) -> Result<(Vec<String>, Value), Error> {
         validate_surfaces(root, self)
+    }
+    fn validate_surfaces_for_profile(
+        &mut self,
+        root: &Path,
+        _profile: &str,
+    ) -> Result<(Vec<String>, Value), Error> {
+        self.validate_surfaces(root)
     }
     fn load_capability_sources(&mut self, root: &Path, profile: &str) -> Result<Value, Error> {
         load_capability_sources(root, profile)
