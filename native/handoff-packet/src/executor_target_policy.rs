@@ -235,6 +235,10 @@ fn parse_hooks(value: &Value) -> Result<crate::executor_hooks::HooksConfig, Erro
     })
 }
 impl NativePolicy {
+    pub(crate) fn owns_brief_prompt(&self) -> bool {
+        self.brief_controls && !self.resume_fill && !self.authorized_exact && !self.execution_subset
+    }
+
     pub fn parse(value: &Value) -> Result<Self, Error> {
         let data = object(
             value,

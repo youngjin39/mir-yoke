@@ -1,5 +1,26 @@
 use super::*;
 
+#[test]
+fn account_dispatch_old_version_is_readable_but_never_launched() {
+    let case = DispatchFixture::new();
+    case.seed_resume();
+    case.set_brief_version(1);
+    for background in [false, true] {
+        case.refuses_before_launch(&[], background, 2, COMPAT);
+    }
+    let f = &case.fixture;
+    let before = sweep_snapshot(&f.project);
+    for verb in ["status", "result"] {
+        let mut command = f.invocation(&f.project, &[verb, "--job-id=sample-job"]);
+        case.command(&mut command);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{verb}: {output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("sample-job"));
+    }
+    assert_eq!(sweep_snapshot(&f.project), before);
+    case.untouched();
+}
+
 const ARGS: &[&str] = &[
     "execute",
     "--dispatch",
@@ -1203,4 +1224,14 @@ fn account_dispatch_matches_pin() {
         let oracle = run(false);
         assert_eq!(account, oracle);
     }
+}
+
+#[test]
+fn account_missing_version_is_refused() {
+    let case = DispatchFixture::new();
+    let path = case.fixture.project.join("brief.json");
+    let mut brief: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    brief.as_object_mut().unwrap().remove("version");
+    fs::write(&path, serde_json::to_vec(&brief).unwrap()).unwrap();
+    case.refuses_before_launch(&[], false, 2, COMPAT);
 }

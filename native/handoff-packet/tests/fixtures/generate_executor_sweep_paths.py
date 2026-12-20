@@ -49,6 +49,7 @@ case "$*" in
     printf 'worktree %s\000branch refs/heads/mir-dispatch/orphan\000\000' "$QLINK_REGISTERED" ;;
   'rev-parse mir-dispatch/orphan') printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n' ;;
   'merge-base --is-ancestor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa HEAD') exit 0 ;;
+  'ls-files -v -z') ;;
   status*) printf '%s' "$QLINK_DIRTY" ;;
   *) echo "unapproved fake git command: $*" >&2; exit 97 ;;
 esac

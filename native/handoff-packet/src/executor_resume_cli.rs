@@ -483,6 +483,17 @@ pub(crate) fn run_with_environment(
         }
     }
     if let (Ok(Some(policy)), Some(row)) = (&target_policy, &row)
+        && policy.owns_brief_prompt()
+        && !row["codex_args"]
+            .as_array()
+            .is_some_and(|args| args.is_empty())
+    {
+        // Match the account importer's Compatibility refusal before any provider.
+        crate::executor_protocol::claim();
+        let _ = execute::emit(&crate::account_executor::compatibility_text("resume"), true);
+        return 2;
+    }
+    if let (Ok(Some(policy)), Some(row)) = (&target_policy, &row)
         && policy
             .brief_profile
             .as_ref()
