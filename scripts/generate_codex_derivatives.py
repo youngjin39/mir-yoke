@@ -29,6 +29,179 @@ def write_text(path, body):
         stream.write(body)
 
 
+def fold_scalar(text):
+    lines = [line.strip(" \t") for line in text.split("\n")]
+    result = lines[0]
+    for previous, line in zip(lines, lines[1:], strict=False):
+        result += ("\n" if not line else (" " if previous else "")) + line
+    return result
+
+
+def role_scalar(lines, index, value):
+    """Decode the bounded YAML scalar forms supported by role metadata."""
+    def validate(text):
+        if any(not (c in "\t\n\r" or " " <= c <= "~" or c == "\x85"
+                    or "\xa0" <= c <= "\ud7ff" or "\ue000" <= c <= "\ufffd"
+                    or "\U00010000" <= c <= "\U0010ffff")
+               or c in "\ufeff\x85\u2028\u2029" for c in text):
+            raise ValueError("unsupported source character")
+
+    validate(value)
+    for line in lines[index:]:
+        if line and line[0] not in " \t":
+            break
+        validate(line)
+    value = value.strip(" \t")
+    if not value:
+        for line in lines[index:]:
+            if line.startswith("#"):
+                continue
+            if line and line[0] not in " \t":
+                break
+            if line.strip(" \t"):
+                raise ValueError("next-line value")
+        return "", index
+    if value.startswith((">", "|")):
+        if value not in (">", ">-", "|", "|-"):
+            raise ValueError("unsupported block indicator")
+        block = []
+        indent = None
+        while index < len(lines):
+            line = lines[index]
+            if line and line[0] not in " \t":
+                if line.startswith("#"):
+                    raise ValueError("comment after block")
+                break
+            if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                raise ValueError("tab indentation")
+            if line.strip(" \t"):
+                width = len(line) - len(line.lstrip(" "))
+                if indent is None:
+                    indent = width
+                if width < indent:
+                    raise ValueError("inconsistent block indentation")
+            block.append(line)
+            index += 1
+        if indent is None and any(block):
+            raise ValueError("undetected block indentation")
+        indent = indent or 0
+        for line in block:
+            if line.strip(" \t"):
+                break
+            if len(line) > indent:
+                raise ValueError("leading block indentation")
+        block = [line[indent:] for line in block]
+        if value.startswith(">") and (
+            (block and not block[0])
+            or any(line and (line.startswith((" ", "\t"))
+                             or line.endswith((" ", "\t"))) for line in block)
+        ):
+            raise ValueError("complex folded scalar")
+        text = "\n".join(block).rstrip("\n")
+        if value.startswith(">"):
+            text = fold_scalar(text)
+        if not value.endswith("-") and block and text:
+            text += "\n"
+        return text, index
+    if value.startswith(("'", '"')):
+        quote = value[0]
+        text = value[1:]
+        decoded = ""
+        position = 0
+        while True:
+            if position == len(text):
+                if index == len(lines):
+                    raise ValueError("unterminated quoted scalar")
+                line = lines[index]
+                validate(line)
+                if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                    raise ValueError("tab indentation")
+                text += "\n" + line.strip(" \t")
+                index += 1
+            char = text[position]
+            position += 1
+            if char == quote:
+                if quote == "'" and text[position:position + 1] == "'":
+                    decoded += "'"
+                    position += 1
+                    continue
+                if text[position:].strip(" \t"):
+                    raise ValueError("trailing quoted content")
+                return decoded, index
+            if char == "\\" and quote == '"':
+                if position == len(text):
+                    if index == len(lines):
+                        raise ValueError("unterminated escape")
+                    line = lines[index]
+                    validate(line)
+                    if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                        raise ValueError("tab indentation")
+                    text += "\n" + line.strip(" \t")
+                    index += 1
+                escape = text[position]
+                position += 1
+                if escape == "\n":
+                    if position == len(text):
+                        raise ValueError("escaped break before empty line")
+                    continue
+                escapes = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
+                if escape not in escapes:
+                    raise ValueError("unknown escape")
+                decoded += escapes[escape]
+            elif char == "\n":
+                # Consume blank physical lines before deciding space versus LF.
+                blanks = int(position == len(text))
+                while position == len(text) and index < len(lines):
+                    line = lines[index]
+                    validate(line)
+                    if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                        raise ValueError("tab indentation")
+                    index += 1
+                    if line.strip(" \t"):
+                        text += line.strip(" \t")
+                        break
+                    blanks += 1
+                decoded = decoded.rstrip(" \t")
+                decoded += "\n" * blanks if blanks else " "
+            else:
+                decoded += char
+    if value.startswith(("&", "!", "*", "[", "{")):
+        raise ValueError("unsupported scalar")
+    def plain(line):
+        if "\t" in line:
+            raise ValueError("plain tab")
+        if ": " in line or ":\t" in line or line.endswith(":"):
+            raise ValueError("plain colon")
+        match = re.search(r"(?:^|[ \t])#", line)
+        content = line[:match.start()].rstrip(" \t") if match else line
+        if content and (content[0] in "-+0123456789.~?:%@`!,{}[]&*|>\"'"
+                        or content.lower() in ("true", "false", "null", "yes", "no", "on", "off")):
+            raise ValueError("unsupported plain syntax or resolution")
+        if match and not content:
+            raise ValueError("comment-only scalar")
+        return content, bool(match)
+
+    first, commented = plain(value)
+    parts = [first]
+    while index < len(lines):
+        line = lines[index]
+        if line and line[0] not in " \t":
+            break
+        if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+            raise ValueError("tab indentation")
+        if commented and line.strip(" \t"):
+            raise ValueError("continuation after comment")
+        part, comment = plain(line.strip(" \t"))
+        parts.append(part)
+        commented |= comment
+        index += 1
+    return fold_scalar("\n".join(parts).rstrip("\n")), index
+
+
+def toml_basic_string(value):
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def frontmatter(path):
     text = path.read_text(encoding="utf-8")
     match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
@@ -37,7 +210,11 @@ def frontmatter(path):
     result = {}
     current_key = None
     buffer = []
-    for line in match.group(1).split("\n"):
+    lines = match.group(1).split("\n")
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
         if current_key is not None:
             buffer.append(line)
             stripped = line.rstrip()
@@ -49,6 +226,16 @@ def frontmatter(path):
         if not parsed:
             continue
         key, value = parsed.groups()
+        if key == "description":
+            value = line.split(":", 1)[1].lstrip(" ")
+            try:
+                if value.startswith("\t"):
+                    raise ValueError("tab indentation")
+                result[key], index = role_scalar(lines, index, value)
+            except ValueError as error:
+                print(f"ERROR: {path.as_posix()}: invalid {key}: {error}", file=sys.stderr)
+                raise SystemExit(2) from error
+            continue
         stripped = value.strip()
         if stripped.startswith('"') and not (stripped.endswith('"') and len(stripped) > 1):
             current_key, buffer = key, [value]
@@ -67,7 +254,10 @@ def frontmatter(path):
             print(f"ERROR: {path.as_posix()}: invalid {key} frontmatter value", file=sys.stderr)
             raise SystemExit(2)
     # Shell command substitution removes trailing LF bytes.
-    return {key: value.rstrip("\n") for key, value in result.items()}
+    return {
+        key: value if key == "description" else value.rstrip("\n")
+        for key, value in result.items()
+    }
 
 
 def agent_sources():
@@ -216,7 +406,8 @@ def write_agent(output, source, metadata):
     tools = metadata.get("disallowedTools", "")
     tokens = re.sub(r"\s", "", tools).split(",")
     text = f"# GENERATED FILE: edit {source.as_posix()} and rerun {GENERATOR}\n"
-    text += f'name = "{name}"\ndescription = "{metadata.get("description", "")}"\n'
+    text += f'name = {toml_basic_string(name)}\n'
+    text += f'description = {toml_basic_string(metadata.get("description", ""))}\n'
     if "Write" in tokens and "Edit" in tokens:
         text += 'sandbox_mode = "read-only"\n'
     text += (

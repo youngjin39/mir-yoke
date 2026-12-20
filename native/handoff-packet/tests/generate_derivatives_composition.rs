@@ -2997,16 +2997,7 @@ fn composition_root_approval_hooks_mirror_pre_tool_use() {
 #[test]
 fn composition_prefix_refuses_unsafe_inputs_before_publication() {
     for case in [
-        "missing",
-        "empty",
-        "utf8",
-        "control",
-        "symlink",
-        "hardlink",
-        "parent",
-        "absolute",
-        "alias",
-        "description",
+        "missing", "empty", "utf8", "control", "symlink", "hardlink", "parent", "absolute", "alias",
     ] {
         let root = fixture();
         put(root.path(), "config/prefix.md", "Shared contract.\n");
@@ -3026,11 +3017,6 @@ fn composition_prefix_refuses_unsafe_inputs_before_publication() {
             }
             "parent" => path = "../prefix.md",
             "absolute" => path = "/prefix.md",
-            "description" => {
-                let raw = read(root.path(), ".claude/agents/role.md")
-                    .replace("Synthetic role", "Invalid \"description\"");
-                put(root.path(), ".claude/agents/role.md", &raw);
-            }
             _ => unreachable!(),
         }
         extended_record(root.path(), |d| {
@@ -3038,6 +3024,22 @@ fn composition_prefix_refuses_unsafe_inputs_before_publication() {
         });
         refuse(root.path());
     }
+    let root = fixture();
+    put(root.path(), "config/prefix.md", "Shared contract.\n");
+    let raw = read(root.path(), ".claude/agents/role.md")
+        .replace("Synthetic role", "Invalid \"description\"");
+    put(root.path(), ".claude/agents/role.md", &raw);
+    extended_record(root.path(), |d| {
+        d["agents"]["instruction_prefix"] = json!("config/prefix.md")
+    });
+    let output = run(root.path(), &[]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let agent: toml::Value =
+        toml::from_str(&read(root.path(), ".codex/agents/main-orchestrator.toml")).unwrap();
+    assert_eq!(
+        agent["description"].as_str(),
+        Some("Invalid \"description\"")
+    );
 }
 
 #[test]

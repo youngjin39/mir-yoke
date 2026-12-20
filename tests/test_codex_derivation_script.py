@@ -795,7 +795,8 @@ def test_generator_preserves_shell_body_and_frontmatter_rules(tmp_path, generato
     else:
         assert b"title: fixture" not in body
     agent = (tmp_path / ".codex/agents/sample.toml").read_bytes()
-    assert b'description = "A multiline\ndescription"\n' in agent
+    assert b'description = "A multiline description"\n' in agent
+    tomllib.loads(agent.decode("utf-8"))
     assert b'\\"""' in agent
     assert agent.endswith(b'last line\n"""\n')
 
