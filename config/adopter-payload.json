@@ -4523,7 +4523,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/executor_brief_rework.rs",
-      "sha256": "2ac2b8564ecf761892633997235db6a4fde4b463bbfc4ead03d61e09d72a6eee"
+      "sha256": "32c479fd6781ae5c102ebd7bfbe41e613068fdfeaedd4f4381c213304ba27577"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4637,7 +4637,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/executor_sweep_cli.rs",
-      "sha256": "c9972e532ecade7f982b7cda986ef23c1b461b0384fe51ae49f122cb6d1e1e31"
+      "sha256": "166aca4ddbef5cd625772809a07aabb4bf37508ce8cc6f4e147a12ccf12e2c21"
     },
     {
       "classification": "template-maintainer-tool",

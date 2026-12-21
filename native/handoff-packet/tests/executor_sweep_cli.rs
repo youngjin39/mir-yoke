@@ -947,6 +947,8 @@ def collide(dest):
  dest.mkdir(); (dest/'sentinel').write_text('keep collision data')
  (root/'changed').touch()
 move=args[2:4]==['worktree','move']
+if (root/'substituted').exists() and any('.mir-sweep-quarantine-clean-' in a or a==str(tree) or a=='mir-dispatch/clean' for a in args):
+ with (root/'later').open('a') as f: f.write(repr(args)+'\n')
 if case=='existing' and 'status' in args and str(tree) in args:
  count=root/'count'; n=int(count.read_text())+1 if count.exists() else 1; count.write_text(str(n))
  if n==4: collide(q)
@@ -955,6 +957,11 @@ if case.startswith('restore') and move and args[4]==str(tree):
  out=subprocess.run(['/usr/bin/git',*args],capture_output=True)
  if out.returncode==0:
   dest=pathlib.Path(args[5]); (dest/'late.ignored').write_text('preserve tree')
+ sys.stdout.buffer.write(out.stdout); sys.stderr.buffer.write(out.stderr); sys.exit(out.returncode)
+if case=='substitute' and move and args[4]==str(tree):
+ out=subprocess.run(['/usr/bin/git',*args],capture_output=True)
+ if out.returncode==0:
+  dest=pathlib.Path(args[5]); dest.rename(root/'moved-original'); collide(dest); (root/'substituted').touch()
  sys.stdout.buffer.write(out.stdout); sys.stderr.buffer.write(out.stderr); sys.exit(out.returncode)
 if case=='restore_existing' and 'status' in args and str(q) in args and not tree.exists(): collide(tree)
 if case=='restore_race' and move and args[5]==str(tree): collide(tree)
@@ -973,6 +980,8 @@ sys.stdout.buffer.write(out.stdout); sys.stderr.buffer.write(out.stderr); sys.ex
     )
     .unwrap();
     fs::set_permissions(shim, fs::Permissions::from_mode(0o755)).unwrap();
+    let original = ["tracked.txt", ".gitignore"]
+        .map(|name| fs::read(fixture.0.join("wt-clean").join(name)).unwrap());
     let output = Command::new(env!("CARGO_BIN_EXE_executor-query"))
         .arg("--home-root")
         .arg(fixture.repo())
@@ -1033,9 +1042,38 @@ sys.stdout.buffer.write(out.stdout); sys.stderr.buffer.write(out.stderr); sys.ex
         "race" => quarantine.join("wt-clean"),
         "restore_existing" => quarantine.clone(),
         "restore_race" => tree.join(quarantine.file_name().unwrap()),
+        "substitute" => fixture.0.join("moved-original"),
         _ => panic!("unknown move case"),
     };
     assert!(kept.join("tracked.txt").exists(), "{kept:?}: {result}");
+    if case == "substitute" {
+        // Only the post-move identity check stops this tree: the directory now
+        // at the quarantine path is never inspected, removed or restored.
+        let entry = result["preserved_worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["path"] == serde_json::json!(tree))
+            .unwrap();
+        assert_eq!(
+            entry["reasons"],
+            serde_json::json!(["apply-time-drift", "quarantine-recovery-required"]),
+            "{result}"
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.0.join("later")).unwrap_or_default(),
+            "",
+            "{result}"
+        );
+        let names: Vec<_> = fs::read_dir(&quarantine)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, ["sentinel"]);
+        for (name, bytes) in ["tracked.txt", ".gitignore"].iter().zip(&original) {
+            assert_eq!(&fs::read(kept.join(name)).unwrap(), bytes, "{name}");
+        }
+    }
     let sentinel = if case.starts_with("restore") {
         tree.join("sentinel")
     } else {
@@ -1103,4 +1141,272 @@ fn move_collision_restore_existing() {
 #[test]
 fn move_collision_restore_race() {
     move_collision("restore_race");
+}
+#[cfg(unix)]
+#[test]
+fn move_collision_substitute() {
+    move_collision("substitute");
+}
+
+// Every entry below a tree, without following links: directories as None.
+#[cfg(unix)]
+fn tree_bytes(root: &std::path::Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    let mut entries = vec![];
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if fs::symlink_metadata(&path).unwrap().is_dir() {
+                pending.push(path.clone());
+                entries.push((path, None));
+            } else {
+                let bytes = fs::read(&path).unwrap();
+                entries.push((path, Some(bytes)));
+            }
+        }
+    }
+    entries.sort();
+    entries
+}
+
+// Project preview and apply keep these clean-tree forms with one exact reason.
+#[cfg(unix)]
+fn conservative_project(case: &str, reason: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let setup = Command::new(python())
+        .arg(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/generate_executor_sweep.py"),
+        )
+        .arg("setup")
+        .arg(&fixture.0)
+        .arg("run-mixed")
+        .output()
+        .unwrap();
+    assert!(setup.status.success(), "{setup:?}");
+    // Keep the unrelated finished orphan out of apply removal.
+    fs::write(fixture.0.join("wt-finished/keep"), "unrelated data").unwrap();
+    let tree = fixture.0.join("wt-clean");
+    let git = |dir: &std::path::Path, args: &[&str]| {
+        let out = Command::new("git")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    let bin = fixture.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    match case {
+        "sparse" => git(
+            &tree,
+            &["sparse-checkout", "set", "--no-cone", ".gitignore"],
+        ),
+        "nested" => {
+            fs::create_dir(tree.join("nested")).unwrap();
+            fs::write(tree.join("nested/known"), "known").unwrap();
+            git(&tree, &["add", "."]);
+            git(&tree, &["commit", "-qm", "nested"]);
+            git(
+                &fixture.repo(),
+                &["merge", "--ff-only", "mir-dispatch/clean"],
+            );
+            fs::write(tree.join("nested/.git"), "gitdir: nowhere\n").unwrap();
+        }
+        // Some filesystems refuse such names, so the index output carries one.
+        "non-utf8" => {
+            fs::write(
+                bin.join("git"),
+                "#!/bin/sh\nif test \"$1\" = -C && test \"$2\" = \"$TREE\" && test \"$3\" = ls-files; then\n  printf 'H raw-\\377\\000'\n  exit 0\nfi\nexec /usr/bin/git \"$@\"\n",
+            )
+            .unwrap();
+            fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        _ => panic!("unknown clean-tree form"),
+    }
+    let before = tree_bytes(&tree);
+    for apply in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_executor-query"));
+        command
+            .arg("--home-root")
+            .arg(fixture.repo())
+            .current_dir(fixture.repo())
+            .args(["sweep", "--jobs-db"])
+            .arg(fixture.0.join("jobs.db"))
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("TREE", &tree);
+        if apply {
+            command.arg("--apply");
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let reasons = result["preserved_worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["path"] == serde_json::json!(tree))
+            .map(|e| e["reasons"].clone());
+        assert_eq!(
+            reasons,
+            Some(serde_json::json!([reason])),
+            "apply={apply}: {result}"
+        );
+        for key in ["removable_worktrees", "removed_worktrees"] {
+            assert!(
+                !result[key]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!(tree)),
+                "{result}"
+            );
+        }
+        assert_eq!(tree_bytes(&tree), before, "apply={apply}");
+    }
+}
+#[cfg(unix)]
+#[test]
+fn conservative_sparse_tree() {
+    conservative_project("sparse", "index-flags-present");
+}
+#[cfg(unix)]
+#[test]
+fn conservative_nested_git_file() {
+    conservative_project("nested", "untracked-tree-entry");
+}
+#[cfg(unix)]
+#[test]
+fn conservative_non_utf8_index_name() {
+    conservative_project("non-utf8", "inspection-failed:index");
+}
+
+// The account route is preview only and skips the project index and walk, so
+// it lists an empty-directory tree that project preview and apply keep.
+#[cfg(unix)]
+#[test]
+fn conservative_account_preview_empty_directory() {
+    use handoff_packet::{account_executor::target_triple, user_runtime_install::sha256_bytes};
+    use serde_json::{Value, json};
+    let fixture = Fixture::new();
+    let project = fixture.repo();
+    let home = fixture.0.join("capabilities");
+    let bin = home.join("active/plugins/mir-lifecycle-hooks/bin");
+    fs::create_dir_all(&bin).unwrap();
+    let mut artifacts = serde_json::Map::new();
+    for (name, source) in [
+        ("mir", env!("CARGO_BIN_EXE_mir")),
+        ("executor-query", env!("CARGO_BIN_EXE_executor-query")),
+    ] {
+        fs::copy(source, bin.join(name)).unwrap();
+        let bytes = fs::read(bin.join(name)).unwrap();
+        artifacts.insert(
+            name.into(),
+            json!({
+                "plugin": "mir-lifecycle-hooks",
+                "install_path": format!("bin/{name}"),
+                "targets": {(target_triple().unwrap()): {"size": bytes.len(), "sha256": sha256_bytes(&bytes)}},
+            }),
+        );
+    }
+    let receipt = json!({
+        "schema_version": 2,
+        "commit": "a".repeat(40),
+        "materialized_root": home.join("active"),
+        "native_artifacts": artifacts,
+    });
+    fs::write(home.join("active.json"), receipt.to_string()).unwrap();
+    fs::create_dir_all(project.join("tasks")).unwrap();
+    fs::create_dir(fixture.0.join("session")).unwrap();
+    let command = |program: &std::path::Path| {
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .env("MIR_CAPABILITY_HOME", &home)
+            .env("HOME", fixture.0.join("session"))
+            .env("TMPDIR", fixture.0.join("session"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(&project);
+        command
+    };
+    let git = |args: &[&str]| {
+        let out = command("/usr/bin/git".as_ref())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=Sample",
+        "-c",
+        "user.email=sample@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "fixture",
+    ]);
+    let id = "4".repeat(32);
+    let tree = project.join(".mir/dispatch-worktrees").join(&id);
+    fs::create_dir_all(tree.parent().unwrap()).unwrap();
+    git(&[
+        "worktree",
+        "add",
+        "-qb",
+        &format!("mir-dispatch/{id}"),
+        tree.to_str().unwrap(),
+    ]);
+    fs::create_dir(tree.join("empty-directory")).unwrap();
+    let before = tree_bytes(&tree);
+    let account = |extra: &[&str]| {
+        command(&bin.join("executor-query"))
+            .arg("--account-executor")
+            .arg(&home)
+            .arg("--home-root")
+            .arg(&project)
+            .arg("sweep")
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let preview = account(&[]);
+    assert_eq!(preview.status.code(), Some(0), "{preview:?}");
+    assert!(preview.stderr.is_empty(), "{preview:?}");
+    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report["removable_worktrees"], json!([tree]), "{report}");
+    assert_eq!(report["preserved_worktrees"], json!([]), "{report}");
+    assert_eq!(tree_bytes(&tree), before);
+    let refused = account(&["--apply"]);
+    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    assert_eq!(
+        refused.stderr,
+        b"mir executor: sweep requires Python compatibility; use the existing project executor\n"
+    );
+    assert_eq!(tree_bytes(&tree), before);
+    // Project routes run last: apply creates the ledger the account route reads.
+    for apply in [false, true] {
+        let mut route = command(env!("CARGO_BIN_EXE_executor-query").as_ref());
+        route.arg("--home-root").arg(&project).arg("sweep");
+        if apply {
+            route.arg("--apply");
+        }
+        let output = route.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            result["preserved_worktrees"],
+            json!([{"path": tree, "reasons": ["untracked-tree-entry"]}]),
+            "apply={apply}: {result}"
+        );
+        assert_eq!(result["removable_worktrees"], json!([]), "{result}");
+        assert_eq!(result["removed_worktrees"], json!([]), "{result}");
+        assert_eq!(tree_bytes(&tree), before, "apply={apply}");
+    }
 }
