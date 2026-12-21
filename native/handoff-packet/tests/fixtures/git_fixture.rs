@@ -3,40 +3,12 @@ use std::io::{self, Write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let numstat = args.iter().any(|s| s == "--numstat");
-    if args.first().map(String::as_str) == Some("config") {
-        assert_eq!(
-            args,
-            [
-                "config",
-                "--type=bool",
-                "--default=true",
-                "--get",
-                "core.quotePath"
-            ]
-        );
-        io::stdout().write_all(b"true\n").unwrap();
+    if args == ["rev-parse", "--path-format=absolute", "--git-path", "index"] {
+        println!("{}", std::env::current_dir().unwrap().join(".git/index").display());
         return;
     }
-    if numstat {
-        assert_eq!(
-            args,
-            [
-                "-c",
-                "diff.autoRefreshIndex=false",
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--numstat",
-                "-z",
-                "HEAD",
-                "--"
-            ]
-        );
-    } else {
-        assert_eq!(args.first().map(String::as_str), Some("diff"));
-        assert_eq!(args.get(1).map(String::as_str), Some("--name-only"));
-    }
+    assert_eq!(args.first().map(String::as_str), Some("diff"));
+    assert_eq!(args.get(1).map(String::as_str), Some("--name-only"));
     match std::env::var("MIR_TEST_GIT_MODE").unwrap().as_str() {
         "invalid-stdout" => io::stdout().write_all(&[255]).unwrap(),
         "invalid-stderr" => io::stderr().write_all(&[255]).unwrap(),
@@ -48,16 +20,9 @@ fn main() {
             if mode == "timeout" && args.get(2).map(String::as_str) == Some("@{upstream}..HEAD") {
                 std::thread::sleep(std::time::Duration::from_secs(11));
             }
-            let changed = std::env::var("MIR_TEST_GIT_CHANGED").unwrap();
-            let output = if numstat {
-                changed
-                    .lines()
-                    .map(|line| format!("1\t1\t{line}\0"))
-                    .collect::<String>()
-            } else {
-                changed
-            };
-            io::stdout().write_all(output.as_bytes()).unwrap();
+            io::stdout()
+                .write_all(std::env::var("MIR_TEST_GIT_CHANGED").unwrap().as_bytes())
+                .unwrap();
         }
         other => panic!("unknown fixture Git mode: {other}"),
     }

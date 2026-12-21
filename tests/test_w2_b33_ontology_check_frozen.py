@@ -173,11 +173,10 @@ def fake_git(tmp, action, state='ok'):
             raise M.subprocess.TimeoutExpired('git', kwargs.get('timeout', 5))
         if state == 'oserror':
             raise OSError('blocked')
-        out = (b'1\t1\ta.py\0-\t-\told\0' if '--numstat' in argv else
-               b'a.py\0old\0' if 'diff' in argv else
+        out = (b'a.py\0old\0' if 'diff' in argv else
                b'abc\n' if 'rev-parse' in argv or 'log' in argv else b'')
         return SimpleNamespace(returncode=int(state == 'fail'), stdout=out, stderr=b'bad\xff\n')
-    with mock.patch.object(M.subprocess, 'run', side_effect=run):
+    with mock.patch.object(M.subprocess, 'run', side_effect=run), mock.patch.object(M, 'worktree_diff', side_effect=lambda argv, root: run(argv, capture_output=True, check=False, timeout=10)):
         value = observe(lambda tmp: action(), tmp)
     return [value, calls]
 def pins(tmp, state, guarded=False):

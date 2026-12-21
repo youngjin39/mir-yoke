@@ -798,3 +798,5 @@ pub(crate) mod user_runtime_windows_race_tests;
 #[forbid(unsafe_code)]
 pub mod posix_ere;
 pub mod post_edit_memory_sync;
+
+pub mod readonly_index;

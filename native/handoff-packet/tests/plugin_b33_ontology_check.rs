@@ -355,6 +355,9 @@ struct Git<'a> {
     calls: RefCell<Vec<Value>>,
 }
 impl q::GitRunner for Git<'_> {
+    fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+        self.run(argv, timeout)
+    }
     fn run(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
         self.calls
             .borrow_mut()
@@ -371,9 +374,7 @@ impl q::GitRunner for Git<'_> {
         }
         Ok(q::GitOutput {
             returncode: i32::from(self.state == "fail"),
-            stdout: if argv.iter().any(|s| s == "--numstat") {
-                b"1\t1\ta.py\0-\t-\told\0".to_vec()
-            } else if argv.iter().any(|s| s == "diff") {
+            stdout: if argv.iter().any(|s| s == "diff") {
                 b"a.py\0old\0".to_vec()
             } else if argv
                 .iter()
@@ -1015,13 +1016,23 @@ impl q::GitRunner for RealGit {
 
 #[test]
 fn real_git_diff_preserves_stale_index_and_content_selection() {
-    readonly_diff::stale_index_check(|root, base| {
-        q::changed_paths(None, base, root, &RealGit).unwrap()
-    });
+    struct ParentGit;
+    impl q::GitRunner for ParentGit {
+        fn run(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            RealGit.run(argv, timeout)
+        }
+        fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            self.run(argv, timeout)
+        }
+    }
+    readonly_diff::stale_index_check(
+        |root, base| q::changed_paths(None, base, root, &RealGit).unwrap(),
+        |root, base| q::changed_paths(None, base, root, &ParentGit).unwrap(),
+    );
 }
 
 #[test]
-fn real_git_numstat_preserves_path_selection() {
+fn real_git_preserves_path_selection() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let git = |args: &[&str]| {
@@ -1076,14 +1087,15 @@ fn real_git_numstat_preserves_path_selection() {
 }
 
 #[test]
-fn numstat_preserves_invalid_path_diagnostic() {
+fn name_only_preserves_invalid_path_diagnostic() {
     struct RawGit;
     impl q::GitRunner for RawGit {
+        fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            self.run(argv, timeout)
+        }
         fn run(&self, argv: &[String], _: u64) -> q::Result<q::GitOutput> {
             let stdout = if argv.iter().any(|s| s == "--cached") {
                 vec![]
-            } else if argv.iter().any(|s| s == "--numstat") {
-                b"1\t1\tbefore\0-\t-\tbad-\xff\0".to_vec()
             } else {
                 b"before\0bad-\xff\0".to_vec()
             };

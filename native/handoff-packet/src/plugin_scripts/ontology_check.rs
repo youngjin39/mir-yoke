@@ -1217,6 +1217,24 @@ pub fn touches(path: &str, changed: &[String]) -> bool {
 /// The adapter receives argv and the Python subprocess timeout; implementations own execution.
 pub trait GitRunner {
     fn run(&self, argv: &[String], timeout: u64) -> Result<GitOutput>;
+    /// Concrete execution boundary for worktree diffs; test adapters may override it.
+    fn run_worktree(&self, argv: &[String], timeout: u64) -> Result<GitOutput> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+        let root = Path::new(&argv[2]);
+        let output = crate::readonly_index::run(root, &argv[3..], deadline)
+            .map_err(|e| error("OSError", e.to_string()))?
+            .ok_or_else(|| {
+                error(
+                    "TimeoutExpired",
+                    format!("Command 'git' timed out after {timeout} seconds"),
+                )
+            })?;
+        Ok(GitOutput {
+            returncode: output.status.code().unwrap_or(-1),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
+    }
 }
 pub struct GitOutput {
     pub returncode: i32,
@@ -1264,29 +1282,28 @@ pub fn changed_paths(
         for rev in [vec!["--cached", base], vec![]] {
             let mut argv = vec![
                 "git".into(),
-                "--no-optional-locks".into(),
                 "-C".into(),
                 root.display().to_string(),
                 "diff".into(),
             ];
-            let worktree = rev.is_empty();
-            if worktree {
-                // Porcelain diff refreshes stat data even with optional locks disabled.
-                argv.splice(2..2, ["-c".into(), "diff.autoRefreshIndex=false".into()]);
-            }
             argv.extend(
                 [
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-renames",
-                    if worktree { "--numstat" } else { "--name-only" },
+                    "--name-only",
                     "-z",
                 ]
                 .map(String::from),
             );
+            let rev_is_worktree = rev.is_empty();
             argv.extend(rev.into_iter().map(String::from));
             argv.push("--".into());
-            let r = git.run(&argv, 10)?;
+            let r = if rev_is_worktree {
+                git.run_worktree(&argv, 10)?
+            } else {
+                git.run(&argv, 10)?
+            };
             if r.returncode != 0 {
                 return Err(error(
                     "ValueError",
@@ -1296,22 +1313,8 @@ pub fn changed_paths(
                     ),
                 ));
             }
-            let names = if worktree {
-                let mut names = Vec::new();
-                for record in r.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
-                    // Strip counts before decoding so invalid-path diagnostics
-                    // retain their offsets in the original name-only stream.
-                    if let Some(path) = record.splitn(3, |b| *b == b'\t').nth(2) {
-                        names.extend_from_slice(path);
-                        names.push(0);
-                    }
-                }
-                names
-            } else {
-                r.stdout
-            };
             let text =
-                String::from_utf8(names).map_err(|e| error("UnicodeError", e.to_string()))?;
+                String::from_utf8(r.stdout).map_err(|e| error("UnicodeError", e.to_string()))?;
             out.extend(text.split('\0').filter(|s| !s.is_empty()).map(String::from));
         }
     }
