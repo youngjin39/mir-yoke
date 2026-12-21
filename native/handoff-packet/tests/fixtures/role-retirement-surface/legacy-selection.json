@@ -1,0 +1,13 @@
+{
+  "check": "Explicit stale provider selection fails admission",
+  "input": {
+    "profile": "code_app",
+    "agent": ".claude/agents/quality-agent.md"
+  },
+  "expected": {
+    "error": "CapabilityConfigError"
+  },
+  "expected_durable_bytes": {
+    "project": {}
+  }
+}

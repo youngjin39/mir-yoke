@@ -1,50 +1,5 @@
 {
-  "agents": {
-    ".claude/agents/codex-final-reviewer.md": {
-      "project_path": ".claude/agents/codex-final-reviewer.md",
-      "sha256": "a7ec19c4910e587e3e3d139c833a669c331262d1b865dcbebfa3b2c17b8f8e31"
-    },
-    ".claude/agents/cwe-auditor.md": {
-      "project_path": ".claude/agents/cwe-auditor.md",
-      "sha256": "b34ebb0114bcf3ece5356d038ba9468bef28ca17dd914cd3fcf89a3f1961c3d3"
-    },
-    ".claude/agents/dep-auditor.md": {
-      "project_path": ".claude/agents/dep-auditor.md",
-      "sha256": "448a5843ca7cc6274d614adcb854abeee530f174005ac00433388ba2564dbce0"
-    },
-    ".claude/agents/executor-agent.md": {
-      "project_path": ".claude/agents/executor-agent.md",
-      "sha256": "a35ab9f399d120edbad770217600a3c90d618d0173c569b1a2c852dbf343bb8c"
-    },
-    ".claude/agents/fleet-doc-steward.md": {
-      "project_path": ".claude/agents/fleet-doc-steward.md",
-      "sha256": "73c600de5dee4a2d52b38a263217adeaf64c147858f2da9882788098349b3ad4"
-    },
-    ".claude/agents/main-orchestrator.md": {
-      "project_path": ".claude/agents/main-orchestrator.md",
-      "sha256": "8272bef4e43d9ee54e6f3a2b271ecf38ecaf9bd522fbbc8f5003920923b544fb"
-    },
-    ".claude/agents/ontology-validator.md": {
-      "project_path": ".claude/agents/ontology-validator.md",
-      "sha256": "1f6ce84d7dbc52914de517699eab9c70ac5494825615db951050dfb42767f9fd"
-    },
-    ".claude/agents/pipeline-validator.md": {
-      "project_path": ".claude/agents/pipeline-validator.md",
-      "sha256": "893bce994c62bec55bd21e3da683c4ce74a0c058d7d2bec7b90df0c6e781520f"
-    },
-    ".claude/agents/quality-agent.md": {
-      "project_path": ".claude/agents/quality-agent.md",
-      "sha256": "b92738ea4bc8e76b132d1283d52fae215ca0560bd96600b91f5a1c81ce0228f2"
-    },
-    ".claude/agents/runtime-contract-reviewer.md": {
-      "project_path": ".claude/agents/runtime-contract-reviewer.md",
-      "sha256": "056960c98f48dca25f110d68e785a8240a2c7d4a7ae99cba623349661d14398f"
-    },
-    ".claude/agents/ui-reviewer.md": {
-      "project_path": ".claude/agents/ui-reviewer.md",
-      "sha256": "f9663406ce8e6fda5504f1c7d0552a1c4723983baf846a8824d32d7743c70efe"
-    }
-  },
+  "agents": {},
   "commands": {
     ".claude/commands/analyze-design.md": {
       "codex_skill": "mir-core:design",

@@ -71,15 +71,7 @@
           ".claude/commands/review-code.md",
           ".claude/commands/verify-against-spec.md"
         ],
-        "agents": [
-          ".claude/agents/main-orchestrator.md",
-          ".claude/agents/executor-agent.md",
-          ".claude/agents/codex-final-reviewer.md",
-          ".claude/agents/cwe-auditor.md",
-          ".claude/agents/quality-agent.md",
-          ".claude/agents/runtime-contract-reviewer.md",
-          ".claude/agents/ui-reviewer.md"
-        ]
+        "agents": []
       },
       "hybrid_pipeline": {
         "plugins": ["mir-core", "mir-code", "mir-content", "mir-lifecycle-hooks"],
@@ -90,19 +82,7 @@
           ".claude/commands/review-code.md",
           ".claude/commands/verify-against-spec.md"
         ],
-        "agents": [
-          ".claude/agents/main-orchestrator.md",
-          ".claude/agents/executor-agent.md",
-          ".claude/agents/codex-final-reviewer.md",
-          ".claude/agents/cwe-auditor.md",
-          ".claude/agents/dep-auditor.md",
-          ".claude/agents/fleet-doc-steward.md",
-          ".claude/agents/ontology-validator.md",
-          ".claude/agents/pipeline-validator.md",
-          ".claude/agents/quality-agent.md",
-          ".claude/agents/runtime-contract-reviewer.md",
-          ".claude/agents/ui-reviewer.md"
-        ]
+        "agents": []
       },
       "infra_runtime": {
         "plugins": ["mir-core", "mir-code", "mir-lifecycle-hooks"],
@@ -113,15 +93,7 @@
           ".claude/commands/review-code.md",
           ".claude/commands/verify-against-spec.md"
         ],
-        "agents": [
-          ".claude/agents/main-orchestrator.md",
-          ".claude/agents/executor-agent.md",
-          ".claude/agents/cwe-auditor.md",
-          ".claude/agents/dep-auditor.md",
-          ".claude/agents/pipeline-validator.md",
-          ".claude/agents/quality-agent.md",
-          ".claude/agents/runtime-contract-reviewer.md"
-        ]
+        "agents": []
       },
       "content_workspace": {
         "plugins": ["mir-core", "mir-content", "mir-lifecycle-hooks"],
@@ -132,34 +104,13 @@
           ".claude/commands/review-code.md",
           ".claude/commands/verify-against-spec.md"
         ],
-        "agents": [
-          ".claude/agents/main-orchestrator.md",
-          ".claude/agents/fleet-doc-steward.md",
-          ".claude/agents/ontology-validator.md",
-          ".claude/agents/quality-agent.md",
-          ".claude/agents/ui-reviewer.md"
-        ]
+        "agents": []
       }
     }
   },
   "agents": {
-    "allowlist": [
-      ".claude/agents/codex-final-reviewer.md",
-      ".claude/agents/cwe-auditor.md",
-      ".claude/agents/dep-auditor.md",
-      ".claude/agents/executor-agent.md",
-      ".claude/agents/fleet-doc-steward.md",
-      ".claude/agents/main-orchestrator.md",
-      ".claude/agents/ontology-validator.md",
-      ".claude/agents/pipeline-validator.md",
-      ".claude/agents/quality-agent.md",
-      ".claude/agents/runtime-contract-reviewer.md",
-      ".claude/agents/template-sync-validator.md",
-      ".claude/agents/ui-reviewer.md"
-    ],
-    "provider_local": [
-      ".claude/agents/template-sync-validator.md"
-    ]
+    "allowlist": [],
+    "provider_local": []
   },
   "commands": {
     "delivery": "claude-project-file-codex-plugin-skill",

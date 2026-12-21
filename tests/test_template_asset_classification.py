@@ -180,22 +180,18 @@ def test_should_remove_provider_state_and_preserve_adopter_runtime_when_payload_
     assert dispositions["config/adopter-boundary.json"] == "remove"
     assert dispositions["config/cli-runtime-constraints.txt"] == "remove"
     assert dispositions["starter/HARNESS.md"] == "preserve"
-    assert dispositions[".claude/agents/template-sync-validator.md"] == "remove"
-    assert dispositions[".codex/agents/template-sync-validator.toml"] == "remove"
+    assert ".claude/agents/template-sync-validator.md" not in dispositions
+    assert ".codex/agents/template-sync-validator.toml" not in dispositions
 
     classifications = {
         item["path"]: item["classification"] for item in payload["files"]
     }
-    assert classifications[".claude/agents/template-sync-validator.md"] == (
-        "template-maintainer-tool"
-    )
-    assert classifications[".codex/agents/template-sync-validator.toml"] == (
-        "template-maintainer-tool"
-    )
+    assert ".claude/agents/template-sync-validator.md" not in classifications
+    assert ".codex/agents/template-sync-validator.toml" not in classifications
 
     markers = set(boundary["provider_markers"])
-    assert ".claude/agents/template-sync-validator.md" in markers
-    assert ".codex/agents/template-sync-validator.toml" in markers
+    assert ".claude/agents/template-sync-validator.md" not in markers
+    assert ".codex/agents/template-sync-validator.toml" not in markers
 
     sources = json.loads((ROOT / "config/capability-sources.json").read_text())
     for pack in sources["profiles"]["packs"].values():

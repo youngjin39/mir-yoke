@@ -13,7 +13,14 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
-from test_capability_cli import CopyGit, make_project, runtime_runner, write_acknowledgements
+from test_capability_cli import (
+    CopyGit,
+    SyntheticRoleGit,
+    make_project,
+    runtime_runner,
+    synthetic_role_inventory,
+    write_acknowledgements,
+)
 
 from mir.core.capabilities import CapabilityConfigError, CapabilityError, CapabilityManager
 from mir.core.capabilities import manager as capability_manager
@@ -333,6 +340,7 @@ def test_partial_or_invented_legacy_enrollment_state_is_rejected(
     tmp_path: Path, mutation: str
 ) -> None:
     project = make_project(tmp_path)
+    git = SyntheticRoleGit(project)
     capability_home = tmp_path / "home"
     codex_home = tmp_path / "codex-home"
     manager = CapabilityManager(
@@ -340,7 +348,7 @@ def test_partial_or_invented_legacy_enrollment_state_is_rejected(
         capability_home=capability_home,
         user_home=tmp_path / "user",
         codex_home=codex_home,
-        git=CopyGit(),
+        git=git,
         command_runner=runtime_runner(capability_home / "active", codex_home),
         which=lambda executable: f"/fake/{executable}",
     )
@@ -530,7 +538,9 @@ def test_capability_source_declares_the_reviewed_active_hook_package() -> None:
     assert config.plugin_hooks == {
         "mir-lifecycle-hooks": ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop")
     }
-    assert config.provider_local_agents == (".claude/agents/template-sync-validator.md",)
+    assert config.provider_local_agents == ()
+    assert config.agents == ()
+    assert all(not pack.agents for pack in config.packs.values())
     assert config.component_policy["admitted_package_kinds"] == [
         "skills", "skills-hooks", "mcp-stdio",
     ]
@@ -736,6 +746,7 @@ def test_provider_local_agents_are_explicit_and_not_distributed(
     tmp_path: Path, mutation: str
 ) -> None:
     def mutate(value: dict[str, object]) -> None:
+        synthetic_role_inventory(value)
         if mutation == "missing":
             value["agents"].pop("provider_local")
         elif mutation == "selected":
@@ -962,13 +973,14 @@ def test_standalone_collision_fails_without_deleting_it(tmp_path: Path) -> None:
 
 def test_agent_divergence_refuses_remote_update(tmp_path: Path) -> None:
     project = make_project(tmp_path)
+    git = SyntheticRoleGit(project)
     codex_home = tmp_path / "codex-home"
     manager = CapabilityManager(
         project,
         capability_home=tmp_path / "home",
         user_home=tmp_path / "user",
         codex_home=codex_home,
-        git=CopyGit(commit="a" * 40),
+        git=git,
         command_runner=runtime_runner(tmp_path / "home" / "active", codex_home),
         which=lambda executable: f"/fake/{executable}",
     )
@@ -983,6 +995,7 @@ def test_agent_divergence_refuses_remote_update(tmp_path: Path) -> None:
 
 def test_initial_sync_refuses_an_existing_unlocked_agent(tmp_path: Path) -> None:
     project = make_project(tmp_path)
+    git = SyntheticRoleGit(project)
     agent = project / ".claude" / "agents" / "main-orchestrator.md"
     agent.write_text("project-owned customization\n", encoding="utf-8")
     capability_home = tmp_path / "capability-home"
@@ -992,7 +1005,7 @@ def test_initial_sync_refuses_an_existing_unlocked_agent(tmp_path: Path) -> None
         capability_home=capability_home,
         user_home=tmp_path / "user",
         codex_home=codex_home,
-        git=CopyGit(),
+        git=git,
         command_runner=runtime_runner(capability_home / "active", codex_home),
         which=lambda executable: f"/fake/{executable}",
     )

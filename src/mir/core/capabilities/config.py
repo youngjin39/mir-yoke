@@ -478,8 +478,8 @@ def load_capability_config(
             raise CapabilityConfigError(
                 "default Profiles cannot select mir-mcp; use explicit opt-in"
             )
-        if not isinstance(pack_agents, list) or not pack_agents:
-            raise CapabilityConfigError(f"profile {name!r} agents must be a non-empty array")
+        if not isinstance(pack_agents, list):
+            raise CapabilityConfigError(f"profile {name!r} agents must be an explicit array")
         if source_schema_version >= 3 and (
             not isinstance(pack_commands, list) or not pack_commands
         ):
@@ -514,7 +514,8 @@ def load_capability_config(
                 f"profile {name!r} command maps outside its selected plugin skills"
             )
         inventory = (tuple(members), tuple(pack_agents), tuple(pack_commands))
-        if inventory in inventories:
+        # Role-free packs retain their profile identity even when plugin/command sets coincide.
+        if pack_agents and inventory in inventories:
             raise CapabilityConfigError(f"profile {name!r} duplicates another inventory")
         inventories.add(inventory)
         packs[name] = CapabilityPack(*inventory)

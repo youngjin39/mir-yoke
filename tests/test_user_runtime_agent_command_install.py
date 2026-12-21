@@ -146,9 +146,9 @@ def test_apply_records_file_digests_and_refuses_unmanaged_divergence(
     assert claude_receipt["source_commit"] == SOURCE_COMMIT
     assert set(claude_receipt["files"]) == set(expected_paths()[0])
     assert set(codex_receipt["files"]) == set(expected_paths()[1])
-    target = claude_home / "agents" / "main-orchestrator.md"
+    target = claude_home / "commands" / "analyze-design.md"
     assert (
-        claude_receipt["files"][".claude/agents/main-orchestrator.md"]["sha256"]
+        claude_receipt["files"][".claude/commands/analyze-design.md"]["sha256"]
         == hashlib.sha256(target.read_bytes()).hexdigest()
     )
 
@@ -183,7 +183,7 @@ def test_refuses_unmanaged_existing_file_before_writing(
 ) -> None:
     claude_home = tmp_path / "claude-home"
     codex_home = tmp_path / "codex-home"
-    existing = claude_home / "agents" / "main-orchestrator.md"
+    existing = claude_home / "commands" / "analyze-design.md"
     existing.parent.mkdir(parents=True)
     existing.write_text("unmanaged\n", encoding="utf-8")
 

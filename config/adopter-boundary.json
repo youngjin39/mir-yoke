@@ -10,8 +10,6 @@
   "provider_markers": [
     ".agents/plugins/marketplace.json",
     ".claude-plugin/marketplace.json",
-    ".claude/agents/template-sync-validator.md",
-    ".codex/agents/template-sync-validator.toml",
     ".github/workflows/release.yml",
     "config/bluebrick-paths.json",
     "config/template-assets.json",

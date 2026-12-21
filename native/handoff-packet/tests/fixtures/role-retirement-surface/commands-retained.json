@@ -1,0 +1,12 @@
+{
+  "check": "Five commands and mappings remain usable",
+  "input": {
+    "source": "config/capability-sources.json"
+  },
+  "expected": {
+    "command_count": 5
+  },
+  "expected_durable_bytes": {
+    "provider": "unchanged; all five command source files remain present"
+  }
+}

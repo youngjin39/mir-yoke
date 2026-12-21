@@ -8,7 +8,7 @@ and not a universal installer, and has no standing authority over consumers.
 
 ## Outcome and completion
 
-- Mir Harness owns direction, reuse decisions, verification and authorized delivery. Yoke owns shared sources, plugins, separately delivered common agents/commands, versioned delivery and compatibility evidence.
+- Mir Harness owns direction, reuse decisions, verification and authorized delivery. Yoke owns shared sources, plugins, separately delivered common commands, versioned delivery and compatibility evidence.
 - Consumers own goals, data, local policy, adapters, execution and every result. No channel is required.
 
 ## Sources
@@ -27,7 +27,7 @@ and not a universal installer, and has no standing authority over consumers.
 - Preserve unrelated local changes; public material and artifacts stay generic, English and sanitized; user-facing language follows the user.
 - Yoke never discovers consumers or provides an active `yoke` composer. Installing `mir` grants no authority.
 - The Kit may initialize target-local Git and make one commit only when the target prompt explicitly grants it.
-- Plugins are optional; local skills never shadow them. ADR-82 stays inert. Agents/Claude commands use project sync or the user-runtime installer; Codex uses generated agents and mapped skills.
+- Plugins are optional; local skills never shadow them. ADR-82 stays inert. Yoke delivers no common roles; projects own roles and mirrors. Claude commands use project sync or the user-runtime installer.
 - ADR-90 admits hooks; ADR-91 admits opt-in `mir-mcp`. Coupled hook/MCP policy stays target-local.
 - Edit canonical sources first; regenerate `AGENTS.md`, nested `AGENTS.md` and `.codex/`.
 

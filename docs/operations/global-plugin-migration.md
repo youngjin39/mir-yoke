@@ -87,8 +87,8 @@ supported host CLIs at user scope. Consumer repositories must contain no project
 `mir-yoke` plugin registration and no `enabledPlugins` or `extraKnownMarketplaces` override for
 these packages. Remove such legacy entries only after confirming the user-scope provider is active;
 otherwise a project entry can override central activation. Schema-4 sync also copies the selected
-Claude agent and command sources into the canary, records their digests, and regenerates Codex
-agents. A differing project-owned file
+Claude command sources into the canary and records their digests. Mir Yoke delivers no common
+roles; projects own their local definitions and generated mirrors. A differing project-owned file
 blocks overwrite; Codex command intent comes from the mapped plugin skill rather than a copied
 command file. Codex installation evidence is valid only when the `mir-yoke` marketplace and
 enabled plugin entries persist in `CODEX_HOME/config.toml` and the installed cache trees match the
@@ -256,8 +256,8 @@ backends. Record `kind:"python"` when the launcher uses the Python reference, in
 
 ## 5. Optional user-level agents and commands
 
-When the operator wants the reviewed common agents available from every working directory without
-editing consumer repositories, use the separate user-runtime installer. Supply both runtime homes
+Mir Yoke delivers no common roles. Projects own their local role definitions and mirrors.
+For common Claude commands without editing consumer repositories, use the separate user-runtime installer. Supply both runtime homes
 explicitly because bridge sessions may not share one `HOME`:
 
 On POSIX, first [build and pin `user-runtime-install` in the provider checkout](new-machine-setup.md#3-install-user-scope-capabilities-in-both-clis).
@@ -275,10 +275,9 @@ python3 scripts/install_user_runtime_agents.py \
 Review the dry-run JSON, then repeat with `--apply`. The installer copies only the union of tracked
 Profile selections, refuses symlinked paths and unmanaged divergence, removes only unchanged files
 that its prior receipt still owns, and records source and target SHA-256 values. Claude receives
-agents and commands; Codex receives generated agents and uses the installed plugin skills for
-command intent. Yoke-only allowlist entries stay local, and project-local files take precedence.
-The capability source records those repository-only agents under `agents.provider_local`, so a
-provider update preserves them without adding them to the user-runtime union.
+commands; Codex uses the installed plugin skills for command intent. Explicit apply removes only
+receipt-proved unchanged stale roles and keeps edited and unmanaged files. Project-owned roles
+remain local; the provider allowlist and `agents.provider_local` are empty.
 
 ## 6. Rollback
 

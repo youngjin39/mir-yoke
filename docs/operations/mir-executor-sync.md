@@ -963,3 +963,8 @@ revisions. Executor sync places its copy of the binary and receipt in the reposi
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
 for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
 with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
+
+Mir Yoke delivers no common role definitions. Use `operation.review` for built-in read-only
+review dispatch. The legacy `codex-final-reviewer` alias still maps to that operation without
+a role file. Other retired names have no built-in restriction: define an explicit project-local
+role before using one as a dispatch target; missing definitions otherwise use the default sandbox.

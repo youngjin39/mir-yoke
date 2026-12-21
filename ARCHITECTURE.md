@@ -85,12 +85,13 @@ are in the [`mir-init` guide](docs/operations/mir-init.md).
   `mir-content:knowledge` when a bounded question has declared typed relationship evidence. It does
   not guarantee token savings, require per-repository database migration, or generate graphs.
 - **Capability management** — `config/capability-sources.json` selects commit-pinned plugins,
-  project agent sources, Claude command sources with Codex skill equivalents, and target-local hook
-  and MCP integration boundaries. Explicit sync copies and locks only selected agents and commands;
+  Claude command sources with Codex skill equivalents, and target-local hook
+  and MCP integration boundaries. The four packs explicitly select zero common roles. Projects own local roles and mirrors.
+  Explicit sync copies and locks only selected commands;
   it never copies target hook or MCP policy. The separately selected `mir-mcp` package uses the
   admitted plugin registration path under ADR-91, without merging target-owned MCP settings.
 - **User runtime distribution** — `scripts/install_user_runtime_agents.py` separately installs the
-  reviewed agent and Claude-command allowlists into explicitly named user homes. It defaults to a
+  reviewed Claude-command allowlist into explicitly named user homes. It defaults to a
   dry run, refuses unmanaged divergence, and records exact source and target digests. Repository
   definitions retain precedence.
 - **Executor common source** — `tools/mir_executor/` is a common runtime with an optional local

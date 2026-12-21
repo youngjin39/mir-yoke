@@ -37,21 +37,9 @@
   },
   "notes": [
     "Copy this file and rename for your repository, then edit its local identity.",
-    "This example ships with all 12 catalog agents and 13 catalog skills active by default (matches the template-wide policy). Trim the lists below if a specific repo does not need a specialist or skill — empty 'skill_overrides.add' / 'agent_overrides.add_specialists' mean no additions beyond active_*."
+    "Mir Yoke delivers no common roles. Define project-owned roles locally and list only those selected for this repository."
   ],
-  "active_agents": [
-    "main-orchestrator",
-    "executor-agent",
-    "codex-final-reviewer",
-    "quality-agent",
-    "cwe-auditor",
-    "dep-auditor",
-    "ui-reviewer",
-    "pipeline-validator",
-    "ontology-validator",
-    "runtime-contract-reviewer",
-    "template-sync-validator"
-  ],
+  "active_agents": [],
   "active_skills": [
     "design",
     "spec-architect",

@@ -60,6 +60,37 @@ class CopyGit:
                 shutil.copy2(source, target)
 
 
+def synthetic_role_inventory(value: dict) -> None:
+    """Supply explicit test roles without depending on the standard supplier."""
+    roles = [f".claude/agents/{name}.md" for name in
+             ("main-orchestrator", "synthetic-unselected", "synthetic-local")]
+    value["agents"] = {"allowlist": roles, "provider_local": roles[2:]}
+    for index, pack in enumerate(value["profiles"]["packs"].values()):
+        pack["agents"] = roles[:2] if index == 2 else roles[:1]
+
+
+class SyntheticRoleGit(CopyGit):
+    def __init__(self, project: Path, **kwargs) -> None:
+        super().__init__(**kwargs)
+        config = project / "config/capability-sources.json"
+        value = json.loads(config.read_text())
+        synthetic_role_inventory(value)
+        config.write_text(json.dumps(value), encoding="utf-8")
+        self.config_bytes = config.read_bytes()
+        self.roles = value["agents"]["allowlist"]
+
+    def export(self, url, ref, commit, paths, destination) -> None:
+        super().export(url, ref, commit, [p for p in paths if p not in self.roles], destination)
+        for relative in self.roles:
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(f"---\nname: {Path(relative).stem}\ndescription: Synthetic role\n"
+                              f"---\n# Synthetic role\n", encoding="utf-8")
+        config = destination / "config/capability-sources.json"
+        if config.exists():
+            config.write_bytes(self.config_bytes)
+
+
 ACKNOWLEDGEMENTS = Path("config/capability-acknowledgements.local.json")
 
 
@@ -370,7 +401,8 @@ def test_profiles_are_canonical_and_have_distinct_inventories() -> None:
         "content_workspace",
     }
     inventories = {(pack.plugins, pack.agents, pack.commands) for pack in config.packs.values()}
-    assert len(inventories) == 4
+    assert len(inventories) == 3
+    assert all(pack.agents == () for pack in config.packs.values())
     assert set(config.commands) == {
         ".claude/commands/analyze-design.md",
         ".claude/commands/audit-design-fit.md",
@@ -652,6 +684,7 @@ def test_retired_project_files(tmp_path, monkeypatch, capsys, operation, state):
             super().export(url, ref, commit, current, destination)
             shutil.copyfile(project / config, destination / config)
             for path in retired.values():
+                (destination / path).parent.mkdir(parents=True, exist_ok=True)
                 (destination / path).write_bytes(delivered)
 
     git = PreviousGit()
@@ -1019,10 +1052,15 @@ def test_rollback_removes_candidate_only_plugin_and_refreshes_previous_caches(
 
 def test_profile_materializes_only_its_selected_agent_pack(tmp_path: Path) -> None:
     project = make_project(tmp_path, real_derivatives=True)
-    for source_path in load_capability_config(ROOT / "config" / "capability-sources.json").agents:
+    standard = load_capability_config(ROOT / "config/capability-sources.json")
+    assert all(not pack.agents for pack in standard.packs.values())
+    git = SyntheticRoleGit(project)
+    for source_path in git.roles:
         target = project / source_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / source_path, target)
+        target.write_text(f"---\nname: {Path(source_path).stem}\n"
+                          "description: Synthetic role\n---\n# Synthetic role\n",
+                          encoding="utf-8")
     stale_codex_agent = project / ".codex" / "agents" / "stale-agent.toml"
     stale_codex_agent.parent.mkdir(parents=True)
     stale_codex_agent.write_text('name = "stale-agent"\n', encoding="utf-8")
@@ -1033,7 +1071,7 @@ def test_profile_materializes_only_its_selected_agent_pack(tmp_path: Path) -> No
         capability_home=capability_home,
         user_home=tmp_path / "user",
         codex_home=codex_home,
-        git=CopyGit(),
+        git=git,
         command_runner=runtime_with_real_derivatives(capability_home / "active", codex_home),
         which=lambda executable: f"/fake/{executable}",
     )
@@ -1041,14 +1079,16 @@ def test_profile_materializes_only_its_selected_agent_pack(tmp_path: Path) -> No
     manager.sync("content_workspace", apply=True)
 
     selected = set(manager.config.packs["content_workspace"].agents)
+    assert selected and selected < set(manager.config.agents)
     preserved = set(manager.config.provider_local_agents)
     for source_path in manager.config.agents:
         assert (project / source_path).exists() is (
             source_path in selected or source_path in preserved
         )
+    # No prior delivery proof or cleanup grant: keep the unrelated orphan (Q3).
     assert {path.stem for path in (project / ".codex" / "agents").glob("*.toml")} == {
         Path(source_path).stem for source_path in selected | preserved
-    }
+    } | {"stale-agent"}
 
 
 def test_should_keep_global_plugin_union_for_two_consumers(tmp_path: Path) -> None:
@@ -2448,6 +2488,7 @@ def test_sync_apply_fails_ready_when_supported_clis_are_missing(tmp_path: Path) 
 
 def test_failed_reregistration_restores_provider_agents_and_state(tmp_path: Path) -> None:
     project = make_project(tmp_path)
+    git = SyntheticRoleGit(project)
     capability_home = tmp_path / "capability-home"
     codex_home = tmp_path / "codex-home"
     fail = False
@@ -2465,7 +2506,7 @@ def test_failed_reregistration_restores_provider_agents_and_state(tmp_path: Path
         capability_home=capability_home,
         user_home=tmp_path / "user",
         codex_home=codex_home,
-        git=CopyGit(),
+        git=git,
         command_runner=toggled_runner,
         which=lambda executable: f"/fake/{executable}",
     )
@@ -2479,10 +2520,10 @@ def test_failed_reregistration_restores_provider_agents_and_state(tmp_path: Path
     marker = capability_home / "active" / "previous-provider-marker"
     marker.write_text("preserve\n", encoding="utf-8")
     tracked = [
+        project / ".claude/agents/main-orchestrator.md",
         project / ".mir" / "capability-lock.json",
         capability_home / "consumers.json",
         capability_home / "active.json",
-        project / ".claude" / "agents" / "main-orchestrator.md",
         project / ".claude" / "commands" / "analyze-design.md",
     ]
     before = {path: path.read_bytes() for path in tracked}

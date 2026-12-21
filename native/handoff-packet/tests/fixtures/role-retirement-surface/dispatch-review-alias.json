@@ -1,0 +1,17 @@
+{
+  "check": "Review alias retains read-only routing without definition",
+  "input": {
+    "targets": [
+      "codex-final-reviewer",
+      "operation.review"
+    ]
+  },
+  "expected": {
+    "definition_path": "builtin:operation.review",
+    "sandbox": "read-only",
+    "expects_changes": false
+  },
+  "expected_durable_bytes": {
+    "project": {}
+  }
+}

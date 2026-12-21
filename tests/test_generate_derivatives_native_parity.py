@@ -134,6 +134,9 @@ def test_supplier_sections_composition_matches_independent_python(binary, tmp_pa
     # Composition deliberately omits the empty hook-library directory. No file differs.
     assert legacy_tree.pop(".codex/hooks") == (stat.S_IFDIR | 0o755, None)
     assert ".codex/hooks" not in tree(native_output)
+    # The role-free supplier also leaves only an empty portable agent directory.
+    assert legacy_tree.pop(".codex/agents") == (stat.S_IFDIR | 0o755, None)
+    assert ".codex/agents" not in tree(native_output)
     assert tree(native_output) == legacy_tree
 
 

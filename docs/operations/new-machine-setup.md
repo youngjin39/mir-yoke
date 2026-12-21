@@ -101,7 +101,7 @@ The published pins predate plugin delivery. A release must rebind them before th
 jobs can run through the plugin. Live delivery of the nine project jobs and hook-trust behavior
 in either CLI remain unobserved.
 
-Optional host-wide agents and Claude commands use the separate dry-run installer:
+Optional host-wide Claude commands use the separate dry-run installer:
 
 On POSIX, first build and pin the native binary in this provider checkout (requires
 the repository Rust toolchain and Cargo dependencies). From the checkout root:
@@ -133,7 +133,9 @@ python3 scripts/install_user_runtime_agents.py \
 
 Review its JSON and repeat with `--apply` only after confirmation and backup.
 Use actual overridden homes when applicable. It installs the Profile-selected
-union, refuses unmanaged divergence, and supplies generated Codex agents; Codex
+command union and refuses unmanaged divergence. Mir Yoke supplies no common roles; projects own
+their local roles and generated mirrors. Explicit apply retires only receipt-proved unchanged
+stale roles and keeps edited and unmanaged files. Codex
 command intent uses existing plugin skills. Its receipt is separate from plugin
 activation ([ADR-89 §2.1](../decisions/adr-89-dual-runtime-capability-management.md#21-one-management-contract-runtime-native-delivery)).
 

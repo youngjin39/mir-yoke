@@ -493,8 +493,8 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
             "default Profiles cannot select mir-mcp; use explicit opt-in",
         )?;
         require(
-            nonempty_list(selected_agents),
-            format!("profile {} agents must be a non-empty array", repr(profile)),
+            selected_agents.is_array(),
+            format!("profile {} agents must be an explicit array", repr(profile)),
         )?;
         if version >= 3 {
             require(
@@ -573,7 +573,7 @@ pub(super) fn plugins(pathname: &Path) -> Result<Value, Error> {
         )?;
         let inventory = json!([members, selected_agents, selected_commands]);
         require(
-            !inventories.contains(&inventory),
+            list(selected_agents).is_empty() || !inventories.contains(&inventory),
             format!("profile {} duplicates another inventory", repr(profile)),
         )?;
         inventories.push(inventory);
