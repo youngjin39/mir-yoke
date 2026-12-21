@@ -1,0 +1,21 @@
+{
+  "action": "local-directory",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "local subtree unchanged; selected symlink and hard link refused without touching outside bytes; check never writes; generation restores owned library mode",
+  "expected_durable": "local subtree unchanged; selected symlink and hard link refused without touching outside bytes; check never writes; generation restores owned library mode",
+  "ruling": "separate tracked cleanup grants plus the old mapping; every legacy, edited or unproved orphan is kept and named.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 420,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "scenario": "retain a real child directory; refuse selected links and pending state; check library mode drift"
+}

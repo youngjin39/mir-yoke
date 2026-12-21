@@ -60,7 +60,8 @@ def supplier_checkout(tmp_path_factory):
         pytest.skip("Native supplier in-place generation requires POSIX")
     root = tmp_path_factory.mktemp("supplier").resolve()
     paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for relative in [*filter(None, paths), "config/mir-derivatives.json"]:
+    for relative in [*filter(None, paths), "config/mir-derivatives.json",
+                     "native/handoff-packet/src/generate_derivatives/role_ownership.rs"]:
         if relative.startswith((".env", "secrets/", ".mir/memory.db")):
             continue
         source = ROOT / relative
@@ -125,6 +126,7 @@ def test_supplier_entry_uses_candidate_composition(supplier_checkout, entry):
 
 @pytest.mark.parametrize("entry", ["sh", "py"])
 def test_supplier_check_reports_drift_without_writing(supplier_checkout, entry):
+    assert supplier_command(supplier_checkout).returncode == 0
     target = supplier_checkout / "AGENTS.md"
     original = target.read_bytes()
     try:
@@ -133,6 +135,16 @@ def test_supplier_check_reports_drift_without_writing(supplier_checkout, entry):
         result = supplier_command(supplier_checkout, entry, "--check")
         assert result.returncode == 1, result.stderr
         assert result.stdout == "changed AGENTS.md\n"
+        assert supplier_state(supplier_checkout) == before
+        # Even rejected check destinations cannot create inspected-project directories.
+        result = subprocess.run(
+            [*(["bash"] if entry == "sh" else [sys.executable]),
+             str(supplier_checkout / f"scripts/generate_codex_derivatives.{entry}"), "--check"],
+            env={**os.environ,
+                 "CODEX_DERIVATION_OUTPUT_ROOT": str(supplier_checkout / "check-output")},
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode != 0
         assert supplier_state(supplier_checkout) == before
     finally:
         target.write_bytes(original)
@@ -168,7 +180,10 @@ def test_supplier_cleans_stale_owned_files_in_place(supplier_checkout):
                        (supplier_checkout / target).stat().st_mode) for target in targets}
     result = supplier_command(supplier_checkout)
     assert result.returncode == 0, result.stderr
-    assert all(not path.exists() for path in stale)
+    # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+    # edited or unproved orphan is kept and named."
+    assert stale[0].read_text() == "Obsolete fixture.\n"
+    assert all(not path.exists() for path in stale[1:])
     assert not (supplier_checkout / ".agents/skills").exists()
     assert not (supplier_checkout / ".codex-sync/staging/.agents/skills").exists()
     assert before == {target: ((supplier_checkout / target).read_bytes(),
@@ -287,7 +302,8 @@ def test_should_generate_without_retired_hook_library_when_source_is_absent(tmp_
     scripts.mkdir(parents=True)
     copy_generators(scripts)
     (source / "CLAUDE.md").write_text("# Fixture\n", encoding="utf-8")
-    output = tmp_path / "output"
+    # Q2: "External output is fresh-only." Exercise cleanup in place.
+    output = source
     stale = output / ".codex/hooks/lib/obsolete.py"
     stale.parent.mkdir(parents=True)
     stale.write_text("# Obsolete generated helper\n", encoding="utf-8")
@@ -307,12 +323,18 @@ def test_should_generate_without_retired_hook_library_when_source_is_absent(tmp_
     assert failures == []
 
 
-def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, generator) -> None:
+def test_generator_skips_non_agent_markdown_and_empty_targets(
+    tmp_path: Path, generator, portable_checkout
+) -> None:
+    # Q2: "External output is fresh-only." Existing output is regenerated in place.
+    source = tmp_path / "source"
+    shutil.copytree(portable_checkout, source)
+    tmp_path = source
     stale_agent = tmp_path / ".codex" / "agents" / "stale-agent.toml"
-    stale_agent.parent.mkdir(parents=True)
+    stale_agent.parent.mkdir(parents=True, exist_ok=True)
     stale_agent.write_text('name = "stale-agent"\n', encoding="utf-8")
     stale_live = tmp_path / ".agents" / "skills" / "spec-architect"
-    stale_live.parent.mkdir(parents=True)
+    stale_live.parent.mkdir(parents=True, exist_ok=True)
     stale_live.write_text("../../.claude/skills/spec-architect", encoding="utf-8")
     stale_staging = (
         tmp_path
@@ -328,7 +350,7 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
     env = os.environ.copy()
     env["CODEX_DERIVATION_OUTPUT_ROOT"] = str(tmp_path)
     completed = subprocess.run(
-        generator(ROOT),
+        generator(source),
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -371,7 +393,10 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
     )
     assert not (tmp_path / ".agents" / "skills").exists()
     assert not (tmp_path / ".codex-sync" / "staging" / ".agents" / "skills").exists()
-    assert not stale_agent.exists()
+    # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+    # edited or unproved orphan is kept and named."
+    assert stale_agent.read_text() == 'name = "stale-agent"\n'
+    assert completed.stderr.count(".codex/agents/stale-agent.toml") == 1
     generated_agents = {
         path.stem for path in (tmp_path / ".codex" / "agents").glob("*.toml")
     }
@@ -380,7 +405,7 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
         for path in (ROOT / ".claude" / "agents").glob("*.md")
         if path.name != "README.md"
     }
-    assert generated_agents == source_agents
+    assert generated_agents == source_agents | {"stale-agent"}
     for source_path in (ROOT / ".claude" / "agents").glob("*.md"):
         if source_path.name != "README.md":
             assert "\nmodel: " in source_path.read_text(encoding="utf-8")

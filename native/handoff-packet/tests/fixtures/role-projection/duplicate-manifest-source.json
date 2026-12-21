@@ -1,0 +1,24 @@
+{
+  "action": "duplicate-record-key",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "nonzero before publication; exact project snapshot unchanged",
+  "expected_durable": "nonzero before publication; exact project snapshot unchanged",
+  "ruling": "separate tracked cleanup grants plus the old mapping; every legacy, edited or unproved orphan is kept and named.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 420,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "scenario": "duplicate-manifest-source",
+  "record": "manifest.json",
+  "duplicate_key": "source",
+  "expected_stderr": "ERROR: duplicate record key\n"
+}

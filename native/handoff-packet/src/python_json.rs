@@ -7,6 +7,17 @@ pub fn python_strip(text: &str) -> &str {
     text.trim_matches(crate::mir_cli::bootstrap_adoption::is_python_space)
 }
 
+/// Check every object before a consumer converts to a map that loses duplicate keys.
+pub fn unique_json(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => {
+            !object.has_duplicate_keys() && object.iter().all(|(_, v)| unique_json(v))
+        }
+        Value::Array(values) => values.iter().all(unique_json),
+        _ => true,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text {
     pub codepoints: Vec<u32>,
@@ -722,6 +733,9 @@ impl Drop for Frame {
     }
 }
 fn parse_codes(chars: Vec<u32>) -> Result<Value, Error> {
+    parse_codes_for_record(chars, false)
+}
+fn parse_codes_for_record(chars: Vec<u32>, record: bool) -> Result<Value, Error> {
     let mut r = Reader { chars, offset: 0 };
     if r.peek() == Some(0xfeff) {
         return Err(r.error("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0));
@@ -787,6 +801,14 @@ fn parse_codes(chars: Vec<u32>) -> Result<Value, Error> {
             _ => (),
         }
         if close {
+            if record
+                && let Some(Frame::Object(object, _, _)) = stack.last()
+                && object.has_duplicate_keys()
+            {
+                let mut error = r.error("duplicate record key", r.offset);
+                error.exception = "DuplicateRecordKey";
+                return Err(error);
+            }
             r.offset += 1;
             value = stack.pop().map(|mut frame| match &mut frame {
                 Frame::Array(a, _) => Value::Array(std::mem::take(a)),
@@ -835,6 +857,32 @@ pub fn parse(text: &str) -> Result<Value, Error> {
 /// Parse already decoded Python text without losing lone surrogate code points.
 pub fn parse_codepoints(codepoints: Vec<u32>) -> Result<Value, Error> {
     parse_codes(codepoints)
+}
+
+/// Record object hooks run at closure, before later syntax or trailing-data errors.
+/// Duplicate keys signal `DuplicateRecordKey`; other errors retain normal parsing semantics.
+pub(crate) fn parse_record_codepoints(codepoints: Vec<u32>) -> Result<Value, Error> {
+    parse_codes_for_record(codepoints, true)
+}
+
+#[test]
+fn python_json_record_duplicate_at_close_only() {
+    let closed = r#"{"x":0,"x":1}"#;
+    assert!(parse(closed).is_ok());
+    assert!(parse_codepoints(closed.chars().map(u32::from).collect()).is_ok());
+    for text in [
+        closed,
+        r#"{"probe":{"x":0,"x":1},"tail":"#,
+        r#"{"x":0,"x":1} trailing"#,
+    ] {
+        let error = parse_record_codepoints(text.chars().map(u32::from).collect()).unwrap_err();
+        assert_eq!(error.exception, "DuplicateRecordKey");
+    }
+    let unclosed = r#"{"probe":{"x":0,"x":1,"tail":"#;
+    let ordinary = parse(unclosed).unwrap_err();
+    let record = parse_record_codepoints(unclosed.chars().map(u32::from).collect()).unwrap_err();
+    assert_eq!(record.exception, ordinary.exception);
+    assert_eq!(record.to_string(), ordinary.to_string());
 }
 
 /// sys.stdin uses UTF-8 with surrogateescape: undecodable bytes remain codepoints.

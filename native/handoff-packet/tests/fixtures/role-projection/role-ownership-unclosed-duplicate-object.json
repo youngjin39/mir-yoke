@@ -1,0 +1,80 @@
+{
+  "action": "duplicate-record-payload",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "nonzero before publication; exact project snapshot unchanged",
+  "expected_durable": "nonzero before publication; exact project snapshot unchanged",
+  "ruling": "separate tracked cleanup grants plus the old mapping; every legacy, edited or unproved orphan is kept and named.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 420,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "scenario": "role-ownership-unclosed-duplicate-object",
+  "record": "role-ownership.json",
+  "expected_stderr": "ERROR: duplicate record key\n",
+  "payload": "unclosed-duplicate-object",
+  "expected_results": {
+    "P": [
+      {
+        "flags": [
+          "--check"
+        ],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: Expecting value: line 1 column 30 (char 29)\n",
+        "unchanged": true
+      },
+      {
+        "flags": [],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: Expecting value: line 1 column 30 (char 29)\n",
+        "unchanged": true
+      }
+    ],
+    "N": [
+      {
+        "flags": [
+          "--check"
+        ],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: .codex-sync/role-ownership.json: unknown field `probe`, expected `schema` or `entries` at line 1 column 8\n",
+        "unchanged": true
+      },
+      {
+        "flags": [],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: .codex-sync/role-ownership.json: unknown field `probe`, expected `schema` or `entries` at line 1 column 8\n",
+        "unchanged": true
+      }
+    ],
+    "C": [
+      {
+        "flags": [
+          "--check"
+        ],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: .codex-sync/role-ownership.json: unknown field `probe`, expected `schema` or `entries` at line 1 column 8\n",
+        "unchanged": true
+      },
+      {
+        "flags": [],
+        "rc": 1,
+        "stdout": "",
+        "stderr": "ERROR: .codex-sync/role-ownership.json: unknown field `probe`, expected `schema` or `entries` at line 1 column 8\n",
+        "unchanged": true
+      }
+    ]
+  }
+}

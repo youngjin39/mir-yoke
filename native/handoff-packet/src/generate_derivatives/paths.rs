@@ -400,6 +400,8 @@ impl Tree {
     ) -> Result<(), Failure> {
         let map = |error| publication_error(output, error);
         staging::stage(self.0, tree).map_err(map)?;
+        #[cfg(unix)]
+        super::role_ownership::stage_record(tree)?;
         // The invoking user is the trust boundary. A concurrent process of that
         // user can already write both trees and can change paths before the rename.
         if absolute(output)? != output {

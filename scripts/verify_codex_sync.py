@@ -304,8 +304,13 @@ def main() -> int:
         if not source or not targets:
             failures.append(f"invalid empty mapping: {mapping!r}")
             continue
+        role_mapping = all(
+            target.startswith(".codex/agents/") and target.endswith(".toml")
+            for target in targets
+        )
         for path in _source_paths(source):
-            if not path.exists():
+            # The generator plan decides whether an absent role source authorizes removal.
+            if not path.exists() and not role_mapping:
                 failures.append(f"missing source: {path.relative_to(ROOT)}")
         for target in targets:
             path = ROOT / target
@@ -346,7 +351,7 @@ def main() -> int:
             generated_manifest = json.loads(
                 (generated_root / ".codex-sync" / "manifest.json").read_text(encoding="utf-8")
             )
-            generated_files = {"AGENTS.md", ".codex/config.toml", ".codex-sync/manifest.json"}
+            generated_files = {"AGENTS.md", ".codex/config.toml"}
             generated_files.update(
                 target
                 for mapping in generated_manifest["mappings"]
@@ -354,7 +359,15 @@ def main() -> int:
                 and mapping.get("change_scope") != "directory"
                 for target in mapping["targets"]
             )
+            receipt_path = ROOT / ".codex-sync/agent-receipts.json"
+            refusals = {}
+            if receipt_path.is_symlink():
+                failures.append("role receipts must be a regular file")
+            elif receipt_path.is_file():
+                refusals = _read_json(receipt_path, failures) or {}
             for relative in sorted(generated_files):
+                if refusals.get(relative) == "":
+                    continue
                 expected = generated_root / relative
                 actual = ROOT / relative
                 if not expected.is_file() or not actual.is_file():
@@ -369,16 +382,16 @@ def main() -> int:
                 output_root=generated_root,
             )
 
-    if not is_product_adopter():
-        checked = subprocess.run(
-            ["bash", str(ROOT / "scripts/generate_codex_derivatives.sh"), "--check"],
-            cwd=ROOT, env={key: value for key, value in os.environ.items()
-                           if key != "CODEX_DERIVATION_OUTPUT_ROOT"},
-            capture_output=True, text=True, check=False,
-        )
-        if checked.returncode != 0:
-            failures.append(checked.stdout.strip() or checked.stderr.strip()
-                            or "native supplier check failed")
+    # Both portable and native routes expose the same read-only ownership plan.
+    checked = subprocess.run(
+        ["bash", str(ROOT / "scripts/generate_codex_derivatives.sh"), "--check"],
+        cwd=ROOT, env={key: value for key, value in os.environ.items()
+                       if key != "CODEX_DERIVATION_OUTPUT_ROOT"},
+        capture_output=True, text=True, check=False,
+    )
+    if checked.returncode != 0:
+        failures.append(checked.stdout.strip() or checked.stderr.strip()
+                        or "native supplier check failed")
 
     if failures:
         for failure in failures:

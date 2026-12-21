@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "entries": {
+    ".codex/agents/quality-agent.toml": {
+      "source": ".claude/agents/quality-agent.md",
+      "sha256": "172802cffe81e7377dee0c4c468aa95467b7ae0e4153d7c67b76377e2cad6971",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/reviewer.toml": {
+      "source": ".claude/agents/reviewer.md",
+      "sha256": "6ec3bac5421a439501e36b14bf537cf79175f50a2d2eb5d052fe05fbb75b0a8a",
+      "mode": 420,
+      "cleanup": "source-absent"
+    }
+  }
+}

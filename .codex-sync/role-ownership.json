@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "entries": {
+    ".codex/agents/codex-final-reviewer.toml": {
+      "source": ".claude/agents/codex-final-reviewer.md",
+      "sha256": "5562912c107c1d9574195995ab1345c3cfb97732cc3002bbcc03c06fc598832f",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/cwe-auditor.toml": {
+      "source": ".claude/agents/cwe-auditor.md",
+      "sha256": "c506aaaa4c7ffabb38d9b6145592d7b41087cdb1eedaa34a47e34522efd284e5",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/dep-auditor.toml": {
+      "source": ".claude/agents/dep-auditor.md",
+      "sha256": "897a578b70670edb826bbbcee4afefbe0ed08c4ab564ba90db59da1dfa06097d",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/executor-agent.toml": {
+      "source": ".claude/agents/executor-agent.md",
+      "sha256": "76473219a24610482c7f886c69ec289f3c4f6a12fbb28d45daf3aa802665d271",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/fleet-doc-steward.toml": {
+      "source": ".claude/agents/fleet-doc-steward.md",
+      "sha256": "5371511f550cd92fd3f9cc8732341fe01fdf015ff0e93f509bd0d5c7b3380f29",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/main-orchestrator.toml": {
+      "source": ".claude/agents/main-orchestrator.md",
+      "sha256": "105cdbd95861b7afab00ec55f4535bdeda4561a4ee707158b71169489394d631",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/ontology-validator.toml": {
+      "source": ".claude/agents/ontology-validator.md",
+      "sha256": "9543db1c7ba3f1eb67be5a76f83238cdc63e6c30bfb65c08d5b8ed6dc5e9fd19",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/pipeline-validator.toml": {
+      "source": ".claude/agents/pipeline-validator.md",
+      "sha256": "10db4f89c069a8ad354b5686985ab6a038b39b88bc1429c50854b5a49e08b3ee",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/quality-agent.toml": {
+      "source": ".claude/agents/quality-agent.md",
+      "sha256": "385a4f2e417b8ca6a193cf9fdce82ef408584f8a7a02ad9187a401ae2ac03ba1",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/runtime-contract-reviewer.toml": {
+      "source": ".claude/agents/runtime-contract-reviewer.md",
+      "sha256": "2dc9832116cf90495e0752f4227cf59779e3e824c19b7cd8fb1bbbfa3d34892d",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/template-sync-validator.toml": {
+      "source": ".claude/agents/template-sync-validator.md",
+      "sha256": "7e0b792add177e9c8d29b4a101396bc2598b2ea1853fb894a4b3740930e29aa1",
+      "mode": 420,
+      "cleanup": "source-absent"
+    },
+    ".codex/agents/ui-reviewer.toml": {
+      "source": ".claude/agents/ui-reviewer.md",
+      "sha256": "984f15fdb877d63379660d94309399386c9feff2578e92a5c2ecb0f19f96b116",
+      "mode": 420,
+      "cleanup": "source-absent"
+    }
+  }
+}

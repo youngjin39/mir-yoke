@@ -228,10 +228,9 @@ def test_portable_generator_removes_obsolete_mirrors(tmp_path):
     shutil.copytree(FIXTURES / "obsolete-mirrors/project", project)
     (project / "scripts").mkdir()
     shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
-    output = tmp_path / "seeded"
+    # Q2: "External output is fresh-only." Cleanup remains an in-place operation.
+    output = project
     mirrors = (".agents/skills", ".codex-sync/staging/.agents/skills")
-    for mirror in mirrors:
-        shutil.copytree(project / mirror, output / mirror)
     reference = subprocess.run(
         [sys.executable, project / GENERATOR],
         cwd=project, capture_output=True, timeout=15,
@@ -331,7 +330,11 @@ def test_in_place_native_parity(binary, tmp_path, fixture, scenario):
     assert reference.returncode == 0, reference.stderr
     if scenario == "alias":
         assert native.returncode == 3, native.stderr
-        assert native.stderr == b"ERROR: AGENTS.md: input AGENTS.md aliases owned destination\n"
+        # Q3 requires naming the retained unproved orphan even on a refusal.
+        assert native.stderr == (
+            b"kept .codex/agents/obsolete.toml\n"
+            b"ERROR: AGENTS.md: input AGENTS.md aliases owned destination\n"
+        )
         assert tree(native_project) == before
     else:
         assert native.returncode == 0, native.stderr

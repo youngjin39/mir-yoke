@@ -38,8 +38,9 @@ esac
 if [[ -n "${CODEX_DERIVATION_OUTPUT_ROOT:-}" ]]; then
     output="$CODEX_DERIVATION_OUTPUT_ROOT"
     [[ "$output" = /* ]] || output="$root/$output"
-    mkdir -p "$output"
-    output="$(cd "$output" && pwd -P)"
+    if [[ -d "$output" ]]; then
+        output="$(cd "$output" && pwd -P)"
+    fi
     args+=(--output-root "$output")
 fi
 

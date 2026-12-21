@@ -614,7 +614,9 @@ fn partial_preserve_skips_library_reads_and_owned_tree_replacement() {
         assert_eq!(tree(root.path())[Path::new(path)], before[Path::new(path)]);
     }
     assert!(!root.path().join(".codex/hooks/lib/stale.txt").exists());
-    assert!(!root.path().join(".codex/agents/stale.toml").exists());
+    // Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+    // edited or unproved orphan is kept and named."
+    assert_eq!(read(root.path(), ".codex/agents/stale.toml"), "obsolete\n");
     assert_eq!(read(root.path(), ".codex/hooks/lib/fresh.txt"), "fresh\n");
     ok(run(root.path(), &["--check"]));
 }

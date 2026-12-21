@@ -6,12 +6,15 @@ The historical shell generator's output format is intentionally preserved.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import runpy
 import shutil
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 GENERATOR = "scripts/generate_codex_derivatives.sh"
@@ -559,27 +562,7 @@ def write_manifest(output, nested, agents, hooks):
     write_text(output / ".codex-sync/manifest.json", text + ",\n".join(mappings) + "\n  ]\n}\n")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", default="posix", choices=["posix", "windows"])
-    parser.add_argument("--shell", choices=["git-bash", "powershell", "pwsh", "cmd"])
-    args, _ = parser.parse_known_args()
-    if (args.platform == "windows" and args.shell is None) or (
-        args.platform == "posix" and args.shell is not None
-    ):
-        parser.error("select an explicit supported platform/shell profile")
-    root = Path(__file__).resolve().parent.parent
-    os.chdir(root)
-    output = Path(os.environ.get("CODEX_DERIVATION_OUTPUT_ROOT") or ".")
-    if not output.is_absolute():
-        output = root / output
-    profile = os.environ.get("CODEX_DERIVATION_PROFILE") or "core"
-    if not Path("CLAUDE.md").is_file():
-        print("ERROR: CLAUDE.md not found in repository root.", file=sys.stderr)
-        return 1
-    # Validate the entire selected pack before replacing any existing output.
-    agents = [(path, frontmatter(path)) for path in agent_sources()]
-    nested = nested_sources()
+def render_output(output, agents, nested, args, profile):
     for path in (".codex/agents", ".codex/hooks", ".codex-sync"):
         (output / path).mkdir(parents=True, exist_ok=True)
     library = output / ".codex/hooks/lib"
@@ -607,27 +590,294 @@ def main():
     write_text(output / ".codex/README.md", codex_readme(hooks))
     remove_tree(output / ".agents/skills")
     remove_tree(output / ".codex-sync/staging/.agents/skills")
-    remove_tree(output / ".codex/agents")
-    (output / ".codex/agents").mkdir(parents=True)
     for source, metadata in agents:
         write_agent(output, source, metadata)
     write_manifest(output, nested, agents, hooks)
-    print("Generated Codex derivatives:")
-    for suffix in (
-        "AGENTS.md",
-        "{scripts,src,tests,tools}/**/AGENTS.md",
-        ".codex/config.toml",
-        ".codex/README.md",
-        "{.claude/settings.json,.codex/hooks.json} (generated from config/project-hooks.json)",
-        ".codex/agents/*.toml",
-        ".codex/hooks/lib (portable directory copy)",
-        ".agents/skills (REMOVED — common skills are plugin-owned)",
-        ".codex-sync/staging/.agents/skills (REMOVED)",
-        ".codex-sync/manifest.json",
-    ):
-        print(f"  {output}/{suffix}")
-    print(f"  profile={profile}")
     return 0
+
+
+class OwnershipError(ValueError):
+    """A refused role ownership or output-root admission."""
+
+
+MANIFEST = ".codex-sync/manifest.json"
+RECEIPTS = ".codex-sync/agent-receipts.json"
+GRANTS = ".codex-sync/role-ownership.json"
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise OwnershipError("duplicate record key")
+        result[key] = value
+    return result
+
+
+def record(output, relative, default):
+    path = output / relative
+    if path.is_symlink():
+        raise OwnershipError(f"{relative}: expected regular record")
+    if path.exists():
+        return json.loads(path.read_bytes(), object_pairs_hook=unique_pairs)
+    return default
+
+
+def direct(path, parent, suffix):
+    return (isinstance(path, str) and path.startswith(parent)
+            and not any(0xD800 <= ord(c) <= 0xDFFF for c in path)
+            and path[len(parent):].endswith(suffix)
+            and "/" not in path[len(parent):] and "\\" not in path
+            and ".." not in path)
+
+
+def digest(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def display_path(path):
+    result = ""
+    for c in str(path):
+        value = ord(c)
+        if 0xDC80 <= value <= 0xDCFF:
+            result += f"%{value - 0xDC00:02X}"
+        elif value < 32 or value == 127 or c == "%":
+            result += f"%{value:02X}"
+        else:
+            result += c
+    return result
+
+
+def role_mappings(document):
+    result = {}
+    for row in document["mappings"]:
+        for target in row["targets"]:
+            if target.startswith(".codex/agents/"):
+                if target in result:
+                    raise OwnershipError("duplicate role destination")
+                result[target] = row["source"]
+    return result
+
+
+def role_plan(output, stage):
+    try:
+        old_doc = record(output, MANIFEST, {"mappings": []})
+    except json.JSONDecodeError:
+        old_doc = {"mappings": []}
+    old = role_mappings(old_doc)
+    new_doc = record(stage, MANIFEST, None)
+    new = role_mappings(new_doc)
+    receipts = record(output, RECEIPTS, {})
+    grants = record(output, GRANTS, {"schema": 1, "entries": {}})
+    if (not isinstance(receipts, dict) or any(
+            not direct(t, ".codex/agents/", ".toml") or (d != "" and not digest(d))
+            for t, d in receipts.items())):
+        raise OwnershipError("invalid role receipts")
+    if (not isinstance(grants, dict) or set(grants) != {"schema", "entries"}
+            or type(grants["schema"]) is not int or grants["schema"] != 1
+            or not isinstance(grants["entries"], dict)):
+        raise OwnershipError("invalid cleanup grants")
+    for target, grant in grants["entries"].items():
+        if (not direct(target, ".codex/agents/", ".toml") or not isinstance(grant, dict)
+                or set(grant) != {"source", "sha256", "mode", "cleanup"}
+                or not direct(grant["source"], ".claude/agents/", ".md")
+                or not digest(grant["sha256"]) or type(grant["mode"]) is not int
+                or not 0 <= grant["mode"] <= 0o7777 or grant["cleanup"] != "source-absent"):
+            raise OwnershipError("invalid cleanup grant")
+    if any(not direct(t, ".codex/agents/", ".toml")
+           for t in new):
+        raise OwnershipError("invalid role mapping")
+    targets = set(new)
+    directory = output / ".codex/agents"
+    if directory.is_symlink():
+        raise OwnershipError("linked role directory")
+    if directory.exists():
+        targets.update(f".codex/agents/{p.name}" for p in directory.iterdir()
+                       if p.name.endswith(".toml") and (not p.is_dir() or p.is_symlink()))
+    removals = []
+    retained = set()
+    for target in sorted(targets):
+        path = output / target
+        exists = path.exists() or path.is_symlink()
+        live = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        sha = hashlib.sha256(live).hexdigest() if live is not None else None
+        if target in new:
+            if exists and (path.is_symlink() or not path.is_file()):
+                raise OwnershipError(f"{target}: expected regular role destination")
+            if exists and path.stat().st_nlink > 1:
+                raise OwnershipError(f"{target}: role destination has more than one hard link")
+            rendered = (stage / target).read_bytes()
+            source = new[target]
+            header = f"# GENERATED FILE: edit {source} and rerun {GENERATOR}\n".encode()
+            admitted = (not exists or live == rendered or (old.get(target) == source
+                        and (sha == receipts[target] if target in receipts
+                             else live.startswith(header))))
+            if admitted and old.get(target, source) == source:
+                value = hashlib.sha256(rendered).hexdigest()
+                prior = grants["entries"].get(target)
+                reuse = (live == rendered and prior is not None
+                         and prior["source"] == source and prior["sha256"] == value)
+                if not reuse and direct(source, ".claude/agents/", ".md"):
+                    grants["entries"][target] = {"source": source, "sha256": value,
+                        "mode": stat.S_IMODE((path if exists else stage / target).stat().st_mode),
+                        "cleanup": "source-absent"}
+                receipts[target] = value
+                continue
+            (stage / target).unlink()
+            receipts[target] = ""
+        elif target in grants["entries"]:
+            grant = grants["entries"][target]
+            source = Path(grant["source"])
+            if (old.get(target) == grant["source"]
+                    and not (source.exists() or source.is_symlink())
+                    and sha == grant["sha256"] and path.stat().st_mode & 0o7777 == grant["mode"]):
+                removals.append((target, grant["sha256"], grant["mode"]))
+                del grants["entries"][target]
+                receipts.pop(target, None)
+                continue
+        # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+        # edited or unproved orphan is kept and named."
+        if exists:
+            print(f"kept {display_path(target)}", file=sys.stderr)
+            retained.add(target)
+    extra = [row for row in old_doc["mappings"]
+             if any(t in retained and t not in new for t in row["targets"])]
+    if extra:
+        new_doc["mappings"].extend(extra)
+        write_text(stage / MANIFEST,
+                   json.dumps(new_doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    grants = {"schema": 1, "entries": {
+        target: {key: grant[key] for key in ("source", "sha256", "mode", "cleanup")}
+        for target, grant in sorted(grants["entries"].items())}}
+    write_text(stage / GRANTS, json.dumps(grants, indent=2, ensure_ascii=False) + "\n")
+    write_text(stage / RECEIPTS,
+               json.dumps(receipts, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    return removals
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", default="posix", choices=["posix", "windows"])
+    parser.add_argument("--shell", choices=["git-bash", "powershell", "pwsh", "cmd"])
+    parser.add_argument("--check", action="store_true")
+    args, _ = parser.parse_known_args()
+    if (args.platform == "windows") != (args.shell is not None):
+        parser.error("select an explicit supported platform/shell profile")
+    root = Path(__file__).resolve().parent.parent
+    os.chdir(root)
+    output = Path(os.environ.get("CODEX_DERIVATION_OUTPUT_ROOT") or ".")
+    if not output.is_absolute():
+        output = root / output
+    output = Path(os.path.abspath(output))
+    if not Path("CLAUDE.md").is_file():
+        print("ERROR: CLAUDE.md not found in repository root.", file=sys.stderr)
+        return 1
+    try:
+        for path in [output, *output.parents]:
+            if path.is_symlink():
+                raise OwnershipError("linked output path")
+        for relative in (".claude", ".agents", ".codex", ".codex/agents",
+                         ".codex/hooks", ".codex-sync"):
+            if (output / relative).is_symlink():
+                raise OwnershipError(f"{relative}: linked output path")
+        for relative in (".", ".codex", ".codex/agents", ".codex-sync"):
+            parent = output / relative
+            if parent.is_dir() and any(p.name.startswith(".mir-derivatives-")
+                                       for p in parent.iterdir()):
+                raise OwnershipError(f"{relative}: leftover temporary entry; recovery required")
+        if output != root and root in output.parents:
+            raise OwnershipError("external output must be outside the project")
+        if args.check:
+            for variable in ("TMPDIR", "TEMP", "TMP"):
+                configured = os.environ.get(variable)
+                if configured and Path(configured).resolve().is_relative_to(root):
+                    raise OwnershipError("check requires a temporary directory outside the project")
+        # Q2: "External output is fresh-only."
+        if output != root and output.exists() and any(output.iterdir()):
+            raise OwnershipError("external output must be fresh and empty")
+        agents = [(path, frontmatter(path)) for path in agent_sources()]
+        names = [m.get("name") for _, m in agents if m.get("name")]
+        if len(names) != len(set(names)):
+            raise OwnershipError("duplicate role destination")
+        nested = nested_sources()
+        # Q4: "The copied Python generator route and the Windows installer reader
+        # keep their current write path in this cycle".
+        with tempfile.TemporaryDirectory(prefix="role-render-") as temp:
+            stage = Path(temp)
+            render_output(stage, agents, nested, args,
+                          os.environ.get("CODEX_DERIVATION_PROFILE") or "core")
+            try:
+                removals = role_plan(output, stage)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise OwnershipError(str(error)) from error
+            def payload(path):
+                if path.is_symlink():
+                    return ("link", os.readlink(path))
+                relative = path.relative_to(stage if path.is_relative_to(stage) else output)
+                library_member = relative.is_relative_to(".codex/hooks/lib")
+                mode = stat.S_IMODE(path.stat().st_mode) if library_member else None
+                if path.is_dir():
+                    return ("directory", mode)
+                return ("file", path.read_bytes(), mode)
+            staged = {p.relative_to(stage): payload(p) for p in stage.rglob("*")}
+            changed = [relative for relative, value in staged.items()
+                       if not (output / relative).exists()
+                       or payload(output / relative) != value]
+            obsolete = []
+            for relative in (".codex/hooks/lib", ".agents/skills",
+                             ".codex-sync/staging/.agents/skills"):
+                current = output / relative
+                if current.is_dir() and not current.is_symlink():
+                    obsolete.extend(p.relative_to(output) for p in current.rglob("*")
+                                    if p.relative_to(output) not in staged)
+                if (current.exists() or current.is_symlink()) and Path(relative) not in staged:
+                    obsolete.append(Path(relative))
+            if args.check:
+                for relative in sorted(changed):
+                    print(f"drift {relative.as_posix()}")
+                for relative in [*(r[0] for r in removals), *obsolete]:
+                    print(f"obsolete {relative}")
+                return int(bool(changed or removals or obsolete))
+            for relative in sorted(obsolete, key=lambda p: len(p.parts), reverse=True):
+                remove_tree(output / relative)
+            evidence = [r for r in changed if r.as_posix() in (MANIFEST, GRANTS, RECEIPTS)]
+            for relative in (r for r in changed if r not in evidence):
+                p, target = stage / relative, output / relative
+                if p.is_dir() and not p.is_symlink():
+                    if target.is_symlink() or (target.exists() and not target.is_dir()):
+                        remove_tree(target)
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if p.is_symlink():
+                    remove_tree(target)
+                    target.symlink_to(os.readlink(p))
+                elif str(relative).startswith(".codex/hooks/lib/"):
+                    if target.is_symlink() or target.is_dir():
+                        remove_tree(target)
+                    shutil.copy2(p, target)
+                else:
+                    # Q1: "the arbitrary-writer final interval stays an inherited
+                    # limit and its characterization stays red."
+                    write_text(target, p.read_bytes().decode("utf-8"))
+            library = stage / ".codex/hooks/lib"
+            if library.is_dir():
+                for directory in sorted([library, *library.rglob("*")],
+                                        key=lambda p: len(p.parts), reverse=True):
+                    if directory.is_dir() and not directory.is_symlink():
+                        (output / directory.relative_to(stage)).chmod(directory.stat().st_mode)
+            for relative, sha, mode in removals:
+                target = output / relative
+                if (target.is_symlink() or target.stat().st_mode & 0o7777 != mode
+                        or hashlib.sha256(target.read_bytes()).hexdigest() != sha):
+                    raise OwnershipError(f"{relative}: role preimage changed before removal")
+                target.unlink()
+            for relative in evidence:
+                write_text(output / relative, (stage / relative).read_bytes().decode("utf-8"))
+        return 0
+    except OwnershipError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
 
 CODEX_README = (

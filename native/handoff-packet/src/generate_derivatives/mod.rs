@@ -8,6 +8,8 @@ mod paths;
 #[cfg(unix)]
 mod publish;
 mod reviewer;
+#[cfg(unix)]
+mod role_ownership;
 mod routing;
 mod settings_hooks;
 mod skills;
@@ -155,7 +157,15 @@ fn generate(
     let composition = composition
         .then(|| composition::Composition::read(&inputs))
         .transpose()?;
-    render(&inputs, profile, composition.as_ref(), skill_profile)?.publish(&output, existing)
+    let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    #[cfg(unix)]
+    role_ownership::plan(
+        &output,
+        &mut tree.0,
+        &[],
+        composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
+    )?;
+    tree.publish(&output, existing)
 }
 
 fn render(
