@@ -1,0 +1,8 @@
+{
+  "shared_alias": "shared layout: normalize ancestors, index a.md then b.md, retry historical alias",
+  "separate": "separate layout: alias and physical have identical streams and content",
+  "physical": "physical spelling: shared and separate have identical streams and content",
+  "links": "links at or below archive stay refused or skipped; populated missing root is refused",
+  "project": "configured project keeps its existing two-scan behavior and stored physical spelling",
+  "documents": ["Sentinel.\n", "Second.\n"]
+}

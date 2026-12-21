@@ -3671,7 +3671,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/context_sync.rs",
-      "sha256": "d996a8c5242c670f4a63f47e97e2dc59491af788189afa128189375553ad5df5"
+      "sha256": "28eff80ab10279b280586d25fc18f48f35b67adf3ce00b34e3bcd2766a951358"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3899,7 +3899,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_core/memory/external_store.rs",
-      "sha256": "aa76ceb24f84be7c639e66e98d71acf48c9f06b725f38e3547d1f961e70e632a"
+      "sha256": "b5e2bb5e1eaa49cc99c506284b4a1739ccac6fd4f44f0dac676d0f047fce62cf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7744,6 +7744,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/move/k10-r2-02.json",
+      "sha256": "7c2eb362315f43dd60c653a7fee24761a7ad2b5923724efe105775a619433170"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/move/k2.json",
       "sha256": "a742fabd35d5ea3c100586418b635df23f6437b3c04d5a8f088ced1321db0625"
     },
@@ -10278,6 +10284,12 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/stage_e02b_windows_wiring.rs",
       "sha256": "9a6751ed4dd528a8005bd545ee0b96f5531303c3adfae477b2295a03f3f0c51b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/standalone_alias.rs",
+      "sha256": "03531ffdea62b7b49ed887414c679db68ee8e0ffa426bf7663d81232bcdd00e7"
     },
     {
       "classification": "template-maintainer-tool",

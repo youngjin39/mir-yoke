@@ -122,15 +122,19 @@ impl ArchiveSet {
     // resolve a component in the suffix under that project.
     fn stored_alias(&self, stored: &str) -> Option<String> {
         let path = Path::new(stored);
-        if !path.is_absolute() || path.starts_with(&self.project) {
+        if !path.is_absolute() {
             return None;
         }
-        // A standalone database need not be inside its archive's project.
+        // Standalone plans have no project boundary, even when the database
+        // shares its parent with the archive. Keep the archive leaf as spelled.
         if self.plan == ArchivePlan::Standalone {
             return match crate::adoption_fs::resolve_ancestors(path) {
                 std::borrow::Cow::Owned(real) => real.into_os_string().into_string().ok(),
                 std::borrow::Cow::Borrowed(_) => None,
             };
+        }
+        if path.starts_with(&self.project) {
+            return None;
         }
         let mut prefix = PathBuf::new();
         for part in path.components() {
