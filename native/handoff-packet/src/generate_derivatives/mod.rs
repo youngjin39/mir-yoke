@@ -559,18 +559,17 @@ fn quoted_args(args: Option<&Value>) -> Option<Vec<String>> {
         None => Some(vec![]),
         Some(Value::Array(args)) => args
             .iter()
-            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .map(|arg| documents::basic_string(arg.as_str()?).ok())
             .collect(),
         Some(Value::Object(args)) => args
             .keys()
-            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .map(|arg| documents::basic_string(arg.as_str()?).ok())
             .collect(),
-        Some(Value::String(args)) => Some(
-            args.as_str()?
-                .chars()
-                .map(|arg| format!("\"{arg}\""))
-                .collect(),
-        ),
+        Some(Value::String(args)) => args
+            .as_str()?
+            .chars()
+            .map(|arg| documents::basic_string(&arg.to_string()).ok())
+            .collect(),
         _ => None,
     }
 }
@@ -653,8 +652,9 @@ fn mcp_config(inputs: &Inputs<'_>, composition: bool) -> Result<(bool, String), 
         check_command_floats(command, path)?;
         let _ = write!(
             text,
-            "\n[mcp_servers.\"{name}\"]\ncommand = \"{}\"\nargs = [{}]\n",
-            command.py_str(),
+            "\n[mcp_servers.{}]\ncommand = {}\nargs = [{}]\n",
+            documents::basic_string(name)?,
+            documents::basic_string(&command.py_str())?,
             args.join(", ")
         );
         if composition && let Some(cwd) = server.get("cwd") {

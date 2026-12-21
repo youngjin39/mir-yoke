@@ -767,13 +767,12 @@ def test_generator_preserves_shell_body_and_frontmatter_rules(tmp_path, generato
                                capture_output=True, text=True, encoding="utf-8", check=False)
     assert completed.returncode == 0, completed.stderr
     body = (tmp_path / "AGENTS.md").read_bytes()
-    if line_ending == "\r\n":
-        assert b"---\r\ntitle: fixture\r\n" in body
-    else:
-        assert b"title: fixture" not in body
+    assert b"title: fixture" not in body
+    assert body.endswith(("# Root" + line_ending).encode())
     agent = (tmp_path / ".codex/agents/sample.toml").read_bytes()
     assert b'description = "A multiline description"\n' in agent
-    tomllib.loads(agent.decode("utf-8"))
+    instructions = tomllib.loads(agent.decode("utf-8"))["developer_instructions"]
+    assert "name: sample" not in instructions
     assert b'\\"""' in agent
     assert agent.endswith(b'last line\n"""\n')
 

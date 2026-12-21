@@ -240,9 +240,12 @@ def toml_basic_string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
+FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
+
+
 def frontmatter(path):
     text = path.read_text(encoding="utf-8")
-    match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
+    match = FRONTMATTER.match(text)
     if not match:
         return {}
     result = {}
@@ -340,7 +343,18 @@ def lines(text):
 
 
 def body(path):
-    records = lines(read_raw(path))
+    raw = read_raw(path)
+    normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+    match = FRONTMATTER.match(normalized)
+    if match:
+        # Remove the accepted delimiter line, retaining blank lines in the body.
+        end = normalized.find("\n", match.end(1) + 4)
+        end = len(normalized) if end < 0 else end + 1
+        # Translate the boundary without normalizing the body itself.
+        for index, record in enumerate(re.finditer(r"\r\n|[\s\S]", raw), 1):
+            if index == end:
+                return "".join(line + "\n" for line in lines(raw[record.end():]))
+    records = lines(raw)
     if records and records[0] == "---":
         try:
             records = records[records.index("---", 1) + 1 :]
@@ -349,11 +363,11 @@ def body(path):
     return "".join(line + "\n" for line in records)
 
 
-def section(path, heading):
+def section(text, heading):
     selected = []
     in_fence = False
     in_section = False
-    for line in lines(read_raw(path)):
+    for line in lines(text):
         if line.startswith("```"):
             in_fence = not in_fence
         if line == heading:
@@ -414,7 +428,7 @@ def instructions(path, name):
         preface.append(line + "\n")
     result = "".join(preface)
     for heading in HEADINGS[name]:
-        result += "\n" + section(path, heading)
+        result += "\n" + section(text, heading)
     failure = []
     in_block = False
     for line in lines(text):
@@ -468,12 +482,14 @@ def write_config(output):
     if Path(".mcp.json").is_file():
         servers = json.loads(Path(".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
         for name, server in servers.items():
-            args = ", ".join('"' + arg + '"' for arg in (server.get("args") or []))
-            text += f'\n[mcp_servers."{name}"]\ncommand = "{server["command"]}"\nargs = [{args}]\n'
+            # Preserve the legacy type rejection and diagnostic for non-string args.
+            args = ", ".join(toml_basic_string("" + arg) for arg in (server.get("args") or []))
+            text += (f"\n[mcp_servers.{toml_basic_string(name)}]\n"
+                     f'command = {toml_basic_string(str(server["command"]))}\nargs = [{args}]\n')
     write_text(output / ".codex/config.toml", text.rstrip("\n") + "\n")
 
 
-def write_hooks(output, *, platform="posix", shell=None):
+def write_hooks(output, *, platform="posix", shell=None, check=False):
     renderer = Path("templates/common-harness/scripts/render-hook-configs.py")
     definition = Path("config/project-hooks.json")
     if not renderer.is_file() or not definition.is_file():
@@ -493,7 +509,8 @@ def write_hooks(output, *, platform="posix", shell=None):
     except (module["HookDefinitionError"], json.JSONDecodeError, OSError) as exc:
         print(f"hook config render failed: {exc}")
         raise SystemExit(1) from None
-    print("hook configs rendered")
+    if not check:
+        print("hook configs rendered")
     return True
 
 
@@ -586,7 +603,7 @@ def render_output(output, agents, nested, args, profile):
             header + "\n\n" + body(source).replace("CLAUDE.md", "AGENTS.md"),
         )
     write_config(output)
-    hooks = write_hooks(output, platform=args.platform, shell=args.shell)
+    hooks = write_hooks(output, platform=args.platform, shell=args.shell, check=args.check)
     write_text(output / ".codex/README.md", codex_readme(hooks))
     remove_tree(output / ".agents/skills")
     remove_tree(output / ".codex-sync/staging/.agents/skills")
@@ -769,6 +786,9 @@ def main():
     if not output.is_absolute():
         output = root / output
     output = Path(os.path.abspath(output))
+    if args.check and output != root:
+        print("usage: --check requires in-place output", file=sys.stderr)
+        return 2
     if not Path("CLAUDE.md").is_file():
         print("ERROR: CLAUDE.md not found in repository root.", file=sys.stderr)
         return 1
@@ -791,7 +811,9 @@ def main():
             for variable in ("TMPDIR", "TEMP", "TMP"):
                 configured = os.environ.get(variable)
                 if configured and Path(configured).resolve().is_relative_to(root):
-                    raise OwnershipError("check requires a temporary directory outside the project")
+                    print("ERROR: check requires a temporary directory outside the project",
+                          file=sys.stderr)
+                    return 2
         # Q2: "External output is fresh-only."
         if output != root and output.exists() and any(output.iterdir()):
             raise OwnershipError("external output must be fresh and empty")
@@ -834,7 +856,8 @@ def main():
                     obsolete.append(Path(relative))
             if args.check:
                 for relative in sorted(changed):
-                    print(f"drift {relative.as_posix()}")
+                    status = "changed" if (output / relative).exists() else "missing"
+                    print(f"{status} {relative.as_posix()}")
                 for relative in [*(r[0] for r in removals), *obsolete]:
                     print(f"obsolete {relative}")
                 return int(bool(changed or removals or obsolete))

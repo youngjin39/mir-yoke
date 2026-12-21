@@ -381,6 +381,30 @@ fn records(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn body(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    if let Some(header) = FRONTMATTER
+        .as_ref()
+        .and_then(|re| re.captures(&normalized))
+        .and_then(|header| header.get(1))
+    {
+        // Stop at the accepted closing delimiter line, preserving body blank lines.
+        let delimiter_end = header.end() + 4;
+        let end = normalized[delimiter_end..]
+            .find('\n')
+            .map_or(normalized.len(), |offset| delimiter_end + offset + 1);
+        // CRLF occupies one normalized byte; all other bytes keep their width.
+        let mut raw_end = 0;
+        for _ in 0..end {
+            raw_end += if raw.as_bytes()[raw_end..].starts_with(b"\r\n") {
+                2
+            } else {
+                1
+            };
+        }
+        return records(&raw[raw_end..])
+            .map(|line| format!("{line}\n"))
+            .collect();
+    }
     let mut lines = records(raw).peekable();
     if lines.peek() == Some(&"---") {
         lines.next();
@@ -475,7 +499,7 @@ fn instructions(raw: &str, name: &str) -> String {
     }
     for heading in headings {
         result.push('\n');
-        result.push_str(&section(raw, heading));
+        result.push_str(&section(&text, heading));
     }
 
     let mut block = String::new();

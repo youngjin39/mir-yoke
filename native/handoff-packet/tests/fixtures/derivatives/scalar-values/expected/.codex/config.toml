@@ -33,9 +33,9 @@ command = "123456789012345678901234567890"
 args = []
 
 [mcp_servers."container"]
-command = "{'nested': [True, None, '@U+00E9@', 'line\nquote\'"slash\\', {'@U+1F600@': -2.5e+30}]}"
+command = "{'nested': [True, None, '@U+00E9@', 'line\\nquote\\'\"slash\\\\', {'@U+1F600@': -2.5e+30}]}"
 args = []
 
 [mcp_servers."unicode-@U+00E9@"]
 command = "path-@U+1F600@"
-args = ["quote"", "back\slash", "@U+00E9@"]
+args = ["quote\"", "back\\slash", "@U+00E9@"]

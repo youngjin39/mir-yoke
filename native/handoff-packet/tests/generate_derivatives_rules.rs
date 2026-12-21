@@ -2603,3 +2603,274 @@ mod role_scalars {
         } // continued-boolean
     }
 }
+
+mod mcp_strings {
+    use super::*;
+
+    fn round_trip(c: bool) {
+        for args in [
+            json!(["", "a\"b", "c\\d", "line\nend", "\u{7f}"]),
+            json!({"a\"b": 1, "c\\d": 2}),
+            json!("a\"\\"),
+        ] {
+            let root = project(c);
+            let name = "server\"\\\n\u{7f}";
+            put(
+                root.path(),
+                ".mcp.json",
+                &json!({"mcpServers": {name: {"command": "cmd\"\\\n\u{7f}", "args": args}}})
+                    .to_string(),
+            );
+            ok(root.path(), c);
+            let text = fs::read_to_string(root.path().join(".codex/config.toml")).unwrap();
+            let value: toml::Value = toml::from_str(&text).unwrap();
+            let server = &value["mcp_servers"][name];
+            assert_eq!(server["command"].as_str(), Some("cmd\"\\\n\u{7f}"));
+            let expected: Vec<String> = match &args {
+                serde_json::Value::Array(a) => {
+                    a.iter().map(|v| v.as_str().unwrap().to_owned()).collect()
+                }
+                serde_json::Value::Object(a) => a.keys().cloned().collect(),
+                serde_json::Value::String(a) => a.chars().map(|v| v.to_string()).collect(),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                server["args"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+    #[test]
+    fn native() {
+        round_trip(false);
+    }
+    #[test]
+    fn composition() {
+        round_trip(true);
+    }
+    #[test]
+    fn safe_values_keep_bytes() {
+        for c in [false, true] {
+            for value in [
+                "",
+                "plain",
+                "with space",
+                "alpha-beta_23",
+                "caf\u{e9}",
+                "\u{1f600}",
+            ] {
+                let root = project(c);
+                put(
+                    root.path(),
+                    ".mcp.json",
+                    &json!({"mcpServers": {value: {"command": value, "args": [value]}}})
+                        .to_string(),
+                );
+                ok(root.path(), c);
+                let text = fs::read_to_string(root.path().join(".codex/config.toml")).unwrap();
+                assert!(text.contains(&format!(
+                    "\n[mcp_servers.\"{value}\"]\ncommand = \"{value}\"\nargs = [\"{value}\"]\n"
+                )));
+            }
+        }
+    }
+}
+
+fn frontmatter_sources() -> Vec<String> {
+    let lf = "---\nname: sample\ndescription: Sample role\n---\nOne\nTwo\n";
+    vec![
+        lf.into(),
+        lf.replace('\n', "\r\n"),
+        lf.replacen('\n', "\r\n", 1),
+        lf.replace("One\n", "One\r\n"),
+        lf.replace("---\n", "--- \t\n"),
+        lf.replace("---\n", "--- \t\r\n"),
+        lf.replace("---\n", "---\r"),
+    ]
+}
+
+fn frontmatter_body_is_removed(c: bool) {
+    for source in frontmatter_sources() {
+        let root = project(c);
+        put(root.path(), ".claude/agents/sample.md", &source);
+        put(root.path(), "CLAUDE.md", &source);
+        put(root.path(), "src/CLAUDE.md", &source);
+        ok(root.path(), c);
+        let value = mirror(root.path(), "sample");
+        assert_eq!(value["description"].as_str(), Some("Sample role"));
+        assert_eq!(
+            value["developer_instructions"].as_str(),
+            Some(
+                "Use `AGENTS.md` as the shared repository contract.\n\
+             Apply only the agent-specific behavior below; do not restate the root contract.\n\nOne\nTwo\n"
+            ),
+            "source: {source:?}"
+        );
+        // Contracts retain raw body line endings on both routes.
+        let body = if source.contains("One\r\n") {
+            "One\r\nTwo\n"
+        } else {
+            "One\nTwo\n"
+        };
+        let body = if source.ends_with("Two\r\n") {
+            "One\r\nTwo\r\n"
+        } else {
+            body
+        };
+        for path in ["AGENTS.md", "src/AGENTS.md"] {
+            let output = fs::read_to_string(root.path().join(path)).unwrap();
+            assert!(output.ends_with(body), "{path}: {output:?}");
+            assert!(!output.contains("name: sample"), "{path}: {output:?}");
+        }
+    }
+}
+
+#[test]
+fn native_frontmatter_body_boundaries() {
+    frontmatter_body_is_removed(false);
+}
+
+#[test]
+fn composition_frontmatter_body_boundaries() {
+    frontmatter_body_is_removed(true);
+}
+
+#[test]
+fn selected_sections_cannot_reenter_frontmatter() {
+    let root = project(false);
+    role(
+        root.path(),
+        "quality-agent",
+        "## Protocol\nHeader secret.\n## Other\n",
+        "Visible body.\n",
+    );
+    ok(root.path(), false);
+    let value = mirror(root.path(), "quality-agent");
+    let text = value["developer_instructions"].as_str().unwrap();
+    assert!(text.contains("Visible body."));
+    assert!(!text.contains("Header secret."));
+}
+
+#[test]
+fn module_frontmatter_body_boundaries() {
+    for source in frontmatter_sources() {
+        let root = project(true);
+        let path = root.path().join("config/mir-derivatives.json");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("digest");
+        value["derivatives"]["nested"] = json!("immediate-modules");
+        value["digest"] = json!(digest::sha256(value.to_string().as_bytes()));
+        fs::write(path, value.to_string()).unwrap();
+        put(root.path(), "src/CLAUDE.md", &source);
+        ok(root.path(), true);
+        let output = fs::read_to_string(root.path().join("src/AGENTS.md")).unwrap();
+        assert!(!output.contains("name: sample"), "{output:?}");
+        assert!(output.ends_with(&source[source.find("One").unwrap()..]));
+    }
+}
+
+#[test]
+fn unaccepted_frontmatter_and_body_blanks_keep_legacy_bytes() {
+    for c in [false, true] {
+        for (source, expected) in [
+            ("---\nUnclosed\n", ""),
+            ("---x\nText\n---\nBody\n", "---x\nText\n---\nBody\n"),
+            ("---\nkey: value\n---x\nBody\n", ""),
+            ("---\nkey: value\n---\n\n\nBody\n", "\n\nBody\n"),
+            ("---\nkey: value\n---", ""),
+        ] {
+            let root = project(c);
+            put(root.path(), "CLAUDE.md", source);
+            ok(root.path(), c);
+            assert_eq!(
+                fs::read_to_string(root.path().join("AGENTS.md")).unwrap(),
+                format!(
+                    "<!-- GENERATED FILE: edit CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\n{expected}"
+                )
+            );
+        }
+    }
+}
+
+#[test]
+fn composition_crlf_keeps_baseline_bytes() {
+    for prefix in [false, true] {
+        let root = project(true);
+        put(
+            root.path(),
+            ".claude/agents/sample.md",
+            "---\r\nname: sample\r\ndescription: Sample role\r\n---\r\nOne\r\nTwo\r\n",
+        );
+        if prefix {
+            put(root.path(), "config/prefix.md", "Prefix.\n");
+            let path = root.path().join("config/mir-derivatives.json");
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            value.as_object_mut().unwrap().remove("digest");
+            value["derivatives"]["agents"]["instruction_prefix"] = json!("config/prefix.md");
+            value["digest"] = json!(digest::sha256(value.to_string().as_bytes()));
+            fs::write(path, value.to_string()).unwrap();
+        }
+        ok(root.path(), true);
+        let header = "# GENERATED FILE: edit .claude/agents/sample.md and rerun scripts/generate_codex_derivatives.sh\nname = \"sample\"\ndescription = \"Sample role\"\n";
+        let instructions = if prefix {
+            "developer_instructions = \"Prefix.\\n\\nOne\\nTwo\\n\"\n"
+        } else {
+            "developer_instructions = \"\"\"\nUse `AGENTS.md` as the shared repository contract.\nApply only the agent-specific behavior below; do not restate the root contract.\n\nOne\nTwo\n\"\"\"\n"
+        };
+        assert_eq!(
+            fs::read(root.path().join(".codex/agents/sample.toml")).unwrap(),
+            format!("{header}{instructions}").as_bytes()
+        );
+    }
+}
+
+#[test]
+fn check_cases_preserve_tree() {
+    fn state(root: &Path) -> BTreeMap<std::path::PathBuf, (Vec<u8>, std::time::SystemTime)> {
+        tree(root)
+            .into_iter()
+            .map(|(path, bytes)| {
+                let modified = fs::metadata(root.join(&path)).unwrap().modified().unwrap();
+                (path, (bytes, modified))
+            })
+            .collect()
+    }
+    for c in [false, true] {
+        let root = project(c);
+        ok(root.path(), c);
+        for case in ["equal", "drift", "refused", "external"] {
+            if case == "drift" {
+                put(root.path(), "AGENTS.md", "drift\n");
+            }
+            if case == "refused" {
+                role(root.path(), "sample", "description: [bad]\n", "Body\n");
+            }
+            let before = state(root.path());
+            let result = if case == "external" {
+                let out = root.path().parent().unwrap().join("external-check-output");
+                run(
+                    root.path(),
+                    c,
+                    &["--check", "--output-root", out.to_str().unwrap()],
+                )
+            } else {
+                run(root.path(), c, &["--check"])
+            };
+            let expected = match case {
+                "equal" => 0,
+                "drift" => 1,
+                "refused" => 2,
+                _ => 2,
+            };
+            assert_eq!(result.status.code(), Some(expected), "{result:?}");
+            assert_eq!(state(root.path()), before);
+        }
+    }
+}
