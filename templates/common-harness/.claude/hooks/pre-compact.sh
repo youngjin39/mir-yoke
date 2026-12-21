@@ -66,7 +66,7 @@ fi
 
 WORKTREE_STATUS_COUNT=""
 if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  WORKTREE_STATUS_COUNT=$(git -C "$PROJECT_DIR" status --short --untracked-files=all 2>/dev/null | wc -l | tr -d '[:space:]')
+  WORKTREE_STATUS_COUNT=$(git --no-optional-locks -C "$PROJECT_DIR" status --short --untracked-files=all 2>/dev/null | wc -l | tr -d '[:space:]')
 fi
 
 SNAPSHOT_FILE=$(mktemp "$HANDOFF_DIR/.runtime-snapshot.XXXXXX") || {

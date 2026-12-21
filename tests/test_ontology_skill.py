@@ -1225,7 +1225,8 @@ def test_should_use_head_when_git_diff_base_is_omitted(mapping_repo, monkeypatch
 
     def fake_git(args, **kwargs):
         calls.append(args)
-        return subprocess.CompletedProcess(args, 0, b"check.py\0", b"")
+        output = b"1\t1\tcheck.py\0" if "--numstat" in args else b"check.py\0"
+        return subprocess.CompletedProcess(args, 0, output, b"")
 
     monkeypatch.setattr(module.subprocess, "run", fake_git)
     assert module.main(["impact", "--repo", str(repo), "--git-diff", "--json"]) == 0

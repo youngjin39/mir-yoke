@@ -51,6 +51,7 @@ GIT_PREFIX = (
     "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
     "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
     "-c", "submodule.recurse=false",
+    "-c", "diff.autoRefreshIndex=false",
 )
 GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",
@@ -1435,8 +1436,12 @@ def run_git(io, label, *suffix, windows=None):
         raise Refusal("E_GIT")
     child = None
     try:
+        # Quiet diff can refresh the index, and disabling refresh alone reports
+        # stat-only changes. Numstat emits records only for content/mode changes.
+        command_suffix = (("diff", "--numstat", "-z", "--no-renames", *suffix[2:])
+                          if kind == "diff" else suffix)
         child = subprocess.Popen(
-            [*GIT_PREFIX, "-C", str(io.root), *suffix],
+            [*GIT_PREFIX, "-C", str(io.root), *command_suffix],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             shell=False, env=dict(GIT_ENV),
             **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
@@ -1467,7 +1472,7 @@ def run_git(io, label, *suffix, windows=None):
                     raise Refusal("E_TIMEOUT")
                 code = child.wait(timeout=remaining)
         if kind == "diff":
-            return bool(code) if code in (0, 1) else None
+            return bool(output) if code == 0 else None
         if code != 0:
             return None
         if kind == "status":

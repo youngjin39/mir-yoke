@@ -391,7 +391,12 @@ fn uv_project_allowed(command: &str, root: &Path) -> bool {
         && git_text(path, &["rev-parse", "HEAD"], false).as_deref() == Some(expected.as_str())
         && git_text(
             path,
-            &["status", "--porcelain", "--untracked-files=normal"],
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                "--untracked-files=normal",
+            ],
             true,
         )
         .as_deref()

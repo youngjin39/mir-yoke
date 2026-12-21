@@ -1264,16 +1264,22 @@ pub fn changed_paths(
         for rev in [vec!["--cached", base], vec![]] {
             let mut argv = vec![
                 "git".into(),
+                "--no-optional-locks".into(),
                 "-C".into(),
                 root.display().to_string(),
                 "diff".into(),
             ];
+            let worktree = rev.is_empty();
+            if worktree {
+                // Porcelain diff refreshes stat data even with optional locks disabled.
+                argv.splice(2..2, ["-c".into(), "diff.autoRefreshIndex=false".into()]);
+            }
             argv.extend(
                 [
                     "--no-ext-diff",
                     "--no-textconv",
                     "--no-renames",
-                    "--name-only",
+                    if worktree { "--numstat" } else { "--name-only" },
                     "-z",
                 ]
                 .map(String::from),
@@ -1290,8 +1296,22 @@ pub fn changed_paths(
                     ),
                 ));
             }
+            let names = if worktree {
+                let mut names = Vec::new();
+                for record in r.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+                    // Strip counts before decoding so invalid-path diagnostics
+                    // retain their offsets in the original name-only stream.
+                    if let Some(path) = record.splitn(3, |b| *b == b'\t').nth(2) {
+                        names.extend_from_slice(path);
+                        names.push(0);
+                    }
+                }
+                names
+            } else {
+                r.stdout
+            };
             let text =
-                String::from_utf8(r.stdout).map_err(|e| error("UnicodeError", e.to_string()))?;
+                String::from_utf8(names).map_err(|e| error("UnicodeError", e.to_string()))?;
             out.extend(text.split('\0').filter(|s| !s.is_empty()).map(String::from));
         }
     }

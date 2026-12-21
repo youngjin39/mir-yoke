@@ -41,6 +41,7 @@ PREFIX = [
     "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
     "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
     "-c", "submodule.recurse=false",
+    "-c", "diff.autoRefreshIndex=false",
 ]
 
 
@@ -126,7 +127,9 @@ def test_should_run_only_exact_argv_and_environment(server, repo, monkeypatch, s
     expected = setup_git(repo, "rev-parse", "HEAD") if suffix[0] in ("log", "rev-parse") else False
     assert value == expected
     argv, kwargs = calls[0]
-    assert argv == [*PREFIX, "-C", str(repo), *suffix]
+    command_suffix = (("diff", "--numstat", "-z", "--no-renames", *suffix[2:])
+                      if suffix[0] == "diff" else suffix)
+    assert argv == [*PREFIX, "-C", str(repo), *command_suffix]
     assert kwargs == {
         "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
         "shell": False, "env": ENV,
@@ -653,3 +656,39 @@ def test_threaded_git_matches_normal_queries_and_joins(server, repo, suffix):
     finally:
         io.close()
     assert set(threading.enumerate()) == before
+
+
+def test_diff_does_not_refresh_stale_index(server, repo):
+    import threading
+
+    files = [repo / f"tracked-{i:04}" for i in range(1000)]
+    for path in files:
+        path.write_bytes(b"source\n")
+    setup_git(repo, "add", ".")
+    setup_git(repo, "commit", "-qm", "fixture")
+    index = repo / ".git/index"
+    before = index.read_bytes()
+    seen = []
+    stop = threading.Event()
+
+    def observe():
+        while not stop.is_set():
+            if (repo / ".git/index.lock").exists():
+                seen.append(True)
+            time.sleep(0.0001)
+
+    observer = threading.Thread(target=observe)
+    observer.start()
+    try:
+        for edited in [False, True]:
+            later = time.time_ns() + 2_000_000_000
+            for path in [*files, repo / "source.txt"]:
+                os.utime(path, ns=(later, later))
+            if edited:
+                (repo / "source.txt").write_bytes(b"changed\n")
+            assert query(server, repo, SUFFIXES[3]) is edited
+            assert index.read_bytes() == before
+    finally:
+        stop.set()
+        observer.join()
+    assert not seen

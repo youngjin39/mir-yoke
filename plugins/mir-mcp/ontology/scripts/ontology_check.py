@@ -581,13 +581,15 @@ def changed_paths(args, root):
         result = subprocess.run(
             [
                 "git",
+                "--no-optional-locks",
+                *([] if revision else ["-c", "diff.autoRefreshIndex=false"]),
                 "-C",
                 str(root),
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-renames",
-                "--name-only",
+                "--name-only" if revision else "--numstat",
                 "-z",
                 *revision,
                 "--",
@@ -600,7 +602,10 @@ def changed_paths(args, root):
             raise ValueError(
                 "git diff failed: " + result.stderr.decode("utf-8", errors="replace").strip()
             )
-        paths.update(result.stdout.decode("utf-8", errors="surrogateescape").split("\0"))
+        records = result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+        # No rename folding: two counts precede the raw path in each record.
+        paths.update(record if revision else record.split("\t", 2)[2]
+                     for record in records if record)
     return sorted(paths - {""})
 
 

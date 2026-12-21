@@ -342,6 +342,23 @@ fn capture_git(child: &mut Child, deadline: Instant) -> Result<Option<Output>, S
 }
 
 fn git_run(project: &Path, args: &[&str]) -> Result<Option<String>, String> {
+    let Some(output) = git_run_until(project, args, Instant::now() + Duration::from_secs(10))?
+    else {
+        return Ok(None);
+    };
+    let stdout = git_text(output.stdout)?;
+    git_text(output.stderr)?;
+    Ok(output.status.success().then_some(stdout))
+}
+
+fn git_run_until(
+    project: &Path,
+    args: &[&str],
+    deadline: Instant,
+) -> Result<Option<Output>, String> {
+    if Instant::now() >= deadline {
+        return Ok(None);
+    }
     let mut child = match Command::new("git")
         .args(args)
         .current_dir(project)
@@ -353,7 +370,7 @@ fn git_run(project: &Path, args: &[&str]) -> Result<Option<String>, String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(git_error(error)),
     };
-    let output = match capture_git(&mut child, Instant::now() + Duration::from_secs(10)) {
+    let output = match capture_git(&mut child, deadline) {
         Ok(Some(output)) => output,
         Ok(None) => {
             if child.try_wait().map_err(git_error)?.is_none() {
@@ -369,9 +386,116 @@ fn git_run(project: &Path, args: &[&str]) -> Result<Option<String>, String> {
             return Err(error);
         }
     };
-    let stdout = git_text(output.stdout)?;
-    git_text(output.stderr)?;
-    Ok(output.status.success().then_some(stdout))
+    Ok(Some(output))
+}
+fn quote_c_style(path: &[u8], high: bool) -> Vec<u8> {
+    let escaped = |b: u8| b < 0x20 || matches!(b, b'"' | b'\\' | 0x7f) || (high && b >= 0x80);
+    if !path.iter().any(|&b| escaped(b)) {
+        return path.to_vec();
+    }
+    let mut out = vec![b'"'];
+    for &b in path {
+        let letter = match b {
+            7 => Some(b'a'),
+            8 => Some(b'b'),
+            9 => Some(b't'),
+            10 => Some(b'n'),
+            11 => Some(b'v'),
+            12 => Some(b'f'),
+            13 => Some(b'r'),
+            b'"' | b'\\' => Some(b),
+            _ => None,
+        };
+        if let Some(letter) = letter {
+            out.extend_from_slice(&[b'\\', letter]);
+        } else if escaped(b) {
+            out.extend_from_slice(&[
+                b'\\',
+                b'0' + (b >> 6),
+                b'0' + ((b >> 3) & 7),
+                b'0' + (b & 7),
+            ]);
+        } else {
+            out.push(b);
+        }
+    }
+    out.push(b'"');
+    out
+}
+fn git_worktree_changed(project: &Path) -> Result<Vec<String>, String> {
+    // Both queries share the legacy worktree query's single timeout budget.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let Some(diff) = git_run_until(
+        project,
+        &[
+            "-c",
+            "diff.autoRefreshIndex=false",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--numstat",
+            "-z",
+            "HEAD",
+            "--",
+        ],
+        deadline,
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    if !diff.status.success() {
+        git_text(diff.stdout)?;
+        git_text(diff.stderr)?;
+        return Ok(Vec::new());
+    }
+    let Some(config) = git_run_until(
+        project,
+        &[
+            "config",
+            "--type=bool",
+            "--default=true",
+            "--get",
+            "core.quotePath",
+        ],
+        deadline,
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    let config_text = git_text(config.stdout)?;
+    git_text(config.stderr)?;
+    if !config.status.success() {
+        return Ok(Vec::new());
+    }
+    let high = python_strip(&config_text) == "true";
+    let mut records = diff.stdout.split(|&b| b == 0);
+    let mut stream = Vec::new();
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+        let Some(mut path) = record.splitn(3, |&b| b == b'\t').nth(2) else {
+            continue;
+        };
+        if path.is_empty() {
+            // Rename records have a separate source and destination.
+            records.next();
+            let Some(destination) = records.next() else {
+                break;
+            };
+            path = destination;
+        }
+        stream.extend(quote_c_style(path, high));
+        stream.push(b'\n');
+    }
+    // Decode the name-only stream to preserve legacy Unicode error offsets.
+    let text = git_text(stream)?;
+    git_text(diff.stderr)?;
+    Ok(python_splitlines(&text)
+        .into_iter()
+        .filter(|line| !python_strip(line).is_empty())
+        .map(str::to_owned)
+        .collect())
 }
 fn git_changed(project: &Path) -> Result<Vec<String>, String> {
     let lines = |s: String| {
@@ -385,9 +509,7 @@ fn git_changed(project: &Path) -> Result<Vec<String>, String> {
         if !lines(out.clone()).is_empty() {
             return Ok(lines(out));
         }
-        return Ok(git_run(project, &["diff", "--name-only", "HEAD"])?
-            .map(lines)
-            .unwrap_or_default());
+        return git_worktree_changed(project);
     }
     for reference in ["origin/main..HEAD", "main..HEAD"] {
         if let Some(out) = git_run(project, &["diff", "--name-only", reference])?
@@ -396,9 +518,7 @@ fn git_changed(project: &Path) -> Result<Vec<String>, String> {
             return Ok(lines(out));
         }
     }
-    Ok(git_run(project, &["diff", "--name-only", "HEAD"])?
-        .map(lines)
-        .unwrap_or_default())
+    git_worktree_changed(project)
 }
 fn meta(p: &str) -> bool {
     [
@@ -689,5 +809,143 @@ struct Ledger {
 impl Drop for Ledger {
     fn drop(&mut self) {
         python_json::discard(std::mem::replace(&mut self.data, Value::Null));
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/readonly_diff.rs"]
+mod readonly_diff;
+#[cfg(test)]
+mod tests {
+    // These literal filenames require a Unix filesystem.
+    #[cfg(unix)]
+    fn fallback_paths(upstream: bool, rename: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q", "-b", "fixture"]);
+        git(&["config", "core.hooksPath", "/dev/null"]);
+        let names = [
+            "src/a\u{2028}b.rs",
+            "src/x\u{0085}y.rs",
+            "src/caf\u{00e9}.rs",
+            "src/tab\t.rs",
+            "src/quote\".rs",
+            "src/back\\.rs",
+        ];
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("old.rs"), "original\n").unwrap();
+        for name in names {
+            std::fs::write(root.join(name), "original\n").unwrap();
+        }
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ]);
+        if upstream {
+            git(&["update-ref", "refs/remotes/origin/fixture", "HEAD"]);
+            git(&[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ]);
+            git(&["config", "branch.fixture.remote", "origin"]);
+            git(&["config", "branch.fixture.merge", "refs/heads/fixture"]);
+        }
+        if rename {
+            git(&["mv", "old.rs", "new.rs"]);
+            for enabled in ["false", "true"] {
+                git(&["config", "diff.renames", enabled]);
+                let expected = if enabled == "true" {
+                    vec!["new.rs"]
+                } else {
+                    vec!["new.rs", "old.rs"]
+                };
+                assert_eq!(
+                    super::git_changed(root).unwrap(),
+                    expected,
+                    "upstream={upstream}, renames={enabled}"
+                );
+            }
+        } else {
+            for name in names {
+                std::fs::write(root.join(name), "edited\n").unwrap();
+            }
+            for quoted in ["true", "false"] {
+                git(&["config", "core.quotePath", quoted]);
+                let expected = if quoted == "true" {
+                    vec![
+                        r#""src/a\342\200\250b.rs""#,
+                        r#""src/back\\.rs""#,
+                        r#""src/caf\303\251.rs""#,
+                        r#""src/quote\".rs""#,
+                        r#""src/tab\t.rs""#,
+                        r#""src/x\302\205y.rs""#,
+                    ]
+                } else {
+                    vec![
+                        "src/a",
+                        "b.rs",
+                        r#""src/back\\.rs""#,
+                        "src/caf\u{00e9}.rs",
+                        r#""src/quote\".rs""#,
+                        r#""src/tab\t.rs""#,
+                        "src/x",
+                        "y.rs",
+                    ]
+                };
+                let baseline = git(&["diff", "--name-only", "HEAD"]);
+                let baseline: Vec<_> = super::python_splitlines(&baseline)
+                    .into_iter()
+                    .filter(|line| !super::python_strip(line).is_empty())
+                    .collect();
+                assert_eq!(baseline, expected);
+                assert_eq!(
+                    super::git_changed(root).unwrap(),
+                    expected,
+                    "upstream={upstream}, quotePath={quoted}"
+                );
+            }
+        }
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_upstream_rename_configuration() {
+        fallback_paths(true, true);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_no_upstream_rename_configuration() {
+        fallback_paths(false, true);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_upstream_quoted_and_split_names() {
+        fallback_paths(true, false);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_no_upstream_quoted_and_split_names() {
+        fallback_paths(false, false);
+    }
+    #[test]
+    fn real_git_tdd_diff_preserves_stale_index_and_content_selection() {
+        super::readonly_diff::stale_index_check(|root, _| super::git_changed(root).unwrap());
     }
 }
