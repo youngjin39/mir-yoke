@@ -1,6 +1,6 @@
 //! Library-only bootstrap capability selection, activation and lock evidence.
 #![forbid(unsafe_code)]
-use super::authored::{json_text, python_str, read_error, read_text, value_error};
+use super::authored::{json_text, read_error, read_text, value_error};
 use super::content::truthy;
 use super::{Error, Host, release};
 use crate::executor_execute::repr;
@@ -70,13 +70,14 @@ pub fn load_capability_sources(root: &Path, profile: &str) -> Result<Value, Erro
             "capability source must declare non-empty profiles",
         ));
     }
-    let selected = profiles["aliases"].get(profile).unwrap_or(&Value::Null);
-    let selected = if profiles["aliases"].is_object() && !selected.is_null() {
-        python_str(selected)
-    } else {
-        profile.into()
+    // Only a string alias names a pack; any other present value names none.
+    let selected = match profiles["aliases"].as_object().and_then(|a| a.get(profile)) {
+        Some(alias) => alias.as_str(),
+        None => Some(profile),
     };
-    if !profiles["packs"].is_object() || profiles["packs"].get(&selected).is_none() {
+    if !profiles["packs"].is_object()
+        || selected.is_none_or(|selected| profiles["packs"].get(selected).is_none())
+    {
         return Err(value_error(format!(
             "capability source has no pack for profile {}",
             repr(profile)

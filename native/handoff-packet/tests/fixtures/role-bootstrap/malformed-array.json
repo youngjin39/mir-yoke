@@ -6,6 +6,6 @@
   ],
   "selected_agents": "main",
   "expected_success": false,
-  "expected_visible_result": "refusal before publication",
-  "expected_durable_bytes": "unchanged catalog"
+  "expected_visible_result": "ValueError: selected agents must be an explicit array",
+  "expected_durable_bytes": {}
 }

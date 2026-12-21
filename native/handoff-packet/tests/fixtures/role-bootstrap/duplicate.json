@@ -9,6 +9,6 @@
     ".claude/agents/main.md"
   ],
   "expected_success": false,
-  "expected_visible_result": "refusal before publication",
-  "expected_durable_bytes": "unchanged catalog"
+  "expected_visible_result": "ValueError: duplicate selected agent",
+  "expected_durable_bytes": {}
 }

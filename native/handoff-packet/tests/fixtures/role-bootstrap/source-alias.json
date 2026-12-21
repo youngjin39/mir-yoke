@@ -5,9 +5,9 @@
     "native"
   ],
   "expected_success": false,
-  "expected_durable_bytes": "unchanged catalog",
+  "expected_durable_bytes": {},
   "selected_agents": [
     ".claude/agents/main.md"
   ],
-  "expected_visible_result": "source does not match inventory"
+  "expected_visible_result": "ValueError: selected agent source does not match inventory"
 }

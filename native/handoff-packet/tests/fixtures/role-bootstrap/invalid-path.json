@@ -5,9 +5,9 @@
     "native"
   ],
   "expected_success": false,
-  "expected_durable_bytes": "unchanged catalog",
+  "expected_durable_bytes": {},
   "selected_agents": [
     "../main.md"
   ],
-  "expected_visible_result": "invalid selected agent path"
+  "expected_visible_result": "ValueError: invalid selected agent path"
 }

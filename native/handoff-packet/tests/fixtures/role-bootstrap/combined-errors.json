@@ -5,6 +5,6 @@
     "native",
     "python"
   ],
-  "expected_visible_result": "repository agent catalog is missing selected skills: ['missing']",
-  "expected_durable_bytes": "All names, bytes and modes unchanged."
+  "expected_visible_result": "ValueError: repository agent catalog is missing selected skills: ['missing']",
+  "expected_durable_bytes": {}
 }

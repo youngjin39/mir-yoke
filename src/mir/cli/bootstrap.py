@@ -1314,7 +1314,8 @@ def _load_capability_sources(root: Path, profile: str) -> dict:
     packs = profiles.get("packs")
     aliases = profiles.get("aliases", {})
     selected = aliases.get(profile, profile) if isinstance(aliases, dict) else profile
-    if not isinstance(packs, dict) or selected not in packs:
+    # Only a string alias names a pack; a list or object would be unhashable here.
+    if not isinstance(packs, dict) or not isinstance(selected, str) or selected not in packs:
         raise ValueError(f"capability source has no pack for profile {profile!r}")
     return raw
 

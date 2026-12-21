@@ -5,6 +5,6 @@
     "native"
   ],
   "expected_success": false,
-  "expected_durable_bytes": "unchanged catalog",
-  "expected_visible_result": "explicit array"
+  "expected_durable_bytes": {},
+  "expected_visible_result": "ValueError: selected agents must be an explicit array"
 }

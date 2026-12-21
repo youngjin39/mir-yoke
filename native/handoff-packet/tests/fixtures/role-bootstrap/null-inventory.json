@@ -3,5 +3,11 @@
   "selected_agents": [
     ".claude/agents/main.md"
   ],
-  "expected_success": false
+  "expected_success": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: repository agent catalog is missing catalog or templates",
+  "expected_durable_bytes": {}
 }

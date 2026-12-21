@@ -1,11 +1,41 @@
 #![forbid(unsafe_code)]
 use handoff_packet::mir_cli::bootstrap::{
-    Host, compile_adopter_agent_catalog, reset_provider_contract_state,
+    CommandOutput, CommandRequest, Host, compile_adopter_agent_catalog, ensure_authored_files,
+    reset_provider_contract_state, validate_surfaces_for_profile,
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 #[path = "../src/digest.rs"]
 mod digest;
+
+type Snapshot = Vec<(String, Vec<u8>, u32)>;
+
+const ROUTES: [&str; 2] = ["native", "python"];
+// Actions only select a scenario; every observation is declared by the case file.
+const RESET_ACTIONS: [&str; 20] = [
+    "explicit-empty",
+    "missing-array",
+    "null-array",
+    "invalid-path",
+    "nonempty-no-orchestrator",
+    "missing-md",
+    "missing-toml",
+    "source-alias",
+    "no-source",
+    "blocked-retry",
+    "blocked-selected-retry",
+    "nonempty-custom",
+    "duplicate",
+    "malformed-array",
+    "null-inventory",
+    "null-catalog",
+    "null-agent-inventory",
+    "shared-source",
+    "historic-minimal",
+    "mixed-format",
+];
+const ADMISSION_ACTIONS: [&str; 3] = ["combined-errors", "unused-null", "compiler-alias"];
+const OPERATIONS: [&str; 3] = ["compile", "reset", "authored"];
 
 fn put(root: &Path, name: &str, body: &[u8]) {
     let path = root.join(name);
@@ -38,6 +68,23 @@ impl Host for Local {
     }
     fn device(&mut self, _: &Path) -> Result<u64, handoff_packet::mir_cli::bootstrap::Error> {
         Ok(0)
+    }
+    // Authored bootstrap reads the base commit; the test project is no Git repository.
+    fn run(
+        &mut self,
+        request: &CommandRequest,
+    ) -> Result<CommandOutput, handoff_packet::mir_cli::bootstrap::Error> {
+        if request.argv != ["git", "rev-parse", "HEAD"] {
+            return Err(handoff_packet::mir_cli::bootstrap::Error::new(
+                "AssertionError",
+                "unexpected",
+            ));
+        }
+        Ok(CommandOutput {
+            returncode: 128,
+            stdout: vec![],
+            stderr: b"fatal: not a git repository\n".to_vec(),
+        })
     }
 }
 fn snapshot(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
@@ -74,7 +121,7 @@ fn snapshot(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
                         .to_str()
                         .unwrap()
                         .to_owned(),
-                    fs::read(&path).unwrap(),
+                    rooted(root, fs::read(&path).unwrap()),
                     mode(&path),
                 ));
             }
@@ -85,84 +132,432 @@ fn snapshot(root: &Path) -> Vec<(String, Vec<u8>, u32)> {
     out.sort();
     out
 }
-fn invoke(root: &Path, route: &str, reset: bool) -> Result<(), String> {
-    if route == "native" {
-        if reset {
-            reset_provider_contract_state(root, "sample", "code_app", "Sample product", &mut Local)
-                .map_err(|e| e.to_string())
-        } else {
-            compile_adopter_agent_catalog(root, "code_app")
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }
-    } else {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let code = if reset {
-            "import sys; from pathlib import Path; from mir.cli.bootstrap import _reset_provider_contract_state; _reset_provider_contract_state(Path(sys.argv[1]), 'sample', 'code_app', 'Sample product')"
-        } else {
-            "import sys; from pathlib import Path; from mir.cli.bootstrap import _compile_adopter_agent_catalog; _compile_adopter_agent_catalog(Path(sys.argv[1]), 'code_app')"
-        };
-        let output = std::process::Command::new(repo.join(".venv/bin/python"))
-            .env("PYTHONPATH", repo.join("src"))
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .args(["-c", code])
-            .arg(root)
-            .output()
-            .unwrap();
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8(output.stderr).unwrap())
-        }
+/// A UTF-8 file that names its own project reads `<root>` there, as diagnostics do.
+fn rooted(root: &Path, bytes: Vec<u8>) -> Vec<u8> {
+    match String::from_utf8(bytes) {
+        Ok(text) => text.replace(root.to_str().unwrap(), "<root>").into_bytes(),
+        Err(error) => error.into_bytes(),
     }
 }
-fn invoke_authored(root: &Path, route: &str) -> String {
-    if route == "native" {
-        handoff_packet::mir_cli::bootstrap::ensure_authored_files(
-            root,
-            "sample",
-            "code_app",
-            "Sample product",
-            &["Rust".into()],
-            None,
-            None,
-            true,
-            &mut Local,
-        )
-        .unwrap_err()
-        .to_string()
-    } else {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let output = std::process::Command::new(repo.join(".venv/bin/python"))
-            .env("PYTHONPATH", repo.join("src"))
-            .args(["-c", "import sys; from pathlib import Path; from mir.cli.bootstrap import _ensure_authored_files; _ensure_authored_files(Path(sys.argv[1]), 'sample', 'code_app', 'Sample product', ['Rust'], None, None, replace_provider_profile=True)"])
-            .arg(root).output().unwrap();
-        assert!(!output.status.success());
-        String::from_utf8(output.stderr).unwrap()
+/// Each created or changed path maps to the SHA-256 of its bytes; a removed path maps to null.
+fn changes(before: &Snapshot, after: &Snapshot) -> Value {
+    let index = |snapshot: &Snapshot| -> BTreeMap<String, (Vec<u8>, u32)> {
+        snapshot
+            .iter()
+            .map(|(path, bytes, mode)| (path.clone(), (bytes.clone(), *mode)))
+            .collect()
+    };
+    let (old, new) = (index(before), index(after));
+    let mut out = serde_json::Map::new();
+    for (path, entry) in &new {
+        if old.get(path) != Some(entry) {
+            out.insert(path.clone(), json!(digest::sha256(&entry.0)));
+        }
+    }
+    for path in old.keys().filter(|path| !new.contains_key(*path)) {
+        out.insert(path.clone(), Value::Null);
+    }
+    Value::Object(out)
+}
+
+fn load_case(name: &str) -> Value {
+    let file = format!("{name}.json");
+    let bytes = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/role-bootstrap")
+            .join(&file),
+    )
+    .unwrap();
+    // serde_json keeps the last copy of a repeated key, so a case file may name each key once.
+    if let Err(error) = serde_json::from_slice::<UniqueKeys>(&bytes) {
+        panic!("{file}: {error}");
+    }
+    let case = serde_json::from_slice(&bytes).unwrap();
+    validate_case(&file, &case);
+    case
+}
+
+/// Reads a JSON document only to refuse an object that repeats a key, at any depth.
+struct UniqueKeys;
+impl<'de> serde::Deserialize<'de> for UniqueKeys {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(UniqueKeys)
+    }
+}
+impl<'de> serde::de::Visitor<'de> for UniqueKeys {
+    type Value = UniqueKeys;
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self, E> {
+        Ok(self)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut items: A) -> Result<Self, A::Error> {
+        while items.next_element::<UniqueKeys>()?.is_some() {}
+        Ok(self)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut entries: A) -> Result<Self, A::Error> {
+        let mut keys = std::collections::BTreeSet::new();
+        while let Some(key) = entries.next_key::<String>()? {
+            if keys.contains(&key) {
+                return Err(serde::de::Error::custom(format!("duplicate key `{key}`")));
+            }
+            entries.next_value::<UniqueKeys>()?;
+            keys.insert(key);
+        }
+        Ok(self)
     }
 }
 
-fn surface_errors(root: &Path, route: &str) -> Vec<String> {
-    if route == "native" {
-        handoff_packet::mir_cli::bootstrap::validate_surfaces_for_profile(root, "alias", &mut Local)
-            .unwrap()
-            .0
-    } else {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let output = std::process::Command::new(repo.join(".venv/bin/python"))
-            .env("PYTHONPATH", repo.join("src"))
-            .args(["-c", "import sys,json; from pathlib import Path; from unittest.mock import patch; from mir.cli.bootstrap import _validate_surfaces; patcher=patch('shutil.which',return_value=None); patcher.start(); print(json.dumps(_validate_surfaces(Path(sys.argv[1]), 'alias')[0]))"])
-            .arg(root).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+/// A case must declare every field its action reads and nothing the runner would ignore.
+fn validate_case(file: &str, case: &Value) {
+    let Some(fields) = case.as_object() else {
+        panic!("{file}: a case must be a JSON object");
+    };
+    let Some(action) = fields.get("action").and_then(Value::as_str) else {
+        panic!("{file}: missing required field `action`");
+    };
+    let mut required = vec![
+        "action",
+        "routes",
+        "expected_visible_result",
+        "expected_durable_bytes",
+    ];
+    let mut optional = vec![];
+    if action == "surface" {
+        let inputs: Vec<&str> = ["pack", "missing", "unreadable", "aliases"]
+            .into_iter()
+            .filter(|field| fields.contains_key(*field))
+            .collect();
+        assert_eq!(
+            inputs.len(),
+            1,
+            "{file}: a surface case declares exactly one of `pack`, `missing`, `unreadable` or `aliases`"
         );
-        serde_json::from_slice(&output.stdout).unwrap()
+        required.push(inputs[0]);
+        if inputs[0] == "pack" {
+            required.extend(["requires_roles", "invalid"]);
+            optional.push("expected_prefix");
+        }
+    } else if action == "compiler-alias" {
+        required.push("aliases");
+        optional.extend(["extra_packs", "extra_pack_agents"]);
+    } else if ADMISSION_ACTIONS.contains(&action) {
+        required.push("expected_error");
+    } else if action == "authored-refusal" || RESET_ACTIONS.contains(&action) {
+        required.push("expected_success");
+        if action != "missing-array" {
+            required.push("selected_agents");
+        }
+        if action.starts_with("blocked-") {
+            required.push("expected_blocked_result");
+        }
+        if action == "historic-minimal" || action == "mixed-format" {
+            required.push("expected_surface_result");
+        }
+    } else {
+        panic!("{file}: unknown action `{action}`");
+    }
+    for field in &required {
+        assert!(
+            fields.contains_key(*field),
+            "{file}: missing required field `{field}`"
+        );
+    }
+    for field in fields.keys() {
+        assert!(
+            required.contains(&field.as_str()) || optional.contains(&field.as_str()),
+            "{file}: field `{field}` is not part of action `{action}`"
+        );
+    }
+    let Some(routes) = fields["routes"].as_array().filter(|r| !r.is_empty()) else {
+        panic!("{file}: `routes` must be a non-empty array");
+    };
+    for (index, route) in routes.iter().enumerate() {
+        assert!(
+            route.as_str().is_some_and(|route| ROUTES.contains(&route)),
+            "{file}: unknown route {route} in `routes`"
+        );
+        assert!(
+            !routes[..index].contains(route),
+            "{file}: duplicate route {route} in `routes`"
+        );
+    }
+    let list = |value: &Value| {
+        value
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_string))
+    };
+    if let Some(packs) = fields.get("extra_packs") {
+        assert!(list(packs), "{file}: `extra_packs` must list pack names");
+    }
+    if let Some(agents) = fields.get("extra_pack_agents") {
+        assert!(
+            list(agents) && fields.contains_key("extra_packs"),
+            "{file}: `extra_pack_agents` must list the agents of the packs in `extra_packs`"
+        );
+    }
+    // The surface setup reads only these forms; any other would pass unread.
+    if let Some(prefix) = fields.get("expected_prefix") {
+        assert!(
+            list(prefix),
+            "{file}: `expected_prefix` must list the first surface errors"
+        );
+    }
+    if let Some(missing) = fields.get("missing") {
+        assert!(
+            missing
+                .as_str()
+                .is_some_and(|kind| ["md", "toml"].contains(&kind)),
+            "{file}: `missing` must be `md` or `toml`, the role file the case leaves out"
+        );
+    }
+    if let Some(unreadable) = fields.get("unreadable") {
+        assert!(
+            unreadable.as_bool() == Some(true),
+            "{file}: `unreadable` must be true"
+        );
+    }
+    let visible = &fields["expected_visible_result"];
+    if action == "surface" {
+        assert!(
+            list(visible),
+            "{file}: `expected_visible_result` must list the exact surface errors"
+        );
+    } else {
+        assert!(
+            visible.is_string(),
+            "{file}: `expected_visible_result` must be `success` or the exact error"
+        );
+    }
+    if let Some(errors) = fields.get("expected_surface_result") {
+        assert!(
+            list(errors),
+            "{file}: `expected_surface_result` must list the exact surface errors"
+        );
+    }
+    if let Some(error) = fields.get("expected_blocked_result") {
+        assert!(
+            error.is_string(),
+            "{file}: `expected_blocked_result` must be the exact error"
+        );
+    }
+    let paths = |value: &Value| {
+        value
+            .as_object()
+            .is_some_and(|paths| paths.values().all(|v| v.is_string() || v.is_null()))
+    };
+    let durable = &fields["expected_durable_bytes"];
+    if action == "compiler-alias" {
+        // Compile, reset and authored write different files when they succeed.
+        assert!(
+            durable.as_object().is_some_and(|operations| {
+                operations.len() == OPERATIONS.len()
+                    && OPERATIONS
+                        .iter()
+                        .all(|operation| operations.get(*operation).is_some_and(paths))
+            }),
+            "{file}: `expected_durable_bytes` must map compile, reset and authored to their changed paths"
+        );
+    } else {
+        assert!(
+            paths(durable),
+            "{file}: `expected_durable_bytes` must map each changed path to its SHA-256 or null"
+        );
+    }
+    if let Some(success) = fields.get("expected_success") {
+        assert_eq!(
+            success.as_bool(),
+            Some(*visible == "success"),
+            "{file}: `expected_success` disagrees with `expected_visible_result`"
+        );
+    }
+    if let Some(error) = fields.get("expected_error") {
+        assert!(
+            error
+                .as_str()
+                .is_some_and(|error| *visible == format!("ValueError: {error}")),
+            "{file}: `expected_error` disagrees with `expected_visible_result`"
+        );
+    }
+}
+fn routes(case: &Value) -> Vec<String> {
+    case["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|route| route.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Collects every mismatch of one case, then compares the routes step by step.
+struct Report {
+    file: String,
+    failures: Vec<String>,
+    runs: Vec<(String, String, Value, Snapshot)>,
+}
+impl Report {
+    fn new(name: &str) -> Self {
+        Self {
+            file: format!("{name}.json"),
+            failures: vec![],
+            runs: vec![],
+        }
+    }
+    /// Diagnostics may name the project; its temporary root reads as `<root>`.
+    fn observe(
+        &mut self,
+        step: &str,
+        route: &str,
+        declared: (&Value, &Value),
+        root: &Path,
+        before: &Snapshot,
+        result: Value,
+    ) {
+        let root = root.to_str().unwrap();
+        let text = |value: &Value| json!(value.as_str().unwrap().replace(root, "<root>"));
+        let result = match &result {
+            Value::Array(items) => Value::Array(items.iter().map(text).collect()),
+            value => text(value),
+        };
+        let after = snapshot(Path::new(root));
+        let changed = changes(before, &after);
+        for (kind, declared, observed) in [
+            ("visible result", declared.0, &result),
+            ("durable bytes", declared.1, &changed),
+        ] {
+            if declared != observed {
+                self.failures.push(format!(
+                    "{step} on {route}: {kind}\n  declared {declared}\n  observed {observed}"
+                ));
+            }
+        }
+        self.runs.push((step.into(), route.into(), result, after));
+    }
+    fn finish(self) {
+        let Self {
+            file,
+            mut failures,
+            runs,
+        } = self;
+        // Where both routes run a step, the diagnostic and the whole project must match.
+        for (index, (step, route, result, after)) in runs.iter().enumerate() {
+            for (other_step, other_route, other_result, other_after) in &runs[index + 1..] {
+                if other_step == step && (other_result != result || other_after != after) {
+                    failures.push(format!(
+                        "{step}: {route} and {other_route} differ\n  {route} {result}\n  {other_route} {other_result}\n  files {}",
+                        changes(after, other_after)
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{file}:\n{}", failures.join("\n"));
     }
 }
 
-fn check_surface(case: &Value, root: &Path, route: &str) {
+fn python(root: &Path, code: &str) -> Value {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = std::process::Command::new(repo.join(".venv/bin/python"))
+        .env("PYTHONPATH", repo.join("src"))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .arg("-c")
+        .arg(format!(
+            "import json, sys\nfrom pathlib import Path\nfrom mir.cli import bootstrap\nroot = Path(sys.argv[1])\n{code}"
+        ))
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    serde_json::from_str(stdout.lines().last().unwrap_or_default()).unwrap()
+}
+/// The visible result of one operation: `success` or `<error class>: <message>`.
+fn run(root: &Path, route: &str, operation: &str) -> Value {
+    if route == "native" {
+        let result = match operation {
+            "compile" => compile_adopter_agent_catalog(root, "code_app").map(|_| ()),
+            "reset" => reset_provider_contract_state(
+                root,
+                "sample",
+                "code_app",
+                "Sample product",
+                &mut Local,
+            ),
+            _ => ensure_authored_files(
+                root,
+                "sample",
+                "code_app",
+                "Sample product",
+                &["Rust".into()],
+                None,
+                None,
+                true,
+                &mut Local,
+            ),
+        };
+        return match result {
+            Ok(()) => json!("success"),
+            Err(error) => json!(format!("{}: {error}", error.class)),
+        };
+    }
+    let call = match operation {
+        "compile" => "_compile_adopter_agent_catalog(root, 'code_app')",
+        "reset" => "_reset_provider_contract_state(root, 'sample', 'code_app', 'Sample product')",
+        _ => {
+            "_ensure_authored_files(root, 'sample', 'code_app', 'Sample product', ['Rust'], None, None, replace_provider_profile=True)"
+        }
+    };
+    python(
+        root,
+        &[
+            // The same base-commit observation as the native host; no other command runs.
+            "import subprocess\nfrom unittest.mock import patch\n",
+            "def git(argv, **kwargs):\n    if argv != ['git', 'rev-parse', 'HEAD']:\n        raise AssertionError('unexpected')\n",
+            "    return subprocess.CompletedProcess(argv, 128, '', 'fatal: not a git repository\\n')\n",
+            "try:\n    with patch.object(bootstrap.subprocess, 'run', git):\n        bootstrap.",
+            call,
+            "\nexcept Exception as exc:\n    print(json.dumps(type(exc).__name__ + ': ' + str(exc)))",
+            "\nelse:\n    print(json.dumps('success'))",
+        ]
+        .concat(),
+    )
+}
+
+fn surface_errors(root: &Path, route: &str) -> Value {
+    if route == "native" {
+        json!(
+            validate_surfaces_for_profile(root, "alias", &mut Local)
+                .unwrap()
+                .0
+        )
+    } else {
+        python(
+            root,
+            "from unittest.mock import patch\nwith patch('shutil.which', return_value=None):\n    print(json.dumps(bootstrap._validate_surfaces(root, 'alias')[0]))",
+        )
+    }
+}
+
+fn check_surface(case: &Value, root: &Path, route: &str, report: &mut Report) {
     let missing = case["missing"].as_str();
     let pack = if missing.is_some() {
         json!({"agents":[".claude/agents/main-orchestrator.md"]})
@@ -199,59 +594,60 @@ fn check_surface(case: &Value, root: &Path, route: &str) {
     }
     let before = snapshot(root);
     let errors = surface_errors(root, route);
-    assert_eq!(snapshot(root), before);
+    let text = |error: &Value, part: &str| error.as_str().unwrap().contains(part);
+    let listed = errors.as_array().unwrap();
     // The historic list pack keeps the error order of the earlier readers.
     if let Some(expected) = case["expected_prefix"].as_array() {
-        let expected: Vec<&str> = expected.iter().filter_map(Value::as_str).collect();
         assert_eq!(
-            &errors[..expected.len().min(errors.len())],
+            &listed[..expected.len().min(listed.len())],
             expected.as_slice()
         );
     }
-    if let Some(missing) = missing {
-        let expected = if missing == "md" {
-            ".claude/agents/main-orchestrator.md"
-        } else {
-            ".codex/agents/main-orchestrator.toml"
-        };
-        assert!(errors.iter().any(|e| e.contains(expected)), "{errors:?}");
-    } else if case["unreadable"] == true {
-        assert!(errors.iter().any(|e| e.contains("main-orchestrator.md")));
-        assert!(errors.iter().any(|e| e.contains("main-orchestrator.toml")));
-        assert!(
-            !errors
-                .iter()
-                .any(|e| e.contains("invalid selected agent surfaces"))
-        );
-    } else {
+    if case.get("pack").is_some() {
         assert_eq!(
-            errors
+            listed
                 .iter()
-                .any(|e| e.contains("registry is empty") && e.contains("sub-agent")),
+                .any(|e| text(e, "registry is empty") && text(e, "sub-agent")),
             case["requires_roles"].as_bool().unwrap()
         );
         assert_eq!(
-            errors
+            listed
                 .iter()
-                .any(|e| e.contains("invalid selected agent surfaces")),
+                .any(|e| text(e, "invalid selected agent surfaces")),
             case["invalid"].as_bool().unwrap(),
             "{errors:?}"
         );
     }
+    report.observe(
+        "surface",
+        route,
+        (
+            &case["expected_visible_result"],
+            &case["expected_durable_bytes"],
+        ),
+        root,
+        &before,
+        errors,
+    );
 }
 
 fn check_case(name: &str) {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/role-bootstrap");
+    let case = load_case(name);
+    let action = case["action"].as_str().unwrap();
+    let declared = (
+        &case["expected_visible_result"],
+        &case["expected_durable_bytes"],
+    );
+    // A blocked attempt and a surface preflight never write.
+    let unchanged = json!({});
+    let mut report = Report::new(name);
     {
-        let case: Value =
-            serde_json::from_slice(&fs::read(fixtures.join(format!("{name}.json"))).unwrap())
-                .unwrap();
-        let action = case["action"].as_str().unwrap();
-        for route in ["native", "python"] {
+        for route in routes(&case) {
+            let route = route.as_str();
             let temp = tempfile::tempdir().unwrap();
             let root = &temp.path().canonicalize().unwrap();
             if action == "surface" {
-                check_surface(&case, root, route);
+                check_surface(&case, root, route, &mut report);
                 continue;
             }
             let original = serde_json::to_vec(&json!({
@@ -353,9 +749,15 @@ fn check_case(name: &str) {
                 let mirror = root.join(".codex/agents/main.toml");
                 fs::remove_file(&mirror).unwrap();
                 let before = snapshot(root);
-                let error = invoke(root, route, true).unwrap_err();
-                assert!(error.contains("main.toml"), "{error}");
-                assert_eq!(snapshot(root), before);
+                let result = run(root, route, "reset");
+                report.observe(
+                    "blocked reset",
+                    route,
+                    (&case["expected_blocked_result"], &unchanged),
+                    root,
+                    &before,
+                    result,
+                );
                 fs::write(mirror, b"name = 'main'\n").unwrap();
                 fs::write(caps_path, valid).unwrap();
             }
@@ -371,165 +773,57 @@ fn check_case(name: &str) {
                 fs::write(caps_path, serde_json::to_vec(&caps).unwrap()).unwrap();
                 let before = snapshot(root);
                 let errors = surface_errors(root, route);
-                assert_eq!(snapshot(root), before);
-                assert_eq!(
-                    errors
-                        .iter()
-                        .any(|e| e.contains("invalid selected agent surfaces")),
-                    action == "mixed-format"
+                report.observe(
+                    "alias surface",
+                    route,
+                    (&case["expected_surface_result"], &unchanged),
+                    root,
+                    &before,
+                    errors,
                 );
             }
             let before = snapshot(root);
             if action == "authored-refusal" {
-                assert!(invoke_authored(root, route).contains("explicit array"));
-                assert_eq!(snapshot(root), before, "authored refusal {route}");
+                let result = run(root, route, "authored");
+                report.observe("authored", route, declared, root, &before, result);
                 continue;
             }
-            let result = invoke(root, route, true);
-            if action == "missing-md" {
-                assert!(result.as_ref().unwrap_err().contains("main.md"));
-            }
-            if action == "missing-toml" {
-                assert!(result.as_ref().unwrap_err().contains("main.toml"));
-            }
-            if action == "no-source" || action == "source-alias" || action == "shared-source" {
-                assert!(
-                    result
-                        .as_ref()
-                        .unwrap_err()
-                        .contains("source does not match inventory")
-                );
-            }
-            let success = result.is_ok();
-            if !success {
-                assert_eq!(snapshot(root), before, "{action} {route}: {result:?}");
-                invoke_authored(root, route);
-                assert_eq!(snapshot(root), before, "authored refusal {action} {route}");
-            }
-            assert_eq!(
-                success,
-                case["expected_success"].as_bool().unwrap(),
-                "{action} {route}"
-            );
-            if !success {
-                assert_eq!(
-                    fs::read(root.join("config/repo-agent-management.json")).unwrap(),
-                    original
-                );
-            } else {
-                if action == "historic-minimal" {
-                    eprintln!(
-                        "historic catalog {route}: {}",
-                        digest::sha256(
-                            &fs::read(root.join("config/repo-agent-management.json")).unwrap()
-                        )
-                    );
-                }
-                let result: Value = serde_json::from_slice(
-                    &fs::read(root.join("config/repo-agent-management.json")).unwrap(),
-                )
-                .unwrap();
-                if action == "nonempty-custom"
-                    || action == "blocked-selected-retry"
-                    || action == "historic-minimal"
-                {
-                    assert_eq!(
-                        result["templates"]["code_app"]["default_agent_pack"]["orchestrator"],
-                        "main"
-                    );
-                } else {
-                    assert!(
-                        result["templates"]["code_app"]["default_agent_pack"]
-                            .get("orchestrator")
-                            .is_none()
-                    );
-                }
+            let result = run(root, route, "reset");
+            report.observe("reset", route, declared, root, &before, result);
+            if *declared.0 != "success" {
+                // A refused reset is followed by the authored path: same refusal, same files.
+                let result = run(root, route, "authored");
+                report.observe("authored", route, declared, root, &before, result);
             }
         }
     }
+    report.finish();
 }
 
-macro_rules! cases {
-    ($($name:ident => $file:literal),* $(,)?) => {$(
-        #[test]
-        fn $name() { check_case($file); }
-    )*};
-}
-cases! {
-    explicit_empty => "explicit-empty",
-    missing_array => "missing-array",
-    null_array => "null-array",
-    invalid_path => "invalid-path",
-    nonempty_no_orchestrator => "nonempty-no-orchestrator",
-    missing_md => "missing-md",
-    missing_toml => "missing-toml",
-    source_alias => "source-alias",
-    no_source => "no-source",
-    blocked_retry => "blocked-retry",
-    blocked_selected_retry => "blocked-selected-retry",
-    nonempty_custom => "nonempty-custom",
-    duplicate => "duplicate",
-    malformed_array => "malformed-array",
-    null_inventory => "null-inventory",
-    null_catalog => "null-catalog",
-    null_agent_inventory => "null-agent-inventory",
-    shared_source => "shared-source",
-    historic_minimal => "historic-minimal",
-    mixed_format => "mixed-format",
-    surface_list => "surface-list",
-    surface_missing => "surface-missing",
-    surface_empty => "surface-empty",
-    surface_null => "surface-null",
-    surface_malformed => "surface-malformed",
-    surface_selected => "surface-selected",
-    surface_missing_md => "surface-missing-md",
-    surface_missing_toml => "surface-missing-toml",
-    surface_unreadable => "surface-unreadable",
-    surface_order => "surface-order",
-    authored_refusal => "authored-refusal",
-}
-
-// Compare full diagnostics and preserve complete snapshots on admission refusals.
-fn check_admission_case(name: &str) {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/role-bootstrap");
-    let case: Value =
-        serde_json::from_slice(&fs::read(fixtures.join(format!("{name}.json"))).unwrap()).unwrap();
-    let temp = tempfile::tempdir().unwrap();
-    let root = &temp.path().canonicalize().unwrap();
-    if let Some(aliases) = case.get("aliases") {
-        put(
-            root,
-            "config/capability-sources.json",
-            &serde_json::to_vec(&json!({
-                "profiles":{"aliases":aliases,"packs":{"alias":{"agents":[]}}}
-            }))
-            .unwrap(),
-        );
-        let before = snapshot(root);
-        let native = surface_errors(root, "native");
-        let python = surface_errors(root, "python");
-        assert_eq!(snapshot(root), before);
-        assert_eq!(native, python);
-        for required in [
-            "required harness surface is missing: .claude/agents/main-orchestrator.md",
-            "required harness surface is missing: .codex/agents/main-orchestrator.toml",
-            "Claude sub-agent registry is empty",
-            "Codex sub-agent registry is empty",
-        ] {
-            assert!(native.iter().any(|error| error == required), "{native:?}");
-        }
-        return;
-    }
+fn admission_root(case: &Value, root: &Path) {
     let mut agents =
         json!({"main":{"role":"control_plane","source_path":".claude/agents/main.md"}});
     let mut plugins = json!({});
     let mut selected_plugins = json!([]);
-    if case["action"] == "combined-errors" {
-        agents["main"]["source_path"] = json!(".claude/agents/other.md");
-        plugins = json!({"tools":{"skills":["missing"]}});
-        selected_plugins = json!(["tools"]);
-    } else {
-        agents["bad"] = Value::Null;
+    let mut profiles =
+        json!({"packs":{"code_app":{"agents":[".claude/agents/main.md"],"plugins":[]}}});
+    match case["action"].as_str().unwrap() {
+        "combined-errors" => {
+            agents["main"]["source_path"] = json!(".claude/agents/other.md");
+            plugins = json!({"tools":{"skills":["missing"]}});
+            selected_plugins = json!(["tools"]);
+        }
+        "unused-null" => agents["bad"] = Value::Null,
+        _ => profiles["aliases"] = case["aliases"].clone(),
+    }
+    profiles["packs"]["code_app"]["plugins"] = selected_plugins;
+    // Further packs, so an alias can name a pack that exists; their own agents tell them apart.
+    for name in case["extra_packs"].as_array().into_iter().flatten() {
+        let mut pack = profiles["packs"]["code_app"].clone();
+        if let Some(agents) = case.get("extra_pack_agents") {
+            pack["agents"] = agents.clone();
+        }
+        profiles["packs"][name.as_str().unwrap()] = pack;
     }
     let catalog = serde_json::to_vec(&json!({
         "catalog":{"agents":agents,"skills":{}},"templates":{"code_app":{}}
@@ -548,54 +842,145 @@ fn check_admission_case(name: &str) {
         }))
         .unwrap(),
     );
-    put(root, "config/capability-sources.json", &serde_json::to_vec(&json!({
-        "source":{"url":"https://example.invalid/provider","ref":"v1"},
-        "plugins":plugins,
-        "profiles":{"packs":{"code_app":{"agents":[".claude/agents/main.md"],"plugins":selected_plugins}}}
-    })).unwrap());
+    put(
+        root,
+        "config/capability-sources.json",
+        &serde_json::to_vec(&json!({
+            "source":{"url":"https://example.invalid/provider","ref":"v1"},
+            "plugins":plugins,
+            "profiles":profiles
+        }))
+        .unwrap(),
+    );
     put(root, ".claude/agents/main.md", b"# Local role\n");
     put(root, ".codex/agents/main.toml", b"name = 'main'\n");
-    let before = snapshot(root);
-    let expected = case["expected_error"].as_str().unwrap();
-    for action in ["compile", "reset", "authored"] {
-        let mut errors = vec![];
-        for route in ["native", "python"] {
-            let error = if action == "authored" {
-                invoke_authored(root, route)
-            } else {
-                invoke(root, route, action == "reset").unwrap_err()
-            };
-            assert_eq!(snapshot(root), before, "{name} {action} {route}");
-            let message = if route == "python" {
-                error
-                    .trim()
-                    .lines()
-                    .last()
-                    .unwrap()
-                    .strip_prefix("ValueError: ")
-                    .unwrap()
-                    .to_owned()
-            } else {
-                error
-            };
-            assert_eq!(message, expected, "{name} {action} {route}");
-            errors.push(message);
+}
+
+// Compile, reset and authored each start from the same project on every declared route.
+fn check_admission_case(name: &str) {
+    let case = load_case(name);
+    let declared = (
+        &case["expected_visible_result"],
+        &case["expected_durable_bytes"],
+    );
+    let mut report = Report::new(name);
+    if case["action"] == "surface" {
+        for route in routes(&case) {
+            let temp = tempfile::tempdir().unwrap();
+            let root = &temp.path().canonicalize().unwrap();
+            put(
+                root,
+                "config/capability-sources.json",
+                &serde_json::to_vec(&json!({
+                    "profiles":{"aliases":case["aliases"],"packs":{"alias":{"agents":[]}}}
+                }))
+                .unwrap(),
+            );
+            let before = snapshot(root);
+            let errors = surface_errors(root, &route);
+            report.observe("surface", &route, declared, root, &before, errors);
         }
-        assert_eq!(errors[0], errors[1]);
+        report.finish();
+        return;
+    }
+    for operation in OPERATIONS {
+        let declared = if case["action"] == "compiler-alias" {
+            (declared.0, &declared.1[operation])
+        } else {
+            declared
+        };
+        for route in routes(&case) {
+            let temp = tempfile::tempdir().unwrap();
+            let root = &temp.path().canonicalize().unwrap();
+            admission_root(&case, root);
+            let before = snapshot(root);
+            let result = run(root, &route, operation);
+            report.observe(operation, &route, declared, root, &before, result);
+        }
+    }
+    report.finish();
+}
+
+macro_rules! cases {
+    ($($runner:ident { $($name:ident => $file:literal),* $(,)? })*) => {
+        $($(
+            #[test]
+            fn $name() { $runner($file); }
+        )*)*
+        const CASE_FILES: &[&str] = &[$($($file,)*)*];
+    };
+}
+cases! {
+    check_case {
+        explicit_empty => "explicit-empty",
+        missing_array => "missing-array",
+        null_array => "null-array",
+        invalid_path => "invalid-path",
+        nonempty_no_orchestrator => "nonempty-no-orchestrator",
+        missing_md => "missing-md",
+        missing_toml => "missing-toml",
+        source_alias => "source-alias",
+        no_source => "no-source",
+        blocked_retry => "blocked-retry",
+        blocked_selected_retry => "blocked-selected-retry",
+        nonempty_custom => "nonempty-custom",
+        duplicate => "duplicate",
+        malformed_array => "malformed-array",
+        null_inventory => "null-inventory",
+        null_catalog => "null-catalog",
+        null_agent_inventory => "null-agent-inventory",
+        shared_source => "shared-source",
+        historic_minimal => "historic-minimal",
+        mixed_format => "mixed-format",
+        surface_list => "surface-list",
+        surface_missing => "surface-missing",
+        surface_empty => "surface-empty",
+        surface_null => "surface-null",
+        surface_malformed => "surface-malformed",
+        surface_selected => "surface-selected",
+        surface_missing_md => "surface-missing-md",
+        surface_missing_toml => "surface-missing-toml",
+        surface_unreadable => "surface-unreadable",
+        surface_order => "surface-order",
+        authored_refusal => "authored-refusal",
+    }
+    check_admission_case {
+        admission_combined_errors => "combined-errors",
+        admission_unused_null => "unused-null",
+        admission_alias_null => "alias-null",
+        admission_alias_array => "alias-array",
+        admission_alias_string => "alias-string",
+        admission_alias_value_null => "alias-value-null",
+        admission_compiler_alias_value_null => "compiler-alias-value-null",
+        admission_compiler_alias_value_number => "compiler-alias-value-number",
+        admission_compiler_alias_value_list => "compiler-alias-value-list",
+        admission_compiler_alias_value_object => "compiler-alias-value-object",
+        admission_compiler_alias_value_bool_true => "compiler-alias-value-bool-true",
+        admission_compiler_alias_value_bool_false => "compiler-alias-value-bool-false",
+        admission_compiler_alias_value_float => "compiler-alias-value-float",
+        admission_compiler_alias_value_unknown => "compiler-alias-value-unknown",
+        admission_compiler_alias_value_redirect => "compiler-alias-value-redirect",
+        admission_compiler_alias_container_null => "compiler-alias-container-null",
+        admission_compiler_alias_container_array => "compiler-alias-container-array",
+        admission_compiler_alias_container_string => "compiler-alias-container-string",
+        admission_compiler_alias_container_number => "compiler-alias-container-number",
+        admission_compiler_alias_container_bool => "compiler-alias-container-bool",
     }
 }
 
-macro_rules! admission_cases {
-    ($($name:ident => $file:literal),* $(,)?) => {$(
-        #[test]
-        fn $name() { check_admission_case($file); }
-    )*};
-}
-admission_cases! {
-    admission_combined_errors => "combined-errors",
-    admission_unused_null => "unused-null",
-    admission_alias_null => "alias-null",
-    admission_alias_array => "alias-array",
-    admission_alias_string => "alias-string",
-    admission_alias_value_null => "alias-value-null",
+// A case file that no test names would declare observations nobody checks.
+#[test]
+fn every_case_file_has_one_test() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/role-bootstrap");
+    let mut files: Vec<String> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    let mut named: Vec<String> = CASE_FILES
+        .iter()
+        .map(|name| format!("{name}.json"))
+        .collect();
+    named.sort();
+    assert_eq!(files, named);
 }
