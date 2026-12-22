@@ -577,16 +577,72 @@ Set `MIR_CONSOLE` to its absolute path.
 printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
 ```
 
-Exit 0 returns a view of declarations. Each row shows the check, its resolved argv
-when known, effective admission and reason. File metadata distinguishes a missing
-local tool (`tool-missing`) from a file without execute bits (`tool-not-executable`
-on Unix). An available local file still yields `backend-unavailable` or `disabled`.
-Bare tool names yield `tool-unpinned` because inspect never searches PATH. The contract
-digest covers the exact declaration and any referenced Kit bytes. The source is a
-request only. This version returns null for input, policy and backend and blocks
-execution even for `auto`. A view proves no test outcome. Exit 2 reports invalid
-input, 3 a blocked request (including a missing declaration), and 4 an error.
-`test run` and `test show` return a blocked refusal with `not-built-in-this-version`.
+Exit 0 returns a view of declarations and runs nothing. Each row shows the check, its
+resolved argv when known, and what `test run` would do with it: `runnable`, the
+`refusal` reason if it would not start, and `tool`, the file that would run. A bare tool
+name is looked up once in the caller's PATH. File metadata distinguishes a missing local
+tool (`tool-missing`) from a file without execute bits (`tool-not-executable` on Unix).
+`effective` is `auto` for a runnable check and `blocked` for any other. `reason` names
+what a runnable check still lacks: `tool-unpinned` for a bare name and
+`backend-unavailable` for a local file, because this version has no isolated backend. The
+contract digest covers the exact declaration and any referenced Kit bytes. Input, policy
+and backend are null, because there is no snapshot, no host policy and no isolation. A
+view proves no test outcome.
+
+### Run one declared check
+
+```sh
+printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | "$MIR_CONSOLE" test run
+printf '%s\n' '{"v":1,"kind":"show","run":null}' | "$MIR_CONSOLE" test show
+```
+
+`run` starts one check as an ordinary child process of this host in the project's own
+working tree. Nothing isolates it, so it can do what the same command does in your shell.
+Only the declared argv runs, without a shell. An empty `ids` selects the whole level, and a
+selection of more than one check is refused. `test` may name one test: a pytest node ID
+with `::`, a cargo test path or a dotted unittest name. It is refused with `no-exact-test`
+when the declaration already selects tests or hides the framework behind a wrapper.
+`auto` runs. `approval` and `off` are refused, and the request cannot override them. The
+adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
+`run` and no `show` yet.
+
+The child gets a closed stdin, its own process group, the declared deadline and the
+caller's environment without variables whose names look like credentials; `env_removed`
+names them. At the deadline, or when the console gets SIGINT or SIGTERM, the whole group
+gets TERM, and KILL as soon as the started process has ended or after two seconds. What
+the check leaves running in its group is ended too. A process that opened its own session
+is outside of the group and stays.
+
+The status comes from the exit code and the framework's own report together:
+
+| Status | Exit | Meaning |
+| --- | --- | --- |
+| `passed` | 0 | Exit 0, a complete report, at least one executed test and no failed or errored one. |
+| `failed` | 1 | The report names a failure or an error and the exit code agrees. |
+| `exit-hides-failure` | 1 | The report names a failure, but the command ended with 0. |
+| `exit-without-failure` | 1 | The report is green, but the command did not end with 0. |
+| `no-tests` | 4 | No test was executed. Skipped tests do not count, expected failures do. |
+| `no-summary` | 4 | The framework's final summary is missing. |
+| `output-cut` | 4 | A stream with the report passed 4 MiB, so the rest was not read. |
+| `unclear-report` | 4 | Several summaries from a framework that prints one, or an unknown outcome. |
+| `timeout`, `cancelled`, `signaled` | 4 | The deadline, a signal to the console or a signal to the child ended it. |
+| `not-reaped`, `not-recorded` | 4 | The group could not be confirmed empty, or the record could not be saved. |
+
+A `validator` declares that its exit code is its meaning. Exit 0 passes, `observed` says
+`exit-code` and nothing more was seen. `counts` holds null for a number that the framework
+does not print. Up to 20 failures carry the name, the phase and the last 2048 characters
+of the message, with credentials redacted.
+
+Each run leaves `result.json`, `stdout.log` and `stderr.log` under
+`<temp dir>/mir-test-runs/<project>/<run>/`, readable by the owner only. The logs are not
+redacted. The newest 20 runs of a project stay. Nothing is written into the project or the
+account. `show` reads one run by its ID, or the newest of this checkout with null, compares
+the logs with the digests of the record, reports `contract_changed`, and never runs
+anything. The record is a local note, not proof against someone who can edit it.
+
+For all three verbs, exit 2 reports invalid input, 3 a refused request (including a
+missing declaration) and 4 an error. `show` ends with 0 for any record that it can read,
+whatever its status.
 
 ## Repository kinds
 

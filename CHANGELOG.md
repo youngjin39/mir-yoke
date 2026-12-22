@@ -28,6 +28,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir memory` runs in the native console without a Python interpreter.
 - `mir test inspect` shows the checks a project declares in
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file.
+- `mir test run` runs one declared check in the working tree and answers with a verdict
+  from the exit code and the framework's own report (pytest, cargo, unittest, or a
+  validator's exit code). `mir test show` reads that record again. Not on Windows yet.
 - `mir context sync --scan-approval FILE` applies a reviewed archive plan. The
   review may name one previous project name. A store that holds vectors with no
   recorded encoder needs the review to name it. A refusal names its check and

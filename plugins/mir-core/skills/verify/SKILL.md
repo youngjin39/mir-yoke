@@ -25,8 +25,10 @@ printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$
 
 Set `MIR_CONSOLE` to the verified absolute path. Select the narrowest ID whose claim,
 level, working directory and resolved argv cover the change. Read its reason and gaps.
-Inspection runs nothing. This version blocks execution through `test run` and `test show`.
-Report the ID, scope, blocked reason and untested claims. For a separately authorized
+`inspect` runs nothing and shows which checks are `runnable`; a project without `harness/project-tests.json` can get a draft from `mir-init plan <target> --tests`.
+To run one, pass `test run` `{"v":1,"kind":"run","project":P,"contract":C,"input":null,"policy":null,"source":{"working":true,"add":[]},"level":L,"ids":[ID],"test":null}` with the values of the view; it gives the status, counts, first failures and log paths.
+`test show` with `{"v":1,"kind":"show","run":null}` reads the newest record again. Running a check this way is optional.
+Report the ID, scope, refusal and untested claims. For a separately authorized
 check, report the actual command, exit, counts or first failure and remaining gaps.
 
 ## Workflow

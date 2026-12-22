@@ -1,7 +1,10 @@
 use super::contract::{Check, Command, KEYS, id};
 use crate::{adoption_fs, mir_core::capabilities::mcp::closed_json_bytes};
 use serde_json::Value;
-use std::{io::ErrorKind, path::Path};
+use std::{
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 pub(crate) struct Kit {
     pub project: String,
@@ -77,12 +80,30 @@ pub(crate) fn resolve(
     }
 }
 
-pub(super) fn reason(root: &Path, check: &Check, tool: &str) -> &'static str {
-    let cwd = if check.cwd == "." {
+pub(super) fn cwd(root: &Path, check: &Check) -> PathBuf {
+    if check.cwd == "." {
         root.to_path_buf()
     } else {
         root.join(&check.cwd)
-    };
+    }
+}
+
+/// The file that a run starts. A bare name is looked up once in the caller's PATH.
+pub(super) fn tool(root: &Path, check: &Check, name: &str) -> Result<PathBuf, &'static str> {
+    match reason(root, check, name) {
+        "tool-unpinned" => std::env::var_os("PATH")
+            .iter()
+            .flat_map(std::env::split_paths)
+            .map(|dir| root.join(dir).join(name))
+            .find(|path| path.is_file() && adoption_fs::is_executable(path))
+            .ok_or("tool-missing"),
+        "backend-unavailable" => Ok(cwd(root, check).join(name)),
+        reason => Err(reason),
+    }
+}
+
+pub(super) fn reason(root: &Path, check: &Check, tool: &str) -> &'static str {
+    let cwd = cwd(root, check);
     if let Err(e) = adoption_fs::directory_identity(&cwd) {
         return if e.kind() == ErrorKind::NotFound {
             "cwd-missing"

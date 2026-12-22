@@ -199,7 +199,8 @@ fn custom_declaration_is_preserved_and_never_executed() {
         v["checks"][0]["resolved"],
         json!(["scripts/probe", "\u{d55c} \u{ae00}"])
     );
-    assert_eq!(v["checks"][0]["effective"], "blocked");
+    let runnable = if cfg!(unix) { "auto" } else { "blocked" };
+    assert_eq!(v["checks"][0]["effective"], runnable);
     assert_eq!(v["checks"][0]["reason"], "backend-unavailable");
     assert_eq!(v["backend"], Value::Null);
     assert!(init(&root, &["apply", "--tests"]).status.success());
@@ -333,12 +334,12 @@ fn swapped_parent_or_leaf_cannot_redirect_apply() {
 }
 
 #[test]
-fn run_and_show_are_unavailable() {
+fn run_and_show_take_one_closed_request() {
     let tree = fixture("demo");
     for args in [&["run"][..], &["show", "id"]] {
-        let r = call(&tree.path().join("demo"), args, b"{}", 3);
+        let r = call(&tree.path().join("demo"), args, b"{}", 2);
         assert_eq!(r["op"], args[0]);
-        assert_eq!(r["reason"], "not-built-in-this-version");
+        assert_eq!(r["reason"], "invalid-request");
     }
 }
 
