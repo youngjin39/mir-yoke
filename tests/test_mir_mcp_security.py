@@ -406,10 +406,59 @@ def test_indivisible_output_and_graph_endpoint(interpreter, target):
     }
 
 
+def private_index_admissions(tree):
+    """Nodes that only the private Git index helper may use, in that helper alone.
+
+    The one environment read is the default for a caller without an environment.
+    The server is not such a caller: see test_server_gives_the_index_helper_its_own_environment.
+    """
+    helpers = [node for node in tree.body
+               if isinstance(node, ast.FunctionDef) and node.name == "private_git_index"]
+    assert len(helpers) == 1
+    environment = ast.dump(ast.parse("dict(os.environ if env is None else env)", mode="eval").body)
+    reads = [node for node in ast.walk(helpers[0])
+             if isinstance(node, ast.Call) and ast.dump(node) == environment]
+    assert len(reads) == 1
+    admitted = {id(node) for node in ast.walk(reads[0])
+                if isinstance(node, ast.Attribute) and node.attr == "environ"}
+    names = set()
+    for node in ast.walk(helpers[0]):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and (node.value.id, node.attr) in {
+                    ("shutil", "copyfileobj"), ("tempfile", "TemporaryDirectory")}):
+            names.add(id(node.value))
+    assert len(names) == 2
+    return admitted | names
+
+
+def test_server_gives_the_index_helper_its_own_environment():
+    tree = ast.parse(SERVER.read_text(), feature_version=(3, 9))
+    # These two read the process environment through the helper's default.
+    assert not [node for node in ast.walk(tree)
+                if isinstance(node, (ast.Attribute, ast.Name, ast.Constant))
+                and {getattr(node, "attr", None), getattr(node, "id", None),
+                     str(getattr(node, "value", None))} & {"worktree_diff", "changed_paths"}]
+    uses = [node for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and node.attr == "private_git_index"]
+    calls = [node for node in ast.walk(tree)
+             if isinstance(node, ast.Call) and node.func in uses]
+    assert len(uses) == len(calls) == 1
+    assert ast.dump(calls[0]) == ast.dump(ast.parse(
+        "ONTOLOGY.private_git_index(io.root, deadline, discover, env)", mode="eval").body)
+    runner = next(node for node in tree.body
+                  if isinstance(node, ast.FunctionDef) and node.name == "run_git")
+    bound = [node for node in ast.walk(runner)
+             if isinstance(node, ast.Name) and node.id == "env" and isinstance(node.ctx, ast.Store)]
+    assert len(bound) == 1
+    assert [ast.unparse(node.value) for node in ast.walk(runner)
+            if isinstance(node, ast.Assign) and bound[0] in node.targets] == ["dict(GIT_ENV)"]
+
+
 def test_static_closed_imports_and_no_environment():
+    checker = ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py"
     files = [
         SERVER,
-        ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py",
+        checker,
         ROOT / "plugins/mir-mcp/shared/relations_query.py",
     ]
     reviewed = {
@@ -420,6 +469,8 @@ def test_static_closed_imports_and_no_environment():
     for path in files:
         tree = ast.parse(path.read_text(), feature_version=(3, 9))
         allowed = reviewed | ({"ctypes", "msvcrt", "threading"} if path == SERVER else set())
+        allowed |= {"contextlib", "shutil", "tempfile"} if path == checker else set()
+        admitted = private_index_admissions(tree) if path == checker else set()
         loaders = []
         kernel_attributes = set()
         windows_imports = {
@@ -435,11 +486,17 @@ def test_static_closed_imports_and_no_environment():
                 for alias in node.names:
                     if alias.name in {"ctypes", "msvcrt"}:
                         assert alias.asname is None and node.lineno in windows_imports
+                    if alias.name in {"os", "shutil", "tempfile"}:
+                        assert alias.asname is None
             if isinstance(node, ast.ImportFrom):
                 assert (node.module or "").split(".")[0] in allowed
-                assert (node.module or "").split(".")[0] not in {"ctypes", "msvcrt"}
+                assert (node.module or "").split(".")[0] not in {
+                    "ctypes", "msvcrt", "os", "shutil", "tempfile",
+                }
+            if isinstance(node, ast.Name) and node.id in {"shutil", "tempfile"}:
+                assert id(node) in admitted
             if isinstance(node, ast.Attribute):
-                assert node.attr not in {
+                assert id(node) in admitted or node.attr not in {
                     "environ", "getenv", "putenv", "expanduser", "system", "popen",
                     "posix_spawn", "spawnv", "spawnve", "path_hooks", "meta_path",
                 }

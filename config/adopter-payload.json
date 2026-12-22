@@ -13967,7 +13967,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_security.py",
-      "sha256": "3edc423e54d151b7caa54598240c0376379124156c0a5a36100430986bb7610e"
+      "sha256": "e2c1b3fcfc50a365866a7069f0e74f9781698ecb564330d91c233cca5517adc2"
     },
     {
       "classification": "template-maintainer-tool",
