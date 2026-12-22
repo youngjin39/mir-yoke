@@ -5,12 +5,22 @@ use std::path::{Path, PathBuf};
 
 const TOP: &str = "usage: mir migrate [-h] {up,status} ...\n";
 // Same option-table pattern as mir_cli::relations.
-const OPTIONS: &[(&str, Option<&str>)] = &[("--help", None), ("--db", Some("DB"))];
+type Options = &'static [(&'static str, Option<&'static str>)];
+const OPTIONS: Options = &[("--help", None), ("--db", Some("DB"))];
+// The controlled upgrade has its own name and table, so that `up` alone still
+// parses, abbreviates and refuses exactly as released.
+const EXISTING_ONLY: &str = "up --existing-only";
+const EXISTING_ONLY_OPTIONS: Options = &[
+    ("--help", None),
+    ("--db", Some("DB")),
+    ("--existing-only", None),
+    ("--lock-root", Some("DIR")),
+];
 fn usage(action: &str) -> String {
-    if action.is_empty() {
-        TOP.into()
-    } else {
-        format!("usage: mir migrate {action} [-h] [--db DB]\n")
+    match action {
+        "" => TOP.into(),
+        EXISTING_ONLY => format!("usage: mir migrate {action} --lock-root DIR [-h] [--db DB]\n"),
+        _ => format!("usage: mir migrate {action} [-h] [--db DB]\n"),
     }
 }
 fn diag(action: &str, message: &str) -> Output {
@@ -29,12 +39,50 @@ fn help(action: &str) -> Output {
             "    status     show current schema version\n\noptions:\n",
             "  -h, --help   show this help message and exit\n",
         )
+    } else if action == EXISTING_ONLY {
+        concat!(
+            "\noptions:\n  -h, --help       show this help message and exit\n  --db DB\n",
+            "  --existing-only  upgrade an existing database at exactly 017, or confirm 018\n",
+            "  --lock-root DIR  absolute lock directory that every reader and writer shares\n",
+        )
     } else {
         "\noptions:\n  -h, --help  show this help message and exit\n  --db DB\n"
     };
     (0, (usage(action) + body).into_bytes(), vec![])
 }
-fn option_like(s: &str) -> bool {
+/// An admission failure carries no path and no row content.
+fn refused(error: store::Error) -> Output {
+    use std::io::ErrorKind::{InvalidData, NotFound, TimedOut};
+    let reason = match error {
+        store::Error::Io(e) => match e.kind() {
+            NotFound => "the database or the lock directory does not exist".into(),
+            TimedOut => "another process holds the memory lock".into(),
+            InvalidData => concat!(
+                "the database or the lock directory is not a plain trusted path, ",
+                "or it changed"
+            )
+            .into(),
+            kind => kind.to_string(),
+        },
+        e => plain(e).to_string(),
+    };
+    (
+        2,
+        vec![],
+        format!("mir migrate {EXISTING_ONLY}: refused, no migration applied: {reason}\n")
+            .into_bytes(),
+    )
+}
+/// Python exposes SQLite's message without rusqlite's SQL/offset annotation.
+fn plain(error: store::Error) -> store::Error {
+    match error {
+        store::Error::Sql(rusqlite::Error::SqlInputError { error, msg, .. }) => {
+            store::Error::Sql(rusqlite::Error::SqliteFailure(error, Some(msg)))
+        }
+        other => other,
+    }
+}
+fn option_like(s: &str, options: Options) -> bool {
     // CPython argparse: ^-\d+$|^-\d*\.\d+$ (including its final-newline anchor).
     let negative = s.strip_suffix('\n').unwrap_or(s);
     let negative = negative.strip_prefix('-').is_some_and(|n| {
@@ -55,7 +103,7 @@ fn option_like(s: &str) -> bool {
     // Known options and prefixes precede the space fallback in _parse_optional.
     let name = s.split_once('=').map_or(s, |(name, _)| name);
     let known = s.starts_with("-h")
-        || OPTIONS
+        || options
             .iter()
             .any(|o| name.starts_with("--") && o.0.starts_with(name));
     s.len() > 1 && s.starts_with('-') && (known || (!negative && !s.contains(' ')))
@@ -77,6 +125,27 @@ pub fn main_with_cwd(
     argv: &[&str],
     cwd: impl FnOnce() -> Result<PathBuf, store::Error>,
     connect: impl FnOnce(&Path) -> Result<store::Connection, store::Error>,
+    failure: impl FnOnce(store::Error),
+) -> Output {
+    run(argv, cwd, connect, None, failure)
+}
+type Admit<'a> = &'a dyn Fn(&Path, &Path) -> Result<store::ExistingDatabase, store::Error>;
+/// The installed console. It adds `up --existing-only --lock-root DIR`, which gets its
+/// database from `admit(db, lock_root)` and never from `connect`, the creating connector.
+pub fn console(
+    argv: &[&str],
+    cwd: impl FnOnce() -> Result<PathBuf, store::Error>,
+    connect: impl FnOnce(&Path) -> Result<store::Connection, store::Error>,
+    admit: Admit<'_>,
+    failure: impl FnOnce(store::Error),
+) -> Output {
+    run(argv, cwd, connect, Some(admit), failure)
+}
+fn run(
+    argv: &[&str],
+    cwd: impl FnOnce() -> Result<PathBuf, store::Error>,
+    connect: impl FnOnce(&Path) -> Result<store::Connection, store::Error>,
+    admit: Option<Admit<'_>>,
     failure: impl FnOnce(store::Error),
 ) -> Output {
     let Some(&action) = argv.first() else {
@@ -105,11 +174,21 @@ pub fn main_with_cwd(
             ),
         );
     }
-    let (mut db, mut unknown, mut options) = (None, vec![], true);
+    let admit = admit.filter(|_| {
+        let mut options = argv.iter().take_while(|a| **a != "--");
+        action == "up" && options.any(|a| *a == "--existing-only")
+    });
+    let (action, table) = if admit.is_some() {
+        (EXISTING_ONLY, EXISTING_ONLY_OPTIONS)
+    } else {
+        (action, OPTIONS)
+    };
+    let (mut db, mut lock_root) = (None, None);
+    let (mut unknown, mut options) = (vec![], true);
     let mut i = 1;
     while let Some(&token) = argv.get(i) {
         i += 1;
-        if !options || !option_like(token) {
+        if !options || !option_like(token, table) {
             unknown.push(token);
             continue;
         }
@@ -126,8 +205,8 @@ pub fn main_with_cwd(
             .split_once('=')
             .map_or((token, None), |(a, b)| (a, Some(b)));
         let name = if name == "-h" { "--help" } else { name };
-        let exact = OPTIONS.iter().find(|o| o.0 == name);
-        let matches = OPTIONS
+        let exact = table.iter().find(|o| o.0 == name);
+        let matches = table
             .iter()
             .filter(|o| name.starts_with("--") && o.0.starts_with(name))
             .collect::<Vec<_>>();
@@ -149,23 +228,39 @@ pub fn main_with_cwd(
             }
         };
         if option.1.is_none() {
+            let help_option = option.0 == "--help";
             if let Some(v) = explicit {
+                let name = if help_option { "-h/--help" } else { option.0 };
                 return diag(
                     action,
-                    &format!("argument -h/--help: ignored explicit argument {}", repr(v)),
+                    &format!("argument {name}: ignored explicit argument {}", repr(v)),
                 );
             }
-            return help(action);
+            if help_option {
+                return help(action);
+            }
+            continue;
         }
-        db = Some(if let Some(v) = explicit {
+        let value = Some(if let Some(v) = explicit {
             v
         } else {
-            let Some(&v) = argv.get(i).filter(|v| !option_like(v)) else {
-                return diag(action, "argument --db: expected one argument");
+            let Some(&v) = argv.get(i).filter(|v| !option_like(v, table)) else {
+                return diag(
+                    action,
+                    &format!("argument {}: expected one argument", option.0),
+                );
             };
             i += 1;
             v
         });
+        if option.0 == "--db" {
+            db = value;
+        } else {
+            lock_root = value;
+        }
+    }
+    if admit.is_some() && lock_root.is_none() {
+        return diag(action, "the following arguments are required: --lock-root");
     }
     if !unknown.is_empty() {
         return diag(
@@ -174,6 +269,7 @@ pub fn main_with_cwd(
         );
     }
     let mut stderr = vec![];
+    let mut admitting = false;
     let result = (|| -> Result<String, store::Error> {
         let default;
         let path = if let Some(s) = db {
@@ -182,13 +278,24 @@ pub fn main_with_cwd(
             default = cwd()?.join(".mir/memory.db");
             &default
         };
-        let c = connect(path)?;
+        // Declared first: the connection closes, and removes its sidecars, under the lease.
+        let admitted;
+        let c = if let (Some(admit), Some(root)) = (admit, lock_root) {
+            admitting = true;
+            admitted = admit(path, Path::new(root))?;
+            let c = admitted.connect(store::VecLoading::Bundled)?;
+            admitting = false;
+            c
+        } else {
+            connect(path)?
+        };
         if !c.vec_available {
             stderr =
                 format!("sqlite-vec unavailable, FTS5-only mode: {}\n", c.vec_reason).into_bytes();
         }
+        let up = action != "status";
         let mut stdout = String::new();
-        if action == "up" {
+        if up {
             let applied = store::apply_migrations(&c.conn)?;
             stdout = if applied.is_empty() {
                 "already up to date\n".into()
@@ -199,9 +306,9 @@ pub fn main_with_cwd(
         let version = store::schema_version(&c.conn)?;
         let version = version
             .as_deref()
-            .unwrap_or(if action == "up" { "None" } else { "(none)" });
+            .unwrap_or(if up { "None" } else { "(none)" });
         stdout.push_str(&format!("schema_version: {version}\n"));
-        if action == "up" {
+        if up {
             stdout.push_str(&format!(
                 "sqlite-vec: {}\n",
                 if c.vec_available { "ok" } else { "unavailable" }
@@ -211,15 +318,9 @@ pub fn main_with_cwd(
     })();
     match result {
         Ok(stdout) => (0, stdout.into_bytes(), stderr),
+        Err(e) if admitting => refused(e),
         Err(e) => {
-            // Python exposes SQLite's message without rusqlite's SQL/offset annotation.
-            let e = match e {
-                store::Error::Sql(rusqlite::Error::SqlInputError { error, msg, .. }) => {
-                    store::Error::Sql(rusqlite::Error::SqliteFailure(error, Some(msg)))
-                }
-                other => other,
-            };
-            failure(e);
+            failure(plain(e));
             (1, vec![], stderr)
         }
     }

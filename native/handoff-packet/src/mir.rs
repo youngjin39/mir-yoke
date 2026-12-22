@@ -147,7 +147,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         } else {
             use handoff_packet::mir_core::memory::store;
             let parent = std::cell::RefCell::new(std::path::PathBuf::new());
-            mir_cli::migrate::main_with_cwd(
+            mir_cli::migrate::console(
                 &refs,
                 || std::env::current_dir().map_err(store::Error::Io),
                 |path| {
@@ -160,6 +160,12 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                             timeout: None,
                             vec_loading: store::VecLoading::Bundled,
                         },
+                    )
+                },
+                &|path, lock_root| {
+                    store::admit_existing(
+                        &scalar_path(path, &replacements),
+                        &scalar_path(lock_root, &replacements),
                     )
                 },
                 |error| {

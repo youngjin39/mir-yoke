@@ -315,6 +315,70 @@ pub fn apply_entries(conn: &Sqlite, entries: &[MigrationEntry]) -> Result<Vec<St
 pub fn apply_migrations(conn: &Sqlite) -> Result<Vec<String>, Error> {
     apply_entries(conn, &migrations())
 }
+
+/// One existing database at exactly 017 or 018, held under the exclusive memory lease.
+pub struct ExistingDatabase {
+    lease: MemoryLease,
+    admitted: SnapshotState,
+    /// No sidecar holds data, so an immutable reader sees the whole database.
+    quiet: bool,
+    current: bool,
+}
+
+/// Admits the controlled upgrade. It creates no database, changes none, and refuses
+/// every ledger that `ledger::inspect` does not know, whatever its highest version is.
+pub fn admit_existing(path: &Path, lock_root: &Path) -> Result<ExistingDatabase, Error> {
+    let lease = MemoryLock::open(path, lock_root, MemoryMode::Write)?.acquire(wait(None))?;
+    let path = lease.database();
+    let admitted = immutable_snapshot_state(path)?;
+    let quiet = check_snapshot(&admitted, &admitted).is_ok();
+    // An ordinary reader leaves new sidecars beside a closed WAL database. The bundled
+    // SQLite reads this URI under any open flags; another build would refuse the name.
+    let target = if quiet {
+        immutable_uri(path).into()
+    } else {
+        path.to_owned()
+    };
+    let current = matches!(ledger::inspect(&target)?, ledger::Schema::Current018(_));
+    Ok(ExistingDatabase {
+        lease,
+        admitted,
+        quiet,
+        current,
+    })
+}
+
+impl ExistingDatabase {
+    /// Opens the admitted file, never a new or another one. An exact 018 opens read-only,
+    /// so that `apply_migrations` on it cannot write. Drop the connection before `self`.
+    pub fn connect(&self, vec_loading: VecLoading) -> Result<Connection, Error> {
+        let path = self.lease.database();
+        let open = |mode| Sqlite::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX);
+        let conn = match (self.current, self.quiet) {
+            (false, _) => open(OpenFlags::SQLITE_OPEN_READ_WRITE)?,
+            (true, true) => open_immutable(path)?,
+            (true, false) => open(OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+        };
+        // SQLite has the file but has read nothing. `configure` can change its journal mode.
+        let same = immutable_snapshot_state(path).is_ok_and(|now| now == self.admitted);
+        if !same || self.lease.verify().is_err() {
+            return Err(Error::Snapshot(
+                "memory.db changed between admission and open",
+            ));
+        }
+        if self.current {
+            return Ok(with_vectors(conn, vec_loading));
+        }
+        configure(
+            conn,
+            ConnectOptions {
+                timeout: None,
+                vec_loading,
+            },
+        )
+    }
+}
+
 pub fn schema_version(conn: &Sqlite) -> Result<Option<String>, Error> {
     Ok(
         conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
@@ -505,10 +569,13 @@ pub fn connect_read_only(path: &Path) -> Result<Connection, Error> {
     })
 }
 
-fn open_immutable(path: &Path) -> Result<Sqlite, Error> {
+fn immutable_uri(path: &Path) -> String {
     let uri = file_uri(path.as_os_str().as_encoded_bytes(), cfg!(windows));
+    format!("{uri}?mode=ro&immutable=1")
+}
+fn open_immutable(path: &Path) -> Result<Sqlite, Error> {
     let raw = Sqlite::open_with_flags(
-        format!("{uri}?mode=ro&immutable=1"),
+        immutable_uri(path),
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
