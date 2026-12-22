@@ -1070,6 +1070,17 @@ def _validate_selected_agent_files(root: Path, paths: list[str]) -> None:
         for name in (relative, mirror):
             if not _is_safe_existing_project_file(root, root / name):
                 raise ValueError(f"required harness surface is missing or unsafe: {name}")
+    # Distinct path strings can still name one file: a case variant or a hard link.
+    # Two entries never share a file of either kind; one entry's own two files may be one.
+    seen: dict[tuple[int, int], tuple[str, str]] = {}
+    for relative in paths:
+        for name in (relative, f".codex/agents/{Path(relative).stem}.toml"):
+            status = (root / name).stat()
+            owner, first = seen.setdefault((status.st_dev, status.st_ino), (relative, name))
+            if owner != relative:
+                raise ValueError(
+                    f"selected agent sources resolve to one file: {first} and {name}"
+                )
 
 
 def _plan_adopter_agent_catalog(root: Path, profile: str) -> dict[str, str]:

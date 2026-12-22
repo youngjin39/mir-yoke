@@ -128,7 +128,7 @@ fn unix_identity(volume: u64, inode: u64) -> Identity {
     id[..8].copy_from_slice(&inode.to_le_bytes());
     Identity { volume, id }
 }
-fn file_identity(file: &File) -> io::Result<Identity> {
+pub(crate) fn file_identity(file: &File) -> io::Result<Identity> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

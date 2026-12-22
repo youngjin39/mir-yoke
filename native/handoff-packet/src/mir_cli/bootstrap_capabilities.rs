@@ -391,20 +391,57 @@ pub(super) fn selected_agent_paths(pack: &Value) -> Result<Vec<String>, Error> {
     Ok(result)
 }
 
+fn mirror_path(path: &str) -> String {
+    let slug = path
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .strip_suffix(".md")
+        .unwrap_or_default();
+    format!(".codex/agents/{slug}.toml")
+}
+
+/// The file a path names, as Python `os.stat` reports it: `(st_dev, st_ino)`.
+#[cfg(unix)]
+fn file_identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::metadata(path)?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+/// Volume and file ID through a handle opened for attributes only, as `os.stat` opens it.
+#[cfg(windows)]
+fn file_identity(path: &Path) -> std::io::Result<crate::adoption_fs::Identity> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new().access_mode(0x80).open(path)?; // FILE_READ_ATTRIBUTES
+    crate::adoption_fs::file_identity(&file)
+}
+
 pub(super) fn validate_selected_agent_files(root: &Path, paths: &[String]) -> Result<(), Error> {
     for path in paths {
-        let slug = path
-            .rsplit('/')
-            .next()
-            .unwrap_or_default()
-            .strip_suffix(".md")
-            .unwrap_or_default();
-        let mirror = format!(".codex/agents/{slug}.toml");
+        let mirror = mirror_path(path);
         for name in [path.as_str(), mirror.as_str()] {
             if !release::is_safe_existing_project_file(root, &root.join(name)) {
                 return Err(value_error(format!(
                     "required harness surface is missing or unsafe: {name}"
                 )));
+            }
+        }
+    }
+    // Distinct path strings can still name one file: a case variant or a hard link.
+    // Two entries never share a file of either kind; one entry's own two files may be one.
+    let mut seen = vec![];
+    for path in paths {
+        for name in [path.clone(), mirror_path(path)] {
+            let file = root.join(&name);
+            let identity = file_identity(&file).map_err(|e| read_error(&file, e))?;
+            match seen.iter().find(|(id, _, _)| *id == identity) {
+                Some((_, owner, first)) if *owner != path => {
+                    return Err(value_error(format!(
+                        "selected agent sources resolve to one file: {first} and {name}"
+                    )));
+                }
+                Some(_) => {}
+                None => seen.push((identity, path, name)),
             }
         }
     }

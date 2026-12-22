@@ -35,7 +35,36 @@ const RESET_ACTIONS: [&str; 20] = [
     "mixed-format",
 ];
 const ADMISSION_ACTIONS: [&str; 3] = ["combined-errors", "unused-null", "compiler-alias"];
+// Two selected roles, `main` and a second one, whose sources are or are not one file.
+const TWO_ROLE_ACTIONS: [&str; 8] = [
+    "two-roles-distinct",
+    "two-roles-own-mirror-link",
+    "two-roles-hard-link-md",
+    "two-roles-hard-link-toml",
+    "two-roles-hard-link-md-missing-toml",
+    "two-roles-symlink-md",
+    "two-roles-case-variant",
+    "two-roles-case-apart",
+];
+// `main` and the roles a case lists, some of whose files are hard links to others.
+const LAYOUT_ACTION: &str = "role-layout";
 const OPERATIONS: [&str; 3] = ["compile", "reset", "authored"];
+/// Compile, reset and authored write different files when they succeed.
+fn per_operation(action: &str) -> bool {
+    action == "compiler-alias" || action == LAYOUT_ACTION || TWO_ROLE_ACTIONS.contains(&action)
+}
+/// The Markdown source and TOML mirror of each role.
+fn role_files<'a>(roles: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    roles
+        .into_iter()
+        .flat_map(|role| {
+            [
+                format!(".claude/agents/{role}.md"),
+                format!(".codex/agents/{role}.toml"),
+            ]
+        })
+        .collect()
+}
 
 fn put(root: &Path, name: &str, body: &[u8]) {
     let path = root.join(name);
@@ -257,6 +286,19 @@ fn validate_case(file: &str, case: &Value) {
     } else if action == "compiler-alias" {
         required.push("aliases");
         optional.extend(["extra_packs", "extra_pack_agents"]);
+    } else if action == "two-roles-case-variant" {
+        // Only a case-sensitive volume keeps `Main.md` apart from `main.md`.
+        required.push("expected_case_sensitive_result");
+    } else if action == "two-roles-case-apart" {
+        // There `Main.md` and `Main.toml` are written as files of their own and publish.
+        required.extend([
+            "expected_case_sensitive_result",
+            "expected_case_sensitive_durable_bytes",
+        ]);
+    } else if TWO_ROLE_ACTIONS.contains(&action) {
+        required.push("expected_surface_result");
+    } else if action == LAYOUT_ACTION {
+        required.extend(["roles", "hard_links", "expected_surface_result"]);
     } else if ADMISSION_ACTIONS.contains(&action) {
         required.push("expected_error");
     } else if action == "authored-refusal" || RESET_ACTIONS.contains(&action) {
@@ -357,21 +399,70 @@ fn validate_case(file: &str, case: &Value) {
             "{file}: `expected_blocked_result` must be the exact error"
         );
     }
+    if let Some(result) = fields.get("expected_case_sensitive_result") {
+        assert!(
+            result.is_string(),
+            "{file}: `expected_case_sensitive_result` must be `success` or the exact error"
+        );
+    }
+    if let Some(roles) = fields.get("roles") {
+        // Lowercase names, so no two roles can fold into one file name.
+        let names: Vec<&str> = roles
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            !names.is_empty()
+                && names.len() == roles.as_array().map_or(0, Vec::len)
+                && names.iter().enumerate().all(|(index, role)| {
+                    *role != "main"
+                        && !role.is_empty()
+                        && role.bytes().all(|b| b.is_ascii_lowercase())
+                        && !names[..index].contains(role)
+                }),
+            "{file}: `roles` must list the distinct lowercase roles selected after `main`"
+        );
+        let files = role_files(std::iter::once("main").chain(names));
+        let named = |path: &str| files.iter().any(|file| file == path);
+        assert!(
+            fields["hard_links"].as_object().is_some_and(|links| {
+                !links.is_empty()
+                    && links.iter().all(|(link, target)| {
+                        named(link)
+                            && !link.contains("/main.")
+                            && target.as_str().is_some_and(|target| {
+                                named(target) && target != link && !links.contains_key(target)
+                            })
+                    })
+            }),
+            "{file}: `hard_links` must map files of the listed roles (not `main`) to other role files that are no links"
+        );
+    }
     let paths = |value: &Value| {
         value
             .as_object()
             .is_some_and(|paths| paths.values().all(|v| v.is_string() || v.is_null()))
     };
     let durable = &fields["expected_durable_bytes"];
-    if action == "compiler-alias" {
-        // Compile, reset and authored write different files when they succeed.
+    let per_operation_paths = |value: &Value| {
+        value.as_object().is_some_and(|operations| {
+            operations.len() == OPERATIONS.len()
+                && OPERATIONS
+                    .iter()
+                    .all(|operation| operations.get(*operation).is_some_and(paths))
+        })
+    };
+    if let Some(bytes) = fields.get("expected_case_sensitive_durable_bytes") {
         assert!(
-            durable.as_object().is_some_and(|operations| {
-                operations.len() == OPERATIONS.len()
-                    && OPERATIONS
-                        .iter()
-                        .all(|operation| operations.get(*operation).is_some_and(paths))
-            }),
+            per_operation_paths(bytes),
+            "{file}: `expected_case_sensitive_durable_bytes` must map compile, reset and authored to their changed paths"
+        );
+    }
+    if per_operation(action) {
+        assert!(
+            per_operation_paths(durable),
             "{file}: `expected_durable_bytes` must map compile, reset and authored to their changed paths"
         );
     } else {
@@ -800,20 +891,43 @@ fn check_case(name: &str) {
     report.finish();
 }
 
-fn admission_root(case: &Value, root: &Path) {
+/// Writes the project; returns whether this volume folds `Main.md` into `main.md`.
+fn admission_root(case: &Value, root: &Path) -> bool {
     let mut agents =
         json!({"main":{"role":"control_plane","source_path":".claude/agents/main.md"}});
     let mut plugins = json!({});
     let mut selected_plugins = json!([]);
     let mut profiles =
         json!({"packs":{"code_app":{"agents":[".claude/agents/main.md"],"plugins":[]}}});
-    match case["action"].as_str().unwrap() {
+    let action = case["action"].as_str().unwrap();
+    // The second role is `other`, or `Main`, which differs from `main` by case only.
+    let second = if action == "two-roles-case-variant" || action == "two-roles-case-apart" {
+        "Main"
+    } else {
+        "other"
+    };
+    match action {
         "combined-errors" => {
             agents["main"]["source_path"] = json!(".claude/agents/other.md");
             plugins = json!({"tools":{"skills":["missing"]}});
             selected_plugins = json!(["tools"]);
         }
         "unused-null" => agents["bad"] = Value::Null,
+        _ if TWO_ROLE_ACTIONS.contains(&action) => {
+            let source = format!(".claude/agents/{second}.md");
+            agents[second] = json!({"role":"review","source_path":source});
+            profiles["packs"]["code_app"]["agents"] = json!([".claude/agents/main.md", source]);
+        }
+        LAYOUT_ACTION => {
+            let mut selected = vec![json!(".claude/agents/main.md")];
+            for role in case["roles"].as_array().unwrap() {
+                let role = role.as_str().unwrap();
+                let source = format!(".claude/agents/{role}.md");
+                agents[role] = json!({"role":"review","source_path":source});
+                selected.push(json!(source));
+            }
+            profiles["packs"]["code_app"]["agents"] = Value::Array(selected);
+        }
         _ => profiles["aliases"] = case["aliases"].clone(),
     }
     profiles["packs"]["code_app"]["plugins"] = selected_plugins;
@@ -854,6 +968,64 @@ fn admission_root(case: &Value, root: &Path) {
     );
     put(root, ".claude/agents/main.md", b"# Local role\n");
     put(root, ".codex/agents/main.toml", b"name = 'main'\n");
+    // Detected in this root before any `Main` file exists.
+    let folds = root.join(".claude/agents/Main.md").exists();
+    let (md, toml) = (".claude/agents/other.md", ".codex/agents/other.toml");
+    let link =
+        |target: &str, name: &str| fs::hard_link(root.join(target), root.join(name)).unwrap();
+    match action {
+        "two-roles-distinct" => {
+            put(root, md, b"# Review role\n");
+            put(root, toml, b"name = 'other'\n");
+        }
+        "two-roles-hard-link-md" => {
+            link(".claude/agents/main.md", md);
+            put(root, toml, b"name = 'other'\n");
+        }
+        "two-roles-hard-link-toml" => {
+            put(root, md, b"# Review role\n");
+            link(".codex/agents/main.toml", toml);
+        }
+        // A collision, then a missing file: the missing file is reported, as before.
+        "two-roles-hard-link-md-missing-toml" => link(".claude/agents/main.md", md),
+        // One role whose own Markdown source and TOML mirror are one file, as before.
+        "two-roles-own-mirror-link" => {
+            put(root, md, b"# Review role\n");
+            link(md, toml);
+        }
+        "two-roles-symlink-md" => {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink("main.md", root.join(md)).unwrap();
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_file("main.md", root.join(md)).unwrap();
+            put(root, toml, b"name = 'other'\n");
+        }
+        // Where the volume keeps them apart, `Main.md` and `Main.toml` are files of their own.
+        "two-roles-case-apart" if !folds => {
+            put(root, ".claude/agents/Main.md", b"# Main review role\n");
+            put(root, ".codex/agents/Main.toml", b"name = 'Main'\n");
+        }
+        LAYOUT_ACTION => {
+            let links = case["hard_links"].as_object().unwrap();
+            let roles = case["roles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap());
+            // Every other file has content of its own.
+            for name in role_files(roles) {
+                if !links.contains_key(&name) {
+                    put(root, &name, format!("# {name}\n").as_bytes());
+                }
+            }
+            for (name, target) in links {
+                link(target.as_str().unwrap(), name);
+            }
+        }
+        // The case variant writes no second file: only a volume that folds case finds `Main.md`.
+        _ => {}
+    }
+    folds
 }
 
 // Compile, reset and authored each start from the same project on every declared route.
@@ -883,8 +1055,9 @@ fn check_admission_case(name: &str) {
         report.finish();
         return;
     }
+    let action = case["action"].as_str().unwrap();
     for operation in OPERATIONS {
-        let declared = if case["action"] == "compiler-alias" {
+        let declared = if per_operation(action) {
             (declared.0, &declared.1[operation])
         } else {
             declared
@@ -892,10 +1065,42 @@ fn check_admission_case(name: &str) {
         for route in routes(&case) {
             let temp = tempfile::tempdir().unwrap();
             let root = &temp.path().canonicalize().unwrap();
-            admission_root(&case, root);
+            let folds = admission_root(&case, root);
+            let mut declared = declared;
+            if action == "two-roles-case-variant" || action == "two-roles-case-apart" {
+                eprintln!("{name}: {operation} on {route}: volume folds case: {folds}");
+                if !folds {
+                    declared.0 = &case["expected_case_sensitive_result"];
+                    if let Some(bytes) = case.get("expected_case_sensitive_durable_bytes") {
+                        declared.1 = &bytes[operation];
+                    }
+                }
+            }
             let before = snapshot(root);
             let result = run(root, &route, operation);
             report.observe(operation, &route, declared, root, &before, result);
+        }
+    }
+    // The selected sources are also read by the surface preflight, which never writes.
+    if let Some(errors) = case.get("expected_surface_result") {
+        for route in routes(&case) {
+            let temp = tempfile::tempdir().unwrap();
+            let root = &temp.path().canonicalize().unwrap();
+            admission_root(&case, root);
+            let caps_path = root.join("config/capability-sources.json");
+            let mut caps: Value = serde_json::from_slice(&fs::read(&caps_path).unwrap()).unwrap();
+            caps["profiles"]["aliases"] = json!({"alias":"code_app"});
+            fs::write(caps_path, serde_json::to_vec(&caps).unwrap()).unwrap();
+            let before = snapshot(root);
+            let result = surface_errors(root, &route);
+            report.observe(
+                "surface",
+                &route,
+                (errors, &json!({})),
+                root,
+                &before,
+                result,
+            );
         }
     }
     report.finish();
@@ -965,6 +1170,18 @@ cases! {
         admission_compiler_alias_container_string => "compiler-alias-container-string",
         admission_compiler_alias_container_number => "compiler-alias-container-number",
         admission_compiler_alias_container_bool => "compiler-alias-container-bool",
+        admission_two_roles_distinct => "two-roles-distinct",
+        admission_two_roles_own_mirror_link => "two-roles-own-mirror-link",
+        admission_two_roles_hard_link_md => "two-roles-hard-link-md",
+        admission_two_roles_hard_link_toml => "two-roles-hard-link-toml",
+        admission_two_roles_symlink_md => "two-roles-symlink-md",
+        admission_two_roles_case_variant => "two-roles-case-variant",
+        admission_two_roles_case_apart => "two-roles-case-apart",
+        admission_two_roles_hard_link_md_missing_toml => "two-roles-hard-link-md-missing-toml",
+        admission_three_roles_second_third_one_md => "three-roles-second-third-one-md",
+        admission_cross_kind_md_is_main_toml => "cross-kind-md-is-main-toml",
+        admission_cross_kind_toml_is_main_md => "cross-kind-toml-is-main-md",
+        admission_own_mirror_shared_by_third => "own-mirror-shared-by-third",
     }
 }
 

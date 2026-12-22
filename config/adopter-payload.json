@@ -2849,7 +2849,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/adoption_fs.rs",
-      "sha256": "aebb99985c0f2bcbb2499d0fe9b5d54a86ddecb9c71a6da3c4e2aed09f500a94"
+      "sha256": "d11f49ed1a19f54797620aa4730188c19f46e80d43c2e946c3028aca36f43e7e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3575,7 +3575,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/bootstrap_capabilities.rs",
-      "sha256": "12060197eaaaf17504b72a981d8fc42b07172c6ffe3e2262d8b265c181ceb500"
+      "sha256": "5d1ba16d576b6d9dfd091f4a0876d1ca0a37e10b7988fd71e4e0919316c33570"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8068,6 +8068,18 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/cross-kind-md-is-main-toml.json",
+      "sha256": "a7f516318485866862a6181a39853d4be181a36f145ee726d9b127d88dd7b8ea"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/cross-kind-toml-is-main-md.json",
+      "sha256": "e3f50cbd09e6fdd78d97fa2db84831d84817bca23c5c3d304ac849a41403491c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/role-bootstrap/duplicate.json",
       "sha256": "f549455c9bf94fadcb54553687b3a659e5767b5188173891ff9084396e7bb995"
     },
@@ -8164,6 +8176,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/own-mirror-shared-by-third.json",
+      "sha256": "6d38299cd19ae79a9204cc7c877c74a6ccd02a76bdb2d9f5ca6c8bac919c19ad"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/role-bootstrap/shared-source.json",
       "sha256": "3fb6dceebc7b2b2a9d550cd93c8a6549d0bfa52525285d581e378687cc0916da"
     },
@@ -8232,6 +8250,60 @@
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/role-bootstrap/surface-unreadable.json",
       "sha256": "3b9cb58c3385880e0e120284f028e4593015b306aba36916173d04af9c866d00"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/three-roles-second-third-one-md.json",
+      "sha256": "3a1d46271fc172e64dd305caf412c045a169dae3786d982aacd9008b9d4bfd4a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-case-apart.json",
+      "sha256": "cfe035725b47f87095ee76c43a6a06f3632fdaa0f2b28dd4c646b094dff01dd5"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-case-variant.json",
+      "sha256": "3fcbdaacda8cf8bf3b1006adac1dc3d982db8637cd20ddc25ba6319d8a1cea49"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-distinct.json",
+      "sha256": "452611350f1f4f771b1d4aff74f86ee9fad65b2df63d4bc5a546d2d7e53d3cd5"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-hard-link-md-missing-toml.json",
+      "sha256": "fcb40f49d570ad42e60a11f42a8f6a1b864c55073ba4530c7a54a6ca75046c82"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-hard-link-md.json",
+      "sha256": "3453bcc043e498c158d2383d858db3062a0ea55853bddb00cc069463ae43f898"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-hard-link-toml.json",
+      "sha256": "c9cd27d4569b23732069f7bb9847d0b908a054cb03f8b0d45c97faedd57e3e8d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-own-mirror-link.json",
+      "sha256": "6f769f906a927d8c49368a6ef6337501a2c8ccda1f16ee24ef7a0c113cf4e87a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/role-bootstrap/two-roles-symlink-md.json",
+      "sha256": "3aa40117eb17c7b1312d7e5de530d33a7c0a58f7df0f6b5e04bd64195977f0e6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10295,7 +10367,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/role_bootstrap.rs",
-      "sha256": "38228c7ea1e31e5d9c1b58a698149c821d9c095b66b0653b845e94609c75bd41"
+      "sha256": "c0e97cabef7f6bf98fb64c05055667df373fc8e05cd23d052177b5a3f1437c16"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11957,7 +12029,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/bootstrap.py",
-      "sha256": "f6974fdd272ed16d06781073d99830145b416970d4809cc4d154457b61faed43"
+      "sha256": "6c632ee81166a5c88ac1c4886f455d2bf43ac30cbd3ada27f31326df2c465da7"
     },
     {
       "classification": "optional-consumer-tool",
