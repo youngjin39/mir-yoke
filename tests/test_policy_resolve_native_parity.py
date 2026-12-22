@@ -54,7 +54,9 @@ def frozen_oracle(request, tmp_path, monkeypatch):
         nonlocal cursor
 
         def normalize(value):
-            value = value.replace(str(tmp_path), '${TMP}').replace(str(ROOT), '${REPO}')
+            value = value.replace(str(tmp_path), '${TMP}')
+            for root in (_ORACLE.get('repository'), ROOT):
+                value = value.replace(str(root), '${REPO}') if root else value
             if value.startswith(('${TMP}', '${REPO}')):
                 value = value.replace(os.sep, '/')
             return value
@@ -330,6 +332,16 @@ def replay_policy_loader(request, monkeypatch):
     home = request.getfixturevalue('home')
     original = _reference.load_sub_agent_policy
     from tools.mir_executor import policy as policy_module
+
+    # The record names the repository files it was captured with. Replay those files, so
+    # a new routing lock leaves the record valid. The original test reads the live lock.
+    recorded = request.getfixturevalue('tmp_path_factory').mktemp('recorded')
+    for name, text in GOLDEN['provenance']['repository_files'].items():
+        path = recorded / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(text.encode())
+    monkeypatch.setattr(_reference, 'REPO_ROOT', recorded)
+    monkeypatch.setitem(_ORACLE, 'repository', recorded)
 
     # Match the original corpus's autouse conftest, which isolates the host fallback.
     monkeypatch.delenv('MIR_SUB_AGENT_POLICY', raising=False)

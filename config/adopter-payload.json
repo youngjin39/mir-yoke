@@ -485,7 +485,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/model-routing.lock.json",
-      "sha256": "2211b125f2ade567c5b08e712e8b6052adc901739ce6b2a41b804b6e051fce65"
+      "sha256": "9293fd4b1066c80fb31ff97fb574fccaf8a8a21fa6f37a7eee9def59d2a0df3c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14015,7 +14015,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_policy_resolve_native_parity.py",
-      "sha256": "d4d627074b5bcbb9a54eced51d3090122bc9be55aaf262b67963d3e831cae198"
+      "sha256": "9dee163239043999069756547322b6cc2239f6884388de8114b595d6a0525be6"
     },
     {
       "classification": "template-maintainer-tool",
