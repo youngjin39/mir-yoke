@@ -53,5 +53,3 @@ def seed(root, bridge, *, limit=None):
     definition.parent.mkdir(parents=True, exist_ok=True)
     definition.write_text('---\nexecution_backend: codex\n---\nOffline profile.\n')
     return launcher, environment, args
-
-

@@ -12719,7 +12719,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/executor_brief_policy_support.py",
-      "sha256": "06953eb15feda71e8108f04f36f74e2c3abf8455da5e8438cecd0170922adc1a"
+      "sha256": "d18da2eed224d0d118c8676bfaeb17ed860f2fe79e26b8caa0927fe55c24c0d4"
     },
     {
       "classification": "template-maintainer-tool",
