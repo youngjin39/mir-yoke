@@ -1,0 +1,12 @@
+[
+  {
+    "name": "cleanup grant",
+    "today": "\".codex/**\", \".codex-sync/role-ownership.json\", ",
+    "former": "\".codex/**\", "
+  },
+  {
+    "name": "task lists",
+    "today": "delegated_execution_contract = \"subagents_codex_first\"\ncodex_allowed_modes",
+    "former": "delegated_execution_contract = \"subagents_codex_first\"\ndelegation_required_tasks = [\"adopter_wide_template_contract_or_bootstrap_change\", \"release_review\"]\ndelegation_recommended_tasks = [\"implementation\", \"tests\", \"independent_review\"]\nmain_direct_tasks = [\"small_documentation_change\", \"configuration_inspection\", \"final_judgment\"]\ncodex_allowed_modes"
+  }
+]

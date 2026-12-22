@@ -77,15 +77,15 @@ TDD ledger entry:
 }
 ```
 
-### 3. Implement (Codex executes)
+### 3. Implement
 
-Codex receives the plan + ledger entry, writes the code + tests. Each `Edit`
+The Main, or a delegate it picks, takes the plan + ledger entry and writes the code + tests. Each `Edit`
 fires the pre-tool-use hook; the TDD-guard sees `src/cli.py` is in the entry's
 `targets` and lets the edit through.
 
 ### 4. Review (skill: `code-review`)
 
-Codex (or a reviewer agent) reads the diff, returns a finding list. Maybe:
+A reviewer reads the diff and returns a finding list. Maybe:
 
 ```
 [LOW] src/cli.py:42 — magic string 'reverse' could be a Reverse(Enum) member

@@ -16,7 +16,7 @@
     "authored": {
       ".ai-harness": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       ".mir": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      ".mir/repo-profile.toml": "20f307e96a2798e4d2040de6f23358e164f05b58fe0de0d18e9b92ac3c533d7e",
+      ".mir/repo-profile.toml": "ec2de910455929d86fc8911175e2dc3de61dd9adff1c69de745d9cf1faa8610c",
       "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
       "config/repo-agent-management.json": "c52eb5b109463549d977b71324e975699fee43ac87e2416a1992e35b401b8817",
       "docs": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

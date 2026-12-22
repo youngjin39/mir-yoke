@@ -100,6 +100,16 @@ root = "archive"
 mode = "indexed"
 glob_include = ["**/*.md"]
 '''
+# The pinned reference writes the Profile of its own release. Two named substitutions turn
+# today's words into its words; a record needs each one exactly as often as it authors a Profile.
+former_words = json.loads(Path(__file__).with_name('former-profile.json').read_text())
+def former_profile(files, authored):
+    body = bytes(files.get('.mir/repo-profile.toml', b'')).decode()
+    for row in former_words:
+        places = body.count(row['today'])
+        assert places == authored, (row['name'], places, authored)
+        body = body.replace(row['today'], row['former'])
+    return {**files, **({'.mir/repo-profile.toml': list(body.encode())} if body else {})}
 records = []
 cases = ['allow-new', 'allow-existing', 'restart-new', 'restart-existing', 'skip-refused',
          'doctor-refused', 'stage-refused', 'allow-fractional', 'stage-swap', 'ready-receipt']
@@ -273,6 +283,7 @@ requires_global_capabilities = true
         assert actual.returncode == record['exit'], (name, actual)
         assert actual.stderr == bytes(record['stderr']), (name, actual.stderr)
         assert actual.stdout == bytes(record['stdout']), (name, 'stdout', actual.stdout)
-        assert files() == record['files'], (name, 'files', [p for p in files()
-                                                         if files()[p] != record['files'].get(p)])
+        replayed = former_profile(files(), 0 if name == 'ready-receipt' else 1)
+        assert replayed == record['files'], (name, 'files', [
+            p for p in replayed if replayed[p] != record['files'].get(p)])
 print(f'{len(records)} literal phase1 memory records' + (' replayed' if binary else ' frozen'))

@@ -9,12 +9,14 @@ from types import SimpleNamespace as NS
 from unittest import mock
 
 import pytest
+from test_w2_b30_bootstrap_authored_frozen import FORMER_PROFILE, former_profile
 
 from mir.cli import bootstrap as M
 
 FIXTURE = (Path(__file__).parents[1] /
            'native/handoff-packet/tests/fixtures/w2/b30-bootstrap-main.json')
 CASES = {}
+PLACES = {}
 def observe(case, tmp):
     try:
         return {'value': case(tmp)}
@@ -51,7 +53,8 @@ def files(tmp):
                 key = p.relative_to(tmp).as_posix()
                 result[key] = compact(json.dumps(result[key], sort_keys=True), tmp)
         else:
-            result[p.relative_to(tmp).as_posix()] = p.read_text(encoding='utf-8')
+            result[p.relative_to(tmp).as_posix()] = former_profile(
+                p.read_text(encoding='utf-8'), PLACES)
     return compact(result, tmp)
 def main(tmp, mode, json_mode, scenario=None):
     out, err, calls, helpers = io.StringIO(), io.StringIO(), [], []
@@ -301,4 +304,10 @@ def test_every_case_has_a_frozen_record():
 
 @pytest.mark.parametrize('name', sorted(CASES))
 def test_reference_matches_frozen_record(name, tmp_path):
-    assert observe(CASES[name], tmp_path) == RECORDS[name]
+    PLACES.clear()
+    actual, expected = observe(CASES[name], tmp_path), RECORDS[name]
+    # Only an authored Profile is long enough to be frozen as a digest.
+    files = expected['value']['files'] if 'value' in expected else {}
+    profiles = int(isinstance(files.get('.mir/repo-profile.toml'), dict))
+    assert [PLACES.get(k, 0) for k in FORMER_PROFILE] == [profiles] * 2, PLACES
+    assert actual == expected

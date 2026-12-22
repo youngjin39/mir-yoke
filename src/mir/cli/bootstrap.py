@@ -650,7 +650,8 @@ protected_paths = [
   "config/adopter-boundary.json", "config/adopter-payload.json",
   "profiles/**", "playwright/.auth/**", "state/**", "logs/**",
 ]
-generated_paths = ["AGENTS.md", ".codex/**", "docs/memory-map.md", "tasks/lessons.md"]
+generated_paths = ["AGENTS.md", ".codex/**", ".codex-sync/role-ownership.json", \
+"docs/memory-map.md", "tasks/lessons.md"]
 architecture_refs = ["ARCHITECTURE.md", "docs/decisions/"]
 configuration_paths = ["pyproject.toml", "config/"]
 verification_paths = ["tests/"]
@@ -673,9 +674,6 @@ external_services = []
 
 [execution]
 delegated_execution_contract = "subagents_codex_first"
-delegation_required_tasks = ["adopter_wide_template_contract_or_bootstrap_change", "release_review"]
-delegation_recommended_tasks = ["implementation", "tests", "independent_review"]
-main_direct_tasks = ["small_documentation_change", "configuration_inspection", "final_judgment"]
 codex_allowed_modes = ["code", "review", "tdd"]
 codex_blocked_modes = []
 review_scope = {code_paths}
