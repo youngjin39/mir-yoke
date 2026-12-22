@@ -1,5 +1,5 @@
 //! Hub-compatible advisory locks, separate from SQLite's own file locks.
-use std::{fs::File, io, path::Path, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MemoryMode {
@@ -10,12 +10,23 @@ pub enum MemoryMode {
 }
 
 #[must_use = "keep the lease alive throughout the database operation"]
-pub struct MemoryLease {
-    _file: File,
+pub struct MemoryLease(MemoryLock);
+
+impl MemoryLease {
+    /// The resolved path that the lock name covers. Open exactly this spelling.
+    pub fn database(&self) -> &Path {
+        self.0.database()
+    }
+
+    /// Fails once the path, its directory or the lock file is not the locked one.
+    /// An `Initialize` lease of an absent file therefore ends with its creation.
+    pub fn verify(&self) -> io::Result<()> {
+        self.0.verify()
+    }
 }
 
 #[cfg(not(unix))]
-pub struct MemoryLock(());
+pub struct MemoryLock(std::convert::Infallible);
 
 #[cfg(not(unix))]
 impl MemoryLock {
@@ -24,7 +35,15 @@ impl MemoryLock {
     }
 
     pub fn acquire(self, _: Duration) -> io::Result<MemoryLease> {
-        Err(io::ErrorKind::Unsupported.into())
+        match self.0 {}
+    }
+
+    fn database(&self) -> &Path {
+        match self.0 {}
+    }
+
+    fn verify(&self) -> io::Result<()> {
+        match self.0 {}
     }
 }
 
@@ -36,7 +55,7 @@ mod unix {
     use super::*;
     use std::{
         ffi::CString,
-        fs::{Metadata, TryLockError},
+        fs::{File, Metadata, TryLockError},
         os::unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
@@ -189,14 +208,22 @@ mod unix {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
             }
+            self.verify()?;
+            Ok(MemoryLease(self))
+        }
+
+        pub(super) fn database(&self) -> &Path {
+            &self.db
+        }
+
+        pub(super) fn verify(&self) -> io::Result<()> {
             require(
                 directory(self.lock.parent().ok_or(io::ErrorKind::InvalidInput)?)? == self.root
                     && lock_id(&self.lock.symlink_metadata()?)? == lock_id(&self.file.metadata()?)?
                     && directory(self.db.parent().ok_or(io::ErrorKind::InvalidInput)?)?
                         == self.parent
                     && target(&self.db, self.mode)? == self.original,
-            )?;
-            Ok(MemoryLease { _file: self.file })
+            )
         }
     }
 

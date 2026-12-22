@@ -170,12 +170,18 @@ fn configure(conn: Sqlite, options: ConnectOptions) -> Result<Connection, Error>
         timeout,
         vec_loading,
     } = options;
-    conn.busy_timeout(Duration::from_millis(
-        (timeout.unwrap_or(5.0).max(0.0) * 1000.0) as u64,
-    ))?;
+    conn.busy_timeout(wait(timeout))?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
     )?;
+    Ok(with_vectors(conn, vec_loading))
+}
+
+fn wait(timeout: Option<f64>) -> Duration {
+    Duration::from_millis((timeout.unwrap_or(5.0).max(0.0) * 1000.0) as u64)
+}
+
+fn with_vectors(conn: Sqlite, vec_loading: VecLoading) -> Connection {
     let (vec_available, vec_reason, vec_error) = match vec_loading {
         VecLoading::Disabled => (false, "vec loading disabled by caller", None),
         VecLoading::Unavailable(reason) => (false, reason, None),
@@ -188,12 +194,12 @@ fn configure(conn: Sqlite, options: ConnectOptions) -> Result<Connection, Error>
             ),
         },
     };
-    Ok(Connection {
+    Connection {
         conn,
         vec_available,
         vec_reason,
         vec_error,
-    })
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MigrationEntry {
@@ -433,14 +439,23 @@ pub type SnapshotState = std::collections::BTreeMap<&'static str, Option<Snapsho
 pub fn immutable_snapshot_state(path: &Path) -> Result<SnapshotState, Error> {
     let mut state = SnapshotState::new();
     for (key, suffix) in [("database", ""), ("wal", "-wal"), ("journal", "-journal")] {
-        let mut name = path.as_os_str().to_os_string();
-        name.push(suffix);
-        state.insert(key, snapshot_file_state(Path::new(&name))?);
+        state.insert(key, suffixed_state(path, suffix)?);
     }
     Ok(state)
 }
+fn suffixed_state(path: &Path, suffix: &str) -> Result<Option<SnapshotFileState>, Error> {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    snapshot_file_state(Path::new(&name))
+}
 pub fn assert_immutable_snapshot_state(path: &Path, expected: &SnapshotState) -> Result<(), Error> {
-    let current = immutable_snapshot_state(path)?;
+    check_snapshot(&immutable_snapshot_state(path)?, expected)
+}
+const CHANGED: Error = Error::Snapshot(concat!(
+    "immutable read refused because SQLite database or journal files changed ",
+    "during the snapshot interval"
+));
+fn check_snapshot(current: &SnapshotState, expected: &SnapshotState) -> Result<(), Error> {
     for (key, message) in [
         (
             "wal",
@@ -455,11 +470,8 @@ pub fn assert_immutable_snapshot_state(path: &Path, expected: &SnapshotState) ->
             return Err(Error::Snapshot(message));
         }
     }
-    if current != *expected {
-        return Err(Error::Snapshot(concat!(
-            "immutable read refused because SQLite database or journal files changed ",
-            "during the snapshot interval"
-        )));
+    if current != expected {
+        return Err(CHANGED);
     }
     Ok(())
 }
@@ -484,23 +496,65 @@ pub fn immutable_snapshot_guard<T>(
 }
 pub fn connect_read_only(path: &Path) -> Result<Connection, Error> {
     let path = resolved(path)?;
-    let conn = immutable_snapshot_guard(&path, || {
-        let uri = file_uri(path.as_os_str().as_encoded_bytes(), cfg!(windows));
-        let raw = Sqlite::open_with_flags(
-            format!("{uri}?mode=ro&immutable=1"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_URI
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        raw.execute_batch("PRAGMA query_only=ON")?;
-        Ok(raw)
-    })?;
+    let conn = immutable_snapshot_guard(&path, || open_immutable(&path))?;
     Ok(Connection {
         conn,
         vec_available: false,
         vec_reason: "vec loading disabled by immutable reader",
         vec_error: None,
     })
+}
+
+fn open_immutable(path: &Path) -> Result<Sqlite, Error> {
+    let uri = file_uri(path.as_os_str().as_encoded_bytes(), cfg!(windows));
+    let raw = Sqlite::open_with_flags(
+        format!("{uri}?mode=ro&immutable=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    raw.execute_batch("PRAGMA query_only=ON")?;
+    Ok(raw)
+}
+
+/// Runs a complete read under one shared lease. `lock_root` is the approved lock
+/// directory; nothing here looks for one. `timeout` bounds the wait for the lease.
+/// Do all reading and rendering in `body`: its value is returned only if no file changed.
+pub fn guarded_read<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let options = options.into();
+    let lease =
+        MemoryLock::open(path, lock_root, MemoryMode::Read)?.acquire(wait(options.timeout))?;
+    read_under_lease(&lease, options.vec_loading, body)
+}
+
+/// The read of `guarded_read` for a caller that already holds a lease of either kind.
+/// A late change wins over the value and over the error of `body`.
+pub fn read_under_lease<T>(
+    lease: &MemoryLease,
+    vec_loading: VecLoading,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let path = lease.database();
+    let before = guarded_state(path)?;
+    check_snapshot(&before, &before)?;
+    let result = open_immutable(path).and_then(|conn| body(&with_vectors(conn, vec_loading)));
+    let after = guarded_state(path).map_err(|_| CHANGED)?;
+    check_snapshot(&after, &before)?;
+    lease.verify().map_err(|_| CHANGED)?;
+    result
+}
+
+/// Released callers compare the three keys of `immutable_snapshot_state`. A guarded
+/// read also watches the WAL index: another connection can come or go in it alone.
+fn guarded_state(path: &Path) -> Result<SnapshotState, Error> {
+    let mut state = immutable_snapshot_state(path)?;
+    state.insert("shm", suffixed_state(path, "-shm")?);
+    Ok(state)
 }
 
 // Resolved native paths; the platform argument makes both URI grammars testable.

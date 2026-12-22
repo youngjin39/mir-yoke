@@ -471,6 +471,8 @@ fn vector_error(e: super::vector_index::Error) -> HelperError {
 pub struct ExternalStore<'a> {
     pub connection: &'a super::store::Connection,
     clock: &'a dyn Fn() -> String,
+    /// Set by `for_reading` when the database holds no vector table.
+    no_vectors: Option<&'static str>,
     source: &'a str,
     staged: bool,
     direct: std::cell::RefCell<Vec<PinnedArchive>>,
@@ -515,7 +517,7 @@ impl<'a> ExternalStore<'a> {
         embed: Option<&mut EmbedFn<'_>>,
         fingerprint: Option<&str>,
     ) -> std::result::Result<Vec<SearchHit>, Box<dyn std::error::Error>> {
-        let embed = if self.connection.vec_available {
+        let embed = if self.vector_absence().is_none() {
             embed
         } else {
             None
@@ -534,6 +536,28 @@ impl<'a> ExternalStore<'a> {
         }
         Ok(Self::for_sync(connection, clock))
     }
+    /// For a connection that must not write: `new` creates a missing vector table,
+    /// this handle answers without vectors and says so in `vector_absence`.
+    pub fn for_reading(
+        connection: &'a super::store::Connection,
+        clock: &'a dyn Fn() -> String,
+    ) -> Result<Self> {
+        // Only a virtual table has no root page. An ordinary one cannot answer a query.
+        let present: bool = connection.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+             WHERE type='table' AND name='external_chunks_vec' AND rootpage=0)",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(Self {
+            no_vectors: (!present).then_some("no external_chunks_vec virtual table"),
+            ..Self::for_sync(connection, clock)
+        })
+    }
+    /// Why this handle answers without vectors, if it does.
+    pub fn vector_absence(&self) -> Option<&str> {
+        self.connection.vec_reason().or(self.no_vectors)
+    }
     pub(crate) fn for_sync(
         connection: &'a super::store::Connection,
         clock: &'a dyn Fn() -> String,
@@ -541,6 +565,7 @@ impl<'a> ExternalStore<'a> {
         Self {
             connection,
             clock,
+            no_vectors: None,
             source: TEMPLATE,
             staged: false,
             direct: Default::default(),
@@ -555,6 +580,7 @@ impl<'a> ExternalStore<'a> {
         ExternalStore {
             source,
             staged: self.staged,
+            no_vectors: self.no_vectors,
             ..ExternalStore::for_sync(self.connection, self.clock)
         }
     }
@@ -1210,7 +1236,7 @@ impl<'a> ExternalStore<'a> {
             [archive],
             |r| r.get(0),
         )?;
-        let indexed = if self.connection.vec_available {
+        let indexed = if self.vector_absence().is_none() {
             self.connection.conn.query_row(
                 "SELECT COUNT(*) FROM external_chunks_vec v
                 JOIN external_chunks c ON c.id=v.rowid
@@ -2088,4 +2114,18 @@ fn search_ranked(
     });
     candidates.truncate(k as usize);
     Ok(candidates.into_iter().map(|(_, (hit, _))| hit).collect())
+}
+
+#[test]
+fn a_source_handle_keeps_the_stated_absence() {
+    use super::store::{ConnectOptions, VecLoading, connect};
+    let options = ConnectOptions {
+        timeout: None,
+        vec_loading: VecLoading::Bundled,
+    };
+    let connection = connect(std::path::Path::new(":memory:"), options).unwrap();
+    let store = ExternalStore::for_reading(&connection, &String::new).unwrap();
+    assert!(store.vector_absence().is_some());
+    let source = store.for_source("another source");
+    assert_eq!(source.vector_absence(), store.vector_absence());
 }
