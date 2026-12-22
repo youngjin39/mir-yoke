@@ -307,6 +307,8 @@ pub(crate) fn account_agent_route_with_lock(
     let reader = criteria.map_or(AgentReader::Account(&read), |criteria| {
         AgentReader::AccountSnapshot(&read_once, criteria)
     });
+    executor_policy::require_agent_definition_with_reader(root, name, reader)
+        .map_err(AgentReadError::account_error)?;
     if let Some(selection) = native.and_then(|policy| policy.agent_route.as_ref())
         && let Some(route) = selection
             .resolve_with_reader(root, name, policy, requested, slug, declared, reader)
@@ -422,6 +424,12 @@ fn checked_output(operation: Option<Operation>, attempt: CodexAttempt) -> CodexA
 
 /// Build dispatch defaults separately from the transport's general-purpose defaults.
 pub fn codex_call_options(root: &Path, request: &CodexRequest<'_>) -> Result<DispatchCall> {
+    if let Some(name) = request
+        .agent_route
+        .and_then(|route| route["target_agent"].as_str())
+    {
+        executor_policy::require_agent_definition(root, name).map_err(Error::Policy)?;
+    }
     let local = LocalConfig::load(root).map_err(Error::Local)?;
     validate_timeouts(&local, request)?;
     build_codex_options(request, effective_sandbox(&local, request)?)

@@ -60,6 +60,9 @@ def seed(root, bridge, *, dispatch=True, **config):
         launcher, environment, args = DISPATCH['seed'](root, 'success', SUPPORT)
         payload = GENERATOR['brief_payload']()
         (root / 'brief.json').write_text(json.dumps(payload))
+        definition = root / '.claude/agents/offline-agent.md'
+        definition.parent.mkdir(parents=True, exist_ok=True)
+        definition.write_text('---\nexecution_backend: codex\n---\nOffline profile.\n')
     else:
         launcher = SUPPORT['seed'](root, 'success')
         environment = SUPPORT['environment'](root, 'success', launcher)

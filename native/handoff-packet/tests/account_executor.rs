@@ -4106,6 +4106,7 @@ mod dispatch_gate {
             assert!(!root.join("config/model-routing.lock.json").exists());
             let pin = fixture.root.join("parity-query");
             fs::copy(env!("CARGO_BIN_EXE_executor-query"), &pin).unwrap();
+            let registry_before = fs::read(root.join("tasks/jobs.db")).unwrap();
             let output = fixture
                 .command(pin)
                 .current_dir(root)
@@ -4126,18 +4127,22 @@ mod dispatch_gate {
                 .output()
                 .unwrap();
             assert_eq!(output.status.code(), Some(1), "{output:?}");
+            if definition.is_none() {
+                assert!(output.stdout.is_empty(), "{output:?}");
+                assert_eq!(output.stderr, b"[mir_executor] DispatchBrief error: no definition for target agent 'sample-agent'\n");
+                assert_eq!(
+                    fs::read(root.join("tasks/jobs.db")).unwrap(),
+                    registry_before
+                );
+                assert!(!fixture.root.join("tmp/provider-wire").exists());
+                continue;
+            }
             assert_eq!(
                 output.stdout,
                 b"[DISPATCH] status=completed attempts=1 fell_back=False reason=None\n\
                   [FINALIZE] action=blocked reason='no-verification-commands (fail-closed)' merged=[]\n"
             );
-            let stderr = if definition.is_some() {
-                format!("{policy_warning}\n{policy_warning}\n")
-            } else {
-                format!(
-                    "[mir_executor] warning: no definition for target agent 'sample-agent'; dispatching without an agent route\n{policy_warning}\n"
-                )
-            };
+            let stderr = format!("{policy_warning}\n{policy_warning}\n");
             assert_eq!(output.stderr, stderr.as_bytes(), "{output:?}");
             let expected = fs::read(fixture.root.join("tmp/provider-wire"))
                 .unwrap_or_else(|error| panic!("{error}: {output:?}"));

@@ -14,7 +14,6 @@ import pathlib
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import tomllib
@@ -183,12 +182,28 @@ def _builtin_route(target: str, operation: str, *, read_only: bool) -> AgentRout
     )
 
 
+def require_agent_definition(main_repo_root: pathlib.Path, target_agent: str) -> None:
+    operation = _operation(target_agent)
+    if operation is None:
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target_agent):
+            raise ValueError(f"invalid target_agent: {target_agent!r}")
+        definition = main_repo_root / ".claude" / "agents" / f"{target_agent}.md"
+        if not definition.is_file():
+            raise ValueError(f"no definition for target agent {target_agent!r}")
+
+
 def resolve_agent_route(
     main_repo_root: pathlib.Path, target_agent: str,
 ) -> AgentRoute | None:
     """Prefer local routes while preserving repository read-only constraints."""
     guard_python_api(main_repo_root)
     operation = _operation(target_agent)
+    try:
+        require_agent_definition(main_repo_root, target_agent)
+    except ValueError as exc:
+        # Other name errors keep their place, after the route hook.
+        if str(exc).startswith("no definition for target agent "):
+            raise
     read_only = operation in ("operation.review", "operation.test")
     route = invoke_hook(main_repo_root, "resolve_agent_route", main_repo_root, target_agent)
     if route is not None:
@@ -205,6 +220,8 @@ def resolve_agent_route(
     definition = repo_root / ".claude" / "agents" / f"{target_agent}.md"
     if route is not None:
         fields = {}
+        if not definition.is_file() and operation is None:
+            raise ValueError(f"no definition for target agent {target_agent!r}")
         if definition.is_file():
             fields, _ = _agent_definition_fields(definition.read_text(encoding="utf-8"))
         if read_only or _frontmatter_is_read_only(fields.get("disallowedTools")):
@@ -213,12 +230,7 @@ def resolve_agent_route(
     if not definition.is_file():
         if operation is not None:
             return _builtin_route(target_agent, operation, read_only=read_only)
-        print(
-            f"[mir_executor] warning: no definition for target agent {target_agent!r}; "
-            "dispatching without an agent route",
-            file=sys.stderr,
-        )
-        return None
+        raise ValueError(f"no definition for target agent {target_agent!r}")
     text = definition.read_text(encoding="utf-8")
     fields, instructions = _agent_definition_fields(text)
     backend = fields.get("execution_backend")

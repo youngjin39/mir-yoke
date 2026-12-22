@@ -33,6 +33,11 @@ def owner_hooks(monkeypatch, source):
 
 def seed(root, bridge, source, text, mode="plain"):
     launcher, environment, args = DISPATCH["seed"](root, "success", SUPPORT)
+    agents = root / ".claude/agents"
+    agents.mkdir(parents=True, exist_ok=True)
+    for name in ("offline-agent", "other-agent", "a-0"):
+        (agents / f"{name}.md").write_text(
+            "---\nexecution_backend: codex\n---\nOffline profile.\n")
     # Use tracked source refs while retaining the existing offline dispatch harness.
     GENERATOR["seed_refs"](root)
     config_path = root / "config/mir-executor.local.json"

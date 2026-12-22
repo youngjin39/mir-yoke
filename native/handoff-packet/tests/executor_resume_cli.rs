@@ -222,3 +222,21 @@ fn windows_path_only(command: &mut Command) {
     #[cfg(not(windows))]
     let _ = command;
 }
+
+#[cfg(unix)]
+#[test]
+fn diagnostic_phrase_in_brief_path_keeps_registry_open_order() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch();
+    let brief = root.0.join("no definition for target agent fixture.json");
+    let db = root.0.join("tasks/jobs.db");
+    let registry = JobRegistry::open(&db).unwrap();
+    registry.insert(&json!({"job_id":"saved","repo_root":root.0,"change_id":"fixture","category":"unit","codex_args":["exec","fixture"],"dispatch_brief_path":brief,"dispatch_options_json":json!({"dispatch_brief":brief,"brief_sha256":"missing"}).to_string(),"execution_backend":"codex","timeout_seconds":600,"status":"failed","started_at":"fixture","allow_harness_self_modify":false,"resume_count":0,"cancel_requested":false})).unwrap();
+    drop(registry);
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(run(&args(&["resume", "--job-id", "saved"]), &root), 1);
+    assert_eq!(
+        fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

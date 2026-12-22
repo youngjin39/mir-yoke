@@ -520,7 +520,12 @@ impl<'a> AgentReader<'a> {
                 .map_err(|e| e.to_string())?;
             (text, Some(hash))
         } else if path.is_file() {
-            (fs::read_to_string(path).map_err(|e| e.to_string())?, None)
+            (
+                fs::read_to_string(path).map_err(|e| {
+                    crate::executor_text::io_error(e, path, crate::executor_text::IoOperation::Read)
+                })?,
+                None,
+            )
         } else {
             return Ok(None);
         };
@@ -531,6 +536,39 @@ impl<'a> AgentReader<'a> {
         )))
     }
 }
+/// Refuse a named target with no definition; a built-in operation needs none.
+pub fn require_agent_definition(root: &Path, name: &str) -> Result<(), String> {
+    let operation = validate_agent_name(name)?;
+    if operation.is_none()
+        && !root
+            .join(".claude/agents")
+            .join(format!("{name}.md"))
+            .is_file()
+    {
+        return Err(format!(
+            "no definition for target agent {}",
+            python_repr(name)
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn require_agent_definition_with_reader(
+    root: &Path,
+    name: &str,
+    reader: AgentReader<'_>,
+) -> Result<(), AgentReadError> {
+    if validate_agent_name(name)?.is_none()
+        && reader
+            .text(&root.join(".claude/agents").join(format!("{name}.md")))?
+            .is_none()
+    {
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
+    }
+    Ok(())
+}
+
 /// Local routes win, while repository read-only constraints still apply.
 pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
     narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
@@ -557,8 +595,10 @@ pub(crate) fn narrow_agent_route_with_reader(
         .join(format!("{name}.md"));
     let fields = if let Some((text, _)) = reader.text(&definition)? {
         agent_fields(&text)?.0
-    } else {
+    } else if operation.is_some() {
         BTreeMap::new()
+    } else {
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };
     if read_only(operation, &fields) {
         route["sandbox"] = json!("read-only");
@@ -592,13 +632,7 @@ pub(crate) fn agent_route_with_reader(
         if let Some(op) = operation {
             return Ok((Some(op.builtin(name)), String::new()));
         }
-        return Ok((
-            None,
-            format!(
-                "[mir_executor] warning: no definition for target agent {}; dispatching without an agent route\n",
-                python_repr(name)
-            ),
-        ));
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };
     let (fields, mut instructions) = agent_fields(&text)?;
     let backend = fields
@@ -834,6 +868,21 @@ mod operation_tests {
             options.base_instructions.as_deref(),
             Some(crate::executor_review::BASE_INSTRUCTIONS)
         );
+        assert_eq!(
+            narrow_agent_route(root.path(), "custom", hook()).unwrap_err(),
+            "no definition for target agent 'custom'"
+        );
+        let policy = Policy::resolve(&json!({}));
+        assert_eq!(
+            agent_route(root.path(), "custom", &policy).unwrap_err(),
+            "no definition for target agent 'custom'"
+        );
+        std::fs::create_dir_all(root.path().join(".claude/agents")).unwrap();
+        std::fs::write(
+            root.path().join(".claude/agents/custom.md"),
+            "---\nexecution_backend: codex\n---\nImplement.\n",
+        )
+        .unwrap();
         assert_eq!(
             narrow_agent_route(root.path(), "custom", hook()).unwrap(),
             hook()

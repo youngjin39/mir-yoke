@@ -670,6 +670,9 @@ def test_cli_resume_replays_job_with_dispatch_brief(tmp_path, monkeypatch):
     from tools.mir_executor.cli import main
 
     _make_ledger(tmp_path)
+    agents = tmp_path / ".claude/agents"
+    agents.mkdir(parents=True)
+    (agents / "executor-agent.md").write_text("---\nexecution_backend: codex\n---\nResume.\n")
     brief_path = _write_dispatch_brief(tmp_path)
     jobs_db = tmp_path / "jobs.db"
     reg = JobRegistry(jobs_db)

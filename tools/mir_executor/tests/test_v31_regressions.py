@@ -54,11 +54,11 @@ def test_should_resolve_definition_when_local_hook_returns_none(
     assert route.sandbox == ("read-only" if read_only else "workspace-write")
 
 
-def test_should_warn_and_return_no_route_when_definition_missing(tmp_path, capsys):
-    assert dispatch.resolve_agent_route(tmp_path, "missing") is None
+def test_should_refuse_when_definition_missing(tmp_path, capsys):
+    with pytest.raises(ValueError, match="no definition for target agent 'missing'"):
+        dispatch.resolve_agent_route(tmp_path, "missing")
     stderr = capsys.readouterr().err
-    assert "warning" in stderr.lower()
-    assert "missing" in stderr
+    assert stderr == ""
 
 
 @pytest.mark.parametrize("argument", [

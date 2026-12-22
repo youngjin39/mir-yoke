@@ -689,13 +689,27 @@ def test_pinned_mutation_routes_keep_admission_guards(binary, tmp_path, guard, c
     assert not (root / 'provider-started').exists(), trace_details()
 
 
+def refusal_snapshot(root):
+    """Include hooks, receipts, database bytes, symlinks and modes."""
+    return {
+        path.relative_to(root).as_posix(): (
+            path.lstat().st_mode,
+            os.readlink(path) if path.is_symlink() else
+            path.read_bytes() if path.is_file() else None,
+        )
+        for path in root.rglob('*')
+    }
+
+
 @pytest.mark.parametrize('dynamic', [False, True])
-def test_dispatch_missing_agent_matches_python_fallback_route(binary, tmp_path, dynamic):
+@pytest.mark.parametrize('implementation', ['native', 'python'])
+def test_dispatch_missing_agent_is_refused(binary, tmp_path, dynamic, implementation):
     root = tmp_path / 'agent-route-home'
     _, environment, arguments = DISPATCH['seed'](root, 'success', SUPPORT)
     receipt = root / 'ownership'
     environment['MIR_EXECUTOR_OWNED_RECEIPT'] = str(receipt)
     if dynamic:
+        arguments.append('--background')
         with (root / 'tools/mir_executor/local.py').open('a', encoding='utf-8') as stream:
             stream.write("\ndef validate_brief(*args):\n"
                          "    return {'target_agent': 'offline-agent'}\n")
@@ -703,13 +717,35 @@ def test_dispatch_missing_agent_matches_python_fallback_route(binary, tmp_path, 
         (root / 'brief.json').write_text(
             '{"expanded_goal":"offline fixture","target_agent":"offline-agent"}',
             encoding='utf-8')
-    result = subprocess.run([str(binary), '--home-root', str(root), *arguments],
-                            cwd=root, env=environment, capture_output=True, timeout=60)
-    assert result.returncode == 0, (result.stderr, trace_details())
-    assert receipt.read_bytes() == b'owned', trace_details()
-    assert b'no definition for target agent' in result.stderr, trace_details()
-    assert (root / 'tasks/jobs.db').exists(), trace_details()
-    assert (root / 'provider-methods').exists(), trace_details()
+    before = refusal_snapshot(root)
+    command = [str(binary), "--home-root", str(root)]
+    if implementation == "python":
+        environment["MIR_EXECUTOR_IMPL"] = "python"
+        environment.pop('MIR_EXECUTOR_OWNED_RECEIPT')
+        command = [sys.executable, "-c", "from tools.mir_executor.cli import main; main()"]
+    result = subprocess.run([*command, *arguments], cwd=root, env=environment,
+                            capture_output=True, timeout=60)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        1, b"", b"[mir_executor] DispatchBrief error: no definition for target "
+                 b"agent 'offline-agent'\n"), trace_details()
+    after = refusal_snapshot(root)
+    # The native bridge runs with -I, so it writes the interpreter's bytecode
+    # cache as at every bridge start; that cache is not an effect of the rule.
+    changed = {path for path in before.keys() | after.keys()
+               if before.get(path) != after.get(path) and '__pycache__' not in path.split('/')}
+    # The target that would route is judged after the writer and pre_execute
+    # hooks (and validation, when configured), as for any other brief error.
+    expected = {'hook-events'} | (
+        {'ownership', 'native-imported', 'native-owned'}
+        if implementation == 'native' else set())
+    assert [json.loads(line)[0] for line in
+            (root / 'hook-events').read_text().splitlines()] == [
+        'writer_enter', 'pre_execute', 'writer_exit'], trace_details()
+    assert changed == expected, trace_details()
+    if implementation == 'native':
+        assert receipt.read_bytes() == b'owned', trace_details()
+    assert not (root / 'tasks/jobs.db').exists(), trace_details()
+    assert not (root / 'provider-methods').exists(), trace_details()
 
 
 @pytest.fixture(scope='module')

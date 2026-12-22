@@ -37,7 +37,7 @@ def test_should_return_read_only_route_when_agent_is_restricted(
 
 
 @pytest.mark.parametrize("sandbox", [None, "read-only"])
-def test_should_preserve_hook_route_when_agent_has_no_read_only_constraint(tmp_path, sandbox):
+def test_should_refuse_hook_route_when_agent_definition_missing(tmp_path, sandbox):
     hooks = tmp_path / "tools/mir_executor"
     hooks.mkdir(parents=True)
     (hooks / "local.py").write_text(
@@ -46,9 +46,8 @@ def test_should_preserve_hook_route_when_agent_has_no_read_only_constraint(tmp_p
         "    return AgentRoute(name, 'codex', None, None, 'local', 'sha', "
         f"'instructions', {sandbox!r})\n"
     )
-    route = dispatch.resolve_agent_route(tmp_path, "implementer")
-    assert route.sandbox == sandbox
-    assert dispatch.agent_route_expects_changes(route) is (sandbox != "read-only")
+    with pytest.raises(ValueError, match="no definition for target agent 'implementer'"):
+        dispatch.resolve_agent_route(tmp_path, "implementer")
 
 
 @pytest.mark.parametrize("target", ["codex-final-reviewer", "operation.review"])

@@ -233,10 +233,21 @@ def test_agent_route_matches_bridge(binary, tmp_path, rule, case):
             else None
         )
         snapshots.append(snapshot)
+        missing_definition = case == "missing_profile" and rule["source"] == "claude"
         expected = (
-            1 if case in ("invalid_lock", "object_lock") and rule["invalid_lock"] == "error" else 0
+            1 if missing_definition or (
+                case in ("invalid_lock", "object_lock") and rule["invalid_lock"] == "error"
+            ) else 0
         )
         assert result.returncode == expected, result.stderr
+        if missing_definition:
+            assert result.stdout == b""
+            assert result.stderr == (
+                b"[mir_executor] DispatchBrief error: no definition for target "
+                b"agent 'offline-agent'\n"
+            )
+            assert not (root / "tasks/jobs.db").exists()
+            assert not (root / "provider-methods").exists()
     assert snapshots[0] == snapshots[1]
 
 

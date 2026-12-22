@@ -3156,6 +3156,9 @@ def test_cli_dispatch_uses_brief_without_codex_args(
 ) -> None:
     repo = _make_repo(tmp_path)
     _make_ledger(repo)
+    agents = repo / ".claude/agents"
+    agents.mkdir(parents=True, exist_ok=True)
+    (agents / "executor-agent.md").write_text("---\nexecution_backend: codex\n---\nDispatch.\n")
     brief_path = _write_dispatch_brief_json(tmp_path, "Brief goal from JSON")
     calls: list[dict[str, object]] = []
     brief_reads: list[pathlib.Path | None] = []
@@ -3282,6 +3285,9 @@ def test_cli_dispatch_codex_args_file_persists_raw_prompt_for_resume(
 ) -> None:
     repo = _make_repo(tmp_path)
     _make_ledger(repo)
+    agents = repo / ".claude/agents"
+    agents.mkdir(parents=True, exist_ok=True)
+    (agents / "executor-agent.md").write_text("---\nexecution_backend: codex\n---\nDispatch.\n")
     db_path = tmp_path / "jobs.db"
     prompt = (
         "Don't shlex \"quoted text\" or --flag-like words.\nKeep apostrophe's line."

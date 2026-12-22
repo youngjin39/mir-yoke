@@ -173,6 +173,9 @@ def test_should_use_agent_route_when_dispatch_brief_names_agent(
     tmp_path, monkeypatch, source, backend, route_options, mode, backend_flag,
 ):
     route_model, route_effort = route_options
+    agents = tmp_path / ".claude/agents"
+    agents.mkdir(parents=True)
+    (agents / "reviewer.md").write_text("---\nexecution_backend: codex\n---\nReview.\n")
     brief = tmp_path / "brief.json"
     brief.write_text(json.dumps({
         "expanded_goal": "Review the code", **(
@@ -242,7 +245,7 @@ def test_should_use_agent_route_when_dispatch_brief_names_agent(
     assert final_calls[0]["expect_changes"] is False
 
 
-def test_should_dispatch_without_route_when_brief_agent_definition_missing(
+def test_should_refuse_when_brief_agent_definition_missing(
     tmp_path, monkeypatch, capsys,
 ):
     brief = tmp_path / "brief.json"
@@ -264,9 +267,11 @@ def test_should_dispatch_without_route_when_brief_agent_definition_missing(
         "execute", "--dispatch", "--repo-root", str(tmp_path),
         "--dispatch-brief", str(brief),
     ])
-    assert cli._handle_dispatch(args, tmp_path) == 0
-    assert calls[0].get("agent_route") is None
-    assert "warning" in capsys.readouterr().err.lower()
+    assert cli._handle_dispatch(args, tmp_path) == 1
+    assert calls == []
+    assert capsys.readouterr().err == (
+        "[mir_executor] DispatchBrief error: no definition for target agent 'missing'\n"
+    )
 
 
 @pytest.mark.parametrize("entry", ["dispatch", "execute", "background"])

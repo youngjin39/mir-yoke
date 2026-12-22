@@ -49,6 +49,9 @@ def seed(root, bridge, *, limit=None):
             config['native_policy']['brief_profile']['input_limit_bytes'] = limit
     config_path.write_text(json.dumps(config))
     (root / 'brief.json').write_text(json.dumps(brief_payload()))
+    definition = root / '.claude/agents/offline-agent.md'
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text('---\nexecution_backend: codex\n---\nOffline profile.\n')
     return launcher, environment, args
 
 

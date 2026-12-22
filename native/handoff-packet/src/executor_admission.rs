@@ -212,6 +212,11 @@ pub(crate) fn admit_account_dispatch(
             DispatchGateError::Brief(error) => {
                 refusal(&format!("DispatchBrief error: {}", error.message))
             }
+            DispatchGateError::Policy(message)
+                if message.starts_with("no definition for target agent ") =>
+            {
+                refusal(&format!("DispatchBrief error: {message}"))
+            }
             DispatchGateError::Policy(message) | DispatchGateError::VerifierReason(message) => {
                 refusal(&message)
             }

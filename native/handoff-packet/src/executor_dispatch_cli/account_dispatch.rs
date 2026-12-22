@@ -485,13 +485,18 @@ fn run_with_preflight(
             warn_route(&mut output)?;
             let registry = AccountRegistry::open(root, db)?;
             let prior = registry.prior_failures(&change)?;
-            let pending = json!({
+            let mut pending = json!({
                 "job_id":id, "change_id":change, "category":args["category"].as_str().unwrap_or("unclassified"),
                 "family":args["family"], "repo_root":root, "codex_args":[], "dispatch_brief_path":target.brief.path(),
                 "allow_harness_self_modify":false, "timeout_seconds":args["timeout"].as_i64().unwrap_or(600),
                 "status":"running", "started_at":utc_now(), "cancel_requested":false, "resume_count":0,
                 "identity_json":identity, "dispatch_options_json":encoded,
             });
+            if let Some(route) = &target.route {
+                pending["target_agent"] = route["target_agent"].clone();
+                pending["agent_definition_path"] = route["definition_path"].clone();
+                pending["agent_definition_sha256"] = route["definition_sha256"].clone();
+            }
             (registry, None, Some(pending), prior)
         }
         DispatchStart::Resume(imported) => {
