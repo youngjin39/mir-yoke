@@ -14,7 +14,6 @@ import pathlib
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 import tomllib
@@ -164,43 +163,81 @@ def _agent_definition_fields(text: str) -> tuple[dict[str, str], str]:
     return fields, text[match.end():].strip()
 
 
+def _operation(target: str) -> str | None:
+    if target == "codex-final-reviewer":
+        return "operation.review"
+    if not target.startswith("operation."):
+        return None
+    if target not in _OPERATION_INSTRUCTIONS:
+        raise ValueError(f"unknown dispatch operation: {target!r}")
+    return target
+
+
+def _builtin_route(target: str, operation: str, *, read_only: bool) -> AgentRoute:
+    instructions = _OPERATION_INSTRUCTIONS[operation]
+    return AgentRoute(
+        target, "codex", None, None, f"builtin:{operation}",
+        hashlib.sha256(instructions.encode()).hexdigest(), instructions,
+        "read-only" if read_only else "workspace-write",
+    )
+
+
+def require_agent_definition(main_repo_root: pathlib.Path, target_agent: str) -> None:
+    operation = _operation(target_agent)
+    if operation is None:
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target_agent):
+            raise ValueError(f"invalid target_agent: {target_agent!r}")
+        definition = main_repo_root / ".claude" / "agents" / f"{target_agent}.md"
+        if not definition.is_file():
+            raise ValueError(f"no definition for target agent {target_agent!r}")
+
+
 def resolve_agent_route(
     main_repo_root: pathlib.Path, target_agent: str,
 ) -> AgentRoute | None:
     """Prefer local routes while preserving repository read-only constraints."""
     guard_python_api(main_repo_root)
+    operation = _operation(target_agent)
+    try:
+        require_agent_definition(main_repo_root, target_agent)
+    except ValueError as exc:
+        # Other name errors keep their place, after the route hook.
+        if str(exc).startswith("no definition for target agent "):
+            raise
+    read_only = operation in ("operation.review", "operation.test")
     route = invoke_hook(main_repo_root, "resolve_agent_route", main_repo_root, target_agent)
     if route is not None:
         if not isinstance(route, AgentRoute):
             raise ValueError(f"invalid route for target agent: {target_agent!r}")
+    if operation == target_agent:
+        return _builtin_route(
+            target_agent, operation,
+            read_only=read_only or bool(route and route.sandbox == "read-only"),
+        )
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target_agent):
         raise ValueError(f"invalid target_agent: {target_agent!r}")
     repo_root = pathlib.Path(main_repo_root).resolve()
     definition = repo_root / ".claude" / "agents" / f"{target_agent}.md"
     if route is not None:
         fields = {}
+        if not definition.is_file() and operation is None:
+            raise ValueError(f"no definition for target agent {target_agent!r}")
         if definition.is_file():
             fields, _ = _agent_definition_fields(definition.read_text(encoding="utf-8"))
-        if target_agent == "codex-final-reviewer" or _frontmatter_is_read_only(
-            fields.get("disallowedTools")
-        ):
+        if read_only or _frontmatter_is_read_only(fields.get("disallowedTools")):
             route = replace(route, sandbox="read-only")
         return route
     if not definition.is_file():
-        print(
-            f"[mir_executor] warning: no definition for target agent {target_agent!r}; "
-            "dispatching without an agent route",
-            file=sys.stderr,
-        )
-        return None
+        if operation is not None:
+            return _builtin_route(target_agent, operation, read_only=read_only)
+        raise ValueError(f"no definition for target agent {target_agent!r}")
     text = definition.read_text(encoding="utf-8")
     fields, instructions = _agent_definition_fields(text)
     backend = fields.get("execution_backend")
     if backend not in {"codex", "claude"}:
         raise ValueError(f"agent {target_agent!r} has no executable backend")
     sandbox = "read-only" if (
-        target_agent == "codex-final-reviewer"
-        or _frontmatter_is_read_only(fields.get("disallowedTools"))
+        read_only or _frontmatter_is_read_only(fields.get("disallowedTools"))
     ) else None
     model = fields.get("model") if backend == "claude" else None
     effort = fields.get("effort") or None
@@ -262,7 +299,7 @@ class ReviewEvidence:
     passed: bool
     reason: str
     content: str
-    provider: str = "codex-final-reviewer"
+    provider: str = "operation.review"
 
 
 def _secure_write(path: pathlib.Path, text: str, *, append: bool = False) -> None:
@@ -574,6 +611,7 @@ def _provider_runner(
     model: str | None,
     reasoning_effort: str | None,
     read_only: bool,
+    review: bool = False,
 ) -> Callable[[DispatchWorktree, int], CodexAttempt]:
     """Cover direct runner calls without repeating the hook in run_dispatch."""
     def wrapped(wt: DispatchWorktree, attempt: int) -> CodexAttempt:
@@ -581,11 +619,23 @@ def _provider_runner(
         with nullcontext() if read_only else writer_scope(main_repo_root):
             started = time.monotonic()
             result = runner(wt, attempt)
-            return after_provider_call(
+            result = after_provider_call(
                 main_repo_root, result, prompt=prompt, model=model,
                 reasoning_effort=reasoning_effort, attempt=attempt,
                 elapsed_seconds=time.monotonic() - started,
             )
+
+            if review:
+                if result.exit_code:
+                    reason = (
+                        "reviewer-timeout" if result.exit_code == 124 else "reviewer-unavailable"
+                    )
+                    result = replace(result, blocked_reason=reason)
+                verdict = _review_evidence(result)
+                if not verdict.passed:
+                    return replace(result, exit_code=result.exit_code or 1, retryable=False,
+                                   blocked_reason=verdict.reason)
+            return result
 
     wrapped._mir_provider_hook = True
     return wrapped
@@ -605,11 +655,16 @@ def build_codex_mcp_runner(
     """Build an app-server-backed Codex runner without ``codex exec`` argv."""
     validate_timeout(main_repo_root, timeout_seconds)
     validate_timeout(main_repo_root, stall_timeout)
+    review = _operation(getattr(agent_route, "target_agent", "")) == "operation.review"
     sandbox = (
         agent_route.sandbox
         if agent_route and agent_route.sandbox
         else local_config(main_repo_root).get("codex_sandbox_default", "workspace-write")
     )
+    instructions = agent_route.base_instructions if agent_route else _MCP_DISPATCH_BASE_INSTRUCTIONS
+    if review:
+        sandbox = "read-only"
+        instructions = _MCP_REVIEW_BASE_INSTRUCTIONS
     if sandbox not in {"workspace-write", "read-only", "danger-full-access"}:
         raise ValueError("invalid codex_sandbox_default")
     config: dict[str, object] = {"project_doc_max_bytes": 0}
@@ -668,9 +723,7 @@ def build_codex_mcp_runner(
                     "cwd": str(wt.path),
                     "sandbox": sandbox,
                     "approval_policy": "never",
-                    "base_instructions": agent_route.base_instructions
-                    if agent_route
-                    else _MCP_DISPATCH_BASE_INSTRUCTIONS,
+                    "base_instructions": instructions,
                     "config": config,
                     "timeout": timeout_seconds,
                     "progress_callback": append_progress,
@@ -736,7 +789,7 @@ def build_codex_mcp_runner(
 
     return _provider_runner(
         main_repo_root, _runner, prompt=prompt, model=model,
-        reasoning_effort=reasoning_effort, read_only=sandbox == "read-only",
+        reasoning_effort=reasoning_effort, read_only=sandbox == "read-only", review=review,
     )
 
 
@@ -746,7 +799,7 @@ _CLAUDE_DISPATCH_PROMPT = (
 )
 
 _MCP_DISPATCH_BASE_INSTRUCTIONS = (
-    "You are a code-implementation sub-agent in an isolated git worktree for the Mir "
+    "Implement the requested change in an isolated git worktree for the Mir "
     "harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify "
     "only files inside this worktree, never edit tasks/plan.md, follow existing code "
     "style and structure, keep changes minimal and scoped to the brief, when tests are "
@@ -798,6 +851,8 @@ def build_claude_runner(
     reasoning_effort: str | None = None,
 ) -> Callable[[DispatchWorktree, int], CodexAttempt]:
     """Build the primary headless ``claude -p`` dispatch runner."""
+    if agent_route and _operation(agent_route.target_agent):
+        raise ValueError("dispatch operation requires Codex")
     validate_timeout(main_repo_root, timeout_seconds)
 
     def _runner(wt: DispatchWorktree, attempt: int) -> CodexAttempt:
@@ -1391,11 +1446,19 @@ def _mcp_tokens(raw_result: dict[str, object]) -> tuple[tuple[str, int], ...]:
 
 
 _MCP_REVIEW_BASE_INSTRUCTIONS = (
-    "You are codex-final-reviewer in a separate read-only Mir session. Read "
+    "Perform an independent review in a separate read-only Mir session. Read "
     ".mir-dispatch/brief.md and inspect the current git diff. Check correctness, scope, "
     "security, tests, and regressions. Return only strict JSON with keys verdict "
     "('pass' or 'fail'), reason (string), and findings (array of strings)."
 )
+
+
+_OPERATION_INSTRUCTIONS = {
+    "operation.review": _MCP_REVIEW_BASE_INSTRUCTIONS,
+    "operation.implement": _MCP_DISPATCH_BASE_INSTRUCTIONS,
+    "operation.plan": "Read .mir-dispatch/brief.md and plan the requested work within its scope.",
+    "operation.test": "Read .mir-dispatch/brief.md and report test results without editing files.",
+}
 
 
 def build_codex_review_runner(
@@ -1437,26 +1500,30 @@ def build_codex_review_runner(
             main_repo_root, mapped, prompt=prompt, model=None, reasoning_effort=None,
             attempt=1, elapsed_seconds=time.monotonic() - started, raw_result=raw_result,
         )
-        if mapped.exit_code != 0:
-            return ReviewEvidence(
-                False, mapped.blocked_reason or "reviewer-provider-failed",
-                mapped.stdout or mapped.stderr,
-            )
-        try:
-            payload = json.loads(mapped.stdout)
-        except json.JSONDecodeError:
-            return ReviewEvidence(False, "reviewer-malformed", mapped.stdout)
-        if (
-            not isinstance(payload, dict)
-            or set(payload) != {"verdict", "reason", "findings"}
-            or payload.get("verdict") not in {"pass", "fail"}
-            or not isinstance(payload.get("reason"), str)
-            or not isinstance(payload.get("findings"), list)
-            or any(not isinstance(item, str) for item in payload["findings"])
-        ):
-            return ReviewEvidence(False, "reviewer-malformed", mapped.stdout)
-        passed = payload["verdict"] == "pass" and not payload["findings"]
-        reason = payload["reason"] or ("approved" if passed else "reviewer-rejected")
-        return ReviewEvidence(passed, reason, mapped.stdout)
+        return _review_evidence(mapped)
 
     return review
+
+
+def _review_evidence(mapped: CodexAttempt) -> ReviewEvidence:
+    if mapped.exit_code != 0:
+        return ReviewEvidence(
+            False, mapped.blocked_reason or "reviewer-provider-failed",
+            mapped.stdout or mapped.stderr,
+        )
+    try:
+        payload = json.loads(mapped.stdout)
+    except json.JSONDecodeError:
+        return ReviewEvidence(False, "reviewer-malformed", mapped.stdout)
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"verdict", "reason", "findings"}
+        or payload.get("verdict") not in ("pass", "fail")
+        or not isinstance(payload.get("reason"), str)
+        or not isinstance(payload.get("findings"), list)
+        or any(not isinstance(item, str) for item in payload["findings"])
+    ):
+        return ReviewEvidence(False, "reviewer-malformed", mapped.stdout)
+    passed = payload["verdict"] == "pass" and not payload["findings"]
+    reason = payload["reason"] or ("approved" if passed else "reviewer-rejected")
+    return ReviewEvidence(passed, reason, mapped.stdout)

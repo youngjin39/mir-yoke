@@ -1,0 +1,33 @@
+{
+  "action": "surface",
+  "pack": {
+    "agents": [
+      ".claude/agents/main-orchestrator.md"
+    ]
+  },
+  "requires_roles": true,
+  "invalid": true,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": [
+    "required harness surface is missing: CLAUDE.md",
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: .claude/agents/main-orchestrator.md",
+    "required harness surface is missing: .codex/agents/main-orchestrator.toml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "required harness surface is missing: config/adopter-payload.json",
+    "invalid selected agent surfaces: required harness surface is missing or unsafe: .claude/agents/main-orchestrator.md",
+    "Claude sub-agent registry is empty",
+    "Codex sub-agent registry is empty",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ],
+  "expected_durable_bytes": {}
+}

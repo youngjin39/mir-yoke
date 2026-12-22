@@ -1,50 +1,5 @@
 {
-  "agents": {
-    ".claude/agents/codex-final-reviewer.md": {
-      "project_path": ".claude/agents/codex-final-reviewer.md",
-      "sha256": "a7ec19c4910e587e3e3d139c833a669c331262d1b865dcbebfa3b2c17b8f8e31"
-    },
-    ".claude/agents/cwe-auditor.md": {
-      "project_path": ".claude/agents/cwe-auditor.md",
-      "sha256": "b34ebb0114bcf3ece5356d038ba9468bef28ca17dd914cd3fcf89a3f1961c3d3"
-    },
-    ".claude/agents/dep-auditor.md": {
-      "project_path": ".claude/agents/dep-auditor.md",
-      "sha256": "448a5843ca7cc6274d614adcb854abeee530f174005ac00433388ba2564dbce0"
-    },
-    ".claude/agents/executor-agent.md": {
-      "project_path": ".claude/agents/executor-agent.md",
-      "sha256": "a35ab9f399d120edbad770217600a3c90d618d0173c569b1a2c852dbf343bb8c"
-    },
-    ".claude/agents/fleet-doc-steward.md": {
-      "project_path": ".claude/agents/fleet-doc-steward.md",
-      "sha256": "73c600de5dee4a2d52b38a263217adeaf64c147858f2da9882788098349b3ad4"
-    },
-    ".claude/agents/main-orchestrator.md": {
-      "project_path": ".claude/agents/main-orchestrator.md",
-      "sha256": "8272bef4e43d9ee54e6f3a2b271ecf38ecaf9bd522fbbc8f5003920923b544fb"
-    },
-    ".claude/agents/ontology-validator.md": {
-      "project_path": ".claude/agents/ontology-validator.md",
-      "sha256": "1f6ce84d7dbc52914de517699eab9c70ac5494825615db951050dfb42767f9fd"
-    },
-    ".claude/agents/pipeline-validator.md": {
-      "project_path": ".claude/agents/pipeline-validator.md",
-      "sha256": "893bce994c62bec55bd21e3da683c4ce74a0c058d7d2bec7b90df0c6e781520f"
-    },
-    ".claude/agents/quality-agent.md": {
-      "project_path": ".claude/agents/quality-agent.md",
-      "sha256": "b92738ea4bc8e76b132d1283d52fae215ca0560bd96600b91f5a1c81ce0228f2"
-    },
-    ".claude/agents/runtime-contract-reviewer.md": {
-      "project_path": ".claude/agents/runtime-contract-reviewer.md",
-      "sha256": "056960c98f48dca25f110d68e785a8240a2c7d4a7ae99cba623349661d14398f"
-    },
-    ".claude/agents/ui-reviewer.md": {
-      "project_path": ".claude/agents/ui-reviewer.md",
-      "sha256": "f9663406ce8e6fda5504f1c7d0552a1c4723983baf846a8824d32d7743c70efe"
-    }
-  },
+  "agents": {},
   "commands": {
     ".claude/commands/analyze-design.md": {
       "codex_skill": "mir-core:design",
@@ -64,12 +19,7 @@
     ".claude/commands/review-code.md": {
       "codex_skill": "mir-core:verify",
       "project_path": ".claude/commands/review-code.md",
-      "sha256": "5c090621662ee0b9b3e0d50055ea1732c9582f299b7e4036155c2b7f22464c59"
-    },
-    ".claude/commands/role-split-pipeline.md": {
-      "codex_skill": "mir-core:design",
-      "project_path": ".claude/commands/role-split-pipeline.md",
-      "sha256": "fb38d44fda02fc2e2ff54e8c4af7c3e7fe93524a17071733a235385c43eafdd2"
+      "sha256": "29e506f681d74091a9049938d23d163891d218404b5c00ab16d467c5ed3fe34e"
     },
     ".claude/commands/verify-against-spec.md": {
       "codex_skill": "mir-core:verify",
@@ -418,22 +368,22 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "68d2f27fdb7e863a13011508233e5c51cab6026f3ad7bd3e3f8af8ec167158a5"
+      "sha256": "1d2055575d7d34c4c37070d417254ad8cd3f5f672b8a117a014ecc4efd23d7c4"
     },
     "mir-content": {
       "package_kind": "skills",
       "path": "plugins/mir-content",
-      "sha256": "5315b1bdf331d7126804cbf6e2ebf37219bb4e71ae243532aceed56e6402ac1b"
+      "sha256": "a3bcb4e3888f3874488662d0a8bdf25e84c648c11a0fa98409c1d3aab1647609"
     },
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "82755b20f5db808856f31da1a61dcf5a0f0b8d48a5c2f243cb4469083f6ea336"
+      "sha256": "5d299c6efb4e660e13d0d5f548adb39c3326613149d417f6514d4bdde6619a4c"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
       "path": "plugins/mir-lifecycle-hooks",
-      "sha256": "ff6818bc7acf4706a1982d34d947850f9546ae45d8556ec95a961e2108bfe1e0"
+      "sha256": "31c8f223260d2037c535c3c26a573cca56b3b17521289d0ed3d0e02774e4c72b"
     },
     "mir-mcp": {
       "mcp": {
@@ -486,7 +436,7 @@
       },
       "package_kind": "mcp-stdio",
       "path": "plugins/mir-mcp",
-      "sha256": "f57474952b72b45177ce6c414ca5df0ef0b6b23c9c00892f63eaa2298a6cac24"
+      "sha256": "be2695eda11036d12f9f008e5bd5f5df5b9c98bdd0122083440b775714506775"
     }
   },
   "profile": "hybrid_pipeline",

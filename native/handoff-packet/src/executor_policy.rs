@@ -326,12 +326,15 @@ pub(crate) fn load_data(
     Ok(overlay.map(|o| merge(&local, &o)).unwrap_or(local))
 }
 
-pub(crate) fn validate_agent_name(name: &str) -> Result<(), String> {
+pub(crate) fn validate_agent_name(name: &str) -> Result<Option<Operation>, String> {
+    if let Some(operation) = Operation::from_target(name)? {
+        return Ok(Some(operation));
+    }
     let valid = regex::Regex::new(r"^[a-z0-9]+(?:-[a-z0-9]+)*$").map_err(|e| e.to_string())?;
     if !valid.is_match(name) {
         return Err(format!("invalid target_agent: {}", python_repr(name)));
     }
-    Ok(())
+    Ok(None)
 }
 fn agent_fields(text: &str) -> Result<(BTreeMap<String, String>, String), String> {
     let frontmatter =
@@ -374,8 +377,68 @@ fn agent_fields(text: &str) -> Result<(BTreeMap<String, String>, String), String
     }
     Ok((fields, instructions))
 }
-fn read_only_agent(name: &str, fields: &BTreeMap<String, String>) -> bool {
-    name == "codex-final-reviewer"
+/// The dot is valid in DispatchBrief IDs but cannot collide with a profile slug.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Operation {
+    Implement,
+    Review,
+    Plan,
+    Test,
+}
+
+impl Operation {
+    pub(crate) fn target(self) -> &'static str {
+        match self {
+            Self::Implement => "operation.implement",
+            Self::Review => "operation.review",
+            Self::Plan => "operation.plan",
+            Self::Test => "operation.test",
+        }
+    }
+
+    pub(crate) fn from_target(name: &str) -> Result<Option<Self>, String> {
+        if name == "codex-final-reviewer" {
+            return Ok(Some(Self::Review));
+        }
+        if !name.starts_with("operation.") {
+            return Ok(None);
+        }
+        [Self::Implement, Self::Review, Self::Plan, Self::Test]
+            .into_iter()
+            .find(|op| op.target() == name)
+            .map(Some)
+            .ok_or_else(|| format!("unknown dispatch operation: {}", python_repr(name)))
+    }
+
+    fn builtin(self, name: &str) -> Value {
+        let instructions = match self {
+            Self::Implement => crate::executor_dispatch_provider::CODEX_BASE_INSTRUCTIONS,
+            Self::Review => crate::executor_review::BASE_INSTRUCTIONS,
+            Self::Plan => {
+                "Read .mir-dispatch/brief.md and plan the requested work within its scope."
+            }
+            Self::Test => {
+                "Read .mir-dispatch/brief.md and report test results without editing files."
+            }
+        };
+        let sandbox = if self.read_only() {
+            "read-only"
+        } else {
+            "workspace-write"
+        };
+        json!({"target_agent":name, "execution_backend":"codex", "model":null,
+            "reasoning_effort":null, "definition_path":format!("builtin:{}", self.target()),
+            "definition_sha256":crate::digest::sha256(instructions.as_bytes()),
+            "base_instructions":instructions, "sandbox":sandbox})
+    }
+
+    fn read_only(self) -> bool {
+        matches!(self, Self::Review | Self::Test)
+    }
+}
+
+fn read_only(operation: Option<Operation>, fields: &BTreeMap<String, String>) -> bool {
+    operation.is_some_and(Operation::read_only)
         || fields.get("disallowedTools").is_some_and(|s| {
             let tools: Vec<_> = s
                 .split(',')
@@ -457,7 +520,12 @@ impl<'a> AgentReader<'a> {
                 .map_err(|e| e.to_string())?;
             (text, Some(hash))
         } else if path.is_file() {
-            (fs::read_to_string(path).map_err(|e| e.to_string())?, None)
+            (
+                fs::read_to_string(path).map_err(|e| {
+                    crate::executor_text::io_error(e, path, crate::executor_text::IoOperation::Read)
+                })?,
+                None,
+            )
         } else {
             return Ok(None);
         };
@@ -468,6 +536,39 @@ impl<'a> AgentReader<'a> {
         )))
     }
 }
+/// Refuse a named target with no definition; a built-in operation needs none.
+pub fn require_agent_definition(root: &Path, name: &str) -> Result<(), String> {
+    let operation = validate_agent_name(name)?;
+    if operation.is_none()
+        && !root
+            .join(".claude/agents")
+            .join(format!("{name}.md"))
+            .is_file()
+    {
+        return Err(format!(
+            "no definition for target agent {}",
+            python_repr(name)
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn require_agent_definition_with_reader(
+    root: &Path,
+    name: &str,
+    reader: AgentReader<'_>,
+) -> Result<(), AgentReadError> {
+    if validate_agent_name(name)?.is_none()
+        && reader
+            .text(&root.join(".claude/agents").join(format!("{name}.md")))?
+            .is_none()
+    {
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
+    }
+    Ok(())
+}
+
 /// Local routes win, while repository read-only constraints still apply.
 pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
     narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
@@ -480,17 +581,26 @@ pub(crate) fn narrow_agent_route_with_reader(
     mut route: Value,
     reader: AgentReader<'_>,
 ) -> Result<Value, AgentReadError> {
-    validate_agent_name(name)?;
+    let operation = validate_agent_name(name)?;
+    if let Some(op) = operation.filter(|op| name == op.target()) {
+        let mut builtin = op.builtin(name);
+        if route["sandbox"] == "read-only" {
+            builtin["sandbox"] = json!("read-only");
+        }
+        return Ok(builtin);
+    }
     let definition = root
         .join(".claude")
         .join("agents")
         .join(format!("{name}.md"));
     let fields = if let Some((text, _)) = reader.text(&definition)? {
         agent_fields(&text)?.0
-    } else {
+    } else if operation.is_some() {
         BTreeMap::new()
+    } else {
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };
-    if read_only_agent(name, &fields) {
+    if read_only(operation, &fields) {
         route["sandbox"] = json!("read-only");
     }
     Ok(route)
@@ -511,18 +621,18 @@ pub(crate) fn agent_route_with_reader(
     policy: &Policy,
     reader: AgentReader<'_>,
 ) -> Result<(Option<Value>, String), AgentReadError> {
-    validate_agent_name(name)?;
+    let operation = validate_agent_name(name)?;
+    if let Some(op) = operation.filter(|op| name == op.target()) {
+        return Ok((Some(op.builtin(name)), String::new()));
+    }
     let mut definition = std::path::PathBuf::from(".claude")
         .join("agents")
         .join(format!("{name}.md"));
     let Some((mut text, mut raw_hash)) = reader.text(&root.join(&definition))? else {
-        return Ok((
-            None,
-            format!(
-                "[mir_executor] warning: no definition for target agent {}; dispatching without an agent route\n",
-                python_repr(name)
-            ),
-        ));
+        if let Some(op) = operation {
+            return Ok((Some(op.builtin(name)), String::new()));
+        }
+        return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };
     let (fields, mut instructions) = agent_fields(&text)?;
     let backend = fields
@@ -532,7 +642,7 @@ pub(crate) fn agent_route_with_reader(
     if !matches!(backend, "codex" | "claude") {
         return Err(format!("agent {} has no executable backend", python_repr(name)).into());
     }
-    let readonly = read_only_agent(name, &fields);
+    let readonly = read_only(operation, &fields);
     let mut sandbox = readonly.then_some("read-only".to_owned());
     let mut model = if backend == "claude" {
         fields.get("model").cloned()
@@ -655,4 +765,127 @@ pub fn windows_account_home(
         return Err("Windows account USERPROFILE must be absolute");
     }
     Ok(profile.into())
+}
+
+#[cfg(test)]
+mod operation_tests {
+    use super::*;
+    use crate::executor_dispatch_provider::{CodexRequest, codex_call_options};
+
+    fn hook() -> Value {
+        json!({"target_agent":"custom","execution_backend":"codex","sandbox":"danger-full-access","base_instructions":"hook"})
+    }
+
+    #[test]
+    fn legacy_review_narrows_hook_without_definition() {
+        let root = tempfile::tempdir().unwrap();
+        let mut expected = hook();
+        expected["sandbox"] = json!("read-only");
+        assert_eq!(
+            narrow_agent_route(root.path(), "codex-final-reviewer", hook()).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn review_operation_without_persona_is_read_only() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = Policy::resolve(&json!({"mode":"force_codex"}));
+        let (route, warning) = agent_route(root.path(), "operation.review", &policy).unwrap();
+        assert!(warning.is_empty());
+        let route = route.unwrap();
+        let narrowed = narrow_agent_route(root.path(), "operation.review", hook()).unwrap();
+        for route in [&route, &narrowed] {
+            let mut request = CodexRequest::new("inspect", root.path());
+            request.agent_route = Some(route);
+            let options = codex_call_options(root.path(), &request).unwrap();
+            assert_eq!(options.sandbox, "read-only");
+            assert_eq!(options.approval_policy, "never");
+            assert_eq!(options.config, Some(json!({"project_doc_max_bytes":0})));
+            assert_eq!(
+                options.base_instructions.as_deref(),
+                Some(crate::executor_review::BASE_INSTRUCTIONS)
+            );
+        }
+    }
+
+    // A route handed over as-is, not narrowed first, still cannot write.
+    #[test]
+    fn review_call_is_read_only_whatever_the_route_says() {
+        let root = tempfile::tempdir().unwrap();
+        for target in ["operation.review", "codex-final-reviewer"] {
+            let mut route = hook();
+            route["target_agent"] = json!(target);
+            route["sandbox"] = json!("workspace-write");
+            let mut request = CodexRequest::new("inspect", root.path());
+            request.agent_route = Some(&route);
+            let options = codex_call_options(root.path(), &request).unwrap();
+            assert_eq!(options.sandbox, "read-only", "{target}");
+            assert_eq!(
+                options.base_instructions.as_deref(),
+                Some(crate::executor_review::BASE_INSTRUCTIONS),
+                "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_legacy_definition_cannot_fall_back_to_writable_dispatch() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = Policy::resolve(&json!({}));
+        let (route, _) = agent_route(root.path(), "codex-final-reviewer", &policy).unwrap();
+        assert_eq!(route.unwrap()["sandbox"], "read-only");
+    }
+
+    #[test]
+    fn implementation_dispatch_does_not_request_a_verdict() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = Policy::resolve(&json!({}));
+        let (route, _) = agent_route(root.path(), "operation.implement", &policy).unwrap();
+        let route = route.unwrap();
+        assert_eq!(route["sandbox"], "workspace-write");
+        assert_eq!(
+            route["base_instructions"],
+            crate::executor_dispatch_provider::CODEX_BASE_INSTRUCTIONS
+        );
+    }
+
+    #[test]
+    fn unknown_operation_is_refused_even_with_hook() {
+        let root = tempfile::tempdir().unwrap();
+        let policy = Policy::resolve(&json!({}));
+        assert!(agent_route(root.path(), "operation.unknown", &policy).is_err());
+        assert!(narrow_agent_route(root.path(), "operation.unknown", hook()).is_err());
+    }
+
+    #[test]
+    fn ordinary_dispatch_does_not_acquire_review_permissions() {
+        let root = tempfile::tempdir().unwrap();
+        let request = CodexRequest::new("implement", root.path());
+        let options = codex_call_options(root.path(), &request).unwrap();
+        assert_eq!(options.sandbox, "workspace-write");
+        assert_ne!(
+            options.base_instructions.as_deref(),
+            Some(crate::executor_review::BASE_INSTRUCTIONS)
+        );
+        assert_eq!(
+            narrow_agent_route(root.path(), "custom", hook()).unwrap_err(),
+            "no definition for target agent 'custom'"
+        );
+        let policy = Policy::resolve(&json!({}));
+        assert_eq!(
+            agent_route(root.path(), "custom", &policy).unwrap_err(),
+            "no definition for target agent 'custom'"
+        );
+        std::fs::create_dir_all(root.path().join(".claude/agents")).unwrap();
+        std::fs::write(
+            root.path().join(".claude/agents/custom.md"),
+            "---\nexecution_backend: codex\n---\nImplement.\n",
+        )
+        .unwrap();
+        assert_eq!(
+            narrow_agent_route(root.path(), "custom", hook()).unwrap(),
+            hook()
+        );
+    }
 }

@@ -1,6 +1,6 @@
 ---
 name: knowledge
-description: "Ingest and lint knowledge in a repository-owned or explicitly configured knowledge system. Use for knowledge, wiki, ingest, knowledge graph, taxonomy, provenance, contradiction, stale-claim, orphan, or knowledge-lint work. Also use for answer from notes or memory, what did we decide, or prior decision lookup."
+description: "Ingest or lint repository knowledge and answer from cited notes, memory or prior decisions."
 ---
 
 # Knowledge

@@ -1,0 +1,14 @@
+{
+  "action": "two-roles-case-variant",
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: selected agent sources resolve to one file: .claude/agents/main.md and .claude/agents/Main.md",
+  "expected_case_sensitive_result": "ValueError: required harness surface is missing or unsafe: .claude/agents/Main.md",
+  "expected_durable_bytes": {
+    "compile": {},
+    "reset": {},
+    "authored": {}
+  }
+}

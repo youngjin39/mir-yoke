@@ -26,7 +26,7 @@ override_requires_record = true
 code_paths = ["tools/", "src/", "scripts/"]
 non_code_paths = ["docs/", "recipes/", ".ai-harness/", "README.md", "CLAUDE.md", "AGENTS.md"]
 protected_paths = [".env", ".env.*", "secrets/**", ".mir/memory.db*"]
-generated_paths = ["AGENTS.md", "**/AGENTS.md", ".codex/**", ".codex-sync/manifest.json", "docs/memory-map.md", "tasks/lessons.md"]
+generated_paths = ["AGENTS.md", "**/AGENTS.md", ".codex/**", ".codex-sync/manifest.json", ".codex-sync/role-ownership.json", "docs/memory-map.md", "tasks/lessons.md"]
 architecture_refs = ["ARCHITECTURE.md", "docs/decisions/"]
 configuration_paths = ["pyproject.toml", "config/", "plugins/", ".claude-plugin/", ".agents/plugins/"]
 verification_paths = ["tests/", "scripts/verify_context_paths.py", "scripts/verify_codex_sync.py", "tools/harness_consistency/"]
@@ -49,9 +49,6 @@ external_services = []
 
 [execution]
 delegated_execution_contract = "subagents_codex_first"
-delegation_required_tasks = ["supported_surface_or_project_agent_kit_contract_change", "release_review"]
-delegation_recommended_tasks = ["tools_or_src_implementation", "tests", "independent_review"]
-main_direct_tasks = ["placeholder_or_profile_check", "small_documentation_change", "final_publish_judgment"]
 codex_allowed_modes = ["code", "review", "tdd"]
 codex_blocked_modes = []
 review_scope = ["tools/", "src/", "scripts/", "tests/"]

@@ -1,0 +1,28 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/store.rs:343-354,424-475",
+    "U@private src/mir/core/engine/memory/store.py:88-131 (synthetic peer, no consumer execution)"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b1 with python3 for the isolated fcntl peer.",
+  "substitutions": "Replace the scratch prefix with a fresh directory under TMPDIR. Pass its locks directory explicitly to both sides instead of looking up system temp. Substitute 50 ms for 5 s and zero for immediate probes.",
+  "folder": "project with space",
+  "basename_bytes": [120, 46, 100, 98],
+  "raw_key_vector": "mir-memory-fe814dcd1bc2551f8594176a86f090c3a542b1044542308574937aaf6a0e6fb7.lock",
+  "raw_input": "/project with space/ followed by ff 2e 64 62 (hex), in memory only",
+  "wait_ms": 50,
+  "peer": "One ASCII lock basename and LF on stdout after flock, empty stderr, killed by SIGKILL on request.",
+  "baseline": "Yoke optimistic guard admits a writer under a shared peer. Require TimedOut so a writer cannot invalidate a reader's snapshot.",
+  "shared": {"read": "ok", "write": "TimedOut"},
+  "exclusive": {"read": "TimedOut", "write": "TimedOut"},
+  "after_crash": "ok",
+  "held": "TimedOut",
+  "after_drop": "ok",
+  "invalid": ["bad-root", "root-link", "parent-link", "target-link", "target-hardlink", "lock-link", "lock-hardlink", "lock-directory"],
+  "replaced": ["parent", "target", "lock", "root"],
+  "refusal": "InvalidData",
+  "missing": "NotFound",
+  "trailing_separator": "InvalidData",
+  "appeared_during_init": "InvalidData",
+  "initialize": "ok",
+  "effects": "No change to sentinel bytes, no DB creation or sidecars. Keep contested lock inode. Initialization creates only an empty 0600 regular single-link lock. Reject aliases and changed identities even where resolving the old spelling alone would accept replacement."
+}

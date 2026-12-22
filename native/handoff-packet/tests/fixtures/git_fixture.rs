@@ -3,6 +3,10 @@ use std::io::{self, Write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["rev-parse", "--path-format=absolute", "--git-path", "index"] {
+        println!("{}", std::env::current_dir().unwrap().join(".git/index").display());
+        return;
+    }
     assert_eq!(args.first().map(String::as_str), Some("diff"));
     assert_eq!(args.get(1).map(String::as_str), Some("--name-only"));
     match std::env::var("MIR_TEST_GIT_MODE").unwrap().as_str() {

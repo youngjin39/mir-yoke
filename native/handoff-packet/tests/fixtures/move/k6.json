@@ -1,0 +1,91 @@
+{
+  "source": "Synthetic projects only. The base is c863ed2e. The daily outcomes and states are the values of that revision.",
+  "replay": "cargo test --locked --offline --test move_k6 -- --nocapture",
+  "recipe": "A migrated 018 store with two archives under the template name, one indexed file in each and one new file in the first. Run mir context sync with an empty environment, then the same command again. The backfill route is a review with --reindex-missing-vectors. It records the ids and scans nothing, so the version markers stay withdrawn. calls counts the connections to a loopback encoder. same compares the bytes of the database and its sidecars before and after the run.",
+  "vectors": {
+    "absent":"No external_chunks_vec table.", "empty":"A vec0 table without rows.", "some":"One vector for each indexed file.",
+    "plain":"An ordinary external_chunks_vec table with one row and no shadow table.",
+    "uncountable":"A vec0 table with vectors whose rowids table is gone."
+  },
+  "profile": "[repo]\nslug='cedar'\n",
+  "archives": [["notes","docs"],["plans","tasks"]],
+  "embedding": {"enabled":true,"required":false,"backend":"omlx_http","base_url":"@URL@","model":"synthetic-model","fingerprint":"synthetic","dim":1024,"timeout_sec":2,"norm_tolerance":0.001,"api_key_env":"SYNTHETIC_KEY","auth_scheme":"Bearer"},
+  "columns": ["case","vectors","recorded fingerprint","review fields","embedding overrides, null without a section","outcome","state after the first run"],
+  "daily": [
+    ["disabled","some",null,{},null,"indexed","text"],
+    ["unavailable","some",null,{},{"base_url":"http://127.0.0.1:bad/v1/"},"degraded","text"],
+    ["unavailable-required","some",null,{},{"base_url":"http://127.0.0.1:bad/v1/","required":true},"required","registered"],
+    ["backend","some",null,{},{},"unrecorded","registered"]
+  ],
+  "reviewed": [
+    ["no-table","absent",null,{},null,"indexed","no-vectors"],
+    ["no-vectors","empty",null,{},null,"indexed","no-vectors"],
+    ["no-vectors-recorded","empty","synthetic",{},null,"indexed","no-vectors-recorded"],
+    ["no-table-named","absent",null,{"encoder":"synthetic"},null,"refused","seed-no-table"],
+    ["no-vectors-named","empty","synthetic",{"encoder":"synthetic"},null,"refused","seed-empty-recorded"],
+    ["unrecorded","some",null,{},null,"refused","seed"],
+    ["unrecorded-named","some",null,{"encoder":"synthetic"},null,"indexed","text-recorded"],
+    ["recorded","some","synthetic",{},null,"indexed","text-recorded"],
+    ["recorded-equal","some","synthetic",{"encoder":"synthetic"},null,"indexed","text-recorded"],
+    ["recorded-other","some","synthetic",{"encoder":"other"},null,"refused","seed-recorded"],
+    ["recorded-configured","some","synthetic",{},{},"embedded","vector"],
+    ["recorded-configured-blanks","some","synthetic",{},{"fingerprint":" synthetic "},"embedded","vector"],
+    ["recorded-configured-other","some","synthetic",{},{"fingerprint":"other"},"refused","seed-recorded"],
+    ["required-configured-other","some","synthetic",{},{"required":true,"fingerprint":"other"},"refused","seed-recorded"],
+    ["recorded-unreachable","some","synthetic",{},{"base_url":"http://127.0.0.1:1/v1/"},"retried","text-recorded"],
+    ["recorded-disabled-other","some","synthetic",{},{"enabled":false,"fingerprint":"other"},"indexed","text-recorded"],
+    ["named-configured","some",null,{"encoder":"synthetic"},{},"embedded","vector"],
+    ["named-configured-other","some",null,{"encoder":"synthetic"},{"fingerprint":"other"},"refused","seed"],
+    ["unrecorded-configured","some",null,{},{},"refused","seed"],
+    ["no-vectors-configured","empty",null,{},{"fingerprint":"other"},"embedded","first-vector"],
+    ["plain-unrecorded","plain",null,{},null,"refused","seed-plain"],
+    ["plain-recorded","plain","synthetic",{},null,"indexed","plain-recorded"],
+    ["uncountable","uncountable","synthetic",{},null,"refused","seed-uncountable"],
+    ["uncountable-named","uncountable","synthetic",{"encoder":"synthetic"},null,"refused","seed-uncountable"]
+  ],
+  "backfill": [
+    ["recorded","some","synthetic",{},{},"backfilled","approved"],
+    ["recorded-configured-other","some","synthetic",{},{"fingerprint":"other"},"refused","seed-recorded"]
+  ],
+  "outcomes": {
+    "indexed":{"first":{"out":[0,"notes: inserted=1 reindexed=0 unchanged=1 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":false},
+               "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
+    "embedded":{"first":{"out":[0,"notes: inserted=1 reindexed=0 unchanged=1 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":1,"same":false},
+               "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
+    "retried":{"first":{"out":[0,"[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=1 reindexed=1 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":false},
+               "again":{"out":[0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
+    "backfilled":{"first":{"out":[0,"notes: vector_coverage=1/1 reindexed=0 unchanged=1\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",""],"calls":0,"same":false},
+               "again":{"out":[0,"notes: vector_coverage=1/1 reindexed=0 unchanged=1\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",""],"calls":0,"same":true}},
+    "degraded":{"first":{"out":[0,"[degraded] embedding unavailable — FTS-only sync: Invalid port: 'bad'\nnotes: inserted=1 reindexed=0 unchanged=1 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":false},
+               "again":{"out":[0,"[degraded] embedding unavailable — FTS-only sync: Invalid port: 'bad'\nnotes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],"calls":0,"same":true}},
+    "required":{"first":{"out":[1,"required embedding backend unavailable: Invalid port: 'bad'\n",""],"calls":0,"same":false},
+               "again":{"out":[1,"required embedding backend unavailable: Invalid port: 'bad'\n",""],"calls":0,"same":true}},
+    "unrecorded":{"first":{"out":[1,"notes: vector indexing refused: existing vectors have no recorded encoder fingerprint; build a fresh or versioned index\nplans: vector indexing refused: existing vectors have no recorded encoder fingerprint; build a fresh or versioned index\n",""],"calls":0,"same":false},
+               "again":{"out":[1,"notes: vector indexing refused: existing vectors have no recorded encoder fingerprint; build a fresh or versioned index\nplans: vector indexing refused: existing vectors have no recorded encoder fingerprint; build a fresh or versioned index\n",""],"calls":0,"same":true}},
+    "refused":{"first":{"out":[2,"archive sync refused: archive plan mismatch\ncheck=encoder archive=-\n",""],"calls":0,"same":true},
+               "again":{"out":[2,"archive sync refused: archive plan mismatch\ncheck=encoder archive=-\n",""],"calls":0,"same":true}}
+  },
+  "state_columns": {"docs":"id slug/path owner source_slug has_vec_indexed_at","meta":"rowid key=value","vectors":"rowids, or whether external_chunks_vec exists without a rowids table"},
+  "states": {
+    "seed":{"docs":["1 notes/a.md family:your-harness your-harness 1","2 plans/a.md family:your-harness your-harness 1"],"meta":["1 schema_metadata_version=5","3 schema_metadata_version:archive:1=5","4 schema_metadata_version:archive:2=5"],"vectors":["1","2"]},
+    "seed-recorded":{"docs":["1 notes/a.md family:your-harness your-harness 1","2 plans/a.md family:your-harness your-harness 1"],"meta":["1 schema_metadata_version=5","3 schema_metadata_version:archive:1=5","4 schema_metadata_version:archive:2=5","5 external_embedding_fingerprint=synthetic"],"vectors":["1","2"]},
+    "seed-no-table":{"docs":["1 notes/a.md family:your-harness your-harness 0","2 plans/a.md family:your-harness your-harness 0"],"meta":["1 schema_metadata_version=5","2 schema_metadata_version:archive:1=5","3 schema_metadata_version:archive:2=5"],"vectors":false},
+    "seed-plain":{"docs":["1 notes/a.md family:your-harness your-harness 0","2 plans/a.md family:your-harness your-harness 0"],"meta":["1 schema_metadata_version=5","2 schema_metadata_version:archive:1=5","3 schema_metadata_version:archive:2=5"],"vectors":true},
+    "seed-empty-recorded":{"docs":["1 notes/a.md family:your-harness your-harness 0","2 plans/a.md family:your-harness your-harness 0"],"meta":["1 schema_metadata_version=5","2 schema_metadata_version:archive:1=5","3 schema_metadata_version:archive:2=5","4 external_embedding_fingerprint=synthetic"],"vectors":[]},
+    "seed-uncountable":{"docs":["1 notes/a.md family:your-harness your-harness 1","2 plans/a.md family:your-harness your-harness 1"],"meta":["1 schema_metadata_version=5","3 schema_metadata_version:archive:1=5","4 schema_metadata_version:archive:2=5","5 external_embedding_fingerprint=synthetic"],"vectors":true},
+    "registered":{"docs":["1 notes/a.md family:cedar cedar 1","2 plans/a.md family:cedar cedar 1"],"meta":["1 schema_metadata_version=5","3 schema_metadata_version:archive:1=5","4 schema_metadata_version:archive:2=5"],"vectors":["1","2"]},
+    "text":{"docs":["1 notes/a.md family:cedar cedar 1","2 plans/a.md family:cedar cedar 1","3 notes/new.md family:cedar cedar 0"],"meta":["1 schema_metadata_version=5","3 schema_metadata_version:archive:1=5","4 schema_metadata_version:archive:2=5"],"vectors":["1","2"]},
+    "approved":{"docs":["1 notes/a.md family:cedar cedar 1","2 plans/a.md family:cedar cedar 1"],"meta":["1 schema_metadata_version=5","5 external_embedding_fingerprint=synthetic","6 classifier_id:archive:1=yoke-v1","7 classifier_id:archive:2=yoke-v1"],"vectors":["1","2"]},
+    "text-recorded":{"docs":["1 notes/a.md family:cedar cedar 1","2 plans/a.md family:cedar cedar 1","3 notes/new.md family:cedar cedar 0"],"meta":["1 schema_metadata_version=5","5 external_embedding_fingerprint=synthetic","6 classifier_id:archive:1=yoke-v1","7 classifier_id:archive:2=yoke-v1","8 schema_metadata_version:archive:1=5","9 schema_metadata_version:archive:2=5"],"vectors":["1","2"]},
+    "vector":{"docs":["1 notes/a.md family:cedar cedar 1","2 plans/a.md family:cedar cedar 1","3 notes/new.md family:cedar cedar 1"],"meta":["1 schema_metadata_version=5","5 external_embedding_fingerprint=synthetic","6 classifier_id:archive:1=yoke-v1","7 classifier_id:archive:2=yoke-v1","8 schema_metadata_version:archive:1=5","9 schema_metadata_version:archive:2=5"],"vectors":["1","2","3"]},
+    "no-vectors":{"docs":["1 notes/a.md family:cedar cedar 0","2 plans/a.md family:cedar cedar 0","3 notes/new.md family:cedar cedar 0"],"meta":["1 schema_metadata_version=5","4 classifier_id:archive:1=yoke-v1","5 classifier_id:archive:2=yoke-v1","6 schema_metadata_version:archive:1=5","7 schema_metadata_version:archive:2=5"],"vectors":[]},
+    "no-vectors-recorded":{"docs":["1 notes/a.md family:cedar cedar 0","2 plans/a.md family:cedar cedar 0","3 notes/new.md family:cedar cedar 0"],"meta":["1 schema_metadata_version=5","4 external_embedding_fingerprint=synthetic","5 classifier_id:archive:1=yoke-v1","6 classifier_id:archive:2=yoke-v1","7 schema_metadata_version:archive:1=5","8 schema_metadata_version:archive:2=5"],"vectors":[]},
+    "first-vector":{"docs":["1 notes/a.md family:cedar cedar 0","2 plans/a.md family:cedar cedar 0","3 notes/new.md family:cedar cedar 1"],"meta":["1 schema_metadata_version=5","4 classifier_id:archive:1=yoke-v1","5 classifier_id:archive:2=yoke-v1","6 external_embedding_fingerprint=other","7 schema_metadata_version:archive:1=5","8 schema_metadata_version:archive:2=5"],"vectors":["3"]},
+    "plain-recorded":{"docs":["1 notes/a.md family:cedar cedar 0","2 plans/a.md family:cedar cedar 0","3 notes/new.md family:cedar cedar 0"],"meta":["1 schema_metadata_version=5","4 external_embedding_fingerprint=synthetic","5 classifier_id:archive:1=yoke-v1","6 classifier_id:archive:2=yoke-v1","7 schema_metadata_version:archive:1=5","8 schema_metadata_version:archive:2=5"],"vectors":true}
+  },
+  "invalid": [null,""," ","   "," synthetic","synthetic ","syn\tthetic","synthetic\n","syn\u0000thetic","syn\u0085thetic",5,true,["synthetic"],{"encoder":"synthetic"}],
+  "abort": {
+    "sql":"CREATE TRIGGER stop BEFORE UPDATE OF source_slug ON external_documents BEGIN SELECT RAISE(ABORT,'stop'); END",
+    "out":[1,"","IntegrityError: stop\n"]
+  }
+}

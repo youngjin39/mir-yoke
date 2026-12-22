@@ -1,0 +1,26 @@
+{
+  "action": "surface",
+  "pack": {
+    "agents": []
+  },
+  "requires_roles": false,
+  "invalid": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": [
+    "required harness surface is missing: CLAUDE.md",
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "required harness surface is missing: config/adopter-payload.json",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ],
+  "expected_durable_bytes": {}
+}

@@ -128,18 +128,32 @@ fn invoke(project: &Path, args: &[&str]) -> Output {
     invocation(project).args(args).output().unwrap()
 }
 
-fn success(result: Output) {
-    assert!(result.status.success(), "{result:?}");
-    assert!(result.stdout.is_empty(), "{result:?}");
-    assert!(result.stderr.is_empty(), "{result:?}");
+const KEPT: &str = "kept .codex/agents/obsolete.toml\n";
+
+fn fixture_stderr(name: &str) -> &'static str {
+    if name == "in-place-stale" { KEPT } else { "" }
 }
 
-fn refusal(result: Output, status: i32, detail: &str) {
+fn success(result: Output, expected_stderr: &str) {
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stdout.is_empty(), "{result:?}");
+    assert_eq!(result.stderr, expected_stderr.as_bytes(), "{result:?}");
+}
+
+fn refusal(result: Output, status: i32, detail: &str, retention: &str) {
     assert_eq!(result.status.code(), Some(status), "{result:?}");
     assert!(result.stdout.is_empty(), "{result:?}");
     let stderr = std::str::from_utf8(&result.stderr).unwrap();
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
-    assert!(stderr.contains(detail), "{stderr}");
+    let error = stderr
+        .strip_prefix(retention)
+        .unwrap_or_else(|| panic!("missing retention diagnostics: {stderr}"));
+    assert_eq!(error.lines().count(), 1, "{stderr}");
+    assert!(
+        error.starts_with("ERROR: ") || error.starts_with("usage: "),
+        "{stderr}"
+    );
+    assert!(error.contains(detail), "{stderr}");
+    assert!(error.ends_with('\n'), "{stderr}");
 }
 
 fn frozen(name: &str) -> BTreeMap<PathBuf, Entry> {
@@ -164,7 +178,7 @@ fn in_place_tree_matches_frozen() {
     for name in NEW_CASES {
         let scratch = scratch();
         let project = fixture_copy(scratch.path(), name);
-        success(invoke(&project, &[]));
+        success(invoke(&project, &[]), fixture_stderr(name));
         assert_tree(tree(&project), frozen(name), name);
     }
 }
@@ -189,8 +203,9 @@ fn in_place_equals_output_root_tree() {
                 .arg(&output)
                 .output()
                 .unwrap(),
+            "",
         );
-        success(invoke(&project, &[]));
+        success(invoke(&project, &[]), "");
         let expected = tree(&output);
         let mut actual = tree(&project);
         actual.retain(|path, _| {
@@ -220,14 +235,14 @@ fn in_place_equals_output_root_tree() {
 fn in_place_second_run_rewrites_nothing() {
     let scratch = scratch();
     let project = fixture_copy(scratch.path(), "in-place-stale");
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     let before = snapshot(&project);
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     assert_eq!(snapshot(&project), before);
 
     let path = Path::new(".codex/hooks/lib/current.sh");
     fs::write(project.join(".codex/hooks/lib/obsolete.sh"), "old").unwrap();
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     let after = snapshot(&project);
     assert_eq!(after[path].1.inode, before[path].1.inode);
     assert_eq!(after[path].1.modified, before[path].1.modified);
@@ -249,6 +264,8 @@ fn in_place_touches_only_owned_paths() {
                 ".codex/README.md",
                 ".codex/hooks.json",
                 ".codex-sync/manifest.json",
+                ".codex-sync/role-ownership.json",
+                ".codex-sync/agent-receipts.json",
             ]
             .iter()
             .any(|file| path == Path::new(file))
@@ -260,13 +277,19 @@ fn in_place_touches_only_owned_paths() {
         entries
     };
     let before = unowned();
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     assert_eq!(unowned(), before);
 }
 
 #[test]
 fn in_place_refuses_links_before_writing() {
-    for path in ["AGENTS.md", ".codex", ".codex-sync", "src/AGENTS.md"] {
+    for path in [
+        "AGENTS.md",
+        ".codex",
+        ".codex/agents",
+        ".codex-sync",
+        "src/AGENTS.md",
+    ] {
         let scratch = scratch();
         let project = fixture_copy(scratch.path(), "in-place-stale");
         let destination = project.join(path);
@@ -274,8 +297,13 @@ fn in_place_refuses_links_before_writing() {
         fs::rename(&destination, &target).unwrap();
         symlink(&target, &destination).unwrap();
         let before = snapshot(scratch.path());
-        refusal(invoke(&project, &[]), 3, path);
-        refusal(invoke(&project, &["--check"]), 3, path);
+        let retained = if path == "AGENTS.md" || path == "src/AGENTS.md" {
+            KEPT
+        } else {
+            ""
+        };
+        refusal(invoke(&project, &[]), 3, path, retained);
+        refusal(invoke(&project, &["--check"]), 3, path, retained);
         assert_eq!(snapshot(scratch.path()), before);
     }
 }
@@ -288,19 +316,16 @@ fn in_place_removes_mirror_links_without_following() {
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("keep"), "target bytes").unwrap();
     let before = snapshot(&outside);
-    for path in MIRRORS
-        .into_iter()
-        .chain([".codex/agents", ".codex/hooks/lib"])
-    {
+    for path in MIRRORS.into_iter().chain([".codex/hooks/lib"]) {
         fs::remove_dir_all(project.join(path)).unwrap();
         symlink(&outside, project.join(path)).unwrap();
     }
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     assert_tree(tree(&project), frozen("in-place-stale"), "root links");
     assert_eq!(snapshot(&outside), before);
 
     symlink(&outside, project.join(".codex/hooks/lib/linked")).unwrap();
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     assert_tree(tree(&project), frozen("in-place-stale"), "member link");
     assert_eq!(snapshot(&outside), before);
 }
@@ -331,8 +356,9 @@ fn in_place_refuses_wrong_types_before_writing() {
                 fs::write(destination, "wrong type").unwrap();
             }
             let before = snapshot(&project);
-            refusal(invoke(&project, &[]), 3, path);
-            refusal(invoke(&project, &["--check"]), 3, path);
+            let retained = if path == "AGENTS.md" { KEPT } else { "" };
+            refusal(invoke(&project, &[]), 3, path, retained);
+            refusal(invoke(&project, &["--check"]), 3, path, retained);
             assert_eq!(snapshot(&project), before);
         }
     }
@@ -362,7 +388,7 @@ fn in_place_failure_leaves_no_temporary() {
     let result = invoke(&project, &[]);
     assert_eq!(tree(&project), before);
     fs::set_permissions(&blocked, mode).unwrap();
-    refusal(result, 3, ".codex-sync");
+    refusal(result, 3, ".codex-sync", KEPT);
     assert_no_temporary(scratch.path());
 
     // The write mask blocks population after a sibling directory is allocated.
@@ -375,10 +401,10 @@ fn in_place_failure_leaves_no_temporary() {
         .args(child.get_args())
         .output()
         .unwrap();
-    refusal(result, 3, ".codex/agents");
+    refusal(result, 3, ".codex/hooks/lib", KEPT);
     assert_eq!(tree(&project), before);
     assert_no_temporary(scratch.path());
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     assert_tree(tree(&project), frozen("in-place-stale"), "retry");
 }
 
@@ -389,16 +415,17 @@ fn check_reports_and_writes_nothing() {
     let before = snapshot(scratch.path());
     let result = invoke(&project, &["--check"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stderr, KEPT.as_bytes(), "{result:?}");
     assert_eq!(
         std::str::from_utf8(&result.stdout).unwrap(),
         concat!(
             "obsolete .agents/skills/old.md\n",
             "changed .claude/settings.json\n",
+            "missing .codex-sync/agent-receipts.json\n",
             "changed .codex-sync/manifest.json\n",
+            "missing .codex-sync/role-ownership.json\n",
             "obsolete .codex-sync/staging/.agents/skills/old.md\n",
             "changed .codex/README.md\n",
-            "obsolete .codex/agents/obsolete.toml\n",
             "missing .codex/agents/sample.toml\n",
             "changed .codex/config.toml\n",
             "changed .codex/hooks.json\n",
@@ -416,9 +443,73 @@ fn check_is_clean_after_in_place() {
     for name in NEW_CASES {
         let scratch = scratch();
         let project = fixture_copy(scratch.path(), name);
-        success(invoke(&project, &[]));
-        success(invoke(&project, &["--check"]));
+        success(invoke(&project, &[]), fixture_stderr(name));
+        success(invoke(&project, &["--check"]), fixture_stderr(name));
     }
+}
+
+// The first write adds the two role records. A project without them must not
+// turn red for that alone, and must not go quiet about a mirror nobody proved.
+#[test]
+fn check_without_role_records_reports_only_real_drift() {
+    const RECORDS: [&str; 2] = [
+        ".codex-sync/agent-receipts.json",
+        ".codex-sync/role-ownership.json",
+    ];
+    let check = |project: &Path, status: i32, stdout: &str, stderr: &str| {
+        let before = snapshot(project);
+        let result = invoke(project, &["--check"]);
+        assert_eq!(result.status.code(), Some(status), "{result:?}");
+        assert_eq!(std::str::from_utf8(&result.stdout).unwrap(), stdout);
+        assert_eq!(std::str::from_utf8(&result.stderr).unwrap(), stderr);
+        assert_eq!(snapshot(project), before);
+    };
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-fresh");
+    success(invoke(&project, &[]), "");
+    for record in RECORDS {
+        let path = project.join(record);
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        check(&project, 1, &format!("missing {record}\n"), "");
+        // Two changes, but only one of them is a record.
+        let agents = fs::read(project.join("AGENTS.md")).unwrap();
+        fs::write(project.join("AGENTS.md"), "drift\n").unwrap();
+        check(
+            &project,
+            1,
+            &format!("missing {record}\nchanged AGENTS.md\n"),
+            "",
+        );
+        fs::write(project.join("AGENTS.md"), agents).unwrap();
+        fs::write(&path, bytes).unwrap();
+    }
+    // Both records exist, and both are stale.
+    let saved = RECORDS.map(|record| fs::read(project.join(record)).unwrap());
+    for (record, bytes) in RECORDS.iter().zip(&saved) {
+        fs::write(project.join(record), [bytes.as_slice(), b"\n"].concat()).unwrap();
+    }
+    let stale = RECORDS.map(|record| format!("changed {record}\n")).concat();
+    check(&project, 1, &stale, "");
+    for record in RECORDS {
+        fs::remove_file(project.join(record)).unwrap();
+    }
+    check(&project, 0, "", "");
+
+    let missing = RECORDS.map(|record| format!("missing {record}\n")).concat();
+    let orphan = project.join(".codex/agents/orphan.toml");
+    fs::write(&orphan, "name = \"orphan\"\n").unwrap();
+    check(&project, 1, &missing, "kept .codex/agents/orphan.toml\n");
+    fs::remove_file(orphan).unwrap();
+
+    let mirror = project.join(".codex/agents/sample.toml");
+    let rendered = fs::read(&mirror).unwrap();
+    fs::write(&mirror, "name = \"edited\"\n").unwrap();
+    check(&project, 1, &missing, "kept .codex/agents/sample.toml\n");
+    fs::write(&mirror, rendered).unwrap();
+
+    fs::write(project.join("AGENTS.md"), "drift\n").unwrap();
+    check(&project, 1, &format!("{missing}changed AGENTS.md\n"), "");
 }
 
 #[test]
@@ -437,7 +528,7 @@ fn check_rejects_conflicting_arguments() {
         let mut args = vec!["--check"];
         args.extend(extra);
         let result = invoke(&project, &args);
-        refusal(result.clone(), 2, "usage: mir generate-derivatives");
+        refusal(result.clone(), 2, "usage: mir generate-derivatives", "");
         assert_eq!(result.stderr, USAGE.as_bytes());
         assert_eq!(snapshot(scratch.path()), before);
     }
@@ -452,7 +543,7 @@ fn refuses_leftover_temporary_entry() {
         fs::write(project.join(&entry), b"old stage").unwrap();
         let before = snapshot(&project);
         for args in [&[][..], &["--check"][..]] {
-            refusal(invoke(&project, args), 3, entry.to_str().unwrap());
+            refusal(invoke(&project, args), 3, entry.to_str().unwrap(), KEPT);
         }
         assert_eq!(snapshot(&project), before);
     }
@@ -481,8 +572,11 @@ fn in_place_and_check_converge_under_both_umasks() {
         for name in NEW_CASES {
             let scratch = scratch();
             let project = fixture_copy(scratch.path(), name);
-            success(invoke_with_umask(&project, mask, &[]));
-            success(invoke_with_umask(&project, mask, &["--check"]));
+            success(invoke_with_umask(&project, mask, &[]), fixture_stderr(name));
+            success(
+                invoke_with_umask(&project, mask, &["--check"]),
+                fixture_stderr(name),
+            );
             if mask == "022" {
                 assert_tree(tree(&project), frozen(name), name);
             }
@@ -497,7 +591,7 @@ fn existing_text_permissions_survive_replacement() {
     for path in ["AGENTS.md", "src/AGENTS.md", ".codex/config.toml"] {
         fs::set_permissions(project.join(path), fs::Permissions::from_mode(0o640)).unwrap();
     }
-    success(invoke_with_umask(&project, "077", &[]));
+    success(invoke_with_umask(&project, "077", &[]), KEPT);
     for path in ["AGENTS.md", "src/AGENTS.md", ".codex/config.toml"] {
         assert_eq!(
             fs::metadata(project.join(path)).unwrap().mode() & 0o7777,
@@ -511,7 +605,7 @@ fn existing_text_permissions_survive_replacement() {
 fn check_ignores_generated_text_and_directory_modes() {
     let scratch = scratch();
     let project = fixture_copy(scratch.path(), "in-place-stale");
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     for path in [
         "AGENTS.md",
         ".codex/agents/sample.toml",
@@ -520,14 +614,14 @@ fn check_ignores_generated_text_and_directory_modes() {
     ] {
         fs::set_permissions(project.join(path), fs::Permissions::from_mode(0o700)).unwrap();
     }
-    success(invoke(&project, &["--check"]));
+    success(invoke(&project, &["--check"]), KEPT);
 }
 
 #[test]
 fn check_reports_library_member_mode_drift() {
     let scratch = scratch();
     let project = fixture_copy(scratch.path(), "in-place-stale");
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     fs::set_permissions(
         project.join(".codex/hooks/lib/current.sh"),
         fs::Permissions::from_mode(0o600),
@@ -535,7 +629,7 @@ fn check_reports_library_member_mode_drift() {
     .unwrap();
     let result = invoke(&project, &["--check"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stderr, KEPT.as_bytes(), "{result:?}");
     assert_eq!(result.stdout, b"changed .codex/hooks/lib/current.sh\n");
 }
 
@@ -543,7 +637,7 @@ fn check_reports_library_member_mode_drift() {
 fn check_escapes_and_sorts_printed_paths() {
     let scratch = scratch();
     let project = fixture_copy(scratch.path(), "in-place-stale");
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), KEPT);
     let library = project.join(".codex/hooks/lib");
     for name in ["a-A", "a%B", "a\nB", "a\\nB", "a\x7fB", "a\u{e9}"] {
         fs::write(library.join(name), b"obsolete").unwrap();
@@ -569,7 +663,7 @@ fn check_escapes_and_sorts_printed_paths() {
     expected.push_str("obsolete .codex/hooks/lib/a-A\nobsolete .codex/hooks/lib/a\\nB\nobsolete .codex/hooks/lib/a\u{e9}\n");
     let result = invoke(&project, &["--check"]);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert!(result.stderr.is_empty(), "{result:?}");
+    assert_eq!(result.stderr, KEPT.as_bytes(), "{result:?}");
     assert_eq!(result.stdout, expected.as_bytes());
 }
 
@@ -579,7 +673,7 @@ fn check_reports_whole_tree_changes_at_the_root() {
     let project = scratch.path().join("project");
     fs::create_dir(&project).unwrap();
     fs::write(project.join("CLAUDE.md"), b"# Project\n").unwrap();
-    success(invoke(&project, &[]));
+    success(invoke(&project, &[]), "");
     let expected = tree(&project);
     fs::remove_dir(project.join(".codex/agents")).unwrap();
     fs::write(project.join(".codex/hooks/lib"), b"obsolete").unwrap();
@@ -591,14 +685,13 @@ fn check_reports_whole_tree_changes_at_the_root() {
     );
     assert!(result.stderr.is_empty(), "{result:?}");
     fs::write(project.join(".codex/agents"), b"obsolete").unwrap();
-    let result = invoke(&project, &["--check"]);
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert_eq!(
-        result.stdout,
-        b"changed .codex/agents\nobsolete .codex/hooks/lib\n"
-    );
-    assert!(result.stderr.is_empty(), "{result:?}");
-    success(invoke(&project, &[]));
+    // Per-file ownership never replaces an unproved role directory object.
+    let before = snapshot(&project);
+    refusal(invoke(&project, &["--check"]), 3, ".codex/agents", "");
+    refusal(invoke(&project, &[]), 3, ".codex/agents", "");
+    assert_eq!(snapshot(&project), before);
+    fs::remove_file(project.join(".codex/agents")).unwrap();
+    success(invoke(&project, &[]), "");
     assert_tree(tree(&project), expected, "tree roots");
 }
 
@@ -609,7 +702,7 @@ fn refuses_hard_linked_owned_file() {
     fs::hard_link(project.join("AGENTS.md"), scratch.path().join("outside")).unwrap();
     let before = snapshot(scratch.path());
     for args in [&[][..], &["--check"][..]] {
-        refusal(invoke(&project, args), 3, "hard link");
+        refusal(invoke(&project, args), 3, "hard link", KEPT);
     }
     assert_eq!(snapshot(scratch.path()), before);
 }
@@ -641,7 +734,7 @@ fn refuses_source_aliasing_owned_destination() {
         }
         let before = snapshot(&project);
         for args in [&[][..], &["--check"][..]] {
-            refusal(invoke(&project, args), 3, "aliases owned destination");
+            refusal(invoke(&project, args), 3, "aliases owned destination", KEPT);
         }
         assert_eq!(snapshot(&project), before);
     }
@@ -659,6 +752,7 @@ fn refuses_source_aliasing_owned_destination() {
             invoke(&project, args),
             3,
             "input CLAUDE.md aliases owned destination",
+            KEPT,
         );
     }
     assert_eq!(snapshot(&project), before);

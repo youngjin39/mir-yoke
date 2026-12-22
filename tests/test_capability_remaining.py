@@ -127,7 +127,7 @@ def read(relative):
             ("general project management.",),
         ),
         (
-            "mir-content/no-ai-slop/SKILL.md",
+            "mir-content/no-ai-slop/references/words-and-patterns.md",
             ('proper names, such as a project or product name and "test harness".',),
             ('"Mir Harness"',),
         ),

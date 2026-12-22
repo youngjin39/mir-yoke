@@ -1,0 +1,69 @@
+{
+  "sources": [
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:171-213 and native/handoff-packet/src/mir_core/memory/external_store.rs:175-244,716-755",
+    "Y@b0f22ac7e81b95ff04466fdbd7c7b8504399a170 native/handoff-packet/src/mir_cli/context_sync.rs:286-372 and native/handoff-packet/tests/fixtures/w2/b18-scan.json sync.multiple, sync.failure"
+  ],
+  "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k4 -- --nocapture",
+  "recipe": "Fresh synthetic 018 per row. Seed last at id 1 unless empty or daily, add fresh first in config. Expand absolute paths under canonical scratch. Run mir context sync in project cwd with env_clear. Fleet twins use --scan-approval review.json. Parent comparator omits the new option. Clock columns applied_at and created_at fixed for seeds, observe presence only for new scan times. No stream substitutions.",
+  "delta": "The parent committed fresh then scanned an undeclared absolute path, overwrote conflicting registrations, retained foreign sources or deleted a missing tree. Daily sync applies declared changes, leaves unlisted project rows untouched and refuses unsafe identity or deletion. Fleet sync requires an exact match. Compare all file names and bytes on refusal.",
+  "archive": {"mode":"indexed","glob_include":["**/*.md"],"glob_exclude":[],"historical_glob":[],"chunk_size":800,"chunk_overlap":100},
+  "hash": "841aa0c66e3c8ace31c6c3a39bd2f5f88794bf386aced718f2a771b216988e8c",
+  "seed": "INSERT INTO external_archives(id,slug,root_path,mode,glob_include,owner,created_at) VALUES(1,'last',?,'indexed','**/*.md',?,'fixed')",
+  "outputs": {
+    "empty":[0,"no archives configured\n",""],
+    "daily":[0,"fresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "last":[0,"last: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
+    "pair":[0,"last: inserted=0 reindexed=0 unchanged=1 deleted=0\nfresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "forced":[0,"last: inserted=0 reindexed=1 unchanged=0 deleted=0\nfresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "deleted":[0,"last: inserted=0 reindexed=0 unchanged=0 deleted=1\nfresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "stale":[0,"last: inserted=0 reindexed=0 unchanged=1 deleted=0\nstale: inserted=1 reindexed=0 unchanged=0 deleted=0\nfresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "changed":[0,"fresh: inserted=0 reindexed=1 unchanged=0 deleted=0\n",""],
+    "unchanged":[0,"fresh: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
+    "legacy":[0,"last: inserted=1 reindexed=0 unchanged=1 deleted=0\n",""],
+    "untouched":[0,"no archives configured\nstored registrations left untouched: 1\n",""],
+    "refuse":[2,"archive sync refused: archive plan mismatch\n",""]
+  },
+  "k9_checks": {
+    "late":"archive-slug archive=stale", "empty-stale":"archive-slug archive=last",
+    "closed-wal":"family archive=last", "owner":"family archive=last", "source":"previous-name archive=last",
+    "missing-tree":"root archive=last", "file-root":"root archive=last", "ancestor":"root archive=last", "renamed-mirror":"root archive=last",
+    "orphan":"archive-link archive=-", "mode":"mode archive=last", "include":"glob-include archive=last",
+    "exclude":"glob-exclude archive=last", "history":"historical-glob archive=last", "size":"chunk-size archive=last", "overlap":"chunk-overlap archive=last",
+    "missing-profile":"family archive=-", "bad-binding":"review archive=-", "unbound":"review archive=-",
+    "wrong-root":"root archive=-", "wrong-database":"database archive=-", "other-database":"database archive=-",
+    "mismatched-family":"family archive=-", "wrong-plan":"root archive=fresh", "unknown-classifier":"classifier archive=fresh",
+    "no-delivery":"delivery archive=fresh", "standalone-library":"family archive=last"
+  },
+  "daily": {
+    "daily-policy-change":["daily","changed","unchanged"],
+    "daily-moved-project":["daily","changed"],
+    "daily-wal-only":["last"],
+    "standalone-library":["refuse","legacy"]
+  },
+  "daily_recipe":"Sync docs/x.md, then add **/*.txt and set chunk_size=512, or rename the whole project. WAL-only seeds last and x.md after enabling WAL with checkpoint on close disabled. Standalone follows Y@b0f22ac7 tests/test_adr53_phase3b_context_cli.py:439-463 with a separate --db and no project configuration. The parent returns legacy for both identities. Refuse owner drift before writing the template source, then replay with a matching owner.",
+  "columns": ["case","parent output","daily output","fleet output","seed SQL override"],
+  "cases": [
+    ["late","stale","pair","refuse"],
+    ["empty","empty","empty","empty"],
+    ["daily","daily","daily","daily"],
+    ["approved-addition","pair","pair","pair"],
+    ["closed-wal","pair","refuse","refuse","PRAGMA journal_mode=WAL; UPDATE external_archives SET owner='family:other'"],
+    ["healthy-wal","pair","pair","pair","PRAGMA journal_mode=WAL"],
+    ["empty-stale","last","empty","refuse"],
+    ["missing-tree","deleted","refuse","refuse"],
+    ["file-root","deleted","refuse","refuse"],
+    ["ancestor","forced","forced","refuse"],
+    ["renamed-mirror","forced","forced","refuse"],
+    ["owner","pair","refuse","refuse","UPDATE external_archives SET owner='family:other'"],
+    ["source","pair","refuse","refuse","UPDATE external_documents SET source_slug='other'"],
+    ["null-source","pair","pair","pair","UPDATE external_documents SET source_slug=NULL"],
+    ["orphan","pair","refuse","refuse","PRAGMA foreign_keys=OFF; INSERT INTO external_documents(archive_id,relative_path,file_hash,source_slug) VALUES(99,'gone.md','fixed','other')"],
+    ["mode","pair","pair","refuse","UPDATE external_archives SET mode='immutable'"],
+    ["include","forced","forced","refuse","UPDATE external_archives SET glob_include='*.md'"],
+    ["exclude","forced","forced","refuse","UPDATE external_archives SET glob_exclude='skip.md'"],
+    ["history","forced","forced","refuse","UPDATE external_archives SET historical_glob='old.md'"],
+    ["size","forced","forced","refuse","UPDATE external_archives SET chunk_size=512"],
+    ["overlap","forced","forced","refuse","UPDATE external_archives SET chunk_overlap=10"]
+  ],
+  "fleet_only":["missing-profile","bad-binding","unbound","wrong-root","wrong-database","other-database","mismatched-family","wrong-plan","unknown-classifier","no-delivery"]
+}

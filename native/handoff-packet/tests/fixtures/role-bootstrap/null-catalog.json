@@ -1,0 +1,13 @@
+{
+  "action": "null-catalog",
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_success": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: repository agent catalog must be a JSON object",
+  "expected_durable_bytes": {}
+}

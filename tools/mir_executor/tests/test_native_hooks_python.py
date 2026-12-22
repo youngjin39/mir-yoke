@@ -364,6 +364,9 @@ def test_run_agent_async_provider_observes_native_lease(host, monkeypatch, backe
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', spawn)
     selected = AgentRoute('worker', backend, 'model', 'high', 'agent.md',
                           'digest', 'instructions', 'workspace-write')
+    definition = root / '.claude/agents/worker.md'
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text('---\nexecution_backend: codex\n---\nWork.\n')
     api = executor.MirExecutor(root, agent_route=selected)
 
     async def exercise():
@@ -409,6 +412,9 @@ def test_run_agent_async_cancellation_keeps_native_lease_until_provider_cleanup(
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', spawn)
     selected = AgentRoute('worker', 'claude', 'model', 'high', 'agent.md',
                           'digest', 'instructions', 'workspace-write')
+    definition = root / '.claude/agents/worker.md'
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text('---\nexecution_backend: codex\n---\nWork.\n')
     api = executor.MirExecutor(root, agent_route=selected)
 
     async def exercise():

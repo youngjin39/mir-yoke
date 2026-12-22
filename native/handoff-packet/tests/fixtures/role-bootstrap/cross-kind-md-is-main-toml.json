@@ -1,0 +1,33 @@
+{
+  "action": "role-layout",
+  "roles": [
+    "b"
+  ],
+  "hard_links": {
+    ".claude/agents/b.md": ".codex/agents/main.toml"
+  },
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: selected agent sources resolve to one file: .codex/agents/main.toml and .claude/agents/b.md",
+  "expected_durable_bytes": {
+    "compile": {},
+    "reset": {},
+    "authored": {}
+  },
+  "expected_surface_result": [
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: .claude/agents/main-orchestrator.md",
+    "required harness surface is missing: .codex/agents/main-orchestrator.toml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "invalid selected agent surfaces: selected agent sources resolve to one file: .codex/agents/main.toml and .claude/agents/b.md",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ]
+}

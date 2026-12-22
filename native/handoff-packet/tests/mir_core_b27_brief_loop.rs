@@ -424,13 +424,7 @@ fn replay(name: &str, root: &Path) -> Result<Value, brief::Error> {
                 files(root).as_object().unwrap().keys().collect::<Vec<_>>()
             ]))
         }
-        "brief.constants" => Ok(json!([
-            brief::ROLE_TO_TARGET_AGENT
-                .into_iter()
-                .map(|(k, v)| (k.to_owned(), json!(v)))
-                .collect::<serde_json::Map<_, _>>(),
-            brief::EXPORTS
-        ])),
+        "brief.constants" => Ok(json!(brief::EXPORTS)),
         "brief.derive" => Ok(json!(
             [
                 (None, "---".into(), None, "!", None),

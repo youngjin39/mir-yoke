@@ -1,0 +1,47 @@
+{
+  "sources": [
+    "S@private scripts/mir.sh:1-69, mirrored by recipes/project-agent-kit/central/scripts/mir.sh",
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/tests/mir_entry_memory_ingest.rs:234-244 (shadow stderr)",
+    "Y@8b58b6a945e32959e8ae149f7ef6983fd39a683b native/handoff-packet/tests/fixtures/memory-console.json (all cases); native/handoff-packet/tests/mir_entry_memory.rs (D-013/014); native/handoff-packet/src/mir_cli/memory.rs (help and render error)",
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/tests/{mir_entry_memory_ingest.rs,fixtures/w2/b11-ingest.json#cli.normal,mir_entry_memory_doctor.rs,fixtures/w2/b14-gc-doctor.json#doctor.ready.False}"
+  ],
+  "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --release --test move_j2",
+  "wrapper_sha256": "fd37531492f99f540b3ddb95067fa4141358ebcbca1d5ed3082d6506ac0113aa",
+  "shadow": [
+    1,
+    "",
+    "mir: cannot execute bound Python interpreter: missing or non-executable\n"
+  ],
+  "refusal": [
+    127,
+    "",
+    "mir: account console unavailable; sync Mir capabilities for this account\n"
+  ],
+  "controls": {
+    "shadow": "memory.--help succeeds, query.default returns shadow",
+    "absent, symlink, symlinked bin, non-executable, directory": "refusal with explicit capability home, poisoned PATH and decoy HOME pointer",
+    "removed cwd": "spawn fails with ENOENT",
+    "nested": "query.no-default two levels below query.marker, then query.empty with a local default DB",
+    "read-only": "query.default with file mode 0444 and parent mode 0555; no new files",
+    "unwritable": "render --apply --output-path locked/out.md under mode 0555; no output file"
+  },
+  "errors": {
+    "query.no-schema": "OperationalError: no such table: facts_fts\n",
+    "query.overflow": "OverflowError: Python int too large to convert to SQLite INTEGER\n",
+    "invalid": "DatabaseError: file is not a database\n"
+  },
+  "substitutions": [
+    "<cwd> in query.no-default stdout, <tmp> in ingest metadata = synthetic cwd",
+    "<UTC> = generated facts[6,7] and content_items[4,5] timestamps"
+  ],
+  "cases": {
+    "ingest.short-help": {"argv": ["ingest-md", "-h"], "setup": {"files": {}}, "stdout": "usage: mir memory ingest-md [-h] [--db DB] [--whitelist WHITELIST] path\n\npositional arguments:\n  path                  path to a whitelisted markdown file\n\noptions:\n  -h, --help            show this help message and exit\n  --db DB\n  --whitelist WHITELIST\n                        override default fnmatch glob (default:\n                        docs/decisions/adr-*.md)\n", "stderr": "", "exit": 0, "effects": {}},
+    "doctor.short-help": {"argv": ["doctor", "-h"], "setup": {"files": {}}, "stdout": "usage: mir memory doctor [-h] [--project-root PROJECT_ROOT] [--json]\n\noptions:\n  -h, --help            show this help message and exit\n  --project-root PROJECT_ROOT\n                        repository root containing harness_a.toml (default:\n                        cwd)\n  --json                emit machine-readable evidence\n", "stderr": "", "exit": 0, "effects": {}},
+    "doctor.help": {"argv": ["doctor", "--help"], "setup": {"files": {}}, "stdout": "usage: mir memory doctor [-h] [--project-root PROJECT_ROOT] [--json]\n\noptions:\n  -h, --help            show this help message and exit\n  --project-root PROJECT_ROOT\n                        repository root containing harness_a.toml (default:\n                        cwd)\n  --json                emit machine-readable evidence\n", "stderr": "", "exit": 0, "effects": {}},
+    "ingest.help": {"argv": ["ingest-md", "--help"], "setup": {"files": {}}, "stdout": "usage: mir memory ingest-md [-h] [--db DB] [--whitelist WHITELIST] path\n\npositional arguments:\n  path                  path to a whitelisted markdown file\n\noptions:\n  -h, --help            show this help message and exit\n  --db DB\n  --whitelist WHITELIST\n                        override default fnmatch glob (default:\n                        docs/decisions/adr-*.md)\n", "stderr": "", "exit": 0, "effects": {}},
+    "doctor.missing-marker": {"argv": ["doctor"], "setup": {"files": {}}, "stdout": "memory doctor: not_ready\n  [not-ready] active harness_a.toml is missing\n", "stderr": "", "exit": 2, "effects": {}},
+    "doctor.ready": {"argv": ["doctor"], "setup": {"files": {"harness_a.toml": "[memory]\nenabled=true\nrequired=true\nbackend=\"sqlite_fts5\"\ndb_path=\".mir/db\"\nvector_mode=\"off\"\n[memory.embedding]\nenabled=false\nrequired=false\n[[memory.external_archives]]\nslug=\"docs\"\nroot=\"docs\"\n", "docs/note.md": "alpha betagamma\n"}, "db": ".mir/db", "mode": "wal", "sql": "INSERT INTO external_archives(id,slug,root_path,mode,owner,created_at,last_scanned_at) VALUES (1,'docs','docs','indexed','family:docs','2030-01-01','2030-01-01'),(2,'other','other','indexed','family:other','2030-01-01',NULL);\nINSERT INTO external_store_meta VALUES ('schema_metadata_version:archive:1','5');\nINSERT INTO external_documents(id,archive_id,relative_path,file_hash) VALUES (1,1,'note.md','h');\nINSERT INTO external_chunks VALUES (1,1,0,0,16,'h');\nINSERT INTO external_chunks_fts(rowid,content) VALUES (1,'alpha betagamma\n');"}, "stdout": "memory doctor: ready\n  db: .mir/db\n  schema: 018\n  archives: 2\n  vector: off\n", "stderr": "sqlite-vec unavailable, FTS5-only mode: fixture unavailable\n", "exit": 0, "effects": {}},
+    "ingest.first": {"argv": ["ingest-md", "docs/decisions/adr-main.md"], "setup": {"files": {"docs/decisions/adr-main.md": "---\ntitle: <private>p</private><secret>s</secret><noindex>n</noindex>\n---\nbody\n"}, "db": ".mir/memory.db", "mode": "wal"}, "stdout": "ingested: facts+=1 superseded=0 links+=0 hash=5353197422c6…\n", "stderr": "", "exit": 0, "effects": {"audit_log": [], "content_items": [[1, "self_ingest_md", null, null, "<UTC>", "<UTC>", "5353197422c695c9d87205e744cd8746125c700fb65a7c5251c46f28dd0141ad", 79, "---\ntitle: <private>p</private><secret>s</secret><noindex>n</noindex>\n---\nbody\n", "{\"path\": \"docs/decisions/adr-main.md\", \"relation_schema\": \"mir-memory-relations/v1\", \"relation_project_path\": \"<tmp>\", \"relation_document_status\": \"\"}"]], "entities": [[1, null, "adr-main", "adr-main"]], "fact_documents": [], "fact_links": [], "facts": [[1, 1, "title", null, "[REDACTED][REDACTED][REDACTED]", "asserted", "<UTC>", null, "active", 1.0, 1, "global", null, null]], "provenance": []}},
+    "render.locked": {"argv": ["render", "--apply", "--output-path", "locked/out.md"], "setup": {"files": {"locked/keep": "unchanged"}, "db": ".mir/memory.db", "mode": "wal"}, "exit": 1, "stdout": "", "stderr": "RuntimeError: Permission denied (os error 13)\n", "effects": {}}
+  }
+}

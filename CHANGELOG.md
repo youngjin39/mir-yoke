@@ -8,6 +8,65 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Mir Yoke no longer supplies role definitions. The four standard packs select
+  no agent, and the twelve common roles are gone from the package. Built-in
+  review stays available as `operation.review`; `codex-final-reviewer` keeps
+  working as its alias.
+- A dispatch or resume that names an agent with no definition is refused with
+  `no definition for target agent '<name>'`. It ran with a warning before.
+- The `role-split-pipeline` command is retired.
+- A newly authored `.mir/repo-profile.toml` no longer lists tasks to delegate or to
+  keep. Existing Profiles are not rewritten, and the old lists are still accepted.
+- Bootstrap refuses before its first write when a selected role file is missing
+  or unsafe, when a pack alias is not a string, or when two selected entries are
+  one physical file.
+
+### Added
+
+- `mir memory` runs in the native console without a Python interpreter.
+- `mir test inspect` shows the checks a project declares in
+  `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file.
+- `mir context sync --scan-approval FILE` applies a reviewed archive plan. The
+  review may name one previous project name. A store that holds vectors with no
+  recorded encoder needs the review to name it. A refusal names its check and
+  changes nothing.
+- The classifier a review approves decides the metadata of its archive from then
+  on. The next sync finishes a review that was interrupted.
+- The executor takes `operation.review`, `operation.implement`,
+  `operation.plan` and `operation.test` as dispatch targets. A review is always
+  read-only.
+
+### Changed
+
+- The daily archive sync follows the project's own declaration and family. It
+  admits only a proven migration ledger, keeps rows the project no longer lists,
+  and refuses a missing root that still has stored documents.
+- The derivative generator owns `.codex/agents` one file at a time. It removes a
+  mirror only with a tracked grant in `.codex-sync/role-ownership.json` and names
+  every other orphan as kept. `--check` passes in a project that has neither role
+  record yet, while nothing else differs.
+- Project sync and the account installers keep an edited retired file, name it
+  once and go on.
+- The skill entries are shorter, and no skill tells the reader to delegate or
+  assigns a role.
+- A metadata refresh keeps `archived`, and keeps `expired` unless the document was
+  in the category `archive`, where the classifier itself sets it.
+
+### Fixed
+
+- Role names, descriptions and MCP values are written as TOML strings.
+  Unsupported description forms are refused, and frontmatter never reaches a
+  generated body.
+- Hook and deadline paths no longer write the Git index, so a killed `git status`
+  or `git diff` leaves no empty `index.lock`. The `mir-mcp` server keeps its Git
+  calls of 0.18.0; its `diff` can still refresh the index of the target.
+- `executor sweep` moves an orphan worktree aside and checks it again before
+  removal, so late or hidden work is kept.
+- Memory commands resolve the folders above a supplied directory, so a project
+  behind a linked folder keeps one registration.
+
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
 - Generated `.codex/config.toml` ends in one LF and omits default personality

@@ -258,6 +258,40 @@ pub fn dispatch(
     })
 }
 
+/// A definite missing definition only; other name errors keep their place.
+fn missing_definition(root: &Path, name: &str) -> Result<()> {
+    match executor_policy::require_agent_definition(root, name) {
+        Err(error) if error.starts_with("no definition for target agent ") => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The rule judges the effective target: the name dispatch routes after any
+/// validator has returned. A resume never runs under a changed saved identity.
+fn refuse_effective_target(root: &Path, args: &Value, target: &Value) -> Result<()> {
+    match target
+        .as_str()
+        .map(|name| executor_policy::require_agent_definition(root, name))
+    {
+        Some(Err(error)) if error.starts_with("no definition for target agent ") => {
+            return Err(error);
+        }
+        // Other name and type errors keep their own place, after render.
+        Some(Err(_)) => return Ok(()),
+        None if !target.is_null() => return Ok(()),
+        _ => {}
+    }
+    if args["resume_job_id"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty())
+        && let Some(saved) = args["target_agent"].as_str()
+        && target.as_str() != Some(saved)
+    {
+        return Err("resume target agent changed; refusing resume".into());
+    }
+    Ok(())
+}
+
 fn dispatch_with_policy(
     root: &Path,
     args: &Value,
@@ -344,11 +378,40 @@ fn dispatch_with_policy(
         let handles = validated["handle"]
             .as_str()
             .map_or_else(|| json!({}), |h| json!({"0":h}));
+        // Read the effective target once, before render: a missing definition
+        // is refused right after validation; other target errors keep their
+        // place after render.
+        let target = (|| -> Result<Value> {
+            let mut target = brief_call(
+                bridge,
+                "bridge.target_agent",
+                vec![validated["result"].clone()],
+                handles.clone(),
+            )?["result"]
+                .clone();
+            if target.is_null()
+                && let Some(p) = &brief
+            {
+                let data = read_brief(p)?;
+                target = match &data["target_agent"] {
+                    crate::python_json::Value::Null => Value::Null,
+                    value => json!(
+                        value
+                            .as_str()
+                            .ok_or("DispatchBrief target_agent must be a non-empty string")?
+                    ),
+                };
+            }
+            Ok(target)
+        })();
+        if let Ok(target) = &target {
+            refuse_effective_target(root, args, target)?;
+        }
         let rendered = brief_call(
             bridge,
             "render_brief",
             vec![validated["result"].clone(), path(root)],
-            handles.clone(),
+            handles,
         )?;
         if !rendered["handle"].is_null() && rendered["result"].is_null() {
             return Err("render_brief must return str or None".into());
@@ -362,26 +425,7 @@ fn dispatch_with_policy(
                 .ok_or("render_brief must return str or None")?
                 .into()
         };
-        let mut target = brief_call(
-            bridge,
-            "bridge.target_agent",
-            vec![validated["result"].clone()],
-            handles,
-        )?["result"]
-            .clone();
-        if target.is_null()
-            && let Some(p) = &brief
-        {
-            let data = read_brief(p)?;
-            target = match &data["target_agent"] {
-                crate::python_json::Value::Null => Value::Null,
-                value => json!(
-                    value
-                        .as_str()
-                        .ok_or("DispatchBrief target_agent must be a non-empty string")?
-                ),
-            };
-        }
+        let target = target?;
         let agent = if target.is_null() {
             None
         } else {
@@ -389,6 +433,7 @@ fn dispatch_with_policy(
                 .as_str()
                 .filter(|s| !s.trim().is_empty())
                 .ok_or("DispatchBrief target_agent must be a non-empty string")?;
+            missing_definition(root, name)?;
             let native = local.native_policy().map_err(|e| e.to_string())?;
             let route =
                 if let Some(selection) = native.as_ref().and_then(|p| p.agent_route.as_ref()) {
@@ -532,6 +577,11 @@ fn dispatch_with_policy(
         );
     }
     let mut pending = json!({"job_id":id,"change_id":change,"category":args["category"].as_str().unwrap_or("unclassified"),"family":args["family"],"repo_root":root,"codex_args":codex_args,"dispatch_brief_path":brief,"allow_harness_self_modify":args["allow_harness_self_modify"]==true,"timeout_seconds":args["timeout"].as_i64().unwrap_or(600),"status":"running","started_at":utc_now(),"cancel_requested":false,"resume_count":0});
+    if let Some(agent) = &agent {
+        pending["target_agent"] = agent["target_agent"].clone();
+        pending["agent_definition_path"] = agent["definition_path"].clone();
+        pending["agent_definition_sha256"] = agent["definition_sha256"].clone();
+    }
     let mut errors = Vec::new();
     let work = (|| -> Result<_> {
         let policy = policy()?;

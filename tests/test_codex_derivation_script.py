@@ -17,40 +17,11 @@ from scripts import verify_codex_sync
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_common_roles_accept_repository_discovery_and_disclosure_boundaries():
-    """Common policy survives repository discovery without maintainer bindings."""
-    roles = {
-        name: (ROOT / ".claude" / "agents" / f"{name}.md").read_text(encoding="utf-8")
-        for name in (
-            "main-orchestrator", "codex-final-reviewer", "executor-agent",
-            "fleet-doc-steward", "cwe-auditor", "pipeline-validator", "quality-agent",
-        )
-    }
-    for name, text in roles.items():
-        assert "Repository discovery and disclosure" in text, name
-        assert "repository-declared" in text, name
-        assert "protected-data" in text, name
-        assert "docs/decisions/role-policy.md" not in text, name
-        assert "scripts/mir.sh" not in text, name
-        assert "plugins/cache/" not in text, name
-        if name not in {"main-orchestrator", "executor-agent"}:
-            assert "disallowedTools: Write, Edit" in text, name
-            assert "read-only" in text.lower(), name
-    main = roles["main-orchestrator"]
-    startup = main.split("## Startup Protocol", 1)[1].split("\n## ", 1)[0]
-    assert startup.index("repository-owned discovery") < startup.index("catalog")
-    dispatch = main.split("## Sub-agent dispatch policy", 1)[1].split("\n## ", 1)[0]
-    assert "approved routing and capability contract" in dispatch
-    assert "task-specific delegation" in dispatch
-    assert "Monitoring and checkpoints are conditional" in roles["executor-agent"]
-    assert "main-owned workflow cursor" in roles["executor-agent"]
-    reviewer = roles["codex-final-reviewer"]
-    assert "## Reporting extension point" in reviewer
-    assert "severity vocabulary" in reviewer
-    assert "When the subject is a mixed-runtime harness" in reviewer
-    assert "repository-declared security policy" in roles["cwe-auditor"]
-    assert "narrower local review inputs" in roles["pipeline-validator"]
-    assert "specific review question" in roles["quality-agent"]
+def test_common_role_supplier_is_empty():
+    """Projects own role policy; Yoke supplies no common personas."""
+    assert {path.name for path in (ROOT / ".claude/agents").glob("*.md")} == {"README.md"}
+    catalog = json.loads((ROOT / "config/repo-agent-management.json").read_text())
+    assert catalog["catalog"]["agents"] == {}
 
 
 @pytest.fixture(scope="module")
@@ -60,7 +31,8 @@ def supplier_checkout(tmp_path_factory):
         pytest.skip("Native supplier in-place generation requires POSIX")
     root = tmp_path_factory.mktemp("supplier").resolve()
     paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for relative in [*filter(None, paths), "config/mir-derivatives.json"]:
+    for relative in [*filter(None, paths), "config/mir-derivatives.json",
+                     "native/handoff-packet/src/generate_derivatives/role_ownership.rs"]:
         if relative.startswith((".env", "secrets/", ".mir/memory.db")):
             continue
         source = ROOT / relative
@@ -125,6 +97,7 @@ def test_supplier_entry_uses_candidate_composition(supplier_checkout, entry):
 
 @pytest.mark.parametrize("entry", ["sh", "py"])
 def test_supplier_check_reports_drift_without_writing(supplier_checkout, entry):
+    assert supplier_command(supplier_checkout).returncode == 0
     target = supplier_checkout / "AGENTS.md"
     original = target.read_bytes()
     try:
@@ -133,6 +106,16 @@ def test_supplier_check_reports_drift_without_writing(supplier_checkout, entry):
         result = supplier_command(supplier_checkout, entry, "--check")
         assert result.returncode == 1, result.stderr
         assert result.stdout == "changed AGENTS.md\n"
+        assert supplier_state(supplier_checkout) == before
+        # Even rejected check destinations cannot create inspected-project directories.
+        result = subprocess.run(
+            [*(["bash"] if entry == "sh" else [sys.executable]),
+             str(supplier_checkout / f"scripts/generate_codex_derivatives.{entry}"), "--check"],
+            env={**os.environ,
+                 "CODEX_DERIVATION_OUTPUT_ROOT": str(supplier_checkout / "check-output")},
+            capture_output=True, text=True, check=False,
+        )
+        assert result.returncode != 0
         assert supplier_state(supplier_checkout) == before
     finally:
         target.write_bytes(original)
@@ -168,7 +151,10 @@ def test_supplier_cleans_stale_owned_files_in_place(supplier_checkout):
                        (supplier_checkout / target).stat().st_mode) for target in targets}
     result = supplier_command(supplier_checkout)
     assert result.returncode == 0, result.stderr
-    assert all(not path.exists() for path in stale)
+    # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+    # edited or unproved orphan is kept and named."
+    assert stale[0].read_text() == "Obsolete fixture.\n"
+    assert all(not path.exists() for path in stale[1:])
     assert not (supplier_checkout / ".agents/skills").exists()
     assert not (supplier_checkout / ".codex-sync/staging/.agents/skills").exists()
     assert before == {target: ((supplier_checkout / target).read_bytes(),
@@ -287,7 +273,8 @@ def test_should_generate_without_retired_hook_library_when_source_is_absent(tmp_
     scripts.mkdir(parents=True)
     copy_generators(scripts)
     (source / "CLAUDE.md").write_text("# Fixture\n", encoding="utf-8")
-    output = tmp_path / "output"
+    # Q2: "External output is fresh-only." Exercise cleanup in place.
+    output = source
     stale = output / ".codex/hooks/lib/obsolete.py"
     stale.parent.mkdir(parents=True)
     stale.write_text("# Obsolete generated helper\n", encoding="utf-8")
@@ -307,12 +294,18 @@ def test_should_generate_without_retired_hook_library_when_source_is_absent(tmp_
     assert failures == []
 
 
-def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, generator) -> None:
+def test_generator_skips_non_agent_markdown_and_empty_targets(
+    tmp_path: Path, generator, portable_checkout
+) -> None:
+    # Q2: "External output is fresh-only." Existing output is regenerated in place.
+    source = tmp_path / "source"
+    shutil.copytree(portable_checkout, source)
+    tmp_path = source
     stale_agent = tmp_path / ".codex" / "agents" / "stale-agent.toml"
-    stale_agent.parent.mkdir(parents=True)
+    stale_agent.parent.mkdir(parents=True, exist_ok=True)
     stale_agent.write_text('name = "stale-agent"\n', encoding="utf-8")
     stale_live = tmp_path / ".agents" / "skills" / "spec-architect"
-    stale_live.parent.mkdir(parents=True)
+    stale_live.parent.mkdir(parents=True, exist_ok=True)
     stale_live.write_text("../../.claude/skills/spec-architect", encoding="utf-8")
     stale_staging = (
         tmp_path
@@ -328,7 +321,7 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
     env = os.environ.copy()
     env["CODEX_DERIVATION_OUTPUT_ROOT"] = str(tmp_path)
     completed = subprocess.run(
-        generator(ROOT),
+        generator(source),
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -371,7 +364,10 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
     )
     assert not (tmp_path / ".agents" / "skills").exists()
     assert not (tmp_path / ".codex-sync" / "staging" / ".agents" / "skills").exists()
-    assert not stale_agent.exists()
+    # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+    # edited or unproved orphan is kept and named."
+    assert stale_agent.read_text() == 'name = "stale-agent"\n'
+    assert completed.stderr.count(".codex/agents/stale-agent.toml") == 1
     generated_agents = {
         path.stem for path in (tmp_path / ".codex" / "agents").glob("*.toml")
     }
@@ -380,18 +376,10 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
         for path in (ROOT / ".claude" / "agents").glob("*.md")
         if path.name != "README.md"
     }
-    assert generated_agents == source_agents
+    assert generated_agents == source_agents | {"stale-agent"}
     for source_path in (ROOT / ".claude" / "agents").glob("*.md"):
         if source_path.name != "README.md":
             assert "\nmodel: " in source_path.read_text(encoding="utf-8")
-
-    generated_orchestrator = (
-        tmp_path / ".codex" / "agents" / "main-orchestrator.toml"
-    ).read_text(encoding="utf-8")
-    assert "## Specialist Scope-Pattern Routing (catalog routing ADR)" in generated_orchestrator
-    assert "eligible changed-file set is empty" in generated_orchestrator
-    assert "## Post-Dispatch Evidence" in generated_orchestrator
-    assert "Do not invent a monitoring service" in generated_orchestrator
 
     config = tomllib.loads((tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8"))
     config_text = (tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8")
@@ -406,18 +394,7 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(tmp_path: Path, ge
     assert config["features"]["hooks"] is True
     assert "multi_agent" not in config["features"]
     assert "codex_hooks" not in config["features"]
-    executor = tomllib.loads(
-        (tmp_path / ".codex" / "agents" / "executor-agent.toml").read_text(encoding="utf-8")
-    )
-    reviewer = tomllib.loads(
-        (tmp_path / ".codex" / "agents" / "codex-final-reviewer.toml").read_text(encoding="utf-8")
-    )
-    governance_reviewer = tomllib.loads(
-        (tmp_path / ".codex" / "agents" / "fleet-doc-steward.toml").read_text(encoding="utf-8")
-    )
-    assert "sandbox_mode" not in executor
-    assert reviewer["sandbox_mode"] == "read-only"
-    assert governance_reviewer["sandbox_mode"] == "read-only"
+    assert source_agents == set()
     for agent_path in (tmp_path / ".codex" / "agents").glob("*.toml"):
         agent = tomllib.loads(agent_path.read_text(encoding="utf-8"))
         assert "model" not in agent
@@ -790,12 +767,12 @@ def test_generator_preserves_shell_body_and_frontmatter_rules(tmp_path, generato
                                capture_output=True, text=True, encoding="utf-8", check=False)
     assert completed.returncode == 0, completed.stderr
     body = (tmp_path / "AGENTS.md").read_bytes()
-    if line_ending == "\r\n":
-        assert b"---\r\ntitle: fixture\r\n" in body
-    else:
-        assert b"title: fixture" not in body
+    assert b"title: fixture" not in body
+    assert body.endswith(("# Root" + line_ending).encode())
     agent = (tmp_path / ".codex/agents/sample.toml").read_bytes()
-    assert b'description = "A multiline\ndescription"\n' in agent
+    assert b'description = "A multiline description"\n' in agent
+    instructions = tomllib.loads(agent.decode("utf-8"))["developer_instructions"]
+    assert "name: sample" not in instructions
     assert b'\\"""' in agent
     assert agent.endswith(b'last line\n"""\n')
 

@@ -1,5 +1,26 @@
 use super::*;
 
+#[test]
+fn account_dispatch_old_version_is_readable_but_never_launched() {
+    let case = DispatchFixture::new();
+    case.seed_resume();
+    case.set_brief_version(1);
+    for background in [false, true] {
+        case.refuses_before_launch(&[], background, 2, COMPAT);
+    }
+    let f = &case.fixture;
+    let before = sweep_snapshot(&f.project);
+    for verb in ["status", "result"] {
+        let mut command = f.invocation(&f.project, &[verb, "--job-id=sample-job"]);
+        case.command(&mut command);
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{verb}: {output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("sample-job"));
+    }
+    assert_eq!(sweep_snapshot(&f.project), before);
+    case.untouched();
+}
+
 const ARGS: &[&str] = &[
     "execute",
     "--dispatch",
@@ -128,6 +149,12 @@ impl DispatchFixture {
             verifier,
         };
         this.configure(json!({}));
+        fs::create_dir_all(this.fixture.project.join(".claude/agents")).unwrap();
+        fs::write(
+            this.fixture.project.join(".claude/agents/sample-agent.md"),
+            "---\nexecution_backend: codex\n---\nFixture agent.\n",
+        )
+        .unwrap();
         fs::write(this.fixture.project.join("brief.json"), json!({
             "version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent",
             "user_intent":"Sample request","expanded_goal":"fixture prompt","owned_scope":["nested/"],
@@ -1203,4 +1230,580 @@ fn account_dispatch_matches_pin() {
         let oracle = run(false);
         assert_eq!(account, oracle);
     }
+}
+
+#[test]
+fn account_missing_version_is_refused() {
+    let case = DispatchFixture::new();
+    let path = case.fixture.project.join("brief.json");
+    let mut brief: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    brief.as_object_mut().unwrap().remove("version");
+    fs::write(&path, serde_json::to_vec(&brief).unwrap()).unwrap();
+    case.refuses_before_launch(&[], false, 2, COMPAT);
+}
+
+const UNDEFINED: &str =
+    "[mir_executor] DispatchBrief error: no definition for target agent 'sample-agent'\n";
+
+fn enable_legacy_validation(case: &DispatchFixture) {
+    let root = &case.fixture.project;
+    fs::write(root.join(CONFIG), "{}").unwrap();
+    let hooks = root.join("tools/mir_executor");
+    fs::create_dir_all(&hooks).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+    for entry in fs::read_dir(source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "py") {
+            fs::copy(&path, hooks.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    fs::write(hooks.join("local.py"), "def validate_brief(*args):\n    return {'target_agent': 'sample-agent', 'expanded_goal': 'fixture prompt'}\n").unwrap();
+    let python = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.venv/bin/python");
+    let launcher = case.fixture.root.join("python-bridge");
+    let quoted = python.to_str().unwrap().replace('\'', "'\\''");
+    fs::write(&launcher, format!("#!/bin/sh\nexec '{quoted}' -B \"$@\"\n")).unwrap();
+    fs::set_permissions(launcher, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn undefined_dispatch(background: bool, account: bool) {
+    let case = DispatchFixture::new();
+    if !account {
+        enable_legacy_validation(&case);
+    }
+    let f = &case.fixture;
+    let definition = f.project.join(".claude/agents/sample-agent.md");
+    if definition.exists() {
+        fs::remove_file(definition).unwrap();
+    }
+    fs::remove_file(f.project.join("tasks/jobs.db")).unwrap();
+    let mut args = ARGS.to_vec();
+    if background {
+        args.push("--background");
+    }
+    let mut command = case.resume(&args, account);
+    command.env("PYTHONDONTWRITEBYTECODE", "1");
+    if !account {
+        command.env(
+            "MIR_EXECUTOR_PYTHON",
+            case.fixture.root.join("python-bridge"),
+        );
+    }
+    let before = sweep_snapshot(&f.project);
+    refusal(command.output().unwrap(), 1, UNDEFINED);
+    assert!(
+        sweep_snapshot(&f.project) == before,
+        "undefined agent changed checkout"
+    );
+    case.untouched();
+}
+
+#[test]
+fn undefined_agent_foreground() {
+    undefined_dispatch(false, true);
+}
+#[test]
+fn undefined_agent_background() {
+    undefined_dispatch(true, true);
+}
+fn undefined_resume(account: bool, old_schema: bool, cross_root: bool) {
+    let case = DispatchFixture::new();
+    if !account {
+        enable_legacy_validation(&case);
+    }
+    case.seed_resume();
+    let f = &case.fixture;
+    let definition = f.project.join(".claude/agents/sample-agent.md");
+    if !cross_root && definition.exists() {
+        fs::remove_file(definition).unwrap();
+    }
+    let saved_root = f.root.join("saved-project");
+    if cross_root {
+        f.checkout(&saved_root, "saved output");
+        let hooks = saved_root.join("tools/mir_executor");
+        fs::create_dir_all(&hooks).unwrap();
+        fs::write(hooks.join("local.py"), "def validate_brief(*args):\n    return {'target_agent': 'sample-agent', 'expanded_goal': 'fixture prompt'}\n").unwrap();
+        rusqlite::Connection::open(f.project.join("tasks/jobs.db"))
+            .unwrap()
+            .execute(
+                "UPDATE jobs SET repo_root=?",
+                [saved_root.to_str().unwrap()],
+            )
+            .unwrap();
+    }
+    if old_schema {
+        rusqlite::Connection::open(f.project.join("tasks/jobs.db"))
+            .unwrap()
+            .execute_batch("ALTER TABLE jobs DROP COLUMN target_agent; DROP TABLE artifact_sweeps;")
+            .unwrap();
+    }
+    let mut command = case.resume(RESUME, account);
+    command.env("PYTHONDONTWRITEBYTECODE", "1");
+    if !account {
+        command.env(
+            "MIR_EXECUTOR_PYTHON",
+            case.fixture.root.join("python-bridge"),
+        );
+    }
+    let before = sweep_snapshot(&f.project);
+    let saved_before = cross_root.then(|| sweep_snapshot(&saved_root));
+    let output = command.output().unwrap();
+    if account {
+        refusal(output, 1, UNDEFINED);
+        assert!(
+            sweep_snapshot(&f.project) == before,
+            "undefined resume changed checkout"
+        );
+    } else {
+        // The target that would route is refused after the resume banner. With
+        // no saved name, the registry steps that every resume refusal takes
+        // change the registry.
+        late_refusal(output, UNDEFINED);
+        let registry = old_schema.then(|| f.project.join("tasks/jobs.db"));
+        assert_eq!(
+            changed_paths(&before, &sweep_snapshot(&f.project)),
+            Vec::from_iter(registry)
+        );
+    }
+    if let Some(saved_before) = saved_before {
+        assert!(
+            sweep_snapshot(&saved_root) == saved_before,
+            "saved checkout changed"
+        );
+    }
+    case.untouched();
+}
+
+#[test]
+fn undefined_agent_resume() {
+    undefined_resume(true, false, false);
+}
+
+#[test]
+fn undefined_agent_legacy_foreground() {
+    undefined_dispatch(false, false);
+}
+
+#[test]
+fn undefined_agent_legacy_background() {
+    undefined_dispatch(true, false);
+}
+
+#[test]
+fn undefined_agent_legacy_resume() {
+    undefined_resume(false, false, false);
+}
+
+#[test]
+fn undefined_agent_legacy_old_schema_resume_refuses_after_validation() {
+    undefined_resume(false, true, false);
+}
+
+#[test]
+fn undefined_agent_legacy_cross_root_old_schema_resume_refuses_after_validation() {
+    undefined_resume(false, true, true);
+}
+
+fn replay_identity_case(case_name: &str) {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    let brief = f.project.join("brief.json");
+    let mut payload: Value = serde_json::from_slice(&fs::read(&brief).unwrap()).unwrap();
+    payload["target_agent"] = if case_name.starts_with("alias") {
+        Value::Null
+    } else {
+        json!("operation.implement")
+    };
+    fs::write(&brief, payload.to_string()).unwrap();
+    let db = case.seed_resume();
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    if case_name.starts_with("alias") {
+        connection
+            .execute("UPDATE jobs SET target_agent='codex-final-reviewer'", [])
+            .unwrap();
+        fs::write(
+            f.project.join("tools/mir_executor/local.py"),
+            "def validate_brief(*args):\n    return None\n",
+        )
+        .unwrap();
+    } else {
+        fs::remove_file(f.project.join(".claude/agents/sample-agent.md")).unwrap();
+        connection
+            .execute("UPDATE jobs SET target_agent='operation.implement'", [])
+            .unwrap();
+    }
+    if case_name != "alias-modern" {
+        connection
+            .execute("UPDATE jobs SET dispatch_options_json=NULL", [])
+            .unwrap();
+    }
+    if case_name == "validated-old" {
+        connection
+            .execute_batch("ALTER TABLE jobs DROP COLUMN target_agent;")
+            .unwrap();
+    }
+    connection
+        .execute_batch("DROP TABLE artifact_sweeps;")
+        .unwrap();
+    drop(connection);
+    let mut command = case.resume(RESUME, false);
+    command
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"));
+    let before = sweep_snapshot(&f.project);
+    let expected = if case_name.starts_with("alias") {
+        "[mir_executor] DispatchBrief error: resume target agent changed; refusing resume\n"
+    } else {
+        UNDEFINED
+    };
+    // The effective target is judged after validation: past the resume banner
+    // and the registry steps that every resume refusal takes.
+    late_refusal(command.output().unwrap(), expected);
+    assert_eq!(changed_paths(&before, &sweep_snapshot(&f.project)), [db]);
+    case.untouched();
+}
+
+#[test]
+fn replay_saved_builtin_checks_effective_target() {
+    replay_identity_case("saved-brief");
+}
+#[test]
+fn replay_old_schema_checks_validated_target() {
+    replay_identity_case("validated-old");
+}
+#[test]
+fn replay_modern_reviewer_never_widens() {
+    replay_identity_case("alias-modern");
+}
+#[test]
+fn replay_legacy_reviewer_never_widens() {
+    replay_identity_case("alias-legacy");
+}
+
+#[test]
+fn receipt_failure_declines_before_local_import() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    let local = f.project.join("tools/mir_executor/local.py");
+    let mut source = fs::read_to_string(&local).unwrap();
+    source.push_str("\nfrom pathlib import Path\n(Path(__file__).resolve().parents[2] / 'validation-imported').touch()\ndef writer_scope(*args):\n    raise AssertionError('writer entered')\ndef pre_execute(*args):\n    raise AssertionError('pre_execute entered')\n");
+    fs::write(local, source).unwrap();
+    let receipt = f.project.join("receipt");
+    fs::create_dir(&receipt).unwrap();
+    let db = f.project.join("tasks/jobs.db");
+    let before = fs::read(&db).unwrap();
+    let mut command = case.resume(ARGS, false);
+    command
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"))
+        .env("MIR_EXECUTOR_OWNED_RECEIPT", receipt);
+    let output = command.output().unwrap();
+    // The receipt is claimed before the bridge starts, so its failure still
+    // declines to the Python fallback with no output and no import.
+    assert_eq!(output.status.code(), Some(64), "{output:?}");
+    assert!(
+        output.stdout.is_empty() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    assert!(!f.project.join("validation-imported").exists());
+    assert_eq!(fs::read(db).unwrap(), before);
+    case.untouched();
+}
+
+const RESUME_BANNER: &str = "[RESUME] job_id=sample-job allow_harness_self_modify=False\n";
+
+/// A resume refusal at the effective-target point follows the resume banner.
+fn late_refusal(output: Output, stderr: &str) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.stdout, RESUME_BANNER.as_bytes(), "{output:?}");
+    assert_eq!(output.stderr, stderr.as_bytes(), "{output:?}");
+}
+
+type Snapshot = Vec<(PathBuf, u32, Vec<u8>, Option<std::time::SystemTime>)>;
+
+fn changed_paths(before: &Snapshot, after: &Snapshot) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = before
+        .iter()
+        .filter(|entry| !after.contains(entry))
+        .chain(after.iter().filter(|entry| !before.contains(entry)))
+        .map(|entry| entry.0.clone())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Lifecycle hooks that log each call to `<checkout>-events`, outside the checkout.
+const EVENT_HOOKS: &str = "from contextlib import contextmanager
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+def record(name):
+    with (ROOT.parent / (ROOT.name + '-events')).open('a') as stream:
+        stream.write(name + '\\n')
+@contextmanager
+def writer_scope(*args):
+    record('writer')
+    try:
+        yield
+    finally:
+        record('exit')
+def pre_execute(*args):
+    record('pre')
+def render_brief(*args):
+    record('render')
+def resolve_agent_route(*args):
+    record('route')
+    raise ValueError('route refusal')
+def on_job_event(*args):
+    record('event')
+";
+
+fn events(f: &Fixture, checkout: &str) -> String {
+    fs::read_to_string(f.root.join(format!("{checkout}-events"))).unwrap_or_default()
+}
+
+/// Dispatch with the logging hooks plus `validator`; report the hook log and
+/// whether the checkout, including its registry, stayed byte-identical.
+fn event_dispatch(case: &DispatchFixture, validator: &str) -> (Output, String, bool) {
+    event_dispatch_with(case, validator, &[])
+}
+
+/// `event_dispatch` with `extra` arguments after the fixture's own.
+fn event_dispatch_with(
+    case: &DispatchFixture,
+    validator: &str,
+    extra: &[&str],
+) -> (Output, String, bool) {
+    let f = &case.fixture;
+    fs::write(
+        f.project.join("tools/mir_executor/local.py"),
+        [EVENT_HOOKS, validator].concat(),
+    )
+    .unwrap();
+    let mut command = case.resume(&[ARGS, extra].concat(), false);
+    command
+        .env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"))
+        .env("MIR_EXECUTOR_OWNED_RECEIPT", f.root.join("project-receipt"));
+    let before = sweep_snapshot(&f.project);
+    let output = command.output().unwrap();
+    let unchanged = sweep_snapshot(&f.project) == before;
+    (output, events(f, "project"), unchanged)
+}
+
+#[test]
+fn undefined_brief_name_without_validator_refuses_after_pre_execute() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    fs::remove_file(case.fixture.project.join(".claude/agents/sample-agent.md")).unwrap();
+    let (output, events, unchanged) = event_dispatch(&case, "");
+    refusal(output, 1, UNDEFINED);
+    // The receipt is claimed in its usual place; the name that would route is
+    // judged after the writer and pre_execute hooks, before render.
+    assert_eq!(
+        fs::read(case.fixture.root.join("project-receipt")).unwrap(),
+        b"owned"
+    );
+    assert_eq!(events, "writer\npre\nexit\n");
+    assert!(unchanged, "undefined brief name changed checkout");
+    case.untouched();
+}
+
+#[test]
+fn undefined_brief_name_keeps_change_id_category_refusal() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    fs::remove_file(case.fixture.project.join(".claude/agents/sample-agent.md")).unwrap();
+    let (output, events, unchanged) = event_dispatch_with(&case, "", &["--change-id=c-1"]);
+    refusal(
+        output,
+        1,
+        "[mir_executor] --change-id and --category must be supplied together\n",
+    );
+    assert_eq!(events, "writer\nexit\n");
+    assert!(unchanged, "option refusal changed checkout");
+    case.untouched();
+}
+
+/// The target that routes is the one in the brief `pre_execute` leaves.
+#[test]
+fn pre_execute_brief_swap_routes_defined_agent() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    case.seed_edit();
+    // The legacy oracle's base_v1 validator predates the bound controls; feed
+    // them as flags, as account_dispatch_matches_pin does.
+    case.configure(json!({}));
+    let path = f.project.join(CONFIG);
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let policy = config["native_policy"].as_object_mut().unwrap();
+    policy.remove("brief_profile");
+    policy.remove("brief_controls");
+    fs::write(path, config.to_string()).unwrap();
+    let brief = f.project.join("brief.json");
+    let mut payload: Value = serde_json::from_slice(&fs::read(&brief).unwrap()).unwrap();
+    fs::write(f.project.join("brief2.json"), payload.to_string()).unwrap();
+    payload["target_agent"] = json!("retired-agent");
+    fs::write(&brief, payload.to_string()).unwrap();
+    fs::write(
+        f.project.join("tools/mir_executor/local.py"),
+        "from pathlib import Path\ndef pre_execute(args, root):\n    args.dispatch_brief = Path(__file__).resolve().parents[2] / 'brief2.json'\n",
+    )
+    .unwrap();
+    let args = [
+        ARGS,
+        &["--allow-path=nested/", "--verify-cmd=git-diff-check"],
+    ]
+    .concat();
+    let mut command = f.pinned(&args);
+    case.command(&mut command);
+    command.env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"));
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.starts_with("[DISPATCH] status=completed"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("[FINALIZE] action=merged"), "{stdout}");
+    let agent: String = rusqlite::Connection::open(f.project.join("tasks/jobs.db"))
+        .unwrap()
+        .query_row(
+            "SELECT target_agent FROM jobs WHERE job_id!='sample-job'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(agent, "sample-agent");
+    assert_eq!(
+        fs::read(f.project.join("nested/text")).unwrap(),
+        b"fixture edit\n"
+    );
+    assert!(!f.root.join("decoy-ran").exists());
+}
+
+#[test]
+fn validator_only_undefined_target_refuses_after_validation() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    let brief = f.project.join("brief.json");
+    let mut payload: Value = serde_json::from_slice(&fs::read(&brief).unwrap()).unwrap();
+    payload.as_object_mut().unwrap().remove("target_agent");
+    fs::write(brief, payload.to_string()).unwrap();
+    fs::remove_file(f.project.join(".claude/agents/sample-agent.md")).unwrap();
+    let (output, events, unchanged) = event_dispatch(
+        &case,
+        "def validate_brief(*args):\n    record('validate')\n    return {'target_agent': 'sample-agent'}\n",
+    );
+    refusal(output, 1, UNDEFINED);
+    assert_eq!(events, "writer\npre\nvalidate\nexit\n");
+    assert!(unchanged, "validated undefined target changed checkout");
+    case.untouched();
+}
+
+#[test]
+fn effectful_validator_keeps_baseline_hook_order() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let (output, events, unchanged) = event_dispatch(
+        &case,
+        "def validate_brief(*args):\n    record('validate')\n    return {'target_agent': 'sample-agent', 'expanded_goal': 'fixture prompt'}\n",
+    );
+    refusal(
+        output,
+        1,
+        "[mir_executor] DispatchBrief error: route refusal\n",
+    );
+    assert_eq!(events, "writer\npre\nvalidate\nrender\nroute\nexit\n");
+    assert!(unchanged, "route refusal changed checkout");
+    case.untouched();
+}
+
+#[test]
+fn failing_validator_runs_once_per_dispatch() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let (output, events, unchanged) = event_dispatch(
+        &case,
+        "def validate_brief(*args):\n    record('validate')\n    raise ValueError('validator refusal')\n",
+    );
+    refusal(
+        output,
+        1,
+        "[mir_executor] DispatchBrief error: validator refusal\n",
+    );
+    assert_eq!(events, "writer\npre\nvalidate\nexit\n");
+    assert!(unchanged, "validator refusal changed checkout");
+    case.untouched();
+}
+
+#[test]
+fn cross_root_resume_validates_with_saved_root_bridge() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    fs::write(
+        f.project.join("tools/mir_executor/local.py"),
+        [
+            EVENT_HOOKS,
+            "def validate_brief(*args):\n    record('validate')\n    return None\ndef authorize_target(*args):\n    return None\n",
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let brief = f.project.join("brief.json");
+    let mut payload: Value = serde_json::from_slice(&fs::read(&brief).unwrap()).unwrap();
+    payload["target_agent"] = json!("operation.implement");
+    fs::write(&brief, payload.to_string()).unwrap();
+    let db = case.seed_resume();
+    let saved_root = f.root.join("saved-project");
+    f.checkout(&saved_root, "saved output");
+    fs::create_dir_all(saved_root.join("config")).unwrap();
+    fs::write(saved_root.join(CONFIG), "{}").unwrap();
+    let hooks = saved_root.join("tools/mir_executor");
+    fs::create_dir_all(&hooks).unwrap();
+    fs::write(
+        hooks.join("local.py"),
+        [
+            EVENT_HOOKS,
+            "def validate_brief(*args):\n    record('validate')\n    return {'target_agent': 'retired-agent'}\n",
+        ]
+        .concat(),
+    )
+    .unwrap();
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .execute(
+            "UPDATE jobs SET repo_root=?, target_agent='operation.implement'",
+            [saved_root.to_str().unwrap()],
+        )
+        .unwrap();
+    let mut command = case.resume(RESUME, false);
+    command.env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"));
+    late_refusal(
+        command.output().unwrap(),
+        "[mir_executor] DispatchBrief error: no definition for target agent 'retired-agent'\n",
+    );
+    // Only the saved root's hooks ran, in their usual order.
+    assert_eq!(events(f, "saved-project"), "writer\npre\nvalidate\nexit\n");
+    assert_eq!(events(f, "project"), "");
+    case.untouched();
+}
+
+#[test]
+fn defined_route_refusal_renders_before_route_hook() {
+    let case = DispatchFixture::new();
+    enable_legacy_validation(&case);
+    let f = &case.fixture;
+    fs::write(f.project.join("tools/mir_executor/local.py"), "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\ndef validate_brief(*args):\n    return {'target_agent': 'sample-agent'}\ndef render_brief(*args):\n    (ROOT / 'rendered').touch()\ndef resolve_agent_route(*args):\n    if not (ROOT / 'rendered').exists():\n        raise ValueError('route ran before render')\n    raise ValueError('route refusal')\n").unwrap();
+    let mut command = case.resume(ARGS, false);
+    command.env("MIR_EXECUTOR_PYTHON", f.root.join("python-bridge"));
+    refusal(
+        command.output().unwrap(),
+        1,
+        "[mir_executor] DispatchBrief error: route refusal\n",
+    );
+    assert!(f.project.join("rendered").is_file());
 }

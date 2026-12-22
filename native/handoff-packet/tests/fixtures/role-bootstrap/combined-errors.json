@@ -1,0 +1,10 @@
+{
+  "action": "combined-errors",
+  "expected_error": "repository agent catalog is missing selected skills: ['missing']",
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: repository agent catalog is missing selected skills: ['missing']",
+  "expected_durable_bytes": {}
+}

@@ -1,0 +1,39 @@
+{
+  "sources": [
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:181-203 and native/handoff-packet/src/mir_core/memory/external_store.rs:330-354 (literal observer)",
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/bootstrap_adoption.rs:829-842 (project spelling)",
+    "S@private src/mir/cli/context.py:394 and src/mir/core/engine/memory/external_store.py:485,552 (reference only, no consumer capture)"
+  ],
+  "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k1",
+  "baseline": ["family:your-harness", "your-harness"],
+  "change": "Synthetic K1 API cases. The constant pair misattributes documents even with a valid profile. Bind both fields to the independently expected project or refuse before registration.",
+  "folder": "trial",
+  "archive": "docs-only",
+  "effects": "No file changes. One registration per accepted pair, zero on refusal. No database or process output.",
+  "valid": [
+    ["sample-o", "[repo]\nslug = 'sample-o'\n", "family:sample-o", "sample-o"],
+    ["sample-s", "[repo]\nslug = 'sample-s'\n", "family:sample-s", "sample-s"],
+    ["sampleo", "[repo]\nslug = 'sampleo'\n", "family:sampleo", "sampleo"]
+  ],
+  "upgrade_suffix": "display_name = 'Trial'\n[ownership]\nmain_role = 'control_plane'\n",
+  "invalid_data": {
+    "missing-table": ["sample-o", "slug='sample-o'\n"],
+    "missing-slug": ["sample-o", "[repo]\nname='sample-o'\n"],
+    "malformed": ["sample-o", "[repo]\nslug='sample-o'\n["],
+    "duplicate": ["sample-o", "[repo]\nslug='sample-o'\nslug='sample-o'\n"],
+    "duplicate-table": ["sample-o", "[repo]\nslug='sample-o'\n[repo]\nslug='other'\n"],
+    "wrong-type": ["123", "[repo]\nslug=123\n"],
+    "unknown": ["unknown", "[repo]\nslug='unknown'\n"],
+    "template": ["your-harness", "[repo]\nslug='your-harness'\n"],
+    "template-name": ["template", "[repo]\nslug='template'\n"],
+    "placeholder": ["placeholder", "[repo]\nslug='placeholder'\n"],
+    "non-ascii": ["hôme-hub", "[repo]\nslug='hôme-hub'\n"],
+    "empty": ["", "[repo]\nslug=''\n"],
+    "uppercase": ["Sample-o", "[repo]\nslug='Sample-o'\n"],
+    "leading-hyphen": ["-hub", "[repo]\nslug='-hub'\n"],
+    "whitespace": ["sample-o", "[repo]\nslug='sample-o '\n"],
+    "mismatch": ["sampleo", "[repo]\nslug='sample-o'\n"]
+  },
+  "unsafe_paths": ["missing", "directory", "hardlink", "linked-file", "linked-parent", "linked-root"],
+  "after_admission": ["one-byte", "replace-file", "replace-parent", "replace-root", "missing", "hardlink", "linked-parent"]
+}

@@ -124,15 +124,15 @@ Codex configuration cannot grant. See the current
 #### Agents
 
 Add a custom agent when separate context, permissions, or a persistent specialist role reduces
-risk or main-context cost. Prefer built-in exploration or worker roles for ordinary breadth and
-implementation.
+risk or main-context cost. When the Main delegates ordinary breadth or implementation, prefer a
+built-in exploration or worker role.
 
 - Give each agent one responsibility and output contract.
 - Keep read-only reviewers mechanically read-only.
 - Pass a self-contained task because subagents may not inherit parent context.
 - Prefer dynamic model and effort routing. Pin a model only for a measured role-specific reason and
   record the exception.
-- Do not include every specialist in every profile. Route by repository type and affected paths.
+- Do not include every specialist in every profile. The Main decides when to use one.
 
 The Mir Yoke agent pack is optional maintainer/reference material. It is not part of the Starter.
 

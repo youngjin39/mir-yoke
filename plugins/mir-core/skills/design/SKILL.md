@@ -1,36 +1,22 @@
 ---
 name: design
-description: "Proportional design guidance (brainstorming, planning, design analysis, design review). Tiny bounded work may proceed directly.\n\nTrigger: design, brainstorming, plan, implementation plan, architecture, audit design, develop from design, role-split, interview, grill me, stress-test a plan"
+description: "Resolve open design choices, plan implementation, interview for requirements or stress-test a plan."
 ---
 
 # Design
 
 Architecture precedence: existing, as-built architecture analysis → bluebricks; unresolved architecture choices and new design → design.
 
-## Use When
-- Before consequential or ambiguous architecture work.
-- When requirements are ambiguous or multiple approaches exist.
-- When a plan or implementation steps are needed.
-- When unresolved architecture choices or a new design need audit or analysis.
-- When a multi-role pipeline review is required.
-- When harness, ADR, template, fleet, policy, or generated-surface work contains a material choice or broad rollout boundary.
-- When a material decision exists. A known tiny or bounded development change may proceed directly.
-
-## Absorbed legacy skills
-- brainstorming — Resolve uncertainty before consequential coding.
-- writing-plans — Concrete implementation plan. Bite-sized steps.
-- analyze-design — Analyze and iterate design across sub-agents.
-- audit-design-fit — Audit design fit against original purpose.
-- develop-from-design — Design-driven harness development loop.
-- role-split-pipeline — role-separated stages: design → independent review → delegated execution → independent evaluation, using whatever agents the host provides. An explicit invocation requests this role isolation; select owners under the repository Profile and size dispatch to measured capacity.
-- deep-interview — Requirements clarification. Ambiguity gating.
+Check design fit against the original purpose. Include material rollout decisions for
+harnesses, ADRs, templates, fleets, policy and generated surfaces. Tiny bounded changes
+may proceed directly.
 
 ## Workflow
 
 When installed, follow the method order in the `mir-lifecycle-hooks:runtime-continuity` skill's `references/default-work-method.md`, applying each step proportionally. If `mir-lifecycle-hooks` is not installed, follow the repository's own documented method, or else the order in this skill.
 
 When identity, relation or status meaning affects the task, apply `mir-core:ontology` using the project-owned mapping.
-1. Identify which absorbed legacy intent applies (design vs. plan vs. interview etc.).
+1. Identify the decision, implementation plan or interview needed. Break plans into small steps.
 2. Understand the real flow and stop at the first sufficient Ponytail rung: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
 3. Use only the design, parallel analysis, or independent review needed to resolve consequential uncertainty.
 4. For a persisted harness design, include only relevant fields:
@@ -69,9 +55,6 @@ For existing-code onboarding, run a migration interview. Close each policy or be
 Apply by triage: **Tiny** skips full extraction (goal, targets, verification, non-goals only); **Normal** classifies materials, enumerates the Decision Surface, and elicits open decisions; **Heavy** adds the migration interview when existing code is involved, plus an independent review when the owner asks for one or executed checks cannot cover the risk.
 
 When the repository provides a design schema, record structured output through its optional `materials`, `decision_surface`, `open_decisions`, `authority_notes`, and `migration_closure` fields.
-
-## Status
-This skill is the canonical design entry point. Use it proportionally rather than as a universal pre-code gate.
 
 For consequential or owner-requested interviews, extend the existing elicitation rules with [frontier rounds](references/frontier-interview.md).
 

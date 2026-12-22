@@ -301,6 +301,7 @@ fn git(project: &Path, args: &[&str], deadline: Instant) -> io::Result<Output> {
     let mut stdout = tempfile::tempfile()?;
     let mut stderr = tempfile::tempfile()?;
     let mut child = Command::new("git")
+        .arg("--no-optional-locks")
         .arg("-C")
         .arg(project)
         .args(args)

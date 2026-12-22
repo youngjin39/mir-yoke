@@ -27,7 +27,7 @@
 ],
 "concepts":{
 "Project": {"status":"mapped","local":[{"name":"Profile","ref":".mir/repo-profile.toml"}]},
-"Agent": {"status":"mapped","local":[{"name":"Agent source","ref":".claude/agents/main-orchestrator.md"},{"name":"Legacy AgentProfile","ref":"src/mir/core/contracts/agent_profile.py"}]},
+"Agent": {"status":"mapped","local":[{"name":"Project-owned roles (no common supplier)","ref":".claude/agents/README.md"},{"name":"Legacy AgentProfile","ref":"src/mir/core/contracts/agent_profile.py"}]},
 "Capability": {"status":"mapped","local":[{"name":"Capability selection","ref":"config/capability-sources.json"}]},
 "Requirement": {"status":"mapped","local":[{"name":"Historical requirements","ref":"spec/req"}]},
 "Concept": {"status":"mapped","local":[{"name":"Supported surfaces","ref":"ARCHITECTURE.md"},{"name":"Historical constraints","ref":"spec/concepts"}]},

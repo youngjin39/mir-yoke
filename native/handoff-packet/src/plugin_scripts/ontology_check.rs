@@ -1217,6 +1217,24 @@ pub fn touches(path: &str, changed: &[String]) -> bool {
 /// The adapter receives argv and the Python subprocess timeout; implementations own execution.
 pub trait GitRunner {
     fn run(&self, argv: &[String], timeout: u64) -> Result<GitOutput>;
+    /// Concrete execution boundary for worktree diffs; test adapters may override it.
+    fn run_worktree(&self, argv: &[String], timeout: u64) -> Result<GitOutput> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
+        let root = Path::new(&argv[2]);
+        let output = crate::readonly_index::run(root, &argv[3..], deadline)
+            .map_err(|e| error("OSError", e.to_string()))?
+            .ok_or_else(|| {
+                error(
+                    "TimeoutExpired",
+                    format!("Command 'git' timed out after {timeout} seconds"),
+                )
+            })?;
+        Ok(GitOutput {
+            returncode: output.status.code().unwrap_or(-1),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
+    }
 }
 pub struct GitOutput {
     pub returncode: i32,
@@ -1278,9 +1296,14 @@ pub fn changed_paths(
                 ]
                 .map(String::from),
             );
+            let rev_is_worktree = rev.is_empty();
             argv.extend(rev.into_iter().map(String::from));
             argv.push("--".into());
-            let r = git.run(&argv, 10)?;
+            let r = if rev_is_worktree {
+                git.run_worktree(&argv, 10)?
+            } else {
+                git.run(&argv, 10)?
+            };
             if r.returncode != 0 {
                 return Err(error(
                     "ValueError",

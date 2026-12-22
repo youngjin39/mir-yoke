@@ -1,0 +1,31 @@
+{
+  "action": "historic-minimal",
+  "selected_agents": [
+    "agents/main.md"
+  ],
+  "expected_success": true,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "success",
+  "expected_durable_bytes": {
+    "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
+    "config/repo-agent-management.json": "a243a8f5f47a3f326885cb01d0f23b84702beb6cdbab2ca312e26714ed99f7e8"
+  },
+  "expected_surface_result": [
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: .claude/agents/main-orchestrator.md",
+    "required harness surface is missing: .codex/agents/main-orchestrator.toml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "Claude sub-agent registry is empty",
+    "Codex sub-agent registry is empty",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ]
+}

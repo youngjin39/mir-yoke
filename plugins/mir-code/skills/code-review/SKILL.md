@@ -1,20 +1,14 @@
 ---
 name: code-review
-description: "Diff and PR review, code quality and merge checks. Trigger: code review, pull request review, quality check, merge check, repository audit. Completion evidence and spec compliance route to verify; architecture analysis routes to bluebricks."
+description: "Review diffs and PRs or audit code quality, debt and merge risk. Use verify for spec compliance and completion evidence, bluebricks for architecture."
 allowed-tools: Read, Grep, Glob, Bash
 ---
 
 # Code Review
 
-Routing precedence: diff and PR review → code-review; completion evidence and spec compliance → verify; architecture analysis → bluebricks.
-
-Audit precedence: code-quality, debt and risk audit of code → code-review; periodic multi-item repository checkup → repo-maintenance; instruction-document and registry governance → governance; AI-readiness review → efficiency.
-
 ## Review policy
 
-A review by a reader who did not write the change is worth delegating when the change is large or risky.
-
-- Review the bounded diff directly; use an independent reviewer when uncertainty, blast radius, or self-approval risk justifies it.
+- Review the bounded diff directly. Seek independent review when uncertainty, blast radius or self-approval risk justifies it.
 - Primary correctness evidence is the smallest executed check that can fail for the changed behavior.
 - Findings require a verified file and line citation. A plausible pattern without source evidence is not a finding.
 
@@ -66,9 +60,7 @@ Keep the reviewer's submitted severity unchanged; the orchestrator records its r
 Close a finding from reading only after its check has run; record the result.
 For recurrence tracking, use `mir-core:repo-maintenance`'s `references/improvement-loop.md` when available.
 
-| ID | File:Line | Severity | Scenario and finding | Evidence | Scope status | Smallest fix | Closure evidence |
-|---|---|---|---|---|---|---|---|
-| `R1-01` | `path:line` | P0/P1/P2/P3 | Input, wrong outcome, violated criterion | Verified source and impact | `fix-now` | Specific change | Check and result when fixed |
+Include ID, file and line, severity, scenario and finding, verified source and impact, scope status, smallest fix and closure evidence.
 
 For P0, also record a concrete alternative and recommendation, or explain why no
 alternative is viable.
@@ -90,6 +82,6 @@ Do not substitute confidence phrases such as “looks good,” “should be fine
 
 For a requested repository audit or manual shortcut review, use [audit and debt guidance](references/repository-audit-and-debt.md).
 
-For disputed high-impact reviews, use the [advisory consensus panel](references/advisory-consensus.md).
+For disputed high-impact reviews, see [advisory consensus](references/advisory-consensus.md).
 
 For ordinary relevant diffs, apply the [bounded load, performance and lean checks](references/repository-audit-and-debt.md) to changed paths and callers.

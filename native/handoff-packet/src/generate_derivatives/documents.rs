@@ -6,6 +6,292 @@ use crate::python_json::{is_python_space, python_strip};
 use regex::Regex;
 use std::{collections::BTreeMap, fmt::Write as _, path::Path, sync::LazyLock};
 
+mod scalars {
+    //! Bounded YAML scalar decoding for role description fields.
+
+    fn non_string_plain(value: &str) -> bool {
+        use super::{LazyLock, Regex};
+        static NON_STRING: LazyLock<Option<Regex>> = LazyLock::new(|| {
+            Regex::new(r"\A(?x:(?:(?:yes|Yes|YES|no|No|NO
+                    |true|True|TRUE|false|False|FALSE
+                    |on|On|ON|off|Off|OFF))|(?:(?: ~
+                    |null|Null|NULL
+                    | ))|(?:(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?
+                    |\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?
+                    |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*
+                    |[-+]?\.(?:inf|Inf|INF)
+                    |\.(?:nan|NaN|NAN)))|(?:(?:[-+]?0b[0-1_]+
+                    |[-+]?0[0-7_]+
+                    |[-+]?(?:0|[1-9][0-9_]*)
+                    |[-+]?0x[0-9a-fA-F_]+
+                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+))|(?:(?:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]
+                    |[0-9][0-9][0-9][0-9] -[0-9][0-9]? -[0-9][0-9]?
+                     (?:[Tt]|[\x20\t]+)[0-9][0-9]?
+                     :[0-9][0-9] :[0-9][0-9] (?:\.[0-9]*)?
+                     (?:[\x20\t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?))|(?:(?:<<))|(?:(?:=))|(?:(?:!|&|\*)))\z").ok()
+        });
+        NON_STRING.as_ref().is_none_or(|rule| rule.is_match(value))
+    }
+
+    fn indentation(line: &str) -> Result<usize, &'static str> {
+        let prefix = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+        if prefix.contains('\t') {
+            return Err("tab indentation");
+        }
+        Ok(prefix.len())
+    }
+
+    fn fold(text: &str) -> String {
+        let mut lines = text.split('\n').map(|line| line.trim_matches([' ', '\t']));
+        let mut previous = lines.next().unwrap_or("");
+        let mut result = previous.to_owned();
+        for line in lines {
+            if line.is_empty() {
+                result.push('\n');
+            } else if !previous.is_empty() {
+                result.push(' ');
+            }
+            result.push_str(line);
+            previous = line;
+        }
+        result
+    }
+
+    pub(super) fn parse(
+        lines: &[&str],
+        index: &mut usize,
+        value: &str,
+    ) -> Result<String, &'static str> {
+        if value.starts_with('\t') {
+            return Err("tab indentation");
+        }
+        let validate = |text: &str| {
+            if text.chars().any(|ch| {
+                !matches!(ch, '\t' | '\n' | '\r' | ' '..='~' | '\u{85}'
+                    | '\u{a0}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}'
+                    | '\u{10000}'..='\u{10ffff}')
+                    || matches!(ch, '\u{feff}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+            }) {
+                Err("unsupported source character")
+            } else {
+                Ok(())
+            }
+        };
+        validate(value)?;
+        for line in &lines[*index..] {
+            if !line.is_empty() && !line.starts_with([' ', '\t']) {
+                break;
+            }
+            validate(line)?;
+        }
+        let raw_value = value;
+        let value = value.trim_matches([' ', '\t']);
+        if value.is_empty() {
+            for line in &lines[*index..] {
+                if line.starts_with('#') {
+                    continue;
+                }
+                if !line.is_empty() && !line.starts_with([' ', '\t']) {
+                    break;
+                }
+                if !line.trim_matches([' ', '\t']).is_empty() {
+                    return Err("next-line value");
+                }
+            }
+            return Ok(String::new());
+        }
+        if value.starts_with(['>', '|']) {
+            if ![">", ">-", "|", "|-"].contains(&value) {
+                return Err("unsupported block indicator");
+            }
+            let mut block = Vec::new();
+            let mut indent = None;
+            while let Some(line) = lines.get(*index) {
+                if !line.is_empty() && !line.starts_with([' ', '\t']) {
+                    if line.starts_with('#') {
+                        return Err("comment after block");
+                    }
+                    break;
+                }
+                let width = indentation(line)?;
+                if !line.trim_matches([' ', '\t']).is_empty() {
+                    let base = *indent.get_or_insert(width);
+                    if width < base {
+                        return Err("inconsistent block indentation");
+                    }
+                }
+                block.push(*line);
+                *index += 1;
+            }
+            if indent.is_none() && block.iter().any(|line| !line.is_empty()) {
+                return Err("undetected block indentation");
+            }
+            let indent = indent.unwrap_or(0);
+            for line in &block {
+                if !line.trim_matches([' ', '\t']).is_empty() {
+                    break;
+                }
+                if line.len() > indent {
+                    return Err("leading block indentation");
+                }
+            }
+            let block: Vec<_> = block
+                .iter()
+                .map(|line| line.get(indent..).unwrap_or(""))
+                .collect();
+            if value.starts_with('>')
+                && (block.first().is_some_and(|line| line.is_empty())
+                    || block.iter().any(|line| {
+                        !line.is_empty()
+                            && (line.starts_with([' ', '\t']) || line.ends_with([' ', '\t']))
+                    }))
+            {
+                return Err("complex folded scalar");
+            }
+            let joined = block.join("\n");
+            let text = joined.trim_end_matches('\n');
+            let mut text = if value.starts_with('>') {
+                fold(text)
+            } else {
+                text.to_owned()
+            };
+            if !value.ends_with('-') && !text.is_empty() {
+                text.push('\n');
+            }
+            return Ok(text);
+        }
+        if value.starts_with(['\'', '"']) {
+            let quote = if value.starts_with('\'') { '\'' } else { '"' };
+            let mut text: Vec<char> = value[1..].chars().collect();
+            let mut result = String::new();
+            let mut position = 0;
+            loop {
+                if position == text.len() {
+                    let line = lines.get(*index).ok_or("unterminated quoted scalar")?;
+                    validate(line)?;
+                    indentation(line)?;
+                    text.push('\n');
+                    text.extend(line.trim_matches([' ', '\t']).chars());
+                    *index += 1;
+                }
+                let ch = text[position];
+                position += 1;
+                if ch == quote {
+                    if quote == '\'' && text.get(position) == Some(&'\'') {
+                        result.push('\'');
+                        position += 1;
+                        continue;
+                    }
+                    if text[position..].iter().any(|ch| !matches!(ch, ' ' | '\t')) {
+                        return Err("trailing quoted content");
+                    }
+                    return Ok(result);
+                }
+                if ch == '\\' && quote == '"' {
+                    if position == text.len() {
+                        let line = lines.get(*index).ok_or("unterminated escape")?;
+                        validate(line)?;
+                        indentation(line)?;
+                        text.push('\n');
+                        text.extend(line.trim_matches([' ', '\t']).chars());
+                        *index += 1;
+                    }
+                    let escape = text[position];
+                    position += 1;
+                    result.push(match escape {
+                        'n' => '\n',
+                        't' => '\t',
+                        '"' => '"',
+                        '\\' => '\\',
+                        '/' => '/',
+                        '\n' => {
+                            if position == text.len() {
+                                return Err("escaped break before empty line");
+                            }
+                            continue;
+                        }
+                        _ => return Err("unknown escape"),
+                    });
+                } else if ch == '\n' {
+                    let mut blanks = usize::from(position == text.len());
+                    while position == text.len() && *index < lines.len() {
+                        let line = lines[*index];
+                        validate(line)?;
+                        indentation(line)?;
+                        *index += 1;
+                        if !line.trim_matches([' ', '\t']).is_empty() {
+                            text.extend(line.trim_matches([' ', '\t']).chars());
+                            break;
+                        }
+                        blanks += 1;
+                    }
+                    result.truncate(result.trim_end_matches([' ', '\t']).len());
+                    if blanks == 0 {
+                        result.push(' ');
+                    } else {
+                        result.push_str(&"\n".repeat(blanks));
+                    }
+                } else {
+                    result.push(ch);
+                }
+            }
+        }
+        if value.starts_with(['&', '!', '*', '[', '{']) {
+            return Err("unsupported scalar");
+        }
+        fn plain(line: &str) -> Result<(&str, bool), &'static str> {
+            let mut content = line;
+            let mut comment = false;
+            for (i, ch) in line.char_indices() {
+                if ch == '#' && (i == 0 || line[..i].ends_with([' ', '\t'])) {
+                    content = &line[..i];
+                    comment = true;
+                    break;
+                }
+            }
+            if content.contains('\t') {
+                return Err("plain tab");
+            }
+            content = content.trim_end_matches(' ');
+            if content.contains(": ") || content.ends_with(':') {
+                return Err("plain colon");
+            }
+            if comment && content.is_empty() {
+                return Err("comment-only scalar");
+            }
+            Ok((content, comment))
+        }
+        let (first, mut commented) = plain(raw_value)?;
+        if first.starts_with([
+            ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '"', '\'', '%', '@', '`',
+        ]) || (first.starts_with(['-', '?', ':'])
+            && (first.len() == 1 || first.as_bytes()[1] == b' '))
+        {
+            return Err("unsupported plain syntax");
+        }
+        let mut parts = vec![first];
+        while let Some(line) = lines.get(*index) {
+            if !line.is_empty() && !line.starts_with([' ', '\t']) {
+                break;
+            }
+            indentation(line)?;
+            let line = line.trim_start_matches(' ');
+            if commented && !line.is_empty() {
+                return Err("continuation after comment");
+            }
+            let (part, comment) = plain(line)?;
+            parts.push(part);
+            commented |= comment;
+            *index += 1;
+        }
+        let result = fold(parts.join("\n").trim_end_matches('\n'));
+        if non_string_plain(&result) {
+            return Err("non-string plain scalar");
+        }
+        Ok(result)
+    }
+}
+
 static FRONTMATTER: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?s)^---[\s\x1c-\x1f]*\n(.*?)\n---[\s\x1c-\x1f]*(?:\n|\z)").ok());
 static FIELD: LazyLock<Option<Regex>> =
@@ -24,7 +310,10 @@ fn frontmatter(path: &str, raw: &str) -> Result<BTreeMap<String, String>, Failur
         return Ok(result);
     };
     let mut quoted: Option<(&str, String)> = None;
-    for line in header[1].split('\n') {
+    let lines: Vec<_> = header[1].split('\n').collect();
+    let mut index = 0;
+    while let Some(line) = lines.get(index) {
+        index += 1;
         if let Some((key, value)) = &mut quoted {
             value.push('\n');
             value.push_str(line);
@@ -43,6 +332,17 @@ fn frontmatter(path: &str, raw: &str) -> Result<BTreeMap<String, String>, Failur
             let Some(value) = parts.get(2).map(|m| m.as_str()) else {
                 continue;
             };
+            if key == "description" {
+                let Some((_, value)) = line.split_once(':') else {
+                    continue;
+                };
+                let value = value.trim_start_matches(' ');
+                let decoded = scalars::parse(&lines, &mut index, value).map_err(|error| {
+                    failure(2, Path::new(path), format!("invalid {key}: {error}"))
+                })?;
+                result.insert(key.into(), decoded);
+                continue;
+            }
             let trimmed = python_strip(value);
             match trimmed.strip_prefix('"') {
                 Some(rest) => match rest.strip_suffix('"') {
@@ -68,8 +368,10 @@ fn frontmatter(path: &str, raw: &str) -> Result<BTreeMap<String, String>, Failur
             ));
         }
     }
-    for value in result.values_mut() {
-        value.truncate(value.trim_end_matches('\n').len());
+    for (key, value) in &mut result {
+        if key != "description" {
+            value.truncate(value.trim_end_matches('\n').len());
+        }
     }
     Ok(result)
 }
@@ -79,6 +381,30 @@ fn records(text: &str) -> impl Iterator<Item = &str> {
 }
 
 fn body(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    if let Some(header) = FRONTMATTER
+        .as_ref()
+        .and_then(|re| re.captures(&normalized))
+        .and_then(|header| header.get(1))
+    {
+        // Stop at the accepted closing delimiter line, preserving body blank lines.
+        let delimiter_end = header.end() + 4;
+        let end = normalized[delimiter_end..]
+            .find('\n')
+            .map_or(normalized.len(), |offset| delimiter_end + offset + 1);
+        // CRLF occupies one normalized byte; all other bytes keep their width.
+        let mut raw_end = 0;
+        for _ in 0..end {
+            raw_end += if raw.as_bytes()[raw_end..].starts_with(b"\r\n") {
+                2
+            } else {
+                1
+            };
+        }
+        return records(&raw[raw_end..])
+            .map(|line| format!("{line}\n"))
+            .collect();
+    }
     let mut lines = records(raw).peekable();
     if lines.peek() == Some(&"---") {
         lines.next();
@@ -173,7 +499,7 @@ fn instructions(raw: &str, name: &str) -> String {
     }
     for heading in headings {
         result.push('\n');
-        result.push_str(&section(raw, heading));
+        result.push_str(&section(&text, heading));
     }
 
     let mut block = String::new();
@@ -258,7 +584,9 @@ pub(super) fn agent(
         .collect::<String>();
     let description = metadata.get("description").map_or("", String::as_str);
     let mut output = format!(
-        "# GENERATED FILE: edit {source} and rerun {GENERATOR}\nname = \"{name}\"\ndescription = \"{description}\"\n"
+        "# GENERATED FILE: edit {source} and rerun {GENERATOR}\nname = {}\ndescription = {}\n",
+        basic_string(name)?,
+        basic_string(description)?
     );
     if tokens.split(',').any(|t| t == "Write") && tokens.split(',').any(|t| t == "Edit") {
         output.push_str("sandbox_mode = \"read-only\"\n");

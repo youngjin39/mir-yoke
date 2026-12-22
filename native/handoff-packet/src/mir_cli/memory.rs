@@ -1,4 +1,5 @@
-//! Library branches of cli/memory.py. Explicit DB and UTF-8 argv; no discovery.
+//! Console and library branches of cli/memory.py.
+use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
 
@@ -185,7 +186,12 @@ const RENDER_OPTIONS: &[OptionSpec<RenderAction>] = &[
         help: "",
     },
 ];
-fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output, Error> {
+fn render_main(
+    argv: &[&str],
+    explicit_db: &Path,
+    root: &Path,
+    caller: Caller,
+) -> Result<Output, Error> {
     let fail = |message: String| {
         (
             2,
@@ -194,12 +200,13 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
         )
     };
     let (mut target, mut output, mut db, mut apply) = ("all", None, explicit_db, false);
-    let mut unknown = Vec::new();
+    let mut unknown = caller.unknown();
     let mut i = 1;
     let mut options = true;
     while let Some(&token) = argv.get(i) {
         i += 1;
         if options && token == "--" {
+            unknown.push(token);
             options = false;
             continue;
         }
@@ -210,7 +217,11 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
         let (name, explicit) = token
             .split_once('=')
             .map_or((token, None), |(n, v)| (n, Some(v)));
-        let name = if name == "-h" { "--help" } else { name };
+        let name = if name.starts_with("-h") {
+            "--help"
+        } else {
+            name
+        };
         let exact = RENDER_OPTIONS.iter().find(|o| o.name == name);
         let matches: Vec<_> = RENDER_OPTIONS
             .iter()
@@ -225,7 +236,7 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
             }
             (None, _) => {
                 return Ok(fail(format!(
-                    "ambiguous option: {name} could match {}",
+                    "ambiguous option: {token} could match {}",
                     matches
                         .iter()
                         .map(|o| o.name)
@@ -234,6 +245,7 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
                 )));
             }
         };
+        let name = option.name;
         let value = if option.metavar.is_some() {
             match explicit {
                 Some(v) => v,
@@ -247,6 +259,7 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
             }
         } else {
             if let Some(v) = explicit {
+                let name = if name == "--help" { "-h/--help" } else { name };
                 return Ok(fail(format!(
                     "argument {name}: ignored explicit argument {}",
                     crate::executor_execute::repr(v)
@@ -296,9 +309,8 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
             true,
         ));
     }
-    // The message keeps the spelling given; the file opens relative to the working directory.
-    let shown = db;
-    let db = root.join(db);
+    let shown = python_path(db);
+    let db = root.join(&shown);
     if !db.is_file() {
         return Ok((
             2,
@@ -310,9 +322,10 @@ fn render_main(argv: &[&str], explicit_db: &Path, root: &Path) -> Result<Output,
             vec![],
         ));
     }
-    let conn = store::connect(&db, None).map_err(|e| Error(Box::new(e)))?;
-    let resolved_output = output.map(|p| root.join(p));
-    let mut result = render(&conn.conn, target, apply, resolved_output.as_deref())?;
+    let conn = caller.open_db(&db, apply).map_err(|e| Error(Box::new(e)))?;
+    let output = output.map(python_path);
+    let resolved_output = output.as_ref().map(|p| root.join(p));
+    let mut result = render(&conn, target, apply, resolved_output.as_deref())?;
     if let Some(label) = output.filter(|_| apply) {
         result.1 = format!("render applied \u{2192} {}\n", label.display()).into_bytes();
     }
@@ -379,6 +392,127 @@ const USAGE: &str = concat!(
     "                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
     "                  ...\n"
 );
+
+const PARENT_HELP: &str = concat!(
+    "\npositional arguments:\n",
+    "  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
+    "    insert              insert a minimal triple\n",
+    "    query               FTS5 keyword search\n",
+    "    ingest-md           ADR-05 S1: ingest a whitelisted markdown file\n",
+    "                        frontmatter\n",
+    "    render              P50-B: project DB contents into markdown (dry-run by\n",
+    "                        default)\n",
+    "    reconcile-missing   B2-FOLLOWUP: expire active facts whose source doc no\n",
+    "                        longer exists\n",
+    "    doctor              verify the required memory baseline\n",
+    "    gc                  expire facts whose valid_to date has passed\n",
+    "\noptions:\n  -h, --help            show this help message and exit\n"
+);
+
+/// Only the source files in reconcile-missing use --project-root.
+/// Python's default_db_path() always uses the working directory here.
+pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
+    let mut unknown = Vec::new();
+    while let Some((&token, rest)) = argv.split_first() {
+        if !option_like(token) {
+            break;
+        }
+        argv = rest;
+        if token == "--" {
+            break;
+        }
+        let (name, value) = token
+            .split_once('=')
+            .map_or((token, None), |(k, v)| (k, Some(v)));
+        if token.starts_with("-h") || (name.starts_with("--") && "--help".starts_with(name)) {
+            if let Some(value) = value {
+                return Ok(diagnostic(
+                    &format!(
+                        "argument -h/--help: ignored explicit argument {}",
+                        crate::executor_execute::repr(value)
+                    ),
+                    true,
+                ));
+            }
+            return Ok((0, format!("{USAGE}{PARENT_HELP}").into_bytes(), vec![]));
+        }
+        unknown.push(token);
+    }
+    let Some(&action) = argv.first() else {
+        return Ok(diagnostic(
+            "the following arguments are required: action",
+            true,
+        ));
+    };
+    if !matches!(
+        action,
+        "insert" | "query" | "ingest-md" | "render" | "reconcile-missing" | "doctor" | "gc"
+    ) {
+        return Ok(diagnostic(
+            &format!(
+                "argument action: invalid choice: {} (choose from insert, query, ingest-md, render, reconcile-missing, doctor, gc)",
+                crate::executor_execute::repr(action)
+            ),
+            true,
+        ));
+    }
+    if unknown.is_empty() && matches!(action, "doctor" | "ingest-md") {
+        return main(argv, Path::new(""));
+    }
+    let root = std::env::current_dir().map_err(|e| Error(Box::new(e)))?;
+    let db = root.join(".mir/memory.db");
+    dispatch(
+        argv,
+        &db,
+        &root,
+        std::time::SystemTime::now,
+        Caller::Console(&unknown),
+    )
+}
+
+// argparse collects unknown parent options but reports them only after
+// action-specific help and validation. Never reinterpret them as action flags.
+#[derive(Clone, Copy)]
+enum Caller<'a> {
+    Console(&'a [&'a str]),
+    // Historical library captures use the Python WAL connection and simulate
+    // an unavailable vector loader. Console previews must preserve journal mode.
+    Library,
+}
+impl<'a> Caller<'a> {
+    fn unknown(self) -> Vec<&'a str> {
+        match self {
+            Self::Console(args) => args.to_vec(),
+            Self::Library => Vec::new(),
+        }
+    }
+
+    fn warning(self, legacy: &str) -> Vec<u8> {
+        match self {
+            Self::Library => legacy.as_bytes().to_vec(),
+            Self::Console(_) => vec![],
+        }
+    }
+
+    fn open_db(self, path: &Path, write: bool) -> Result<rusqlite::Connection, store::Error> {
+        if write || matches!(self, Self::Library) {
+            return Ok(store::connect(path, None)?.conn);
+        }
+        // Avoid creating sidecars for a quiet DB. Read a live WAL through
+        // SQLite's locking reader when a static snapshot is unavailable.
+        let conn = match store::connect_read_only(path) {
+            Ok(db) => db.conn,
+            Err(store::Error::Snapshot(_)) => rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?,
+            Err(e) => return Err(e),
+        };
+        // Validate the header here so all read actions report the same database error.
+        conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        Ok(conn)
+    }
+}
 
 const QUERY_USAGE: &str =
     "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB] keyword\n";
@@ -448,33 +582,27 @@ fn help() -> Output {
     }
     (0, text.into_bytes(), vec![])
 }
-// argparse permits negative decimal numbers as values despite the leading '-'.
 fn option_like(token: &str) -> bool {
-    let negative_number = token.strip_prefix('-').is_some_and(|n| {
-        !n.is_empty()
-            && (n.bytes().all(|b| b.is_ascii_digit())
-                || n.split_once('.').is_some_and(|(a, b)| {
-                    !b.is_empty()
-                        && a.bytes().all(|c| c.is_ascii_digit())
-                        && b.bytes().all(|c| c.is_ascii_digit())
-                }))
-    });
-    token.len() > 1 && token.starts_with('-') && !negative_number
+    super::context_sync::option_like_with(token, &[])
 }
 struct Query<'a> {
     keyword: &'a str,
     db: Option<&'a str>,
-    limit: i64,
+    limit: Option<i64>,
     history: bool,
 }
-fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
-    let (mut keyword, mut db, mut limit, mut history) = (None, None, 10, false);
-    let mut unknown = Vec::new();
+fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
+    let (mut keyword, mut db, mut limit, mut history) = (None, None, Some(10), false);
+    let mut unknown = caller.unknown();
     let mut options = true;
+    let mut keyword_end = None;
     let mut i = usize::from(argv.first() == Some(&"query"));
     while let Some(&token) = argv.get(i) {
         i += 1;
         if options && token == "--" {
+            if keyword_end.is_some_and(|end| end != i - 1) {
+                unknown.push(token);
+            }
             options = false;
             continue;
         }
@@ -482,7 +610,11 @@ fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
             let (name, explicit) = token
                 .split_once('=')
                 .map_or((token, None), |(n, v)| (n, Some(v)));
-            let name = if name == "-h" { "--help" } else { name };
+            let name = if name.starts_with("-h") {
+                "--help"
+            } else {
+                name
+            };
             let exact = OPTIONS.iter().find(|o| o.name == name);
             let matches: Vec<_> = OPTIONS
                 .iter()
@@ -498,7 +630,7 @@ fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
                 (None, _) => {
                     return Err(diagnostic(
                         &format!(
-                            "ambiguous option: {name} could match {}",
+                            "ambiguous option: {token} could match {}",
                             matches
                                 .iter()
                                 .map(|o| o.name)
@@ -528,7 +660,11 @@ fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
                     return Err(diagnostic(
                         &format!(
                             "argument {}: ignored explicit argument {}",
-                            option.name,
+                            if option.name == "--help" {
+                                "-h/--help"
+                            } else {
+                                option.name
+                            },
                             crate::executor_execute::repr(value)
                         ),
                         false,
@@ -542,19 +678,23 @@ fn parse<'a>(argv: &[&'a str]) -> Result<Query<'a>, Output> {
                 Action::Db => db = value,
                 Action::Limit => {
                     let value = value.unwrap_or_default();
-                    limit = value.parse().map_err(|_| {
-                        diagnostic(
-                            &format!(
-                                "argument --limit: invalid int value: {}",
-                                crate::executor_execute::repr(value)
-                            ),
-                            false,
-                        )
-                    })?;
+                    let integer =
+                        crate::executor_execute_parser::integer_text(value).ok_or_else(|| {
+                            diagnostic(
+                                &format!(
+                                    "argument --limit: invalid int value: {}",
+                                    crate::executor_execute::repr(value)
+                                ),
+                                false,
+                            )
+                        })?;
+                    // argparse accepts arbitrary precision. SQLite binds an i64.
+                    limit = integer.parse().ok();
                 }
             }
         } else if keyword.is_none() {
             keyword = Some(token);
+            keyword_end = Some(i);
         } else {
             unknown.push(token);
         }
@@ -589,16 +729,20 @@ pub fn main(argv: &[&str], explicit_db: &Path) -> Result<Output, Error> {
             std::time::SystemTime::now,
         );
     }
+    query_main(argv, explicit_db, Caller::Library)
+}
+
+fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Output, Error> {
     let Query {
         keyword,
         db,
         limit,
         history,
-    } = match parse(argv) {
+    } = match parse(argv, caller) {
         Ok(query) => query,
         Err(output) => return Ok(output),
     };
-    let path = db.map_or(explicit_db, Path::new);
+    let path = python_path(db.map_or(explicit_db, Path::new));
     let db = path.display();
     if !path.is_file() {
         return Ok((
@@ -608,8 +752,15 @@ pub fn main(argv: &[&str], explicit_db: &Path) -> Result<Output, Error> {
         ));
     }
     let run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let conn = store::connect(path, None)?;
-        let rows = distill::fts_search(&conn.conn, keyword, limit, history)?;
+        let conn = caller.open_db(&path, false)?;
+        let Some(limit) = limit else {
+            return Ok((
+                1,
+                vec![],
+                b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
+            ));
+        };
+        let rows = distill::fts_search(&conn, keyword, limit, history)?;
         let mut out = String::new();
         if rows.is_empty() {
             out = format!(
@@ -620,8 +771,7 @@ pub fn main(argv: &[&str], explicit_db: &Path) -> Result<Output, Error> {
         for (fid, predicate, body) in rows {
             let status = if history {
                 let status: Option<String> =
-                    conn.conn
-                        .query_row("SELECT status FROM facts WHERE id = ?", [fid], |r| r.get(0))?;
+                    conn.query_row("SELECT status FROM facts WHERE id = ?", [fid], |r| r.get(0))?;
                 format!(
                     "[{}]  ",
                     status
@@ -634,7 +784,7 @@ pub fn main(argv: &[&str], explicit_db: &Path) -> Result<Output, Error> {
             };
             out.push_str(&format!("  #{fid}  {status}{predicate}  {body}\n"));
         }
-        Ok((0, out.into_bytes(), WARNING.as_bytes().to_vec()))
+        Ok((0, out.into_bytes(), caller.warning(WARNING)))
     };
     run().map_err(Error)
 }
@@ -646,11 +796,24 @@ pub fn main_with_clock(
     root: &Path,
     clock: impl Fn() -> std::time::SystemTime,
 ) -> Result<Output, Error> {
+    dispatch(argv, explicit_db, root, clock, Caller::Library)
+}
+
+fn dispatch(
+    argv: &[&str],
+    explicit_db: &Path,
+    root: &Path,
+    clock: impl Fn() -> std::time::SystemTime,
+    caller: Caller,
+) -> Result<Output, Error> {
+    if argv.first() == Some(&"query") {
+        return query_main(argv, explicit_db, caller);
+    }
     if matches!(argv.first(), Some(&"gc" | &"doctor" | &"reconcile-missing")) {
-        return check_main(argv, explicit_db, root, clock);
+        return check_main(argv, explicit_db, root, clock, caller);
     }
     if argv.first() == Some(&"render") {
-        return render_main(argv, explicit_db, root);
+        return render_main(argv, explicit_db, root, caller);
     }
     let insert = argv.first() == Some(&"insert");
     let action = if insert { "insert" } else { "ingest-md" };
@@ -682,12 +845,15 @@ pub fn main_with_clock(
     let mut fields = std::collections::BTreeMap::new();
     let mut globs = Vec::new();
     let mut path = None;
-    let mut unknown = Vec::new();
+    let mut unknown = caller.unknown();
     let mut i = 1;
     let mut options = true;
     while let Some(&token) = argv.get(i) {
         i += 1;
         if options && token == "--" {
+            if insert {
+                unknown.push(token);
+            }
             options = false;
             continue;
         }
@@ -695,7 +861,11 @@ pub fn main_with_clock(
             let (name, explicit) = token
                 .split_once('=')
                 .map_or((token, None), |(k, v)| (k, Some(v)));
-            let name = if name == "-h" { "--help" } else { name };
+            let name = if name == "-h" || (insert && name.starts_with("-h")) {
+                "--help"
+            } else {
+                name
+            };
             let matches: Vec<_> = names
                 .iter()
                 .filter(|n| **n == name || (name.starts_with("--") && n.starts_with(name)))
@@ -744,6 +914,13 @@ pub fn main_with_clock(
                     value
                 }
             };
+            if name == "--consent" && !matches!(value, "ephemeral" | "persistent") {
+                return Ok(fail(format!(
+                    "argument --consent: invalid choice: {} \
+                    (choose from ephemeral, persistent)",
+                    crate::executor_execute::repr(value)
+                )));
+            }
             if name == "--whitelist" {
                 globs.push(value);
             } else {
@@ -773,20 +950,9 @@ pub fn main_with_clock(
     }
     if !unknown.is_empty() {
         let message = format!("unrecognized arguments: {}", unknown.join(" "));
-        return Ok(if insert {
-            fail(message)
-        } else {
-            diagnostic(&message, true)
-        });
+        return Ok(diagnostic(&message, true));
     }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
-    if !matches!(consent, "ephemeral" | "persistent") {
-        return Ok(fail(format!(
-            "argument --consent: invalid choice: {} \
-            (choose from ephemeral, persistent)",
-            crate::executor_execute::repr(consent)
-        )));
-    }
     let default_db;
     let fallback = if !insert && explicit_db.as_os_str().is_empty() {
         default_db = root.join(".mir/memory.db");
@@ -795,6 +961,8 @@ pub fn main_with_clock(
         explicit_db
     };
     let db = fields.get("--db").map_or(fallback, Path::new);
+    let normalized = insert.then(|| python_path(db));
+    let db = normalized.as_deref().unwrap_or(db);
     if !db.is_file() {
         return Ok((
             2,
@@ -949,6 +1117,7 @@ fn check_main(
     db: &Path,
     root: &Path,
     clock: impl Fn() -> std::time::SystemTime,
+    caller: Caller,
 ) -> Result<Output, Error> {
     let gc = argv.first() == Some(&"gc");
     let reconcile = argv.first() == Some(&"reconcile-missing");
@@ -985,17 +1154,24 @@ fn check_main(
     let cwd = root;
     let (mut db, mut project, mut apply, mut as_json) = (db, None, false, false);
     let (mut i, mut options) = (1, true);
-    let mut unknown = Vec::new();
+    let mut unknown = caller.unknown();
     while let Some(&token) = argv.get(i) {
         i += 1;
         if options && token == "--" {
+            if gc || reconcile {
+                unknown.push(token);
+            }
             options = false;
             continue;
         }
         let (name, explicit) = token
             .split_once('=')
             .map_or((token, None), |(k, v)| (k, Some(v)));
-        let name = if name == "-h" { "--help" } else { name };
+        let name = if name == "-h" || ((gc || reconcile) && name.starts_with("-h")) {
+            "--help"
+        } else {
+            name
+        };
         let exact = specs.iter().find(|s| options && s.name == name);
         let matches: Vec<_> = specs
             .iter()
@@ -1010,7 +1186,7 @@ fn check_main(
             }
             _ => {
                 return Ok(fail(format!(
-                    "ambiguous option: {name} could match {}",
+                    "ambiguous option: {token} could match {}",
                     matches
                         .iter()
                         .map(|s| s.name)
@@ -1019,6 +1195,7 @@ fn check_main(
                 )));
             }
         };
+        let name = if gc || reconcile { spec.name } else { name };
         let value = if spec.metavar.is_some() {
             match explicit {
                 Some(v) => v,
@@ -1082,9 +1259,8 @@ fn check_main(
             .map_err(|e| Error(Box::new(std::io::Error::other(format!("{e:?}")))))?;
         return doctor_main(&root, as_json, clock);
     }
-    // The message keeps the spelling given; the file opens relative to the working directory.
-    let shown = db;
-    let db = &cwd.join(db);
+    let shown = python_path(db);
+    let db = &cwd.join(&shown);
     if !db.is_file() {
         return Ok((
             2,
@@ -1096,16 +1272,13 @@ fn check_main(
             vec![],
         ));
     }
-    let conn = store::connect(db, None).map_err(|e| Error(Box::new(e)))?;
-    if reconcile {
-        let count = distill::reconcile_missing_source(
-            &conn.conn,
-            project.map(Path::new),
-            cwd,
-            dry_run,
-            clock,
-        )
+    let conn = caller
+        .open_db(db, if reconcile { !dry_run } else { apply })
         .map_err(|e| Error(Box::new(e)))?;
+    if reconcile {
+        let count =
+            distill::reconcile_missing_source(&conn, project.map(Path::new), cwd, dry_run, clock)
+                .map_err(|e| Error(Box::new(e)))?;
         let prefix = if dry_run {
             "dry_run: would_expire"
         } else {
@@ -1114,9 +1287,12 @@ fn check_main(
         // The frozen CLI disables the optional vector loader's logger.
         return Ok((0, format!("{prefix}={count}\n").into_bytes(), vec![]));
     }
-    let result = crate::mir_core::audit_log::AuditLog::with_clock(&conn.conn, clock)
+    let result = crate::mir_core::audit_log::AuditLog::with_clock(&conn, clock)
         .gc_scan(!apply)
-        .map_err(|e| Error(Box::new(GcFailure(e))))?;
+        .map_err(|e| match caller {
+            Caller::Library => Error(Box::new(GcFailure(e))),
+            Caller::Console(_) => Error(Box::new(e)),
+        })?;
     let text = if as_json {
         let mut payload = result.clone();
         payload["applied"] = serde_json::json!(apply);
@@ -1133,7 +1309,7 @@ fn check_main(
             result["kept_active"]
         )
     };
-    Ok((0, text.into_bytes(), GC_DOCTOR_WARNING.as_bytes().to_vec()))
+    Ok((0, text.into_bytes(), caller.warning(GC_DOCTOR_WARNING)))
 }
 fn doctor_main(
     root: &Path,

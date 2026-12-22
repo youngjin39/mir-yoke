@@ -5,9 +5,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -561,6 +566,65 @@ def touches(path, changed):
     return any(item == path or item.startswith(path.rstrip("/") + "/") for item in changed)
 
 
+@contextmanager
+def private_git_index(root, deadline, discover):
+    """Copy one effective index descriptor, preserving racy-index timestamps.
+
+    discover owns subprocess capture, deadlines and reap policy. Never use the
+    source index after a setup failure; the caller maps the raised error.
+    """
+    raw = discover()
+    if raw.endswith(b"\n"):
+        raw = raw[:-1]
+    if not raw:
+        raise OSError("git returned an empty index path")
+    source = os.fsdecode(raw)
+    if not os.path.isabs(source):
+        source = os.path.join(root, source)
+    with tempfile.TemporaryDirectory(prefix="mir-index-") as directory:
+        if Path(directory).resolve().is_relative_to(Path(root).resolve()):
+            raise OSError("private index directory must be outside worktree")
+        os.chmod(directory, 0o700)
+        target = os.path.join(directory, "index")
+        try:
+            opened = open(source, "rb")
+        except FileNotFoundError:
+            opened = None
+        if opened is not None:
+            with opened, open(target, "xb") as copied:
+                metadata = os.fstat(opened.fileno())
+                shutil.copyfileobj(opened, copied)
+                copied.flush()
+                os.utime(copied.fileno() if os.utime in os.supports_fd else target,
+                         ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        with open(target + ".lock", "xb"):
+            pass
+        if time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired("git", 0)
+        child_env = dict(os.environ)
+        child_env["GIT_INDEX_FILE"] = target
+        yield child_env
+
+
+def worktree_diff(argv, root):
+    deadline = time.monotonic() + 10
+
+    def discover():
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
+            capture_output=True, check=False, timeout=max(0, deadline - time.monotonic()),
+        )
+        if result.returncode:
+            raise ValueError(
+                "git diff failed: " + result.stderr.decode("utf-8", errors="replace").strip()
+            )
+        return result.stdout
+
+    with private_git_index(root, deadline, discover) as env:
+        return subprocess.run(argv, capture_output=True, check=False,
+                              timeout=max(0, deadline - time.monotonic()), env=env)
+
+
 def changed_paths(args, root):
     if args.paths is not None:
         paths = []
@@ -578,24 +642,10 @@ def changed_paths(args, root):
         raise ValueError("git diff BASE must be a revision, not an option")
     paths = set()
     for revision in (["--cached", args.git_diff], []):
-        result = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(root),
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                *revision,
-                "--",
-            ],
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
+        argv = ["git", "-C", str(root), "diff", "--no-ext-diff", "--no-textconv",
+                "--no-renames", "--name-only", "-z", *revision, "--"]
+        result = (subprocess.run(argv, capture_output=True, timeout=10, check=False)
+                  if revision else worktree_diff(argv, root))
         if result.returncode:
             raise ValueError(
                 "git diff failed: " + result.stderr.decode("utf-8", errors="replace").strip()

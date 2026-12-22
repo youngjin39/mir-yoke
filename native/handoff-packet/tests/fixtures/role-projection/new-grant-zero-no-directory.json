@@ -1,0 +1,22 @@
+{
+  "action": "new-grant-zero-no-directory",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "same removal; initial role mode 0600 and exact grant mode; unrelated paths retained",
+  "expected_durable": "same removal; initial role mode 0600 and exact grant mode; unrelated paths retained",
+  "ruling": "separate tracked cleanup grants plus the old mapping; every legacy, edited or unproved orphan is kept and named.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 384,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "creation_umask": 63,
+  "scenario": "remove source and source directory after publication under umask 077"
+}

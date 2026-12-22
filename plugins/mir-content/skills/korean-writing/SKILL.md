@@ -1,6 +1,6 @@
 ---
 name: korean-writing
-description: "사용자가 한국어 메모로 글을 작성하거나 한국어 초안을 문맥에 맞게 진단·수정해 달라고 요청할 때 사용합니다. AI 티, AI 상투 표현, 한국어 진단 요청에도 사용합니다. 일반 한국어 응답에는 fluent-korean을 적용하며, 이 스킬은 별도로 글쓰기 작업을 요청했을 때 사용합니다."
+description: "Draft, revise or diagnose Korean writing on request, including AI patterns without edits. Use fluent-korean for ordinary replies."
 ---
 
 # 한국어 글쓰기와 문맥 검토

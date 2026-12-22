@@ -552,6 +552,10 @@ fn receipt_time(text: &str) -> Result<String> {
         tod % 60
     ))
 }
+// Only NotFound authorizes a move; other lookup errors preserve the tree.
+fn destination_absent(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
 // Device/inode identity is independent of path spelling and survives alias resolution.
 fn directory_identity(path: &Path) -> std::io::Result<(u64, u64)> {
     #[cfg(unix)]
@@ -595,8 +599,97 @@ struct Inspection {
     status: Option<String>,
     reasons: Vec<String>,
 }
+// Walk without following symlinks. Git status omits empty directories, and
+// index flags can suppress tracked changes. Unknown entries are data.
+fn untracked_entry(
+    root: &Path,
+    tracked: &std::collections::HashSet<PathBuf>,
+) -> std::io::Result<bool> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                #[cfg(unix)]
+                let looping = error.raw_os_error() == Some(libc::ELOOP);
+                #[cfg(not(unix))]
+                let looping = false;
+                // An unreachable root contains no accessible tree data. Git's
+                // independent inspection still decides whether it is removable.
+                // Errors below an existing root must remain preservation reasons.
+                if dir == root && (error.kind() == std::io::ErrorKind::NotFound || looping) {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+        };
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            if path == root.join(".git") {
+                continue;
+            }
+            let relative = path.strip_prefix(root).map_err(std::io::Error::other)?;
+            if entry.file_type()?.is_dir() {
+                if !tracked.iter().any(|p| p.starts_with(relative)) {
+                    return Ok(true);
+                }
+                // A tracked gitlink owns its subtree; status checks submodule dirt.
+                if !tracked.contains(relative) {
+                    pending.push(path);
+                }
+            } else if !tracked.contains(relative) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
 fn inspect(repo: &Path, wt: &Worktree, mode: Mode) -> Result<Inspection> {
     let mut reasons = vec![];
+    let mut unseen_entry = false;
+    if !mode.account() {
+        if [&wt.registered, &wt.display, &wt.path].iter().any(|path| {
+            path.components().any(|component| {
+                component
+                    .as_os_str()
+                    .to_string_lossy()
+                    .starts_with(".mir-sweep-quarantine-")
+            })
+        }) {
+            reasons.push("quarantine-recovery-required".into());
+        }
+        match mode
+            .git(repo, Some(wt), &["ls-files", "-v", "-z"])?
+            .filter(|o| o.status.success())
+            .and_then(|o| output(o).ok())
+        {
+            Some(entries) => {
+                let mut tracked = std::collections::HashSet::new();
+                for entry in entries.split('\0').filter(|s| !s.is_empty()) {
+                    if entry
+                        .as_bytes()
+                        .first()
+                        .is_some_and(|b| b.is_ascii_lowercase() || *b == b'S')
+                        && !reasons.iter().any(|s| s == "index-flags-present")
+                    {
+                        reasons.push("index-flags-present".into());
+                    }
+                    if let Some(path) = entry.get(2..) {
+                        tracked.insert(PathBuf::from(path));
+                    } else {
+                        reasons.push("inspection-failed:index".into());
+                    }
+                }
+                match untracked_entry(&wt.path, &tracked) {
+                    Ok(true) => unseen_entry = true,
+                    Ok(false) => (),
+                    Err(_) => reasons.push("inspection-failed:tree-walk".into()),
+                }
+            }
+            None => reasons.push("inspection-failed:index".into()),
+        }
+    }
     let tip = mode
         .git(repo, None, &["rev-parse", &wt.branch])?
         .filter(|o| o.status.success())
@@ -643,6 +736,8 @@ fn inspect(repo: &Path, wt: &Worktree, mode: Mode) -> Result<Inspection> {
         }
         if !other.is_empty() {
             reasons.push("worktree-dirty".into());
+        } else if unseen_entry && !runtime_present {
+            reasons.push("untracked-tree-entry".into());
         }
     } else {
         reasons.push("inspection-failed:status".into());
@@ -1277,15 +1372,80 @@ fn sweep_state(
                 drifted.push(json!({"path":path,"reasons":["apply-time-drift:remove-refused"]}));
                 continue;
             }
-            // Use the captured component-resolved path, never the mutable registered alias.
+            // Rename first: writers using the old pathname cannot add unseen data
+            // to the removal target. A crash leaves a registered quarantine which
+            // subsequent sweeps report and never automatically delete.
+            let quarantine = wt.display.with_file_name(format!(
+                ".mir-sweep-quarantine-{}-{}",
+                wt.id,
+                std::process::id()
+            ));
             let target = wire(&wt.display)?;
-            let reason = match git(&repo, &["worktree", "remove", &target]) {
-                Err(_) => Some("apply-time-drift:remove-inspection-failed"),
-                Ok(o) if !o.status.success() => Some("apply-time-drift:remove-refused"),
-                Ok(_) => None,
-            };
-            if let Some(reason) = reason {
-                drifted.push(json!({"path":path,"reasons":[reason]}));
+            let isolated = wire(&quarantine)?;
+            // Git nests a move below an existing directory. Check the exact
+            // pathname without following links, then verify identity after Git.
+            if !destination_absent(&quarantine)
+                || !git(&repo, &["worktree", "move", &target, &isolated])
+                    .is_ok_and(|o| o.status.success())
+            {
+                drifted.push(json!({"path":path,"reasons":["apply-time-drift:remove-refused"]}));
+                continue;
+            }
+            if directory_identity(&quarantine).ok() != wt.identity {
+                drifted.push(json!({"path":path,"reasons":["apply-time-drift","quarantine-recovery-required"]}));
+                continue;
+            }
+            let mut moved = wt.clone();
+            moved.path = resolved(&quarantine)?;
+            moved.display = quarantine.clone();
+            moved.registered = quarantine;
+            // The recovery reason belongs to a later invocation, not this check.
+            let checked = inspect(&repo, &moved, mode).map(|mut check| {
+                check
+                    .reasons
+                    .retain(|r| r != "quarantine-recovery-required");
+                check
+            });
+            let safe = checked
+                .as_ref()
+                .is_ok_and(|check| check == &initial && check.reasons.is_empty());
+            let removed_ok = safe
+                && git(&repo, &["worktree", "remove", &isolated]).is_ok_and(|o| o.status.success());
+            if !removed_ok {
+                let restore_blocked = !destination_absent(&wt.display);
+                let restored = !restore_blocked
+                    && git(&repo, &["worktree", "move", &isolated, &target])
+                        .is_ok_and(|o| o.status.success());
+                if restored && directory_identity(&wt.display).ok() != wt.identity {
+                    drifted.push(json!({"path":path,"reasons":["apply-time-drift","quarantine-recovery-required"]}));
+                    continue;
+                }
+                if restore_blocked {
+                    drifted.push(json!({"path":path,"reasons":["apply-time-drift:remove-refused","quarantine-recovery-required"]}));
+                    continue;
+                }
+                // Preserve the existing non-force refusal diagnostic for ordinary
+                // dirt; the newly visible hazards use the general drift reason.
+                let ordinary_dirt = checked.as_ref().is_ok_and(|check| {
+                    check.tip == initial.tip
+                        && check.reasons == ["worktree-dirty"]
+                        && check
+                            .status
+                            .as_ref()
+                            .is_some_and(|s| !s.split('\0').any(|r| r.starts_with("! ")))
+                });
+                let mut reasons = if ordinary_dirt {
+                    vec!["apply-time-drift:remove-refused".to_owned()]
+                } else {
+                    vec!["apply-time-drift".to_owned()]
+                };
+                if !ordinary_dirt && let Ok(check) = checked {
+                    reasons.extend(check.reasons);
+                }
+                if !restored {
+                    reasons.push("quarantine-recovery-required".into());
+                }
+                drifted.push(json!({"path":path,"reasons":reasons}));
                 continue;
             }
             removed.push(path.clone());

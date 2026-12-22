@@ -631,3 +631,33 @@ fn native_lock_with_tracked_configuration_uses_frozen_evidence() {
         records["lock.native_valid"]["value"]
     );
 }
+
+#[test]
+fn authored_reset_records_remain_unchanged() {
+    let records: BTreeMap<String, Value> =
+        serde_json::from_str(include_str!("fixtures/w2/b30-bootstrap-capabilities.json")).unwrap();
+    for (name, expected) in records.iter().filter(|(name, _)| {
+        name.starts_with("contract.")
+            || name.starts_with("tasks.")
+            || name.as_str() == "catalog.authored"
+    }) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let mut host = Fake {
+            root: &root,
+            mode: name.split_once('.').unwrap().1,
+            calls: vec![],
+            cli_calls: vec![],
+        };
+        let result = case(&root, name, &mut host);
+        let mut actual = match result {
+            Ok(v) => json!({"value":compact_value(normalise(v, &root))}),
+            Err(e) => json!({"error":[e.class,e.message]}),
+        };
+        let mut written = BTreeMap::new();
+        files(&root, &root, &mut written);
+        actual["files"] = json!(written);
+        actual["calls"] = json!(host.calls);
+        assert_eq!(normalise(actual, &root), *expected, "{name}");
+    }
+}

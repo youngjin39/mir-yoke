@@ -1,5 +1,7 @@
 #![cfg(unix)]
 use handoff_packet::mir_front::{SUBCOMMANDS, root};
+#[path = "test_console/help.rs"]
+mod help;
 use serde_json::Value;
 use std::{ffi::OsString, os::unix::ffi::OsStringExt};
 
@@ -40,7 +42,7 @@ fn frozen_root_records() {
             .collect();
         let expected = (
             record["exit"].as_i64().unwrap() as i32,
-            decode(&record["stdout"]),
+            help::native_help(decode(&record["stdout"])),
             decode(&record["stderr"]),
         );
         assert_eq!(root(&argv), Some(expected), "{id}");
@@ -50,7 +52,7 @@ fn frozen_root_records() {
 
 #[test]
 fn known_commands_defer_dispatch() {
-    assert_eq!(SUBCOMMANDS.len(), 13);
+    assert_eq!(SUBCOMMANDS.len(), 14);
     for name in SUBCOMMANDS {
         assert_eq!(root(&[name.into(), "--help".into()]), None, "{name}");
     }

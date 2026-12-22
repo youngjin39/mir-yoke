@@ -58,6 +58,22 @@ for backend in ("codex", "claude", "invalid"):
                 except ValueError as exc:
                     expected = {"error": str(exc)}
             cases.append({"source": source, "codex": codex, "policy": data, "expected": expected})
+for name in ("operation.review", "operation.implement", "operation.plan", "operation.test",
+             "operation.unknown", "codex-final-reviewer"):
+    source = codex = None
+    if name == "codex-final-reviewer":
+        source = "---\nexecution_backend: codex\n---\nReview.\n"
+        codex = 'sandbox_mode = "workspace-write"\n'
+        (root / f".claude/agents/{name}.md").write_text(source)
+        (root / f".codex/agents/{name}.toml").write_text(codex)
+    with patch.object(policy, "load_sub_agent_policy", return_value=resolved):
+        try:
+            route = dispatch.resolve_agent_route(root, name)
+            expected = {"route": dataclasses.asdict(route), "warning": ""}
+        except ValueError as exc:
+            expected = {"error": str(exc)}
+    cases.append({"target": name, "source": source, "codex": codex, "policy": data,
+                  "expected": expected})
 pathlib.Path(__file__).with_name("executor_agents.json").write_text(
     json.dumps(cases, ensure_ascii=True, indent=2) + "\n"
 )

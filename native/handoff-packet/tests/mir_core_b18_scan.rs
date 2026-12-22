@@ -347,3 +347,82 @@ fn frozen_records() {
     let expected = if cfg!(windows) { (27, 1) } else { (28, 0) };
     assert_eq!((replayed, exempt), expected);
 }
+
+#[test]
+fn declared_family_changes_only_identity() {
+    let records: Value = serde_json::from_str(include_str!("fixtures/w2/b18-scan.json")).unwrap();
+    for name in ["sync.multiple", "sync.failure", "sync.relative"] {
+        let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        write(
+            tmp.path(),
+            ".mir/repo-profile.toml",
+            b"[repo]\nslug='cedar'",
+        );
+        let mut expected = records[name].clone();
+        let state = &mut expected["value"]["state"];
+        for row in state["external_archives"].as_array_mut().unwrap() {
+            assert_eq!(row[8], "family:your-harness");
+            row[8] = json!("family:cedar");
+        }
+        for row in state["external_documents"].as_array_mut().unwrap() {
+            assert_eq!(row[9], "your-harness");
+            row[9] = json!("cedar");
+        }
+        assert_eq!(replay(name, tmp.path()), expected, "{name}");
+    }
+}
+
+#[test]
+fn omitted_list_keeps_the_project_family_on_direct_registrations() {
+    let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let root = tmp.path();
+    write(root, ".mir/repo-profile.toml", b"[repo]\nslug='cedar'");
+    write(root, "docs/x.md", b"Sentinel.");
+    let c = connect(&root.join("synthetic.db"));
+    store::apply_migrations(&c.conn).unwrap();
+    let db = es::ExternalStore::new(&c, &clock).unwrap();
+    let mut a = registration(&root.join("docs"));
+    a.owner = "family:your-harness".into();
+    a.glob_include.push("**/*.md".into());
+    db.register(&a).unwrap();
+    let run = || do_sync(&db, &json!({"memory":{}}), root, root).unwrap();
+    for _ in 0..2 {
+        assert_eq!(run().0, 0);
+        assert_eq!(
+            rows(
+                &c.conn,
+                "SELECT owner,source_slug FROM external_archives a
+            JOIN external_documents d ON a.id=d.archive_id"
+            ),
+            json!([["family:cedar", "cedar"]])
+        );
+    }
+    a.owner = "family:other".into();
+    db.register(&a).unwrap();
+    assert_eq!(run().0, 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn alias_above_direct_archive_matches_physical_registration_and_sync() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("project");
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(&base, &alias).unwrap();
+    write(&root, "docs/x.md", b"Sentinel.");
+    let run = |project: &Path, name: &str| {
+        let c = connect(&base.join(name));
+        store::apply_migrations(&c.conn).unwrap();
+        let db = es::ExternalStore::new(&c, &clock).unwrap();
+        let mut a = registration(&project.join("docs"));
+        a.glob_include.push("**/*.md".into());
+        let id = db.register(&a).unwrap();
+        let before = db.fetch_archive(id).unwrap().registration.root_path;
+        let output = do_sync(&db, &json!({"memory":{}}), project, &base).unwrap();
+        (output, before, state(&c, &base))
+    };
+    let plain = run(&root, "plain.db");
+    assert_eq!(plain.0.0, 0);
+    assert_eq!(run(&alias.join("project"), "via.db"), plain);
+}

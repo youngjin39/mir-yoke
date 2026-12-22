@@ -6,12 +6,15 @@ The historical shell generator's output format is intentionally preserved.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import runpy
 import shutil
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 GENERATOR = "scripts/generate_codex_derivatives.sh"
@@ -29,15 +32,230 @@ def write_text(path, body):
         stream.write(body)
 
 
+def fold_scalar(text):
+    lines = [line.strip(" \t") for line in text.split("\n")]
+    result = lines[0]
+    for previous, line in zip(lines, lines[1:], strict=False):
+        result += ("\n" if not line else (" " if previous else "")) + line
+    return result
+
+
+def non_string_plain(value):
+    """Resolve non-string plain forms only after the complete scalar is folded."""
+    return (
+        re.fullmatch(
+            r"""(?x:(?:(?:yes|Yes|YES|no|No|NO
+                    |true|True|TRUE|false|False|FALSE
+                    |on|On|ON|off|Off|OFF))|(?:(?: ~
+                    |null|Null|NULL
+                    | ))|(?:(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+][0-9]+)?
+                    |\.[0-9][0-9_]*(?:[eE][-+][0-9]+)?
+                    |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*
+                    |[-+]?\.(?:inf|Inf|INF)
+                    |\.(?:nan|NaN|NAN)))|(?:(?:[-+]?0b[0-1_]+
+                    |[-+]?0[0-7_]+
+                    |[-+]?(?:0|[1-9][0-9_]*)
+                    |[-+]?0x[0-9a-fA-F_]+
+                    |[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+))|(?:(?:[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]
+                    |[0-9][0-9][0-9][0-9] -[0-9][0-9]? -[0-9][0-9]?
+                     (?:[Tt]|[ \t]+)[0-9][0-9]?
+                     :[0-9][0-9] :[0-9][0-9] (?:\.[0-9]*)?
+                     (?:[ \t]*(?:Z|[-+][0-9][0-9]?(?::[0-9][0-9])?))?))
+                    |(?:(?:<<))|(?:(?:=))|(?:(?:!|&|\*)))""",
+            value,
+        )
+        is not None
+    )
+
+
+def role_scalar(lines, index, value):
+    """Decode the bounded YAML scalar forms supported by role metadata."""
+    def validate(text):
+        if any(not (c in "\t\n\r" or " " <= c <= "~" or c == "\x85"
+                    or "\xa0" <= c <= "\ud7ff" or "\ue000" <= c <= "\ufffd"
+                    or "\U00010000" <= c <= "\U0010ffff")
+               or c in "\ufeff\x85\u2028\u2029" for c in text):
+            raise ValueError("unsupported source character")
+
+    validate(value)
+    for line in lines[index:]:
+        if line and line[0] not in " \t":
+            break
+        validate(line)
+    raw_value = value
+    value = value.strip(" \t")
+    if not value:
+        for line in lines[index:]:
+            if line.startswith("#"):
+                continue
+            if line and line[0] not in " \t":
+                break
+            if line.strip(" \t"):
+                raise ValueError("next-line value")
+        return "", index
+    if value.startswith((">", "|")):
+        if value not in (">", ">-", "|", "|-"):
+            raise ValueError("unsupported block indicator")
+        block = []
+        indent = None
+        while index < len(lines):
+            line = lines[index]
+            if line and line[0] not in " \t":
+                if line.startswith("#"):
+                    raise ValueError("comment after block")
+                break
+            if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                raise ValueError("tab indentation")
+            if line.strip(" \t"):
+                width = len(line) - len(line.lstrip(" "))
+                if indent is None:
+                    indent = width
+                if width < indent:
+                    raise ValueError("inconsistent block indentation")
+            block.append(line)
+            index += 1
+        if indent is None and any(block):
+            raise ValueError("undetected block indentation")
+        indent = indent or 0
+        for line in block:
+            if line.strip(" \t"):
+                break
+            if len(line) > indent:
+                raise ValueError("leading block indentation")
+        block = [line[indent:] for line in block]
+        if value.startswith(">") and (
+            (block and not block[0])
+            or any(line and (line.startswith((" ", "\t"))
+                             or line.endswith((" ", "\t"))) for line in block)
+        ):
+            raise ValueError("complex folded scalar")
+        text = "\n".join(block).rstrip("\n")
+        if value.startswith(">"):
+            text = fold_scalar(text)
+        if not value.endswith("-") and block and text:
+            text += "\n"
+        return text, index
+    if value.startswith(("'", '"')):
+        quote = value[0]
+        text = value[1:]
+        decoded = ""
+        position = 0
+        while True:
+            if position == len(text):
+                if index == len(lines):
+                    raise ValueError("unterminated quoted scalar")
+                line = lines[index]
+                validate(line)
+                if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                    raise ValueError("tab indentation")
+                text += "\n" + line.strip(" \t")
+                index += 1
+            char = text[position]
+            position += 1
+            if char == quote:
+                if quote == "'" and text[position:position + 1] == "'":
+                    decoded += "'"
+                    position += 1
+                    continue
+                if text[position:].strip(" \t"):
+                    raise ValueError("trailing quoted content")
+                return decoded, index
+            if char == "\\" and quote == '"':
+                if position == len(text):
+                    if index == len(lines):
+                        raise ValueError("unterminated escape")
+                    line = lines[index]
+                    validate(line)
+                    if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                        raise ValueError("tab indentation")
+                    text += "\n" + line.strip(" \t")
+                    index += 1
+                escape = text[position]
+                position += 1
+                if escape == "\n":
+                    if position == len(text):
+                        raise ValueError("escaped break before empty line")
+                    continue
+                escapes = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
+                if escape not in escapes:
+                    raise ValueError("unknown escape")
+                decoded += escapes[escape]
+            elif char == "\n":
+                # Consume blank physical lines before deciding space versus LF.
+                blanks = int(position == len(text))
+                while position == len(text) and index < len(lines):
+                    line = lines[index]
+                    validate(line)
+                    if "\t" in line[:len(line) - len(line.lstrip(" \t"))]:
+                        raise ValueError("tab indentation")
+                    index += 1
+                    if line.strip(" \t"):
+                        text += line.strip(" \t")
+                        break
+                    blanks += 1
+                decoded = decoded.rstrip(" \t")
+                decoded += "\n" * blanks if blanks else " "
+            else:
+                decoded += char
+    if value.startswith(("&", "!", "*", "[", "{")):
+        raise ValueError("unsupported scalar")
+    def plain(line):
+        match = re.search(r"(?:^|[ \t])#", line)
+        content = line[: line.index("#", match.start())] if match else line
+        if "\t" in content:
+            raise ValueError("plain tab")
+        content = content.rstrip(" ")
+        if ": " in content or content.endswith(":"):
+            raise ValueError("plain colon")
+        if match and not content:
+            raise ValueError("comment-only scalar")
+        return content, bool(match)
+
+    first, commented = plain(raw_value)
+    if first and (
+        first[0] in ",[]{}#&*!|>\"'%@`"
+        or (first[0] in "-?:" and (len(first) == 1 or first[1] == " "))
+    ):
+        raise ValueError("unsupported plain syntax")
+    parts = [first]
+    while index < len(lines):
+        line = lines[index]
+        if line and line[0] not in " \t":
+            break
+        if "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
+            raise ValueError("tab indentation")
+        if commented and line.strip(" \t"):
+            raise ValueError("continuation after comment")
+        part, comment = plain(line.lstrip(" "))
+        parts.append(part)
+        commented |= comment
+        index += 1
+    result = fold_scalar("\n".join(parts).rstrip("\n"))
+    if non_string_plain(result):
+        raise ValueError("non-string plain scalar")
+    return result, index
+
+
+def toml_basic_string(value):
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+FRONTMATTER = re.compile(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
+
+
 def frontmatter(path):
     text = path.read_text(encoding="utf-8")
-    match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
+    match = FRONTMATTER.match(text)
     if not match:
         return {}
     result = {}
     current_key = None
     buffer = []
-    for line in match.group(1).split("\n"):
+    lines = match.group(1).split("\n")
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
         if current_key is not None:
             buffer.append(line)
             stripped = line.rstrip()
@@ -49,6 +267,16 @@ def frontmatter(path):
         if not parsed:
             continue
         key, value = parsed.groups()
+        if key == "description":
+            value = line.split(":", 1)[1].lstrip(" ")
+            try:
+                if value.startswith("\t"):
+                    raise ValueError("tab indentation")
+                result[key], index = role_scalar(lines, index, value)
+            except ValueError as error:
+                print(f"ERROR: {path.as_posix()}: invalid {key}: {error}", file=sys.stderr)
+                raise SystemExit(2) from error
+            continue
         stripped = value.strip()
         if stripped.startswith('"') and not (stripped.endswith('"') and len(stripped) > 1):
             current_key, buffer = key, [value]
@@ -67,7 +295,10 @@ def frontmatter(path):
             print(f"ERROR: {path.as_posix()}: invalid {key} frontmatter value", file=sys.stderr)
             raise SystemExit(2)
     # Shell command substitution removes trailing LF bytes.
-    return {key: value.rstrip("\n") for key, value in result.items()}
+    return {
+        key: value if key == "description" else value.rstrip("\n")
+        for key, value in result.items()
+    }
 
 
 def agent_sources():
@@ -112,7 +343,18 @@ def lines(text):
 
 
 def body(path):
-    records = lines(read_raw(path))
+    raw = read_raw(path)
+    normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+    match = FRONTMATTER.match(normalized)
+    if match:
+        # Remove the accepted delimiter line, retaining blank lines in the body.
+        end = normalized.find("\n", match.end(1) + 4)
+        end = len(normalized) if end < 0 else end + 1
+        # Translate the boundary without normalizing the body itself.
+        for index, record in enumerate(re.finditer(r"\r\n|[\s\S]", raw), 1):
+            if index == end:
+                return "".join(line + "\n" for line in lines(raw[record.end():]))
+    records = lines(raw)
     if records and records[0] == "---":
         try:
             records = records[records.index("---", 1) + 1 :]
@@ -121,11 +363,11 @@ def body(path):
     return "".join(line + "\n" for line in records)
 
 
-def section(path, heading):
+def section(text, heading):
     selected = []
     in_fence = False
     in_section = False
-    for line in lines(read_raw(path)):
+    for line in lines(text):
         if line.startswith("```"):
             in_fence = not in_fence
         if line == heading:
@@ -186,7 +428,7 @@ def instructions(path, name):
         preface.append(line + "\n")
     result = "".join(preface)
     for heading in HEADINGS[name]:
-        result += "\n" + section(path, heading)
+        result += "\n" + section(text, heading)
     failure = []
     in_block = False
     for line in lines(text):
@@ -216,7 +458,8 @@ def write_agent(output, source, metadata):
     tools = metadata.get("disallowedTools", "")
     tokens = re.sub(r"\s", "", tools).split(",")
     text = f"# GENERATED FILE: edit {source.as_posix()} and rerun {GENERATOR}\n"
-    text += f'name = "{name}"\ndescription = "{metadata.get("description", "")}"\n'
+    text += f'name = {toml_basic_string(name)}\n'
+    text += f'description = {toml_basic_string(metadata.get("description", ""))}\n'
     if "Write" in tokens and "Edit" in tokens:
         text += 'sandbox_mode = "read-only"\n'
     text += (
@@ -239,12 +482,14 @@ def write_config(output):
     if Path(".mcp.json").is_file():
         servers = json.loads(Path(".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
         for name, server in servers.items():
-            args = ", ".join('"' + arg + '"' for arg in (server.get("args") or []))
-            text += f'\n[mcp_servers."{name}"]\ncommand = "{server["command"]}"\nargs = [{args}]\n'
+            # Preserve the legacy type rejection and diagnostic for non-string args.
+            args = ", ".join(toml_basic_string("" + arg) for arg in (server.get("args") or []))
+            text += (f"\n[mcp_servers.{toml_basic_string(name)}]\n"
+                     f'command = {toml_basic_string(str(server["command"]))}\nargs = [{args}]\n')
     write_text(output / ".codex/config.toml", text.rstrip("\n") + "\n")
 
 
-def write_hooks(output, *, platform="posix", shell=None):
+def write_hooks(output, *, platform="posix", shell=None, check=False):
     renderer = Path("templates/common-harness/scripts/render-hook-configs.py")
     definition = Path("config/project-hooks.json")
     if not renderer.is_file() or not definition.is_file():
@@ -264,7 +509,8 @@ def write_hooks(output, *, platform="posix", shell=None):
     except (module["HookDefinitionError"], json.JSONDecodeError, OSError) as exc:
         print(f"hook config render failed: {exc}")
         raise SystemExit(1) from None
-    print("hook configs rendered")
+    if not check:
+        print("hook configs rendered")
     return True
 
 
@@ -333,27 +579,7 @@ def write_manifest(output, nested, agents, hooks):
     write_text(output / ".codex-sync/manifest.json", text + ",\n".join(mappings) + "\n  ]\n}\n")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", default="posix", choices=["posix", "windows"])
-    parser.add_argument("--shell", choices=["git-bash", "powershell", "pwsh", "cmd"])
-    args, _ = parser.parse_known_args()
-    if (args.platform == "windows" and args.shell is None) or (
-        args.platform == "posix" and args.shell is not None
-    ):
-        parser.error("select an explicit supported platform/shell profile")
-    root = Path(__file__).resolve().parent.parent
-    os.chdir(root)
-    output = Path(os.environ.get("CODEX_DERIVATION_OUTPUT_ROOT") or ".")
-    if not output.is_absolute():
-        output = root / output
-    profile = os.environ.get("CODEX_DERIVATION_PROFILE") or "core"
-    if not Path("CLAUDE.md").is_file():
-        print("ERROR: CLAUDE.md not found in repository root.", file=sys.stderr)
-        return 1
-    # Validate the entire selected pack before replacing any existing output.
-    agents = [(path, frontmatter(path)) for path in agent_sources()]
-    nested = nested_sources()
+def render_output(output, agents, nested, args, profile):
     for path in (".codex/agents", ".codex/hooks", ".codex-sync"):
         (output / path).mkdir(parents=True, exist_ok=True)
     library = output / ".codex/hooks/lib"
@@ -377,31 +603,313 @@ def main():
             header + "\n\n" + body(source).replace("CLAUDE.md", "AGENTS.md"),
         )
     write_config(output)
-    hooks = write_hooks(output, platform=args.platform, shell=args.shell)
+    hooks = write_hooks(output, platform=args.platform, shell=args.shell, check=args.check)
     write_text(output / ".codex/README.md", codex_readme(hooks))
     remove_tree(output / ".agents/skills")
     remove_tree(output / ".codex-sync/staging/.agents/skills")
-    remove_tree(output / ".codex/agents")
-    (output / ".codex/agents").mkdir(parents=True)
     for source, metadata in agents:
         write_agent(output, source, metadata)
     write_manifest(output, nested, agents, hooks)
-    print("Generated Codex derivatives:")
-    for suffix in (
-        "AGENTS.md",
-        "{scripts,src,tests,tools}/**/AGENTS.md",
-        ".codex/config.toml",
-        ".codex/README.md",
-        "{.claude/settings.json,.codex/hooks.json} (generated from config/project-hooks.json)",
-        ".codex/agents/*.toml",
-        ".codex/hooks/lib (portable directory copy)",
-        ".agents/skills (REMOVED — common skills are plugin-owned)",
-        ".codex-sync/staging/.agents/skills (REMOVED)",
-        ".codex-sync/manifest.json",
-    ):
-        print(f"  {output}/{suffix}")
-    print(f"  profile={profile}")
     return 0
+
+
+class OwnershipError(ValueError):
+    """A refused role ownership or output-root admission."""
+
+
+MANIFEST = ".codex-sync/manifest.json"
+RECEIPTS = ".codex-sync/agent-receipts.json"
+GRANTS = ".codex-sync/role-ownership.json"
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise OwnershipError("duplicate record key")
+        result[key] = value
+    return result
+
+
+def record(output, relative, default):
+    path = output / relative
+    if path.is_symlink():
+        raise OwnershipError(f"{relative}: expected regular record")
+    if path.exists():
+        return json.loads(path.read_bytes(), object_pairs_hook=unique_pairs)
+    return default
+
+
+def direct(path, parent, suffix):
+    return (isinstance(path, str) and path.startswith(parent)
+            and not any(0xD800 <= ord(c) <= 0xDFFF for c in path)
+            and path[len(parent):].endswith(suffix)
+            and "/" not in path[len(parent):] and "\\" not in path
+            and ".." not in path)
+
+
+def digest(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def display_path(path):
+    result = ""
+    for c in str(path):
+        value = ord(c)
+        if 0xDC80 <= value <= 0xDCFF:
+            result += f"%{value - 0xDC00:02X}"
+        elif value < 32 or value == 127 or c == "%":
+            result += f"%{value:02X}"
+        else:
+            result += c
+    return result
+
+
+def role_mappings(document):
+    result = {}
+    for row in document["mappings"]:
+        for target in row["targets"]:
+            if target.startswith(".codex/agents/"):
+                if target in result:
+                    raise OwnershipError("duplicate role destination")
+                result[target] = row["source"]
+    return result
+
+
+def role_plan(output, stage):
+    try:
+        old_doc = record(output, MANIFEST, {"mappings": []})
+    except json.JSONDecodeError:
+        old_doc = {"mappings": []}
+    old = role_mappings(old_doc)
+    new_doc = record(stage, MANIFEST, None)
+    new = role_mappings(new_doc)
+    receipts = record(output, RECEIPTS, {})
+    grants = record(output, GRANTS, {"schema": 1, "entries": {}})
+    if (not isinstance(receipts, dict) or any(
+            not direct(t, ".codex/agents/", ".toml") or (d != "" and not digest(d))
+            for t, d in receipts.items())):
+        raise OwnershipError("invalid role receipts")
+    if (not isinstance(grants, dict) or set(grants) != {"schema", "entries"}
+            or type(grants["schema"]) is not int or grants["schema"] != 1
+            or not isinstance(grants["entries"], dict)):
+        raise OwnershipError("invalid cleanup grants")
+    for target, grant in grants["entries"].items():
+        if (not direct(target, ".codex/agents/", ".toml") or not isinstance(grant, dict)
+                or set(grant) != {"source", "sha256", "mode", "cleanup"}
+                or not direct(grant["source"], ".claude/agents/", ".md")
+                or not digest(grant["sha256"]) or type(grant["mode"]) is not int
+                or not 0 <= grant["mode"] <= 0o7777 or grant["cleanup"] != "source-absent"):
+            raise OwnershipError("invalid cleanup grant")
+    if any(not direct(t, ".codex/agents/", ".toml")
+           for t in new):
+        raise OwnershipError("invalid role mapping")
+    targets = set(new)
+    directory = output / ".codex/agents"
+    if directory.is_symlink():
+        raise OwnershipError("linked role directory")
+    if directory.exists():
+        targets.update(f".codex/agents/{p.name}" for p in directory.iterdir()
+                       if p.name.endswith(".toml") and (not p.is_dir() or p.is_symlink()))
+    removals = []
+    retained = set()
+    kept_unproved = False
+    for target in sorted(targets):
+        path = output / target
+        exists = path.exists() or path.is_symlink()
+        live = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        sha = hashlib.sha256(live).hexdigest() if live is not None else None
+        if target in new:
+            if exists and (path.is_symlink() or not path.is_file()):
+                raise OwnershipError(f"{target}: expected regular role destination")
+            if exists and path.stat().st_nlink > 1:
+                raise OwnershipError(f"{target}: role destination has more than one hard link")
+            rendered = (stage / target).read_bytes()
+            source = new[target]
+            header = f"# GENERATED FILE: edit {source} and rerun {GENERATOR}\n".encode()
+            admitted = (not exists or live == rendered or (old.get(target) == source
+                        and (sha == receipts[target] if target in receipts
+                             else live.startswith(header))))
+            if admitted and old.get(target, source) == source:
+                value = hashlib.sha256(rendered).hexdigest()
+                prior = grants["entries"].get(target)
+                reuse = (live == rendered and prior is not None
+                         and prior["source"] == source and prior["sha256"] == value)
+                if not reuse and direct(source, ".claude/agents/", ".md"):
+                    grants["entries"][target] = {"source": source, "sha256": value,
+                        "mode": stat.S_IMODE((path if exists else stage / target).stat().st_mode),
+                        "cleanup": "source-absent"}
+                receipts[target] = value
+                continue
+            (stage / target).unlink()
+            receipts[target] = ""
+        elif target in grants["entries"]:
+            grant = grants["entries"][target]
+            source = Path(grant["source"])
+            if (old.get(target) == grant["source"]
+                    and not (source.exists() or source.is_symlink())
+                    and sha == grant["sha256"] and path.stat().st_mode & 0o7777 == grant["mode"]):
+                removals.append((target, grant["sha256"], grant["mode"]))
+                del grants["entries"][target]
+                receipts.pop(target, None)
+                continue
+        # Q3: "separate tracked cleanup grants plus the old mapping; every legacy,
+        # edited or unproved orphan is kept and named."
+        if exists:
+            print(f"kept {display_path(target)}", file=sys.stderr)
+            retained.add(target)
+            kept_unproved = True
+    extra = [row for row in old_doc["mappings"]
+             if any(t in retained and t not in new for t in row["targets"])]
+    if extra:
+        new_doc["mappings"].extend(extra)
+        write_text(stage / MANIFEST,
+                   json.dumps(new_doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    grants = {"schema": 1, "entries": {
+        target: {key: grant[key] for key in ("source", "sha256", "mode", "cleanup")}
+        for target, grant in sorted(grants["entries"].items())}}
+    write_text(stage / GRANTS, json.dumps(grants, indent=2, ensure_ascii=False) + "\n")
+    write_text(stage / RECEIPTS,
+               json.dumps(receipts, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    return removals, kept_unproved
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", default="posix", choices=["posix", "windows"])
+    parser.add_argument("--shell", choices=["git-bash", "powershell", "pwsh", "cmd"])
+    parser.add_argument("--check", action="store_true")
+    args, _ = parser.parse_known_args()
+    if (args.platform == "windows") != (args.shell is not None):
+        parser.error("select an explicit supported platform/shell profile")
+    root = Path(__file__).resolve().parent.parent
+    os.chdir(root)
+    output = Path(os.environ.get("CODEX_DERIVATION_OUTPUT_ROOT") or ".")
+    if not output.is_absolute():
+        output = root / output
+    output = Path(os.path.abspath(output))
+    if args.check and output != root:
+        print("usage: --check requires in-place output", file=sys.stderr)
+        return 2
+    if not Path("CLAUDE.md").is_file():
+        print("ERROR: CLAUDE.md not found in repository root.", file=sys.stderr)
+        return 1
+    try:
+        for path in [output, *output.parents]:
+            if path.is_symlink():
+                raise OwnershipError("linked output path")
+        for relative in (".claude", ".agents", ".codex", ".codex/agents",
+                         ".codex/hooks", ".codex-sync"):
+            if (output / relative).is_symlink():
+                raise OwnershipError(f"{relative}: linked output path")
+        for relative in (".", ".codex", ".codex/agents", ".codex-sync"):
+            parent = output / relative
+            if parent.is_dir() and any(p.name.startswith(".mir-derivatives-")
+                                       for p in parent.iterdir()):
+                raise OwnershipError(f"{relative}: leftover temporary entry; recovery required")
+        if output != root and root in output.parents:
+            raise OwnershipError("external output must be outside the project")
+        if args.check:
+            for variable in ("TMPDIR", "TEMP", "TMP"):
+                configured = os.environ.get(variable)
+                if configured and Path(configured).resolve().is_relative_to(root):
+                    print("ERROR: check requires a temporary directory outside the project",
+                          file=sys.stderr)
+                    return 2
+        # Q2: "External output is fresh-only."
+        if output != root and output.exists() and any(output.iterdir()):
+            raise OwnershipError("external output must be fresh and empty")
+        agents = [(path, frontmatter(path)) for path in agent_sources()]
+        names = [m.get("name") for _, m in agents if m.get("name")]
+        if len(names) != len(set(names)):
+            raise OwnershipError("duplicate role destination")
+        nested = nested_sources()
+        # Q4: "The copied Python generator route and the Windows installer reader
+        # keep their current write path in this cycle".
+        with tempfile.TemporaryDirectory(prefix="role-render-") as temp:
+            stage = Path(temp)
+            render_output(stage, agents, nested, args,
+                          os.environ.get("CODEX_DERIVATION_PROFILE") or "core")
+            try:
+                removals, kept_unproved = role_plan(output, stage)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise OwnershipError(str(error)) from error
+            def payload(path):
+                if path.is_symlink():
+                    return ("link", os.readlink(path))
+                relative = path.relative_to(stage if path.is_relative_to(stage) else output)
+                library_member = relative.is_relative_to(".codex/hooks/lib")
+                mode = stat.S_IMODE(path.stat().st_mode) if library_member else None
+                if path.is_dir():
+                    return ("directory", mode)
+                return ("file", path.read_bytes(), mode)
+            staged = {p.relative_to(stage): payload(p) for p in stage.rglob("*")}
+            changed = [relative for relative, value in staged.items()
+                       if not (output / relative).exists()
+                       or payload(output / relative) != value]
+            obsolete = []
+            for relative in (".codex/hooks/lib", ".agents/skills",
+                             ".codex-sync/staging/.agents/skills"):
+                current = output / relative
+                if current.is_dir() and not current.is_symlink():
+                    obsolete.extend(p.relative_to(output) for p in current.rglob("*")
+                                    if p.relative_to(output) not in staged)
+                if (current.exists() or current.is_symlink()) and Path(relative) not in staged:
+                    obsolete.append(Path(relative))
+            if args.check:
+                # The first write adds both records. A project that has neither is
+                # unrecorded, not drifted, while no mirror was kept unproved.
+                records = [Path(GRANTS), Path(RECEIPTS)]
+                if (not (removals or obsolete or kept_unproved)
+                        and sorted(changed) == sorted(records)
+                        and not any((output / relative).exists() for relative in records)):
+                    return 0
+                for relative in sorted(changed):
+                    status = "changed" if (output / relative).exists() else "missing"
+                    print(f"{status} {relative.as_posix()}")
+                for relative in [*(r[0] for r in removals), *obsolete]:
+                    print(f"obsolete {relative}")
+                return int(bool(changed or removals or obsolete))
+            for relative in sorted(obsolete, key=lambda p: len(p.parts), reverse=True):
+                remove_tree(output / relative)
+            evidence = [r for r in changed if r.as_posix() in (MANIFEST, GRANTS, RECEIPTS)]
+            for relative in (r for r in changed if r not in evidence):
+                p, target = stage / relative, output / relative
+                if p.is_dir() and not p.is_symlink():
+                    if target.is_symlink() or (target.exists() and not target.is_dir()):
+                        remove_tree(target)
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if p.is_symlink():
+                    remove_tree(target)
+                    target.symlink_to(os.readlink(p))
+                elif str(relative).startswith(".codex/hooks/lib/"):
+                    if target.is_symlink() or target.is_dir():
+                        remove_tree(target)
+                    shutil.copy2(p, target)
+                else:
+                    # Q1: "the arbitrary-writer final interval stays an inherited
+                    # limit and its characterization stays red."
+                    write_text(target, p.read_bytes().decode("utf-8"))
+            library = stage / ".codex/hooks/lib"
+            if library.is_dir():
+                for directory in sorted([library, *library.rglob("*")],
+                                        key=lambda p: len(p.parts), reverse=True):
+                    if directory.is_dir() and not directory.is_symlink():
+                        (output / directory.relative_to(stage)).chmod(directory.stat().st_mode)
+            for relative, sha, mode in removals:
+                target = output / relative
+                if (target.is_symlink() or target.stat().st_mode & 0o7777 != mode
+                        or hashlib.sha256(target.read_bytes()).hexdigest() != sha):
+                    raise OwnershipError(f"{relative}: role preimage changed before removal")
+                target.unlink()
+            for relative in evidence:
+                write_text(output / relative, (stage / relative).read_bytes().decode("utf-8"))
+        return 0
+    except OwnershipError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
 
 CODEX_README = (

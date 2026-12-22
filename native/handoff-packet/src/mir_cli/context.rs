@@ -130,7 +130,12 @@ pub fn profile_search_scopes(context: &Value) -> Value {
 
 use crate::mir_core::{
     config::loader,
-    memory::{distill, external_store, store},
+    memory::{
+        approval::Mismatch,
+        distill, external_store,
+        family::{self, Family},
+        store,
+    },
 };
 use serde_json::json;
 use std::{collections::BTreeSet, path::Path};
@@ -143,7 +148,7 @@ const VEC_NOTICE: &str = concat!(
 );
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub type Output = (i32, Vec<u8>, Vec<u8>);
-/// Library-only sync. Configuration is supplied by the owner, without discovery.
+/// Library sync uses the supplied configuration and the project's own profile.
 pub fn do_sync(
     db: &external_store::ExternalStore<'_>,
     cfg: &Value,
@@ -164,14 +169,80 @@ pub fn do_sync_with_embedding<'e>(
         external_store::HelperError,
     >,
 ) -> std::result::Result<(i32, String), external_store::HelperError> {
+    let project_root =
+        loader::resolve_path(project_root, ".", home).map_err(|e| external_store::HelperError {
+            kind: "OSError",
+            message: e.to_string(),
+        })?;
+    let mut set = archive_set(cfg, &project_root, home, SyncRoute::Daily)?;
+    if cfg["memory"].get("external_archives").is_none() {
+        set.registrations = db.direct_registrations();
+        // The handle supplies the omitted archive list, never a competing family.
+        // Preserve opaque library labels on profile-less stores.
+        for (archive, _) in &mut set.registrations {
+            if set.source != family::TEMPLATE || archive.owner.starts_with("family:") {
+                archive.owner = format!("family:{}", set.source);
+            }
+        }
+        set.plan = external_store::ArchivePlan::Exact;
+    }
+    sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
+}
+
+pub(super) fn refused(reason: Mismatch) -> (i32, String) {
+    (
+        2,
+        format!("archive sync refused: archive plan mismatch\n{reason}\n"),
+    )
+}
+
+pub(super) fn unconfigured(reader: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
+    let count: i64 =
+        reader.query_row("SELECT count(*) FROM external_archives", [], |r| r.get(0))?;
+    Ok((count > 0)
+        .then(|| format!("no archives configured\nstored registrations left untouched: {count}\n")))
+}
+
+pub(super) enum SyncRoute<'a> {
+    Bootstrap,
+    Daily,
+    Reviewed(&'a super::context_sync::ReviewedFamily),
+}
+
+pub(super) fn archive_set(
+    cfg: &Value,
+    project_root: &Path,
+    home: &Path,
+    route: SyncRoute<'_>,
+) -> std::result::Result<external_store::ArchiveSet, external_store::HelperError> {
     use crate::mir_core::config::loader::resolve_path;
+    let mut registrations = Vec::new();
     let os_error =
         |e: crate::mir_core::config::loader::ConfigLoadError| external_store::HelperError {
             kind: "OSError",
             message: e.to_string(),
         };
-    // resolve_archive_root: expanduser, join to the resolved project root, resolve(strict=False).
-    let project_root = resolve_path(project_root, ".", home).map_err(os_error)?;
+    let daily;
+    let (family, previous_slug, review) = match route {
+        SyncRoute::Bootstrap => (None, None, None),
+        SyncRoute::Reviewed(review) => (
+            Some(&review.family),
+            review.previous_slug.clone(),
+            Some(review.index.clone()),
+        ),
+        SyncRoute::Daily => {
+            daily = family::declared(project_root).map_err(|_| external_store::HelperError {
+                kind: "ValueError",
+                message: format!(
+                    "invalid .mir/repo-profile.toml identity\n{}",
+                    Mismatch::new("family")
+                ),
+            })?;
+            (daily.as_ref(), None, None)
+        }
+    };
+    let source = family.map_or(family::TEMPLATE, Family::document_source);
+    let reviewed = matches!(route, SyncRoute::Reviewed(_));
     for archive in cfg["memory"]["external_archives"]
         .as_array()
         .into_iter()
@@ -182,14 +253,20 @@ pub fn do_sync_with_embedding<'e>(
             slug: archive["slug"].as_str().unwrap_or("").into(),
             root_path: archive["root"].as_str().unwrap_or("").into(),
             mode: archive["mode"].as_str().unwrap_or("indexed").into(),
-            owner: "family:your-harness".into(),
+            owner: format!("family:{source}"),
             glob_include: string_list(&archive["glob_include"]),
             glob_exclude: string_list(&archive["glob_exclude"]),
             historical_glob: string_list(&archive["historical_glob"]),
             chunk_size: archive["chunk_size"].as_i64().unwrap_or(800),
             chunk_overlap: archive["chunk_overlap"].as_i64().unwrap_or(100),
         };
-        let root = resolve_path(&project_root, &a.root_path, home).map_err(os_error)?;
+        // Fleet roots already have the exact absolute spelling approved by K2.
+        // Resolving them again would follow a substituted ancestor.
+        let root = if reviewed {
+            std::path::PathBuf::from(&a.root_path)
+        } else {
+            resolve_path(project_root, &a.root_path, home).map_err(os_error)?
+        };
         a.root_path = root
             .to_str()
             .ok_or_else(|| external_store::HelperError {
@@ -200,18 +277,48 @@ pub fn do_sync_with_embedding<'e>(
         if a.glob_include.is_empty() {
             a.glob_include.push("**/*.md".into());
         }
-        db.register(&a)?;
+        let identity = crate::adoption_fs::directory_identity(&root).ok();
+        registrations.push((a, identity));
     }
-    let rows = db
-        .connection
-        .conn
-        .prepare("SELECT id,slug FROM external_archives ORDER BY id")?
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(external_store::ArchiveSet {
+        registrations,
+        source: source.into(),
+        previous_slug,
+        review,
+        project: project_root.to_owned(),
+        plan: if reviewed {
+            external_store::ArchivePlan::Reviewed
+        } else {
+            external_store::ArchivePlan::Project
+        },
+    })
+}
+
+pub(super) fn sync_set<'e>(
+    db: &external_store::ExternalStore<'_>,
+    cfg: &Value,
+    set: &external_store::ArchiveSet,
+    reindex_missing_vectors: bool,
+    build_embed_fn: impl FnOnce() -> std::result::Result<
+        Option<&'e mut external_store::EmbedFn<'e>>,
+        external_store::HelperError,
+    >,
+) -> std::result::Result<(i32, String), external_store::HelperError> {
+    if set.plan == external_store::ArchivePlan::Project && set.registrations.is_empty() {
+        if let Some(reason) = set.mismatch(&db.connection.conn)? {
+            return Ok(refused(reason));
+        }
+        if let Some(notice) = unconfigured(&db.connection.conn)? {
+            return Ok((0, notice));
+        }
+    }
+    let rows = match db.register_all(set)? {
+        external_store::RegistrationOutcome::Registered(rows) => rows,
+        external_store::RegistrationOutcome::Refused(reason) => return Ok(refused(reason)),
+    };
     if rows.is_empty() {
         return Ok((0, "no archives configured\n".into()));
     }
-    let (mut failed, mut output) = (false, String::new());
     if reindex_missing_vectors {
         if cfg["memory"]["embedding"]["enabled"] != true {
             return Ok((
@@ -223,6 +330,47 @@ pub fn do_sync_with_embedding<'e>(
             return Ok((2, "missing-vector reindex requires sqlite-vec\n".into()));
         }
     }
+    let mut refusals = String::new();
+    let result = sync_archives(
+        db,
+        cfg,
+        set,
+        &rows,
+        &mut refusals,
+        reindex_missing_vectors,
+        build_embed_fn,
+    );
+    if refusals.is_empty() {
+        return result;
+    }
+    // However the rest ended, its output must not hide a refused archive.
+    let (code, rest) = result.unwrap_or_else(|e| (1, format!("{}: {e}\n", e.kind)));
+    Ok((code.max(1), refusals + &rest))
+}
+
+fn sync_archives<'e>(
+    db: &external_store::ExternalStore<'_>,
+    cfg: &Value,
+    set: &external_store::ArchiveSet,
+    rows: &[external_store::RegisteredArchive],
+    refusals: &mut String,
+    reindex_missing_vectors: bool,
+    build_embed_fn: impl FnOnce() -> std::result::Result<
+        Option<&'e mut external_store::EmbedFn<'e>>,
+        external_store::HelperError,
+    >,
+) -> std::result::Result<(i32, String), external_store::HelperError> {
+    let mut archives = Vec::new();
+    for row in rows {
+        match db.for_archive(set, row) {
+            Ok(scan) => archives.push((row.id, &row.slug, scan)),
+            Err(e) if e.kind == "ExternalStoreError" => {
+                refusals.push_str(&format!("{}: archive sync refused: {e}\n", row.slug));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let (mut failed, mut output) = (false, String::new());
     let mut embed_fn = match build_embed_fn() {
         Ok(backend) => backend,
         Err(e) if e.kind == "NativeRouteUnavailable" => return Err(e),
@@ -252,7 +400,7 @@ pub fn do_sync_with_embedding<'e>(
                 "missing-vector reindex requires an embedding backend\n".into(),
             ));
         };
-        for (id, slug) in rows {
+        for (id, slug, db) in archives {
             let result =
                 match db.reindex_missing_vectors(id, Some(encode), fingerprint.unwrap_or("")) {
                     Err(e) if e.kind == "ExternalStoreError" => {
@@ -275,8 +423,8 @@ pub fn do_sync_with_embedding<'e>(
         }
         return Ok((i32::from(failed), output));
     }
-    for (id, slug) in rows {
-        let mut result = match db.scan_with_vectors(
+    for (id, slug, db) in archives {
+        let scan = match db.scan_with_vectors(
             id,
             embed_fn
                 .as_mut()
@@ -289,17 +437,25 @@ pub fn do_sync_with_embedding<'e>(
                 output.push_str(&format!("{slug}: vector indexing refused: {}\n", e.message));
                 continue;
             }
+            Ok(result)
+                if !result.failed.is_empty()
+                    && embed_fn.is_some()
+                    && cfg["memory"]["vector_mode"] == "optional" =>
+            {
+                output.push_str(&format!(
+                    "[degraded] {slug}: vector indexing failed \u{2014} retrying FTS-only\n"
+                ));
+                db.scan(id, None)
+            }
+            other => other,
+        };
+        let result = match scan {
+            Err(e) if e.kind == external_store::ARCHIVE_CHANGED => {
+                refusals.push_str(&format!("{slug}: archive sync refused: {e}\n"));
+                continue;
+            }
             other => other?,
         };
-        if !result.failed.is_empty()
-            && embed_fn.is_some()
-            && cfg["memory"]["vector_mode"] == "optional"
-        {
-            output.push_str(&format!(
-                "[degraded] {slug}: vector indexing failed \u{2014} retrying FTS-only\n"
-            ));
-            result = db.scan(id, None)?;
-        }
         for (rel, reason) in &result.failed {
             output.push_str(&format!("  [failed] {rel}: {reason}\n"));
         }

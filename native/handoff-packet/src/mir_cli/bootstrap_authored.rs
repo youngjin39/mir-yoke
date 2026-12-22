@@ -253,6 +253,13 @@ pub fn ensure_authored_files(
     replace_provider_profile: bool,
     host: &mut impl Host,
 ) -> Result<(), Error> {
+    let catalog_updates = if replace_provider_profile {
+        Some(super::capabilities::plan_adopter_agent_catalog(
+            root, profile,
+        )?)
+    } else {
+        None
+    };
     let directories = [".mir", "docs", "tasks", ".ai-harness"];
     for name in directories {
         let path = root.join(name);
@@ -304,8 +311,8 @@ pub fn ensure_authored_files(
             atomic_write_text(&definition, definition_body)?;
         }
     }
-    if replace_provider_profile {
-        reset_provider_contract_state(root, slug, profile, purpose, host)?;
+    if let Some(catalog_updates) = catalog_updates {
+        reset_provider_contract_with_catalog(root, slug, profile, purpose, catalog_updates, host)?;
         reset_provider_task_state(root, purpose)?;
     }
     for (relative, body) in [
@@ -329,8 +336,20 @@ pub fn reset_provider_contract_state(
     purpose: &str,
     host: &mut impl Host,
 ) -> Result<(), Error> {
+    let catalog_updates = super::capabilities::plan_adopter_agent_catalog(root, profile)?;
+    reset_provider_contract_with_catalog(root, slug, profile, purpose, catalog_updates, host)
+}
+
+fn reset_provider_contract_with_catalog(
+    root: &Path,
+    slug: &str,
+    profile: &str,
+    purpose: &str,
+    catalog_updates: Vec<(String, String)>,
+    host: &mut impl Host,
+) -> Result<(), Error> {
     let paths = code_paths(profile)?.join(", ");
-    let updates = [
+    let mut updates = vec![
         (
             "CLAUDE.md".into(),
             super::product_contract_text(slug, profile, purpose),
@@ -361,8 +380,8 @@ pub fn reset_provider_contract_state(
             ),
         ),
     ];
-    let mut changed = release::rewrite_release_matched(root, &updates)?;
-    changed.extend(host.compile_adopter_agent_catalog(root, profile)?);
+    updates.extend(catalog_updates);
+    let changed = release::rewrite_release_matched(root, &updates)?;
     let generator = root.join("scripts/generate_codex_derivatives.sh");
     if changed.is_empty() || !generator.is_file() {
         return Ok(());

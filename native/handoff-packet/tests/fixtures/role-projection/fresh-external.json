@@ -1,0 +1,22 @@
+{
+  "action": "fresh-external",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "exact rendered initial bytes; grant mode equals actual role mode 0600; no prior-output reuse",
+  "expected_durable": "exact rendered initial bytes; grant mode equals actual role mode 0600; no prior-output reuse",
+  "ruling": "External output is fresh-only.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 384,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "creation_umask": 63,
+  "scenario": "publish to fresh external root under umask 077, then refuse reuse without changing bytes, modes, times or names"
+}

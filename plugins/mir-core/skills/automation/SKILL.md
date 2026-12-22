@@ -1,20 +1,11 @@
 ---
 name: automation
-description: "Long-running task control + browser automation.\n\nTrigger: runner, long-running, background, monitor, resume, compact, handoff, browser, scrape, E2E, stuck, going in circles, tried everything"
+description: "Resume long-running jobs, investigate stalls or automate browser actions."
 ---
 
 # Automation
 
-## Use When
-- When a task is long-running or must survive session restart, compact, or handoff.
-- When browser automation, scraping, E2E testing, or web-app operation is needed.
-
 Routing precedence: writing or receiving a brief or handoff for another agent → ontology Handoff packet; resuming after a session transition or compaction → mir-lifecycle-hooks:runtime-continuity; persistent or long-running run state → automation.
-
-## Absorbed legacy skills
-- runner — Long-running/background task control for Codex and Claude. Externalize task state to a durable ledger so compact, handoff, and session resume reconnect to the same work instead of relaunching it.
-- browser-automation — Real-browser control through an available browser capability, with
-  accessibility-tree or semantic snapshots when supported.
 
 ## Workflow
 Ledger creation and updates apply only to persistent or long-running runs
@@ -29,7 +20,7 @@ use step 4 and verify the requested outcome without a ledger.
    Bound every wait: watch a Codex sub-agent task with a 2-hour wall-clock cap, then inspect its status and output
    and report instead of waiting longer. Give other background runs (tests, mutation loops) a per-run timeout that
    also stops their child processes; a hung run never sends an exit notification.
-4. For browser work, use an available browser tool, take the best supported semantic snapshot,
+4. For browser work, use an available browser tool, take the best supported semantic or accessibility-tree snapshot,
    perform the smallest action, and verify the resulting page state before the next action. If no
    compatible browser capability exists, report the unevaluated browser boundary instead of
    inventing a command.

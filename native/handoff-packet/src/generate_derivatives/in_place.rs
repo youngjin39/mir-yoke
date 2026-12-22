@@ -9,13 +9,12 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs::{self, File, Metadata, Permissions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
-const TREES: [&str; 4] = [
-    ".codex/agents",
+const TREES: [&str; 3] = [
     ".codex/hooks/lib",
     ".agents/skills",
     ".codex-sync/staging/.agents/skills",
@@ -58,7 +57,14 @@ pub(super) fn run(
     let preserve = composition
         .as_ref()
         .map_or(&[][..], |c| c.preserve.as_slice());
-    let tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    destinations.directory(Path::new(".codex/agents"))?;
+    let (removals, kept_unproved) = super::role_ownership::plan(
+        &project,
+        &mut tree.0,
+        preserve,
+        composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
+    )?;
     if let Some(c) = &composition
         && let Some(skills) = &c.skills
     {
@@ -80,8 +86,22 @@ pub(super) fn run(
                 && !preserve.iter().any(|p| p.starts_with(path)))
         })
         .collect();
-    let plan = Plan::build(&destinations, tree.0, preserve, &ownership)?;
+    let mut plan = Plan::build(&destinations, tree.0, preserve, &ownership)?;
+    for (path, digest, mode) in removals {
+        plan.role_preimages.insert(path.clone(), (digest, mode));
+        let current = destinations.file(&path)?;
+        plan.changes.insert(path.clone(), "obsolete");
+        plan.trees.push(Replacement {
+            path,
+            entries: BTreeMap::new(),
+            current: current.is_some(),
+            reuse: BTreeSet::new(),
+        });
+    }
     if check {
+        if super::role_ownership::only_unrecorded(&plan.changes, kept_unproved) {
+            return Ok(0);
+        }
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.
         let mut changes: Vec<_> = plan
@@ -102,7 +122,7 @@ pub(super) fn run(
     Ok(0)
 }
 
-fn print_path(path: &Path) -> String {
+pub(super) fn print_path(path: &Path) -> String {
     let mut display = String::new();
     for chunk in path.as_os_str().as_encoded_bytes().utf8_chunks() {
         for character in chunk.valid().chars() {
@@ -148,7 +168,7 @@ pub(super) fn check_output(
     if composition.reviewer.is_none() {
         return Err(usage());
     }
-    let tree = render(&inputs, profile, Some(&composition), skill_profile)?;
+    let mut tree = render(&inputs, profile, Some(&composition), skill_profile)?;
     let info = paths::metadata(&output, 3)?
         .filter(|m| m.is_dir())
         .ok_or_else(|| failure(3, &output, "expected existing output directory"))?;
@@ -157,6 +177,9 @@ pub(super) fn check_output(
         device: info.dev(),
         inputs: &files,
     };
+    destinations.directory(Path::new(".codex"))?;
+    destinations.directory(Path::new(".codex/agents"))?;
+    super::role_ownership::plan(&output, &mut tree.0, &[], true)?;
     let plan = Plan::build(&destinations, tree.0, &[], &[])?;
     let mut stdout = io::stdout().lock();
     for (path, status) in &plan.changes {
@@ -285,6 +308,7 @@ fn owned_roots(
 
 #[derive(Default)]
 struct Plan {
+    role_preimages: BTreeMap<PathBuf, (String, u32)>,
     changes: BTreeMap<PathBuf, &'static str>,
     directories: BTreeSet<PathBuf>,
     files: Vec<(PathBuf, Vec<u8>, Option<Permissions>)>,
@@ -306,6 +330,15 @@ impl Plan {
         owned_trees: &[&str],
     ) -> Result<Self, Failure> {
         let mut plan = Self::default();
+        let grant = entries
+            .get(Path::new(".codex-sync/role-ownership.json"))
+            .and_then(|e| {
+                if let Entry::File(bytes, _) = e {
+                    Some(bytes.clone())
+                } else {
+                    None
+                }
+            });
         let mut scanned = BTreeSet::new();
         let mut roots = Vec::new();
         for path in owned_trees {
@@ -346,6 +379,20 @@ impl Plan {
             }
         }
 
+        if plan
+            .files
+            .iter()
+            .any(|(p, _, _)| p.starts_with(".codex/agents"))
+            && !plan
+                .files
+                .iter()
+                .any(|(p, _, _)| p == Path::new(".codex-sync/role-ownership.json"))
+            && let Some(bytes) = grant
+        {
+            let path = PathBuf::from(".codex-sync/role-ownership.json");
+            let mode = destinations.file(&path)?.map(|m| m.permissions());
+            plan.files.push((path, bytes, mode));
+        }
         for (path, entries) in trees {
             plan.parents(destinations, &path, !entries.is_empty(), &mut scanned)?;
             let current = paths::metadata(&destinations.project.join(&path), 3)?;
@@ -417,13 +464,34 @@ impl Plan {
         }
 
         let mut files = Vec::new();
+        let mut role_modes = BTreeMap::new();
         for (path, bytes, mode) in self.files {
             let target = stage_destination(project, &path, &directories);
-            let current = mode.is_some();
+            let current = paths::metadata(&project.join(&path), 3)?.is_some();
             let file = publish::parent(&target)
                 .and_then(|parent| publish::stage_file(parent, &bytes, mode))
                 .map_err(|e| failure(3, &path, e))?;
+            if path.starts_with(".codex/agents") {
+                let mode = file
+                    .as_file()
+                    .metadata()
+                    .map_err(|e| failure(3, &path, e))?
+                    .mode()
+                    & 0o7777;
+                role_modes.insert(path.clone(), mode);
+            }
             files.push((path, target, file, current));
+        }
+        for (path, _, file, _) in &mut files {
+            if path == Path::new(".codex-sync/role-ownership.json") {
+                let bytes = fs::read(file.path()).map_err(|e| failure(3, path, e))?;
+                let bytes = super::role_ownership::staged_modes(&bytes, &role_modes)?;
+                file.as_file_mut()
+                    .set_len(0)
+                    .and_then(|()| file.as_file_mut().rewind())
+                    .and_then(|()| file.write_all(&bytes))
+                    .map_err(|e| failure(3, path, e))?;
+            }
         }
         let mut trees = Vec::new();
         for replacement in self.trees {
@@ -437,9 +505,23 @@ impl Plan {
             trees.push((path, target, stage, current, planned));
         }
 
+        let mut evidence = Vec::new();
         let mut journal = publish::Transaction::default();
         let publication: Result<(), Failure> = (|| {
             for (path, target, file, current) in files {
+                if target == project.join(&path)
+                    && matches!(
+                        path.to_str(),
+                        Some(
+                            ".codex-sync/manifest.json"
+                                | ".codex-sync/agent-receipts.json"
+                                | ".codex-sync/role-ownership.json"
+                        )
+                    )
+                {
+                    evidence.push((path, target, file, current));
+                    continue;
+                }
                 let publish_file = || -> io::Result<()> {
                     if target == project.join(&path) {
                         let stage = TreeStage::new(publish::parent(&target)?)?;
@@ -455,6 +537,19 @@ impl Plan {
                 observe("file", &path).map_err(|e| failure(3, &path, e))?;
             }
             for (path, target, stage, current, planned) in trees {
+                if let Some((digest, mode)) = self.role_preimages.get(&path) {
+                    let info = fs::symlink_metadata(&target).map_err(|e| failure(3, &path, e))?;
+                    if !info.is_file()
+                        || info.mode() & 0o7777 != *mode
+                        || crate::digest::sha256(
+                            &fs::read(&target).map_err(|e| failure(3, &path, e))?,
+                        ) != *digest
+                    {
+                        return Err(failure(3, &path, "role preimage changed before removal"));
+                    }
+                }
+                // Q1: "the arbitrary-writer final interval stays an inherited limit
+                // and its characterization stays red."
                 if target == project.join(&path) {
                     journal.replace(stage, &target, current, planned)
                 } else {
@@ -468,6 +563,25 @@ impl Plan {
                     .replace(stage, &project.join(&path), false, true)
                     .map_err(|e| failure(3, &path, e))?;
                 observe("directory", &path).map_err(|e| failure(3, &path, e))?;
+            }
+            // Existing live evidence is published only after all payloads. Evidence
+            // under a new private directory becomes visible with that directory.
+            for (path, target, file, current) in evidence {
+                if current
+                    && fs::read(&target).map_err(|e| failure(3, &path, e))?
+                        == fs::read(file.path()).map_err(|e| failure(3, &path, e))?
+                {
+                    continue;
+                }
+                let stage =
+                    TreeStage::new(publish::parent(&target).map_err(|e| failure(3, &path, e))?)
+                        .map_err(|e| failure(3, &path, e))?;
+                file.persist(stage.tree())
+                    .map_err(|e| failure(3, &path, e.error))?;
+                journal
+                    .replace(stage, &target, current, true)
+                    .map_err(|e| failure(3, &path, e))?;
+                observe("file", &path).map_err(|e| failure(3, &path, e))?;
             }
             Ok(())
         })();

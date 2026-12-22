@@ -8,16 +8,7 @@ use std::{
 fn invalid(detail: impl std::fmt::Display) -> Failure {
     failure(1, Path::new("config/mir-derivatives.json"), detail)
 }
-fn unique_json(value: &crate::python_json::Value) -> bool {
-    use crate::python_json::Value;
-    match value {
-        Value::Object(object) => {
-            !object.has_duplicate_keys() && object.iter().all(|(_, v)| unique_json(v))
-        }
-        Value::Array(values) => values.iter().all(unique_json),
-        _ => true,
-    }
-}
+use crate::python_json::unique_json;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {

@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "entries": {
+    ".codex/agents/example.toml": {
+      "source": ".claude/agents/example.md",
+      "sha256": "bcee834cb1637c8d2d79e415884658ed01f8d3a3e2d7ebc8a402a51f8b799a4e",
+      "mode": 420,
+      "cleanup": "source-absent"
+    }
+  }
+}

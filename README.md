@@ -88,13 +88,13 @@ The real-CLI probe installs the three role packages and `mir-lifecycle-hooks` in
 and Codex homes and verifies identical plugin, skill, and hook inventories from two independent
 consumer working directories.
 [ADR-89](docs/decisions/adr-89-dual-runtime-capability-management.md) defines the wider central
-management contract: explicit project sync supplies selected Claude agent and command sources, the
-generator projects agents to Codex, existing plugin skills absorb Codex command intent, and
+management contract: explicit project sync supplies selected Claude command sources; Mir Yoke delivers no common roles.
+Projects own their local roles and the generator projects those roles to Codex; existing plugin skills absorb Codex command intent, and
 target-owned hook and MCP configuration remains separate from global plugin installation. For a
 host-wide, repository-neutral setup, `scripts/install_user_runtime_agents.py` installs the union of
-Profile-selected agents and Claude commands into explicit user configuration roots; it is dry-run by
-default, records file digests, and never edits a consumer repository. Yoke-only allowlist entries are
-excluded, and project-local definitions still win.
+Profile-selected Claude commands into explicit user configuration roots; it is dry-run by
+default, records file digests, and never edits a consumer repository. Explicit apply retires only
+receipt-proved unchanged stale roles; edited and unmanaged files stay. Project-local roles remain local.
 
 Version 0.9.1 adds `mir-core:selective-relations`, an on-demand
 selective relation retrieval (SRR) skill. `mir-code:bluebricks` and `mir-content:knowledge` point

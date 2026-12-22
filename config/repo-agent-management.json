@@ -5,243 +5,7 @@
   "repositories_dir": "config/repos",
   "catalog": {
     "review_cadence": "monthly_user_directed",
-    "agents": {
-      "main-orchestrator": {
-        "role": "control_plane",
-        "execution_backend": "claude",
-        "scope": "universal",
-        "status": "active",
-        "source_path": ".claude/agents/main-orchestrator.md",
-        "notes": [],
-        "recommended_skills": [
-          "design",
-          "verify"
-        ]
-      },
-      "executor-agent": {
-        "role": "execution",
-        "execution_backend": "codex",
-        "scope": "universal",
-        "status": "active",
-        "source_path": ".claude/agents/executor-agent.md",
-        "notes": [],
-        "recommended_skills": [
-          "testing",
-          "verify",
-          "code-review"
-        ]
-      },
-      "codex-final-reviewer": {
-        "role": "review",
-        "execution_backend": "codex",
-        "scope": "universal",
-        "status": "active",
-        "source_path": ".claude/agents/codex-final-reviewer.md",
-        "notes": [],
-        "recommended_skills": [
-          "verify",
-          "code-review"
-        ]
-      },
-      "quality-agent": {
-        "role": "review",
-        "execution_backend": "claude",
-        "scope": "universal",
-        "status": "active",
-        "source_path": ".claude/agents/quality-agent.md",
-        "notes": [],
-        "recommended_skills": [
-          "code-review",
-          "verify"
-        ]
-      },
-      "fleet-doc-steward": {
-        "role": "governance",
-        "execution_backend": "claude",
-        "scope": "universal",
-        "status": "active",
-        "source_path": ".claude/agents/fleet-doc-steward.md",
-        "notes": [
-          "Legacy slug for a repository-local, read-only instruction advisor; it grants no fleet authority"
-        ],
-        "recommended_skills": [
-          "governance"
-        ]
-      },
-      "cwe-auditor": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "code_app,hybrid_pipeline",
-        "status": "active",
-        "source_path": ".claude/agents/cwe-auditor.md",
-        "notes": [
-          "Select when the repository has code files and local dispatch evidence"
-        ],
-        "scope_patterns": [
-          "**/*.py",
-          "**/*.js",
-          "**/*.ts",
-          "**/*.tsx",
-          "**/*.go",
-          "**/*.rs",
-          "**/*.java",
-          "**/*.kt",
-          "**/*.c",
-          "**/*.cc",
-          "**/*.cpp",
-          "**/*.h",
-          "docs/security-policy.md",
-          ".ai-harness/security-rules.md"
-        ],
-        "recommended_skills": [
-          "code-review",
-          "verify"
-        ]
-      },
-      "dep-auditor": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "code_app,hybrid_pipeline,learning_workspace",
-        "status": "active",
-        "source_path": ".claude/agents/dep-auditor.md",
-        "notes": [
-          "Select when the repository has dependency manifests and local dispatch evidence"
-        ],
-        "scope_patterns": [
-          "requirements*.txt",
-          "Pipfile*",
-          "poetry.lock",
-          "pyproject.toml",
-          "package.json",
-          "package-lock.json",
-          "yarn.lock",
-          "Cargo.toml",
-          "Cargo.lock",
-          "go.mod",
-          "go.sum",
-          "Gemfile",
-          "Gemfile.lock",
-          "build.gradle*",
-          "pom.xml",
-          "**/*.requirements"
-        ],
-        "recommended_skills": [
-          "code-review",
-          "verify"
-        ]
-      },
-      "ui-reviewer": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "code_app",
-        "status": "active",
-        "source_path": ".claude/agents/ui-reviewer.md",
-        "notes": [
-          "Select when the repository has UI component files"
-        ],
-        "scope_patterns": [
-          "**/*.tsx",
-          "**/*.jsx",
-          "**/*.vue",
-          "**/*.svelte",
-          "**/*.html",
-          "**/*.css",
-          "**/*.scss"
-        ],
-        "recommended_skills": [
-          "ui-design",
-          "code-review"
-        ]
-      },
-      "pipeline-validator": {
-        "role": "specialist",
-        "execution_backend": "codex",
-        "scope": "hybrid_pipeline",
-        "status": "active",
-        "source_path": ".claude/agents/pipeline-validator.md",
-        "notes": [
-          "Select when the repository has data pipeline definitions"
-        ],
-        "scope_patterns": [
-          "**/dag/**",
-          "**/pipelines/**",
-          "**/etl/**",
-          "**/airflow*/**",
-          "**/*.airflow.yaml",
-          "**/*.dvc",
-          "**/schemas/**/*.json",
-          "**/schemas/**/*.yaml"
-        ],
-        "recommended_skills": [
-          "verify"
-        ]
-      },
-      "ontology-validator": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "content_workspace",
-        "status": "active",
-        "source_path": ".claude/agents/ontology-validator.md",
-        "notes": [
-          "Select when the repository has content ontology or taxonomy files"
-        ],
-        "scope_patterns": [
-          "content/**/*.md",
-          "ontology/**",
-          "**/*.ontology.yaml",
-          "**/*.taxonomy.yaml",
-          "docs/content-model.md"
-        ],
-        "recommended_skills": [
-          "verify",
-          "knowledge"
-        ]
-      },
-      "runtime-contract-reviewer": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "infra_runtime",
-        "status": "active",
-        "source_path": ".claude/agents/runtime-contract-reviewer.md",
-        "notes": [
-          "Select when the repository has runtime exception hierarchies or public API contracts"
-        ],
-        "scope_patterns": [
-          "**/runtime/**",
-          "**/exceptions.py",
-          "**/errors.py",
-          "**/*.error.ts",
-          "tools/**/runtime_contract*"
-        ],
-        "recommended_skills": [
-          "verify",
-          "code-review"
-        ]
-      },
-      "template-sync-validator": {
-        "role": "specialist",
-        "execution_backend": "claude",
-        "scope": "public_template",
-        "status": "active",
-        "source_path": ".claude/agents/template-sync-validator.md",
-        "notes": [
-          "Select when the repository explicitly performs a public template comparison"
-        ],
-        "scope_patterns": [
-          "**/CLAUDE.md",
-          "**/AGENTS.md",
-          "**/.claude/**",
-          "**/.codex/**",
-          "scripts/generate_codex_derivatives.py",
-          "scripts/generate_codex_derivatives.sh",
-          "config/repo-agent-management.json"
-        ],
-        "recommended_skills": [
-          "governance",
-          "verify"
-        ]
-      }
-    },
+    "agents": {},
     "skills": {
       "design": {
         "category": "design",
@@ -251,7 +15,6 @@
           "analyze-design",
           "audit-design-fit",
           "develop-from-design",
-          "role-split-pipeline",
           "deep-interview"
         ],
         "scope": "universal",
@@ -549,21 +312,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_repo_agent_management.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "cwe-auditor",
-          "dep-auditor",
-          "ui-reviewer",
-          "pipeline-validator",
-          "ontology-validator",
-          "runtime-contract-reviewer",
-          "template-sync-validator"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -625,15 +375,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "dep-auditor"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -691,17 +434,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "cwe-auditor",
-          "dep-auditor",
-          "ui-reviewer"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -758,17 +492,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "cwe-auditor",
-          "dep-auditor",
-          "pipeline-validator"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -825,16 +550,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "cwe-auditor",
-          "runtime-contract-reviewer"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -887,15 +604,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "template-sync-validator"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -958,15 +668,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "ontology-validator"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [
@@ -1029,17 +732,8 @@
         "scripts/mir.sh run-python --project-root . -- scripts/verify_codex_sync.py"
       ],
       "default_agent_pack": {
-        "orchestrator": "main-orchestrator",
-        "executor": "executor-agent",
-        "reviewers": [
-          "codex-final-reviewer",
-          "quality-agent"
-        ],
-        "specialists": [
-          "cwe-auditor",
-          "dep-auditor",
-          "ui-reviewer"
-        ]
+        "reviewers": [],
+        "specialists": []
       },
       "default_skill_pack": {
         "core": [

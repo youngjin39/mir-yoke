@@ -355,6 +355,9 @@ struct Git<'a> {
     calls: RefCell<Vec<Value>>,
 }
 impl q::GitRunner for Git<'_> {
+    fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+        self.run(argv, timeout)
+    }
     fn run(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
         self.calls
             .borrow_mut()
@@ -990,4 +993,123 @@ fn collect_all_reports_later_cells() {
     assert!(failures[0].starts_with("first[0]:"), "{failures:#?}");
     assert!(failures[1].starts_with("first[1]:"), "{failures:#?}");
     assert!(failures[2].starts_with("later:"), "{failures:#?}");
+}
+
+#[path = "support/readonly_diff.rs"]
+mod readonly_diff;
+
+struct RealGit;
+impl q::GitRunner for RealGit {
+    fn run(&self, argv: &[String], _: u64) -> q::Result<q::GitOutput> {
+        let output = std::process::Command::new(&argv[0])
+            .env_remove("GIT_OPTIONAL_LOCKS")
+            .args(&argv[1..])
+            .output()
+            .unwrap();
+        Ok(q::GitOutput {
+            returncode: output.status.code().unwrap(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        })
+    }
+}
+
+#[test]
+fn real_git_diff_preserves_stale_index_and_content_selection() {
+    struct ParentGit;
+    impl q::GitRunner for ParentGit {
+        fn run(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            RealGit.run(argv, timeout)
+        }
+        fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            self.run(argv, timeout)
+        }
+    }
+    readonly_diff::stale_index_check(
+        |root, base| q::changed_paths(None, base, root, &RealGit).unwrap(),
+        |root, base| q::changed_paths(None, base, root, &ParentGit).unwrap(),
+    );
+}
+
+#[test]
+fn real_git_preserves_path_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "diff.renames", "true"]);
+    for name in [
+        "edit",
+        "deleted",
+        "binary",
+        "tab\tline\npath",
+        "old",
+        "staged-reverted",
+    ] {
+        fs::write(root.join(name), b"original\n").unwrap();
+    }
+    git(&["add", "."]);
+    let base = git(&["write-tree"]);
+    fs::write(root.join("staged-reverted"), b"staged\n").unwrap();
+    git(&["add", "staged-reverted"]);
+    fs::write(root.join("staged-reverted"), b"original\n").unwrap();
+    for name in ["edit", "tab\tline\npath"] {
+        fs::write(root.join(name), b"modified\n").unwrap();
+    }
+    fs::write(root.join("binary"), b"\0binary\xff").unwrap();
+    fs::remove_file(root.join("deleted")).unwrap();
+    fs::rename(root.join("old"), root.join("new")).unwrap();
+    fs::write(root.join("empty-added"), b"").unwrap();
+    git(&["add", "new", "old", "empty-added"]);
+    let mut expected = vec![
+        "edit",
+        "deleted",
+        "binary",
+        "tab\tline\npath",
+        "old",
+        "new",
+        "empty-added",
+        "staged-reverted",
+    ];
+    expected.sort();
+    assert_eq!(
+        q::changed_paths(None, &base, root, &RealGit).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn name_only_preserves_invalid_path_diagnostic() {
+    struct RawGit;
+    impl q::GitRunner for RawGit {
+        fn run_worktree(&self, argv: &[String], timeout: u64) -> q::Result<q::GitOutput> {
+            self.run(argv, timeout)
+        }
+        fn run(&self, argv: &[String], _: u64) -> q::Result<q::GitOutput> {
+            let stdout = if argv.iter().any(|s| s == "--cached") {
+                vec![]
+            } else {
+                b"before\0bad-\xff\0".to_vec()
+            };
+            Ok(q::GitOutput {
+                returncode: 0,
+                stdout,
+                stderr: vec![],
+            })
+        }
+    }
+    let expected = String::from_utf8(b"before\0bad-\xff\0".to_vec())
+        .unwrap_err()
+        .to_string();
+    let error = q::changed_paths(None, "HEAD", Path::new("."), &RawGit).unwrap_err();
+    assert_eq!(error.class, "UnicodeError");
+    assert_eq!(error.message, expected);
 }

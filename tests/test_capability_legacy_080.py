@@ -141,6 +141,9 @@ def test_update_real_080(legacy_080, monkeypatch, apply, windows):
     assert manager.status()["active_integrity"] is True
 
     fresh = make_project(manager.project_root.parent, "fresh")
+    # Compare enrollments against the same archived provider configuration.
+    shutil.copy2(target / "config/capability-sources.json",
+                 fresh / "config/capability-sources.json")
     write_acknowledgements(fresh, {
         "mir-lifecycle-hooks": _tree_digest(target / "plugins/mir-lifecycle-hooks"),
     })

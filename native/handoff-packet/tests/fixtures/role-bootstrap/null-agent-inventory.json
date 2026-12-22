@@ -1,0 +1,13 @@
+{
+  "action": "null-agent-inventory",
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_success": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: invalid agent inventory",
+  "expected_durable_bytes": {}
+}

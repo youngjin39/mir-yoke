@@ -22,8 +22,8 @@ target/release/mir-init plan "/path/to/target" --provider-revision "$(git rev-pa
 ```
 
 ```text
-usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]
-       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]
+usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]
+       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]
 ```
 
 For `plan`, the target defaults to the working directory. `--provider-revision` is the full Mir
@@ -510,6 +510,83 @@ at most 1 MiB with one `path<TAB>sha256` row per line, each ending in LF, the di
 hex, for a path the public index covers. A guard or helper whose bytes it lists is deleted like a
 published one. Any other content, such as a row for another path, refuses the plan on every
 route with `guard-index-invalid`; correct the file and plan again.
+
+## Declare project tests
+
+Use `--tests` only with authorization for the adoption shown in the plan. Review the
+ordinary conversion operations too. The extra option can create one file,
+`harness/project-tests.json`, after conversion succeeds. It runs no project command,
+installs nothing and leaves the adoption receipt digest rules unchanged.
+
+```sh
+mir-init plan ./demo --tests --json
+mir-init apply ./demo --tests --tests-plan "$reviewed_digest"
+```
+
+Copy `tests.digest` from the reviewed plan into `reviewed_digest`. Pass the same adoption
+options, including any `--kind`, to both commands. Plain `apply ./demo --tests`
+computes a fresh plan and rechecks its inputs before creation. Use `--tests-plan` to
+reject drift from a separate preview. Review `tests.action` (`create`, `skip` or
+`refuse`), the proposed `contract`, its origin and any gaps. A valid existing
+declaration is skipped byte for byte, including an empty draft.
+Correct conflicts, links, duplicate keys or stale references locally and plan again.
+Omit `--tests` to leave this file out of the operation entirely.
+
+The draft uses references to the Kit's root `commands` for `test`, `build`, `lint` and
+`generated_parity`. It ignores `common_harness.commands`. The
+[Kit schema](../../recipes/project-agent-kit/project-agent-kit.schema.json) defines
+the recognized argv. A changed command outside the selected pattern yields
+`stale-kit`. Each proposal uses the integration level and requests approval.
+Review those choices and the claims against the actual wrapper. The draft uses
+the Kit project slug or, without a Kit, the directory name. A project ID starts
+with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
+dots, underscores or hyphens. For other directory names, supply a reviewed
+declaration with a valid project ID. Without eligible commands the draft has
+`checks: []` and lists the gap `no-checks`. A project can declare argv directly.
+
+The draft gives `test` and `build` the claim `product`, `lint` the claim `safety`
+and `generated_parity` the claim `reader`. `test` uses the `steps` adapter and the
+other three use `validator`.
+
+When the declaration cannot be prepared, the plan is `blocked` and `tests` has
+`action: refuse` with one reason:
+
+| Reason | Cause |
+| --- | --- |
+| `unsafe-path` | The target cannot be made absolute or is not a directory that can be pinned. |
+| `invalid-kit` | The Kit record does not parse. |
+| `invalid-contract` | The existing declaration does not parse. |
+| `invalid-project` | Neither the Kit slug nor the directory name is a valid project ID. |
+
+`invalid-plan` blocks a plan whose conversion operations cannot be encoded.
+`tests.digest` is the SHA-256 of the tag `test-plan-v1`, the target path, the action,
+the declaration bytes, the Kit bytes and the conversion operations, each with its
+length.
+For example, a reviewed project test might use
+
+```json
+{"v":1,"kind":"contract","project":"demo","scratch":"private","checks":[
+  {"id":"demo.unit","level":"unit","claim":"product","command":{"argv":["uv","run","--locked","pytest","tests"]},"cwd":".","adapter":"pytest","recipe":"offline-py","timeout_s":180,"admission":"approval"}
+]}
+```
+
+From the project root, send one UTF-8 request to the verified account console.
+Set `MIR_CONSOLE` to its absolute path.
+
+```sh
+printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
+```
+
+Exit 0 returns a view of declarations. Each row shows the check, its resolved argv
+when known, effective admission and reason. File metadata distinguishes a missing
+local tool (`tool-missing`) from a file without execute bits (`tool-not-executable`
+on Unix). An available local file still yields `backend-unavailable` or `disabled`.
+Bare tool names yield `tool-unpinned` because inspect never searches PATH. The contract
+digest covers the exact declaration and any referenced Kit bytes. The source is a
+request only. This version returns null for input, policy and backend and blocks
+execution even for `auto`. A view proves no test outcome. Exit 2 reports invalid
+input, 3 a blocked request (including a missing declaration), and 4 an error.
+`test run` and `test show` return a blocked refusal with `not-built-in-this-version`.
 
 ## Repository kinds
 

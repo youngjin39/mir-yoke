@@ -25,9 +25,24 @@ def test_should_preserve_no_ai_slop_upstream_behaviour_when_packaged() -> None:
         "Korean-language drafts, diagnosis and revision route to `mir-content:korean-writing`; "
         "no-ai-slop's word and pattern lists are English."
     ) in local_adaptation
-    routing = " Korean-language text routes to `mir-content:korean-writing`."
-    assert routing in upstream.splitlines()[2]
-    upstream = upstream.replace(routing, "", 1)
+    # Reassemble the upstream discovery line and word lists before reversing local edits.
+    discovery = upstream.splitlines()[2]
+    assert "English drafts" in discovery and "mir-content:korean-writing" in discovery
+    original = (
+        'description: Edit drafts into sharper, more human writing while preserving the '
+        "writer's personal voice, or detect AI-slop patterns without rewriting. Use when the "
+        'user wants a draft clearer, more direct, more opinionated, or less AI-sounding, or '
+        'asks whether writing reads as AI.'
+    )
+    pointer = (
+        "For a requested edit or detection pass, read "
+        "[words and patterns](references/words-and-patterns.md).\n\n"
+    )
+    patterns = SKILLS / "no-ai-slop/references/words-and-patterns.md"
+    assert upstream.count(pointer) == 1
+    upstream = upstream.replace(discovery, original, 1).replace(
+        pointer, patterns.read_text(encoding="utf-8"), 1
+    )
     upstream = upstream.replace("references/eval.md", "eval.md")
     # Reverse approved description routing and technical-terminology edits; verify
     # the rest of petergyang/no-ai-slop 000650b remains byte-for-byte faithful.

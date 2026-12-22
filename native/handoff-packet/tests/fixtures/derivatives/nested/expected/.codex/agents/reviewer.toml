@@ -1,7 +1,6 @@
 # GENERATED FILE: edit .claude/agents/reviewer.md and rerun scripts/generate_codex_derivatives.sh
 name = "reviewer"
-description = "First line
-second line"
+description = "First line second line"
 sandbox_mode = "read-only"
 developer_instructions = """
 Use `AGENTS.md` as the shared repository contract.

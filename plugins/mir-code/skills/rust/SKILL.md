@@ -1,14 +1,10 @@
 ---
 name: rust
-description: "Rust coding, code analysis, project structure and parity-guided porting.\n\nTrigger: Rust, Cargo.toml, crate, cargo, clippy, rustfmt, native binary in Rust, porting Python (or another language) to Rust"
+description: "Write, analyze, configure, build or port Rust with fixtures and parity checks."
 ---
 
 # Rust
 
-## When to use
-
-Load on demand only for Rust work: writing or analyzing Rust code, configuring a
-crate or workspace, building a Rust native binary, or porting another language to Rust.
 A generic native-binary request alone does not select Rust.
 
 Do not load for unrelated languages or as always-on context. Port a working

@@ -227,13 +227,81 @@ fn argument_errors_match_python_argparse() {
 }
 
 #[test]
-fn other_memory_subcommand_still_requires_bound_python() {
+fn query_uses_cwd_default_even_with_doctor_config() {
     let project = Project::new();
     let out = project.run(&["memory", "query", "sample"], &project.root);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("bound Python interpreter"),
-        "{out:?}"
+    let path = project.root.join(".mir/memory.db");
+    let message = format!(
+        "no memory.db at {} — run `mir migrate up` first\n",
+        path.display()
+    );
+    #[cfg(windows)]
+    let message = message.replace('\n', "\r\n");
+    assert_output(&out, 2, &message, "");
+    assert!(!path.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_database_leaf_uses_external_wal_and_preserves_sync_diagnostic() {
+    let p = Project::new();
+    let store_dir = p.root.parent().unwrap().join("store");
+    fs::create_dir(&store_dir).unwrap();
+    let target = store_dir.join("memory.db");
+    let db = Connection::open(&target).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+        .unwrap();
+    store::apply_migrations(&db).unwrap();
+    fs::write(
+        p.root.join("harness_a.toml"),
+        "[memory]\ndb_path='.mir/memory.db'\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(target, p.root.join(".mir/memory.db")).unwrap();
+    let cases: &[(&[&str], i32, &str)] = &[
+        (
+            &[
+                "memory",
+                "insert",
+                "--subject",
+                "p",
+                "--predicate",
+                "q",
+                "--object",
+                "r",
+            ],
+            0,
+            "fact id=1\n",
+        ),
+        (&["memory", "query", "p"], 0, "no matches for 'p'\n"),
+        (
+            &["memory", "query", "p", "--db", ".mir/memory.db"],
+            0,
+            "no matches for 'p'\n",
+        ),
+        (
+            &["memory", "gc"],
+            0,
+            "dry_run: would_expire=0 kept_active=1\n",
+        ),
+        (&["memory", "reconcile-missing"], 0, "expired=0\n"),
+        (
+            &["context", "sync"],
+            2,
+            "invalid memory configuration: memory.db_path must stay inside the project .mir directory\n",
+        ),
+    ];
+    for (args, status, stdout) in cases {
+        assert_output(&p.run(args, &p.root), *status, stdout, "");
+        for name in ["memory.db-wal", "memory.db-shm"] {
+            assert!(store_dir.join(name).is_file());
+            assert!(!p.root.join(".mir").join(name).exists());
+        }
+    }
+    assert_eq!(
+        db.query_row("SELECT object_literal FROM facts", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "r"
     );
 }

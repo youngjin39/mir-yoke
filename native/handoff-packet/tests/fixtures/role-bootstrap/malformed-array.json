@@ -1,0 +1,11 @@
+{
+  "action": "malformed-array",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "selected_agents": "main",
+  "expected_success": false,
+  "expected_visible_result": "ValueError: selected agents must be an explicit array",
+  "expected_durable_bytes": {}
+}

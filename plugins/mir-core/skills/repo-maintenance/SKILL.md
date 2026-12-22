@@ -1,15 +1,11 @@
 ---
 name: repo-maintenance
-description: "Periodic maintenance checkup of an agent-operated repository (fixed item list in the body).\n\nTrigger: repository maintenance, periodic check, repo checkup, fleet maintenance, clean up and improve the repository"
+description: "Run or recheck the 22-item repository maintenance audit on request."
 ---
 
 # Repository Maintenance
 
 Audit precedence: code-quality, debt and risk audit of code → code-review; periodic multi-item repository checkup → repo-maintenance; instruction-document and registry governance → governance; AI-readiness review → efficiency.
-
-## Use When
-- The owner asks for a full maintenance pass over one repository or every managed repository.
-- A previous pass needs re-verification against actual files and command output.
 
 ## Bounds
 - Read, review and status requests stay read-only. A fix request authorizes in-scope edits and relevant checks only.
@@ -36,7 +32,7 @@ Apply each item proportionately. Mark it done, no change needed (with evidence),
 10. Rules and lessons: each rule has one home, and lessons live in the declared location.
     Apply the [improvement loop](references/improvement-loop.md) using existing lessons and evidence.
 11. Architecture: the overview matches the actual layout and lists no removed components.
-12. Delegation: model routing, delegation lanes and sub-agent limits follow the governing policy.
+12. Flag rules that force delegation or assign sub-agents. Preserve the central default model and effort, `force_codex` and the block on Claude sub-agents where configured.
 13. Continuity: one cursor, one resume pointer, one status projection and one evidence log.
 14. Work context: one retrieval smoke query returns relevant anchors when retrieval is supported.
 15. Token efficiency: session-start and hook output size, always-loaded file sizes, oversized routine reads.
@@ -47,13 +43,7 @@ Apply each item proportionately. Mark it done, no change needed (with evidence),
 19. Runtime behavior: hooks fire, plugins and skills load, tool servers connect, and CLI versions match. Static documentation is not proof.
 20. Open decisions: every pending owner decision is listed once, with both sides and the item it blocks.
     List open improvement items past their due date; if a decision register is kept, check that every line cites its source.
-21. Main-runtime parity: either Claude CLI or Codex CLI is Main and recognizes the same current rules, memory, design records, hooks, workflows and user intent. Check:
-    - CLAUDE.md versus generated AGENTS.md, including nested instructions, carries the same rules and current design-record references.
-    - Both register equivalent hook events and commands; list runtime-only events (Claude StopFailure, Codex-only events) as documented exemptions.
-    - SessionStart delivers the same cursor, intent and native-memory index in both; compare observed content, not just configured paths.
-    - The same skills and workflows load in both, and MCP bindings match.
-    - Codex hook trust is current; untrusted or modified hooks block Codex-side enforcement. Refresh it through a documented trust command when the control plane provides one; otherwise record the gap without creating a new gate.
-    - Prefer a synthetic payload or fresh session observation for these probes (item 19). Static docs are not proof; report unavailable runtime evidence as blocked or an evidenced exemption.
+21. Main-runtime parity: either Claude CLI or Codex CLI is Main and recognizes the same current rules, memory, design records, hooks, workflows and user intent. Run the [parity probes](references/runtime-parity.md).
 
 22. Agent, Loop, Graph and Ontology engineering: assess each axis against the repository's declared surfaces and observed use. Record a verdict and evidence per axis, with the smallest useful improvement or an explicit reason no change is needed; avoid adding unused machinery.
 

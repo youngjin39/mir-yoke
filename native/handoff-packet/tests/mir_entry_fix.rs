@@ -1,4 +1,6 @@
 #![cfg(unix)]
+#[path = "test_console/help.rs"]
+mod help;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -96,7 +98,11 @@ fn check(indices: &[usize]) {
             Some(r["exit"].as_i64().unwrap() as i32),
             "exit record {index}"
         );
-        assert_eq!(out.stdout, unhex(&r["stdout"]), "stdout record {index}");
+        assert_eq!(
+            out.stdout,
+            help::native_help(unhex(&r["stdout"])),
+            "stdout record {index}"
+        );
         if index == 16 {
             // OPEN-owner: retain the cp932 non-ASCII oracle unchanged. FIX3 C
             // explicitly requires a named unsupported boundary until tables land.

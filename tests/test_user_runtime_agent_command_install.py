@@ -146,9 +146,9 @@ def test_apply_records_file_digests_and_refuses_unmanaged_divergence(
     assert claude_receipt["source_commit"] == SOURCE_COMMIT
     assert set(claude_receipt["files"]) == set(expected_paths()[0])
     assert set(codex_receipt["files"]) == set(expected_paths()[1])
-    target = claude_home / "agents" / "main-orchestrator.md"
+    target = claude_home / "commands" / "analyze-design.md"
     assert (
-        claude_receipt["files"][".claude/agents/main-orchestrator.md"]["sha256"]
+        claude_receipt["files"][".claude/commands/analyze-design.md"]["sha256"]
         == hashlib.sha256(target.read_bytes()).hexdigest()
     )
 
@@ -183,7 +183,7 @@ def test_refuses_unmanaged_existing_file_before_writing(
 ) -> None:
     claude_home = tmp_path / "claude-home"
     codex_home = tmp_path / "codex-home"
-    existing = claude_home / "agents" / "main-orchestrator.md"
+    existing = claude_home / "commands" / "analyze-design.md"
     existing.parent.mkdir(parents=True)
     existing.write_text("unmanaged\n", encoding="utf-8")
 
@@ -395,7 +395,7 @@ def test_allowlist_removal_plans_and_removes_only_prior_managed_files(
     assert unknown.read_text(encoding="utf-8") == "user-owned\n"
 
 
-def test_allowlist_removal_refuses_diverged_prior_managed_file(
+def test_allowlist_removal_keeps_diverged_prior_managed_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = minimal_provider(tmp_path)
@@ -412,9 +412,53 @@ def test_allowlist_removal_refuses_diverged_prior_managed_file(
         monkeypatch, capsys, claude_home, codex_home, "--apply", module=module
     )
 
-    assert result != 0
-    assert "diverged stale managed file" in stderr
+    assert result == 0
+    assert f"kept-locally-changed: {claude_home / 'agents' / 'retired.md'}" in stderr
     assert (claude_home / "agents" / "retired.md").read_text(encoding="utf-8") == "custom\n"
+
+
+@pytest.mark.parametrize("ownership", ["delivered", "edited", "unmanaged"])
+def test_role_split_retirement_respects_ownership(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    ownership: str,
+) -> None:
+    claude_home = tmp_path / "homes" / "claude"
+    codex_home = tmp_path / "homes" / "codex"
+    command = ".claude/commands/role-split-pipeline.md"
+    target = claude_home / "commands" / "role-split-pipeline.md"
+    receipt = claude_home / "mir-yoke-agent-command-receipt.json"
+    if ownership != "unmanaged":
+        previous = minimal_provider(tmp_path)
+        source = previous.ROOT / command
+        source.parent.mkdir()
+        source.write_text("previous command\n")
+        write_provider_config(previous.ROOT, [], [command])
+        result, _, stderr = run_installer(
+            monkeypatch, capsys, claude_home, codex_home, "--apply", module=previous
+        )
+        assert result == 0, stderr
+        assert target.read_bytes() == source.read_bytes()
+        assert command in json.loads(receipt.read_text())["files"]
+    if ownership != "delivered":
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("owner content\n")
+
+    before = runtime_state(claude_home)
+    result, stdout, stderr = run_installer(monkeypatch, capsys, claude_home, codex_home, "--apply")
+    if ownership == "edited":
+        assert result == 0
+        assert f"kept-locally-changed: {target}" in stderr
+        assert target.read_bytes() == before["commands/role-split-pipeline.md"]
+
+    assert result == 0, stderr
+    removals = json.loads(stdout)["planned_removals"]["claude"]
+    assert command not in json.loads(receipt.read_text())["files"]
+    if ownership == "delivered":
+        assert removals == [command]
+        assert not target.exists()
+    else:
+        assert removals == []
+        assert target.read_text() == "owner content\n"
 
 
 def test_apply_rejects_replaced_home_identity(tmp_path: Path) -> None:

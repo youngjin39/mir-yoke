@@ -512,6 +512,41 @@ def _dispatch_options_json(
     return json.dumps(options, sort_keys=True)
 
 
+def _effective_target(validated, brief_path):
+    """Return the validated or brief target, or the error reading it raised."""
+    try:
+        target = (
+            validated.get("target_agent")
+            if isinstance(validated, dict)
+            else getattr(validated, "target_agent", None)
+        )
+        if target is None and brief_path is not None:
+            brief_data = json.loads(brief_path.read_text(encoding="utf-8"))
+            target = brief_data.get("target_agent") if isinstance(brief_data, dict) else None
+    except Exception as exc:  # noqa: BLE001 - raised again in its usual place, after render
+        return None, exc
+    return target, None
+
+
+def _refuse_effective_target(repo_root, args, target_agent):
+    """Judge the name dispatch routes after any validator; a resume keeps its identity."""
+    from tools.mir_executor.dispatch import require_agent_definition
+
+    if isinstance(target_agent, str):
+        try:
+            require_agent_definition(repo_root, target_agent)
+        except ValueError as exc:
+            if str(exc).startswith("no definition for target agent "):
+                raise
+            # Other name errors keep their own place, after render.
+            return
+    elif target_agent is not None:
+        return
+    saved = getattr(args, "target_agent", None) if getattr(args, "resume_job_id", None) else None
+    if isinstance(saved, str) and saved != target_agent:
+        raise ValueError("resume target agent changed; refusing resume")
+
+
 def _handle_dispatch(
     args: argparse.Namespace,
     repo_root: pathlib.Path,
@@ -550,20 +585,18 @@ def _handle_dispatch(
             validated = None
         if dispatch_brief_path is None and has_hook(repo_root, "render_brief"):
             validated = invoke_hook(repo_root, "validate_brief", prompt, repo_root)
+        # Read the effective target once, before render: a missing definition
+        # is refused right after validation; other target errors keep their
+        # place after render.
+        target_agent, target_error = _effective_target(validated, dispatch_brief_path)
+        if target_error is None:
+            _refuse_effective_target(repo_root, args, target_agent)
         rendered = invoke_hook(repo_root, "render_brief", validated, repo_root)
         brief_text = prompt if rendered is None else rendered
         if not isinstance(brief_text, str):
             raise TypeError("render_brief must return str or None")
-        target_agent = (
-            validated.get("target_agent")
-            if isinstance(validated, dict)
-            else getattr(validated, "target_agent", None)
-        )
-        if target_agent is None and dispatch_brief_path is not None:
-            brief_data = json.loads(dispatch_brief_path.read_text(encoding="utf-8"))
-            target_agent = (
-                brief_data.get("target_agent") if isinstance(brief_data, dict) else None
-            )
+        if target_error is not None:
+            raise target_error
         if target_agent is not None and (
             not isinstance(target_agent, str) or not target_agent.strip()
         ):
@@ -623,6 +656,9 @@ def _handle_dispatch(
         timeout_seconds=args.timeout if args.timeout is not None else 600,
         status="running",
         started_at=_utc_now(),
+        target_agent=agent_route.target_agent if agent_route else target_agent,
+        agent_definition_path=agent_route.definition_path if agent_route else None,
+        agent_definition_sha256=agent_route.definition_sha256 if agent_route else None,
     )
     hook_errors: list[str] = []
     try:

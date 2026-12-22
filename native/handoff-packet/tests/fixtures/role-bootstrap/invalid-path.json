@@ -1,0 +1,13 @@
+{
+  "action": "invalid-path",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": false,
+  "expected_durable_bytes": {},
+  "selected_agents": [
+    "../main.md"
+  ],
+  "expected_visible_result": "ValueError: invalid selected agent path"
+}

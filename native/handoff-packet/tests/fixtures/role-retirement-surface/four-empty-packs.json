@@ -1,0 +1,13 @@
+{
+  "check": "Four packs explicitly select no roles and production reader accepts them",
+  "input": {
+    "source": "config/capability-sources.json"
+  },
+  "expected": {
+    "agents": [],
+    "profile_count": 4
+  },
+  "expected_durable_bytes": {
+    "provider": "unchanged"
+  }
+}

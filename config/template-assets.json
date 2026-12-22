@@ -90,10 +90,7 @@
         "setup.sh",
         "template_protected_paths.yaml"
       ],
-      "exclude": [
-        ".claude/agents/template-sync-validator.md",
-        ".codex/agents/template-sync-validator.toml"
-      ],
+      "exclude": [],
       "reason": "Legacy automated adopter payload and Yoke-specific harness declarations retained as optional reference and maintainer regression material outside ADR-81 supported scope."
     },
     {
@@ -245,8 +242,6 @@
       "include": [
         ".gitattributes",
         ".github/**",
-        ".claude/agents/template-sync-validator.md",
-        ".codex/agents/template-sync-validator.toml",
         ".python-version",
         "config/harness-consistency.json",
         "config/harness-consistency.schema.json",

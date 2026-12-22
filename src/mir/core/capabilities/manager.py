@@ -7139,6 +7139,32 @@ class CapabilityManager:
                 if verifier is not None:
                     return {**refusal, "member": "active-config"}
                 raise
+        elif (
+            operation in {"sync", "check"}
+            and lock and locked_commit and locked_commit == active_commit
+            and registry.get("schema_version") == 3
+            and isinstance(lock.get("profile"), str)
+            and lock.get("profile") in self.config.packs
+        ):
+            # Update preserves modern project configs. A fresh CLI must not export
+            # retired paths from that older pack against the newly locked commit.
+            enrolled = self.config.packs[lock["profile"]]
+            if any(
+                isinstance(entries := lock.get(kind), dict) and set(paths) - entries.keys()
+                for kind, paths in (("agents", enrolled.agents), ("commands", enrolled.commands))
+            ):
+                active = copy(self)
+                active._use_receipt_bound_active_config()
+                agents = tuple(p for p in self.config.agents if p in active.config.agents)
+                commands = {p: s for p, s in self.config.commands.items()
+                            if p in active.config.commands}
+                self = copy(self)
+                self.config = replace(self.config, agents=agents, commands=commands)
+                pack = replace(
+                    pack,
+                    agents=tuple(p for p in pack.agents if p in agents),
+                    commands=tuple(p for p in pack.commands if p in commands),
+                )
         if pending_local_update or captured is not None:
             resolved_profile, pack = self._profile(profile, lock, mcp)
             remote_commit = self.git.resolve(self.config.source_url, self.config.source_ref)
@@ -7266,6 +7292,7 @@ class CapabilityManager:
             collisions = _standalone_collisions(skill_names, self.project_root, self.user_home)
             agent_changes = self._agent_changes(lock, agent_hashes, pack.agents)
             command_changes = self._command_changes(lock, command_hashes, pack.commands)
+            retired = self._retired_files(lock, agent_changes, command_changes)
             missing_project_paths = self._missing_project_paths()
             result: dict[str, object] = {
                 "operation": operation,
@@ -7339,6 +7366,7 @@ class CapabilityManager:
                 )
                 update = operation == "update" and source_schema == 1
                 checkpoint["managed"] = agent_hashes, command_hashes, pack, update, desired_commit
+                checkpoint["retired"] = retired
                 prepare(
                     selection,
                     checkout,
@@ -7407,6 +7435,7 @@ class CapabilityManager:
                 marketplace_hashes=marketplace_hashes,
                 agent_hashes=agent_hashes,
                 command_hashes=command_hashes,
+                retired=retired,
                 update_config=(operation == "update"
                                and self._enrollment_config.source_schema_version == 1),
             )
@@ -7423,6 +7452,53 @@ class CapabilityManager:
                     "runtime plugin registration failed; inspect capability status evidence"
                 )
             return result
+
+    def _retired_files(
+        self, lock: dict | None, agent_changes: dict[str, str], command_changes: dict[str, str]
+    ) -> dict[str, str]:
+        """Report files outside both deliverable inventories and pin removals to old bytes."""
+        removals = {}
+        for kind, inventory, changes in (
+            ("agents", self.config.agents, agent_changes),
+            ("commands", self.config.commands, command_changes),
+        ):
+            previous = lock.get(kind, {}) if lock else {}
+            if not isinstance(previous, dict):
+                raise CapabilityError(f"capability lock {kind} field is invalid")
+            for path in sorted(previous.keys() - set(inventory)):
+                metadata = previous[path]
+                digest = metadata.get("sha256") if isinstance(metadata, dict) else None
+                # A lock alone must never nominate an arbitrary project file for deletion.
+                if (
+                    not re.fullmatch(rf"\.claude/{kind}/[^/\\:\0]+\.md", path)
+                    or not isinstance(digest, str)
+                    or not re.fullmatch("[0-9a-f]{64}", digest)
+                    or metadata.get("project_path") != path
+                    or any(
+                        _converted_path_key(Path(path)) == _converted_path_key(Path(current))
+                        for current in inventory
+                    )
+                ):
+                    raise CapabilityError(f"invalid retired {kind} path or lock entry: {path}")
+                target = self._project_target(path)
+                try:
+                    mode = target.lstat().st_mode
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(mode):
+                    changes[path] = "diverged"
+                elif _file_digest(target) == digest:
+                    changes[path] = "remove"
+                    removals[path] = digest
+                else:
+                    changes[path] = "kept-locally-changed"
+        return removals
+
+    def _check_retired_files(self, lock, removals):
+        changes = {}
+        current = self._retired_files(lock, changes, changes)
+        if current != removals or "diverged" in changes.values():
+            raise CapabilityError("retired file plan changed before apply")
 
     def _agent_changes(
         self,
@@ -7874,6 +7950,8 @@ class CapabilityManager:
         for source_path, metadata in previous.items():
             if not isinstance(source_path, str) or not isinstance(metadata, dict):
                 raise CapabilityError("capability lock agent entry is invalid")
+            if source_path not in self.config.agents:
+                continue
             digest = metadata.get("sha256")
             target = self._project_target(source_path)
             if (
@@ -7897,6 +7975,8 @@ class CapabilityManager:
         for source_path, metadata in previous.items():
             if not isinstance(source_path, str) or not isinstance(metadata, dict):
                 raise CapabilityError("capability lock command entry is invalid")
+            if source_path not in self.config.commands:
+                continue
             digest = metadata.get("sha256")
             codex_skill = metadata.get("codex_skill")
             target = self._project_target(source_path)
@@ -7916,7 +7996,7 @@ class CapabilityManager:
                     f"{source_path}"
                 )
 
-    def _generation_rollback_read(self, path, *, sync=False):
+    def _generation_rollback_read(self, path, *, sync=False, with_mode=False):
         root, identity = self.project_root, self._project_root_identity
         if path.is_relative_to(self._capability_home_anchor):
             root, identity = self._capability_home_anchor, self._capability_home_identity
@@ -7951,7 +8031,7 @@ class CapabilityManager:
                 named = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
                 if not os.path.samestat(before, named) or before.st_ctime_ns != named.st_ctime_ns:
                     raise changed
-                return saved[0]
+                return saved if with_mode else saved[0]
 
     def _generation_rollback_tree(self, path, *, expected=None):
         before = path.lstat()
@@ -8002,11 +8082,13 @@ class CapabilityManager:
         marketplace_hashes: dict[str, str],
         agent_hashes: dict[str, str],
         command_hashes: dict[str, str],
+        retired: dict[str, str] | None = None,
         update_config: bool = False,
     ) -> dict[str, object]:
         with self._capability_apply_guard():
             self._assert_project_lock_path_safe()
             previous_lock = self._load_lock()
+            self._check_retired_files(previous_lock, retired or {})
             self._assert_agents_unchanged(previous_lock)
             previous_source = previous_lock.get("source") if previous_lock else None
             previous_commit = (
@@ -8061,6 +8143,7 @@ class CapabilityManager:
                         raise proof
                 for key in early:
                     rows[key]["detached"] = True
+            retired_modes: dict[Path, int] = {}
             managed_file_snapshots = {
                 self._project_target(path): (
                     self._project_target(path).read_bytes()
@@ -8238,6 +8321,24 @@ class CapabilityManager:
                         )
                     for source_path in set(self.config.commands) - set(selected_commands):
                         self._project_target(source_path).unlink(missing_ok=True)
+                    for source_path, digest in (retired or {}).items():
+                        target = self._project_target(source_path)
+                        if target.is_symlink() or not target.is_file():
+                            raise CapabilityError(f"unsafe retired file: {source_path}")
+                        if os.name == "posix":
+                            saved = self._generation_rollback_read(target, with_mode=True)
+                            if saved is None:
+                                raise CapabilityError(f"retired file changed: {source_path}")
+                            body, retired_modes[target] = saved
+                        else:
+                            body = target.read_bytes()
+                        if hashlib.sha256(body).hexdigest() != digest:
+                            raise CapabilityError(f"retired file changed: {source_path}")
+                        target.unlink()
+                        managed_file_snapshots[target] = body
+                        if transition is not None and transition.marker is not None:
+                            if rollback_snapshots is not None:
+                                rollback_snapshots[target] = body
 
                     selected_hashes = {plugin: plugin_hashes[plugin] for plugin in selected_plugins}
                     consumers = registry.setdefault("consumers", {})
@@ -8447,6 +8548,8 @@ class CapabilityManager:
                         for path, body in managed_file_snapshots.items():
                             if body is None:
                                 path.unlink(missing_ok=True)
+                            elif path in retired_modes:
+                                _atomic_write_bytes(path, body, mode=retired_modes[path])
                             else:
                                 _atomic_write_bytes(path, body)
                     derivatives_rollback = True
@@ -8979,6 +9082,7 @@ class CapabilityManager:
         effects.update(dict.fromkeys(sorted(removals)))
         effects.update((path, commands[path]) for path in pack.commands)
         effects.update(dict.fromkeys(sorted(commands.keys() - set(pack.commands))))
+        effects.update(dict.fromkeys(plan.get("retired", {})))
         if update:
             effects["config/capability-sources.json"] = hashlib.sha256(plan["config"]).hexdigest()
         return lock, effects
@@ -8987,6 +9091,7 @@ class CapabilityManager:
         agents, commands, pack, update, commit = plan["managed"]
         lock, effects = effect_plan
         previous = lock.get("source", {}) if lock else {}
+        self._check_retired_files(lock, plan.get("retired", {}))
         self._assert_agents_unchanged(lock)
         self._assert_commands_unchanged(lock, allow_mapping_update=previous.get("commit") != commit)
         changes = self._agent_changes(lock, agents, pack.agents)
@@ -8994,6 +9099,10 @@ class CapabilityManager:
         if relative := next((path for path in changes if changes[path] == "diverged"), None):
             raise CapabilityError("managed file diverged", reason="diverged", member=relative)
         captured = self._capture_converted_state(tuple(effects))
+        for relative, digest in plan.get("retired", {}).items():
+            saved = captured.files[self.project_root / relative]
+            if saved is None or hashlib.sha256(saved[0]).hexdigest() != digest:
+                raise CapabilityError("retired file changed", reason="mismatch", member=relative)
         if update and captured.files[self.project_root / "config/capability-sources.json"] is None:
             raise CapabilityError("no canonical config", reason="missing", member="source-config")
         state.files = captured.files | state.files

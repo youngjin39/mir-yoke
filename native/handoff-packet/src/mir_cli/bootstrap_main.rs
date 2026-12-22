@@ -328,7 +328,7 @@ pub fn main(host: &mut impl Host, argv: &[String]) -> Result<MainOutput, Error> 
     if !in_virtualenv {
         errors.push("mir bootstrap must run from the copied uv tool environment".into());
     }
-    let (surface_errors, hook_runtime) = host.validate_surfaces(&root)?;
+    let (surface_errors, hook_runtime) = host.validate_surfaces_for_profile(&root, profile)?;
     errors.extend(surface_errors);
     if let Err(error) = host.load_capability_sources(&root, profile) {
         if io_error(&error) || matches!(error.class.as_str(), "ValueError" | "JSONDecodeError") {

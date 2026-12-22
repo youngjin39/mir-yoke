@@ -14,8 +14,6 @@ use std::io;
 const VERIFIER: &str = "git-diff-check";
 const CONFIG: &str = "config/mir-executor.local.json";
 const BUDGET: i64 = 2;
-const MISSING_ROUTE_WARNING: &[u8] =
-    b"[mir_executor] warning: no definition for target agent 'worker'; dispatching without an agent route\n";
 
 #[test]
 fn account_resume_fresh_dispatch_collision_preserves_existing_job() {
@@ -90,6 +88,14 @@ fn setup_with(
 ) -> (Seed, Scope, AccountDispatchTarget) {
     let root = &seed.root;
     fs::create_dir_all(root.join("config")).unwrap();
+    fs::create_dir_all(root.join(".claude/agents")).unwrap();
+    if !root.join(".claude/agents/worker.md").exists() {
+        fs::write(
+            root.join(".claude/agents/worker.md"),
+            "---\nexecution_backend: codex\n---\nFixture worker.\n",
+        )
+        .unwrap();
+    }
     let mut config = json!({
         "native_policy":{"version":1,"brief_profile":{"name":"base_v1"}},
         "verifiers":{(VERIFIER):[fixture.path(VERIFIER)]},
@@ -422,6 +428,9 @@ fn account_dispatch_matches_pin_registry_rows() {
                 .map(|name| name.to_string())
                 .collect::<Vec<_>>();
             sql.query_row([], |row| {
+                assert_eq!(row.get::<_, Option<String>>("target_agent")?, Some("worker".into()));
+                assert!(row.get::<_, Option<String>>("agent_definition_path")?.is_some());
+                assert!(row.get::<_, Option<String>>("agent_definition_sha256")?.is_some());
                 let id: String = row.get("job_id")?;
                 let options: String = row.get("dispatch_options_json")?;
                 let options = options.replace(root.to_str().unwrap(), "<root>")
@@ -552,6 +561,7 @@ fn account_dispatch_warning_failure_follows_legacy_phase() {
         let warning = if policy {
             target.policy_warning.clone()
         } else {
+            target.route_warning = "[mir_executor] fixture route warning\n".into();
             target.route_warning.clone()
         };
         let mut stream = Vec::new();
@@ -669,9 +679,9 @@ fn account_dispatch_blocked_hint_precedes_status_write() {
         |_, _| {},
     );
     assert!(matches!(result, Err(AccountDispatchError::Registry(_))));
-    assert_eq!(stream.len(), 3);
-    assert!(stream[1].starts_with("[DISPATCH] blocked; inspect the job artifacts"));
-    assert!(stream[2].contains("dispatch failed: fixture status write failed"));
+    assert_eq!(stream.len(), 2);
+    assert!(stream[0].starts_with("[DISPATCH] blocked; inspect the job artifacts"));
+    assert!(stream[1].contains("dispatch failed: fixture status write failed"));
     assert_eq!(terminal_status(&seed).0, "failed");
 }
 
@@ -713,13 +723,13 @@ fn account_dispatch_pending_interrupt_preserves_registry_tail_writes() {
             |_, _| {},
         );
         TEST_INTERRUPTION.set(None);
-        assert!(frames[1].0.starts_with("[DISPATCH] blocked;"));
+        assert!(frames[0].0.starts_with("[DISPATCH] blocked;"));
         if refuse_status {
             assert!(
                 matches!(result, Err(AccountDispatchError::Interrupted)),
                 "{result:?}"
             );
-            assert_eq!(frames.len(), 2);
+            assert_eq!(frames.len(), 1);
             assert_eq!(terminal_status(&seed), ("running".into(), None));
             let registry = JobRegistry::open(&db).unwrap();
             let metadata: String = registry
@@ -729,7 +739,7 @@ fn account_dispatch_pending_interrupt_preserves_registry_tail_writes() {
             assert!(metadata.contains("\"mcp_protocol\""));
         } else {
             assert!(result.is_ok(), "{result:?}");
-            assert_eq!(frames.len(), 4);
+            assert_eq!(frames.len(), 3);
             assert_eq!(terminal_status(&seed).0, "failed");
         }
     }
@@ -1346,7 +1356,7 @@ fn account_dispatch_matches_pin_terminal_tree_and_finalize() {
             )
         );
         assert!(!pin_root.join("tasks/jobs.db").exists());
-        let warning = "[mir_executor] warning: no definition for target agent 'worker'; dispatching without an agent route\n";
+        let warning = "";
         if merged {
             assert_eq!(stdout, b"[DISPATCH] status=completed attempts=1 fell_back=False reason=None\n[FINALIZE] action=merged reason='approved' merged=['nested/text']\n");
             assert_eq!(stderr, warning.as_bytes());
@@ -1690,7 +1700,7 @@ fn account_dispatch_interrupt_after_spawn_matches_legacy_projection() {
         )
     };
     let legacy = compare(false);
-    assert_eq!(legacy.0, [(true, MISSING_ROUTE_WARNING.to_vec())]);
+    assert!(legacy.0.is_empty());
     assert_eq!(legacy.1, ("running".into(), None));
     assert_eq!(compare(true), legacy);
 }
@@ -1754,13 +1764,10 @@ fn account_dispatch_progress_write_refusal_matches_legacy() {
     let legacy = compare(false);
     assert_eq!(
         legacy.0,
-        [
-            (true, MISSING_ROUTE_WARNING.to_vec()),
-            (
-                true,
-                format!("[mir_executor] dispatch failed: {REFUSAL}\n").into_bytes()
-            ),
-        ]
+        [(
+            true,
+            format!("[mir_executor] dispatch failed: {REFUSAL}\n").into_bytes()
+        ),]
     );
     assert_eq!(compare(true), legacy);
 }
@@ -2160,13 +2167,10 @@ fn account_dispatch_late_interruption_and_group_priority() {
             );
             assert_eq!(
                 frames,
-                [
-                    (true, MISSING_ROUTE_WARNING.to_vec()),
-                    (
-                        true,
-                        b"[mir_executor] dispatch blocked: group-unconfirmed\n".to_vec()
-                    )
-                ]
+                [(
+                    true,
+                    b"[mir_executor] dispatch blocked: group-unconfirmed\n".to_vec()
+                )]
             );
         } else {
             assert!(
@@ -2174,7 +2178,7 @@ fn account_dispatch_late_interruption_and_group_priority() {
                 "{leg}: {result:?}"
             );
             assert_eq!(terminal_status(&seed), ("running".into(), None));
-            assert_eq!(frames, [(true, MISSING_ROUTE_WARNING.to_vec())]);
+            assert!(frames.is_empty());
         }
     }
 }
@@ -3040,4 +3044,54 @@ fn account_resume_binds_saved_brief_and_definition_pins() {
             );
         }
     }
+}
+
+fn assert_undefined_agent_admission(declarative: bool) {
+    let fixture = supply();
+    let (seed, _scope, _target) = setup(&fixture, json!({}));
+    let definition = seed.root.join(".claude/agents/worker.md");
+    if definition.exists() {
+        fs::remove_file(definition).unwrap();
+    }
+    if declarative {
+        let config = seed.root.join(CONFIG);
+        let mut value: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+        value["native_policy"]["agent_route"] = json!({"source":"codex","criteria":"default","backend":"codex","sandbox":"read_only","invalid_lock":"empty"});
+        fs::write(config, value.to_string()).unwrap();
+        fs::create_dir_all(seed.root.join(".codex/agents")).unwrap();
+        fs::write(seed.root.join(".codex/agents/worker.toml"), "invalid = [").unwrap();
+    }
+    let request = Request {
+        argv: &[],
+        cwd: &seed.root,
+        invoking_home: &seed.root,
+        environment: &Default::default(),
+        interpreter: Path::new(""),
+        bridge_script: Path::new(""),
+    };
+    let (result, checks) = capture(|| {
+        admit_account_dispatch(
+            &request,
+            json!({"dispatch":true,"dispatch_brief":"brief.json","model":"fixture","reasoning_effort":"low"}),
+            &seed.root,
+            &fixture.home,
+            || {},
+        )
+    });
+    assert!(
+        matches!(result, Err(crate::executor_admission::Admission::Refused { code: 1, stderr }) if stderr == b"[mir_executor] DispatchBrief error: no definition for target agent 'worker'\n")
+    );
+    assert!(!seed.root.join("tasks/jobs.db").exists());
+    assert!(!seed.root.join("tasks/dispatch").exists());
+    assert!(!checks.contains(&Check::Command));
+}
+
+#[test]
+fn undefined_agent_account_admission() {
+    assert_undefined_agent_admission(false);
+}
+
+#[test]
+fn undefined_agent_account_declarative_admission() {
+    assert_undefined_agent_admission(true);
 }

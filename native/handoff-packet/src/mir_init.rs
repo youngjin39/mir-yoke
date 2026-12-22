@@ -3,7 +3,9 @@
 
 use handoff_packet::account_console;
 use handoff_packet::central_receipt::{self, Issue};
-use handoff_packet::init_plan::{PlanOptions, apply_conversion, plan_with_options};
+use handoff_packet::init_plan::{
+    InitPlan, PlanOptions, apply_conversion, plan_with_options, plan_with_tests,
+};
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, SIDE_JOBS};
 use handoff_packet::repo_kind;
 use std::ffi::OsStr;
@@ -13,8 +15,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = concat!(
-    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
-    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper]\n",
+    "usage: mir-init plan [<target>] [--provider-revision <40 or 64 hex>] [--json] [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests]\n",
+    "       mir-init apply <target> [--except <job>]... [--kind <id> [--switch-plugins]] [--guard-index <file>] [--keep-wrapper] [--tests [--tests-plan <sha256>]]\n",
 );
 /// The largest extra guard index file read.
 const GUARD_INDEX_BYTES: u64 = 1_048_576;
@@ -63,8 +65,24 @@ fn run() -> io::Result<ExitCode> {
     let mut keep_wrapper = false;
     let mut guard_index = None;
     let mut switch_plugins = false;
+    let mut tests = false;
+    let mut tests_plan = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--tests") if !tests => tests = true,
+            Some("--tests-plan") if applying && tests_plan.is_none() => {
+                let Some(digest) = args.next().and_then(|a| a.into_string().ok()) else {
+                    return usage_error();
+                };
+                if digest.len() != 64
+                    || !digest
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                {
+                    return usage_error();
+                }
+                tests_plan = Some(digest);
+            }
             Some("--kind") if kind.is_none() => {
                 let Some(id) = args.next().and_then(|value| value.into_string().ok()) else {
                     return usage_error();
@@ -137,6 +155,9 @@ fn run() -> io::Result<ExitCode> {
         }
     }
 
+    if tests_plan.is_some() && !tests {
+        return usage_error();
+    }
     if switch_plugins && kind.is_none() {
         writeln!(io::stderr(), "mir-init: --switch-plugins needs --kind")?;
         return usage_error();
@@ -163,18 +184,28 @@ fn run() -> io::Result<ExitCode> {
         keep_wrapper,
         switch_plugins,
     };
-    if applying {
-        let Some(target) = target.as_deref() else {
-            return usage_error();
-        };
-        return apply(Path::new(target), &options);
+    if applying && target.is_none() {
+        return usage_error();
     }
     let target = target.as_deref().unwrap_or_else(|| OsStr::new("."));
-    let mut result = plan_with_options(Path::new(target), provider_revision.as_deref(), &options);
+    let plan = if tests {
+        plan_with_tests
+    } else {
+        plan_with_options
+    };
+    let mut result = plan(Path::new(target), provider_revision.as_deref(), &options);
+    if applying {
+        if tests_plan.is_some() && result.tests_digest() != tests_plan.as_deref() {
+            return apply_error("test plan changed", 3);
+        }
+        let given = Path::new(target);
+        return apply(given, result.tests_root().unwrap_or(given), &result);
+    }
     let mut stdout = io::stdout().lock();
     if json {
         if !result.is_blocked() {
-            result.enrich_knowledge(Path::new(target));
+            let root = result.tests_root().unwrap_or(Path::new(target)).to_owned();
+            result.enrich_knowledge(&root);
         }
         let output = serde_json::to_string(&result).map_err(io::Error::other)?;
         writeln!(stdout, "{output}")?;
@@ -223,15 +254,16 @@ fn receipt(stdout: &mut impl Write, target: &Path) -> io::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn apply(target: &Path, options: &PlanOptions) -> io::Result<ExitCode> {
-    let result = plan_with_options(target, None, options);
+// `given` is the caller's spelling and is only printed. `target` is the root
+// that the plan resolved, and every file operation uses it.
+fn apply(given: &Path, target: &Path, result: &InitPlan) -> io::Result<ExitCode> {
     let Some(conversion) = result.conversion() else {
         let reason = result.blocked_reason().unwrap_or("unknown");
         return apply_error(format_args!("target is blocked ({reason})"), 3);
     };
     if result.git() != "root" {
         return apply_error(
-            format_args!("{} is not the root of a Git work tree", target.display()),
+            format_args!("{} is not the root of a Git work tree", given.display()),
             1,
         );
     }
@@ -247,6 +279,9 @@ fn apply(target: &Path, options: &PlanOptions) -> io::Result<ExitCode> {
         }
         "converted" => {
             writeln!(stdout, "conversion: converted")?;
+            if let Some(action) = result.apply_tests()? {
+                writeln!(stdout, "tests: {action} harness/project-tests.json")?;
+            }
             return receipt(&mut stdout, target);
         }
         _ => {}
@@ -280,5 +315,8 @@ fn apply(target: &Path, options: &PlanOptions) -> io::Result<ExitCode> {
         stdout,
         "host: plugin jobs of this project run only where `project-hooks capabilities` prints mir-project-hooks-plugin-v2"
     )?;
+    if let Some(action) = result.apply_tests()? {
+        writeln!(stdout, "tests: {action} harness/project-tests.json")?;
+    }
     receipt(&mut stdout, target)
 }

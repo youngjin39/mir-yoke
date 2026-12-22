@@ -1,0 +1,13 @@
+{
+  "action": "shared-source",
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_success": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: selected agent source does not match inventory",
+  "expected_durable_bytes": {}
+}

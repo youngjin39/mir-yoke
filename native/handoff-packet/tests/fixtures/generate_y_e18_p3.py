@@ -302,6 +302,7 @@ requires_global_capabilities = true
         assert actual.stderr == bytes(record['stderr']), (name, actual.stderr)
         assert actual.stdout == bytes(record['stdout']), (name, 'stdout', actual.stdout)
         assert links() == record['links'], name
-        assert files() == record['files'], (name, 'files', [p for p in files()
-                                                         if files()[p] != record['files'].get(p)])
+        replayed = scope['former_profile'](files(), int(phase1))
+        assert replayed == record['files'], (name, 'files', [
+            p for p in replayed if replayed[p] != record['files'].get(p)])
 print(f'{len(records)} literal phase2/content records' + (' replayed' if binary else ' frozen'))

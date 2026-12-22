@@ -12,6 +12,9 @@ use std::{
 };
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/former_profile.rs"]
+mod former_profile;
+use former_profile::Former;
 
 fn put(root: &Path, name: &str, body: impl AsRef<[u8]>) {
     let path = root.join(name);
@@ -144,7 +147,7 @@ fn link(target: &Path, path: &Path) {
 fn link(_: &Path, _: &Path) {
     unreachable!("symlink cells are explicitly exempt on Windows")
 }
-fn files(root: &Path, current: &Path, result: &mut BTreeMap<String, Value>) {
+fn files(root: &Path, current: &Path, former: &mut Former, result: &mut BTreeMap<String, Value>) {
     let mut entries: Vec<_> = fs::read_dir(current)
         .unwrap()
         .map(|p| p.unwrap().path())
@@ -156,7 +159,7 @@ fn files(root: &Path, current: &Path, result: &mut BTreeMap<String, Value>) {
                 .unwrap()
                 .replace("\r\n", "\n")
                 .replace('\r', "\n");
-            let body = normalise(json!(body), root);
+            let body = normalise(json!(former.text(&body)), root);
             result.insert(
                 path.strip_prefix(root)
                     .unwrap()
@@ -166,11 +169,11 @@ fn files(root: &Path, current: &Path, result: &mut BTreeMap<String, Value>) {
                 compact(body),
             );
         } else if path.is_dir() && !path.is_symlink() {
-            files(root, &path, result);
+            files(root, &path, former, result);
         }
     }
 }
-fn authored(root: &Path, mode: &str) -> Result<Value, Error> {
+fn authored(root: &Path, mode: &str, former: &mut Former) -> Result<Value, Error> {
     let content = mode.starts_with("content");
     if let Some((kind, name)) = mode.split_once(':') {
         if kind == "dir_file" {
@@ -232,10 +235,10 @@ fn authored(root: &Path, mode: &str) -> Result<Value, Error> {
         &mut host,
     )?;
     let mut written = BTreeMap::new();
-    files(root, root, &mut written);
+    files(root, root, former, &mut written);
     Ok(json!([[null, host.calls], written]))
 }
-fn validate(root: &Path, mode: &str) -> Result<Value, Error> {
+fn validate(root: &Path, mode: &str, former: &mut Former) -> Result<Value, Error> {
     let mut host = Fake::new(root, vec![]);
     let mut body = m::repo_profile_text(
         root,
@@ -246,6 +249,8 @@ fn validate(root: &Path, mode: &str) -> Result<Value, Error> {
         "unverified",
         &mut host,
     )?;
+    // The Profile an existing project still holds.
+    body = former.text(&body);
     body = match mode {
         "invalid" => "[".into(),
         "no_repo" => "".into(),
@@ -373,7 +378,7 @@ fn ownership(root: &Path, mode: &str) -> Result<Value, Error> {
     let value = m::source_control_ownership(root, &mut host)?;
     Ok(json!([value, host.calls]))
 }
-fn case(root: &Path, name: &str) -> Result<Value, Error> {
+fn case(root: &Path, name: &str, former: &mut Former) -> Result<Value, Error> {
     let (kind, mode) = name.split_once('.').unwrap_or((name, ""));
     match kind {
         "memory" => Ok(json!(m::memory_config_text(
@@ -398,7 +403,7 @@ fn case(root: &Path, name: &str) -> Result<Value, Error> {
                 _ => vec!["Rust".into(), "SQL".into(), "\u{e9}".into()],
             };
             let mut host = Fake::new(root, vec![]);
-            Ok(json!(m::repo_profile_text(
+            Ok(json!(former.text(&m::repo_profile_text(
                 root,
                 "sample-project",
                 profile,
@@ -406,10 +411,10 @@ fn case(root: &Path, name: &str) -> Result<Value, Error> {
                 &stack,
                 &"b".repeat(40),
                 &mut host
-            )?))
+            )?)))
         }
-        "authored" => authored(root, mode),
-        "validate" => validate(root, mode),
+        "authored" => authored(root, mode, former),
+        "validate" => validate(root, mode, former),
         "release" => release(root, mode),
         "ownership" => ownership(root, mode),
         "payload" => {
@@ -483,6 +488,14 @@ fn case(root: &Path, name: &str) -> Result<Value, Error> {
         _ => panic!("unmapped frozen record {name}"),
     }
 }
+/// How many authored Profiles one frozen record is built from.
+fn profiles_in(name: &str) -> usize {
+    match name.split_once('.').unwrap_or((name, "")) {
+        ("profile_text" | "validate", _) => 1,
+        ("authored", "fresh" | "bad_commit" | "content" | "content_kept" | "replace") => 1,
+        _ => 0,
+    }
+}
 #[test]
 fn replay_all_83_frozen_records() {
     let records: BTreeMap<String, Value> =
@@ -510,10 +523,14 @@ fn replay_all_83_frozen_records() {
         }
         let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let actual = match case(&root, &name) {
+        let mut former = Former::default();
+        let actual = match case(&root, &name, &mut former) {
             Ok(value) => json!({"value":compact(normalise(value,&root))}),
             Err(e) => normalise(json!({"error":[e.class,e.message]}), &root),
         };
+        if former.places != [profiles_in(&name); 2] {
+            failures.push(format!("{name}\nformer words: {:?}", former.places));
+        }
         replayed += 1;
         println!("{name}: replayed");
         if actual != expected {
@@ -525,4 +542,55 @@ fn replay_all_83_frozen_records() {
         if cfg!(windows) { (76, 7) } else { (83, 0) }
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A project keeps the Profile it has; one that still lists tasks validates as before.
+#[test]
+fn an_existing_profile_with_task_lists_is_kept_and_still_validates() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let (stack, path) = (["Rust".into()], root.join(".mir/repo-profile.toml"));
+    let mut host = Fake::new(&root, vec![]);
+    let today = m::repo_profile_text(
+        &root,
+        "sample",
+        "code_app",
+        "Build tools",
+        &stack,
+        "unverified",
+        &mut host,
+    )
+    .unwrap();
+    let existing = Former::default().text(&today);
+    put(&root, ".mir/repo-profile.toml", &existing);
+    let mut kept = m::validate_existing_profile(&path, "code_app").unwrap();
+    m::ensure_authored_files(
+        &root,
+        "sample",
+        "code_app",
+        "Build tools",
+        &stack,
+        None,
+        None,
+        false,
+        &mut host,
+    )
+    .unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), existing);
+    // The lists and the cleanup grant are all that sets today's Profile apart.
+    for list in [
+        "delegation_required_tasks",
+        "delegation_recommended_tasks",
+        "main_direct_tasks",
+    ] {
+        let list = kept["execution"].as_object_mut().unwrap().remove(list);
+        assert!(list.is_some_and(|tasks| tasks.is_array()));
+    }
+    let generated = kept["paths"]["generated_paths"].as_array_mut().unwrap();
+    generated.insert(2, json!(".codex-sync/role-ownership.json"));
+    put(&root, ".mir/repo-profile.toml", &today);
+    assert_eq!(
+        m::validate_existing_profile(&path, "code_app").unwrap(),
+        kept
+    );
 }

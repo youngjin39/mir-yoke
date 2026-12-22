@@ -1,0 +1,19 @@
+{
+  "action": "compiler-alias",
+  "aliases": {
+    "code_app": 7.0
+  },
+  "extra_packs": [
+    "7.0"
+  ],
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: capability source has no pack for profile 'code_app'",
+  "expected_durable_bytes": {
+    "compile": {},
+    "reset": {},
+    "authored": {}
+  }
+}

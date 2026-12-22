@@ -263,6 +263,9 @@ def test_item3_should_hold_inherited_lease_through_repeated_cancellation(
     monkeypatch.setattr(executor, '_guard_codex_main_worktree', lambda *a: None)
     selected = dispatch.AgentRoute('worker', backend, 'model', 'high', 'agent.md',
                                     'digest', 'instructions', 'workspace-write')
+    definition = tmp_path / '.claude/agents/worker.md'
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text('---\nexecution_backend: codex\n---\nWork.\n')
     api = executor.MirExecutor(tmp_path, agent_route=selected)
     def codex(*args):
         started.set()

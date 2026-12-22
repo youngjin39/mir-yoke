@@ -373,6 +373,32 @@ fn git_run(project: &Path, args: &[&str]) -> Result<Option<String>, String> {
     git_text(output.stderr)?;
     Ok(output.status.success().then_some(stdout))
 }
+fn git_worktree_changed(project: &Path) -> Result<Vec<String>, String> {
+    let output = handoff_packet::readonly_index::run(
+        project,
+        &["diff", "--name-only", "HEAD"],
+        Instant::now() + Duration::from_secs(10),
+    );
+    let output = match output {
+        Ok(output) => output,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(git_error(e)),
+    };
+    let Some(output) = output else {
+        return Ok(Vec::new());
+    };
+    let stdout = git_text(output.stdout)?;
+    git_text(output.stderr)?;
+    Ok(if output.status.success() {
+        python_splitlines(&stdout)
+            .into_iter()
+            .filter(|line| !python_strip(line).is_empty())
+            .map(str::to_owned)
+            .collect()
+    } else {
+        Vec::new()
+    })
+}
 fn git_changed(project: &Path) -> Result<Vec<String>, String> {
     let lines = |s: String| {
         python_splitlines(&s)
@@ -385,9 +411,7 @@ fn git_changed(project: &Path) -> Result<Vec<String>, String> {
         if !lines(out.clone()).is_empty() {
             return Ok(lines(out));
         }
-        return Ok(git_run(project, &["diff", "--name-only", "HEAD"])?
-            .map(lines)
-            .unwrap_or_default());
+        return git_worktree_changed(project);
     }
     for reference in ["origin/main..HEAD", "main..HEAD"] {
         if let Some(out) = git_run(project, &["diff", "--name-only", reference])?
@@ -396,9 +420,7 @@ fn git_changed(project: &Path) -> Result<Vec<String>, String> {
             return Ok(lines(out));
         }
     }
-    Ok(git_run(project, &["diff", "--name-only", "HEAD"])?
-        .map(lines)
-        .unwrap_or_default())
+    git_worktree_changed(project)
 }
 fn meta(p: &str) -> bool {
     [
@@ -689,5 +711,205 @@ struct Ledger {
 impl Drop for Ledger {
     fn drop(&mut self) {
         python_json::discard(std::mem::replace(&mut self.data, Value::Null));
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/readonly_diff.rs"]
+mod readonly_diff;
+#[cfg(test)]
+mod tests {
+    // These literal filenames require a Unix filesystem.
+    #[cfg(unix)]
+    fn fallback_paths(upstream: bool, rename: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        git(&["init", "-q", "-b", "fixture"]);
+        git(&["config", "core.hooksPath", "/dev/null"]);
+        let names = [
+            "src/a\u{2028}b.rs",
+            "src/x\u{0085}y.rs",
+            "src/caf\u{00e9}.rs",
+            "src/tab\t.rs",
+            "src/quote\".rs",
+            "src/back\\.rs",
+        ];
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("old.rs"), "original\n").unwrap();
+        for name in names {
+            std::fs::write(root.join(name), "original\n").unwrap();
+        }
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ]);
+        if upstream {
+            git(&["update-ref", "refs/remotes/origin/fixture", "HEAD"]);
+            git(&[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ]);
+            git(&["config", "branch.fixture.remote", "origin"]);
+            git(&["config", "branch.fixture.merge", "refs/heads/fixture"]);
+        }
+        if rename {
+            git(&["mv", "old.rs", "new.rs"]);
+            for enabled in ["false", "true"] {
+                git(&["config", "diff.renames", enabled]);
+                let expected = if enabled == "true" {
+                    vec!["new.rs"]
+                } else {
+                    vec!["new.rs", "old.rs"]
+                };
+                assert_eq!(
+                    super::git_changed(root).unwrap(),
+                    expected,
+                    "upstream={upstream}, renames={enabled}"
+                );
+            }
+        } else {
+            for name in names {
+                std::fs::write(root.join(name), "edited\n").unwrap();
+            }
+            for quoted in ["true", "false"] {
+                git(&["config", "core.quotePath", quoted]);
+                let expected = if quoted == "true" {
+                    vec![
+                        r#""src/a\342\200\250b.rs""#,
+                        r#""src/back\\.rs""#,
+                        r#""src/caf\303\251.rs""#,
+                        r#""src/quote\".rs""#,
+                        r#""src/tab\t.rs""#,
+                        r#""src/x\302\205y.rs""#,
+                    ]
+                } else {
+                    vec![
+                        "src/a",
+                        "b.rs",
+                        r#""src/back\\.rs""#,
+                        "src/caf\u{00e9}.rs",
+                        r#""src/quote\".rs""#,
+                        r#""src/tab\t.rs""#,
+                        "src/x",
+                        "y.rs",
+                    ]
+                };
+                let baseline = git(&["diff", "--name-only", "HEAD"]);
+                let baseline: Vec<_> = super::python_splitlines(&baseline)
+                    .into_iter()
+                    .filter(|line| !super::python_strip(line).is_empty())
+                    .collect();
+                assert_eq!(baseline, expected);
+                assert_eq!(
+                    super::git_changed(root).unwrap(),
+                    expected,
+                    "upstream={upstream}, quotePath={quoted}"
+                );
+            }
+        }
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_upstream_rename_configuration() {
+        fallback_paths(true, true);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_no_upstream_rename_configuration() {
+        fallback_paths(false, true);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_upstream_quoted_and_split_names() {
+        fallback_paths(true, false);
+    }
+    #[test]
+    #[cfg(unix)]
+    fn fallback_no_upstream_quoted_and_split_names() {
+        fallback_paths(false, false);
+    }
+    #[test]
+    fn real_git_tdd_diff_preserves_stale_index_and_content_selection() {
+        super::readonly_diff::stale_index_check(
+            |root, _| {
+                let first = super::git_changed(root).unwrap();
+                let git = |args: &[&str]| {
+                    assert!(
+                        std::process::Command::new("git")
+                            .current_dir(root)
+                            .args(args)
+                            .status()
+                            .unwrap()
+                            .success()
+                    );
+                };
+                git(&["update-ref", "refs/remotes/origin/fixture", "HEAD"]);
+                git(&[
+                    "config",
+                    "remote.origin.fetch",
+                    "+refs/heads/*:refs/remotes/origin/*",
+                ]);
+                let branch = std::process::Command::new("git")
+                    .current_dir(root)
+                    .args(["symbolic-ref", "--short", "HEAD"])
+                    .output()
+                    .unwrap();
+                let branch = String::from_utf8(branch.stdout).unwrap();
+                git(&[
+                    "config",
+                    &format!("branch.{}.remote", branch.trim()),
+                    "origin",
+                ]);
+                git(&[
+                    "config",
+                    &format!("branch.{}.merge", branch.trim()),
+                    "refs/heads/fixture",
+                ]);
+                assert_eq!(first, super::git_changed(root).unwrap());
+                git(&[
+                    "config",
+                    "--unset",
+                    &format!("branch.{}.remote", branch.trim()),
+                ]);
+                git(&[
+                    "config",
+                    "--unset",
+                    &format!("branch.{}.merge", branch.trim()),
+                ]);
+                first
+            },
+            |root, _| {
+                let out = std::process::Command::new("git")
+                    .current_dir(root)
+                    .args(["diff", "--name-only", "HEAD"])
+                    .output()
+                    .unwrap();
+                assert!(out.status.success());
+                let text = String::from_utf8(out.stdout).unwrap();
+                super::python_splitlines(&text)
+                    .into_iter()
+                    .filter(|s| !super::python_strip(s).is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            },
+        );
     }
 }

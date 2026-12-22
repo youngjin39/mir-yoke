@@ -1,6 +1,6 @@
 ---
 name: selective-relations
-description: Find maintained implementation, verification, or direct-dependency evidence for a known requirement, module, or file through a read-only relation adapter. Use ordinary search for known answer locations, runtime behavior, and unknown anchors.
+description: "Query declared relations for a known anchor and an unresolved question. Use direct search for known locations or runtime behavior."
 ---
 
 # Selective Relation Retrieval
@@ -40,7 +40,8 @@ supported provider. The skill never supplies a host-specific path.
 At setup, adoption, or after the selected runtime changes, verify the selection once with
 `"$MIR_SRR_PROVIDER" relations query --help` and confirm that its output advertises `--memory`.
 Do not repeat that preflight for each query. If the selected provider is absent, not executable, or
-does not support the requested SRR adapter, use ordinary search and direct source evidence. Do not
+does not support the requested SRR adapter, or the relation source is missing,
+use ordinary search and direct source evidence. Do not
 install, upgrade, or substitute another local runtime merely to make SRR available.
 
 ## Retrieve declared evidence
@@ -61,7 +62,3 @@ relation maintenance during ingestion, read
 For existing Mir memory, read [the memory adapter reference](references/memory-relations.md)
 when selecting `--memory` or handling an authorized explicit relation-ingestion task. Retrieval
 itself remains read-only.
-
-The portable reader is optional and works only in provider revisions that include it. If a compatible
-adapter or relation source is absent, continue with ordinary search; do not install or preflight a tool
-only for this task.

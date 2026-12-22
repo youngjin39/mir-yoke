@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "entries": {
+    ".codex/agents/fallback.toml": {
+      "source": ".claude/agents/fallback.md",
+      "sha256": "2ea8d3c3db150587cbfd9e668a680c53c4cf6f1fcbbb6e481ea5437ab75dd378",
+      "mode": 420,
+      "cleanup": "source-absent"
+    }
+  }
+}

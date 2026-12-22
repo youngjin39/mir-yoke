@@ -25,24 +25,28 @@ CONCEPTS = (
 
 
 @pytest.mark.parametrize(
-    "terms",
+    "trigger,terms",
     [
-        ("two names", "same thing"),
-        ("knew", "believed", "given time", "true"),
-        ("current", "proposed", "historical", "retracted", "superseded"),
-        ("evidence", "valid", "source changed"),
-        ("able", "allowed"),
-        ("relation", "direction", "scope"),
-        ("writing", "receiving", "handoff", "brief", "another agent"),
-        ("selectively", "not for every task"),
+        ("identity", ("two names", "same thing")),
+        ("belief", ("knew", "believed", "given time", "true")),
+        ("status", ("current", "proposed", "historical", "retracted", "superseded")),
+        ("evidence validity", ("evidence", "valid", "source changed")),
+        ("authority", ("able", "allowed")),
+        ("relation scope", ("relation", "direction", "scope")),
+        ("handoff", ("writing", "receiving", "handoff", "brief", "another agent")),
+        ("project map", ("selectively", "not for every task")),
     ],
 )
-def test_should_describe_ordinary_meaning_sensitive_requests(terms: tuple[str, ...]) -> None:
+def test_should_describe_ordinary_meaning_sensitive_requests(
+    trigger: str, terms: tuple[str, ...],
+) -> None:
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     frontmatter = text.split("---", 2)[1]
     description = json.loads(frontmatter.split("description:", 1)[1].strip()).lower()
+    assert trigger in description
+    body = " ".join(text.split("---", 2)[2].lower().split())
     for term in terms:
-        assert term in description, f"description misses ordinary trigger: {term}"
+        assert term in body, f"missing meaning boundary: {term}"
 
 
 @pytest.mark.parametrize(
@@ -250,6 +254,11 @@ def test_checker_uses_python39_syntax_and_standard_library_only() -> None:
     assert imports <= {
         "__future__",
         "argparse",
+        "contextlib",
+        "os",
+        "shutil",
+        "tempfile",
+        "time",
         "hashlib",
         "datetime",
         "json",
@@ -1224,6 +1233,7 @@ def test_should_use_head_when_git_diff_base_is_omitted(mapping_repo, monkeypatch
         return subprocess.CompletedProcess(args, 0, b"check.py\0", b"")
 
     monkeypatch.setattr(module.subprocess, "run", fake_git)
+    monkeypatch.setattr(module, "worktree_diff", lambda argv, root: fake_git(argv))
     assert module.main(["impact", "--repo", str(repo), "--git-diff", "--json"]) == 0
     assert calls[0][-2:] == ["HEAD", "--"]
     assert json.loads(capsys.readouterr().out)["checks_to_run"] == ["check.py:2"]
@@ -1959,3 +1969,113 @@ def test_should_state_h1_whole_envelope_and_permission_rules(rule):
     artifact = f"Heading: {allowed}\n[Excluded content omitted under owner scope.]"
     assert allowed in artifact and forbidden not in artifact
     # Static guidance coverage only; this does not establish actual agent adherence.
+
+
+@pytest.mark.parametrize("package", ["core", "mcp"])
+def test_real_git_private_index_binary_attributes(package, tmp_path):
+    import importlib.util
+    import os
+    import shutil
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    script = (CHECKER if package == "core" else
+              ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py")
+    spec = importlib.util.spec_from_file_location("private_index_checker", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    def git(*args, cwd=repo):
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, check=True).stdout
+    git("init", "-q")
+    git("config", "core.hooksPath", "/dev/null")
+    (repo / ".gitattributes").write_text("tracked-*1 binary\ntracked-*2 -diff\n")
+    files = [repo / f"tracked-{i:04}" for i in range(3000)]
+    for path in files:
+        path.write_bytes(b"source\0" if path.name.endswith("0") else b"source\n")
+    git("add", ".")
+    base = git("write-tree").decode().strip()
+    index = repo / ".git/index"
+    before, mtime = index.read_bytes(), index.stat().st_mtime_ns
+    for edited in [False, True]:
+        for path in files:
+            later = time.time_ns() + 2_000_000_000
+            os.utime(path, ns=(later, later))
+        if edited:
+            for path in files[:3]:
+                path.write_bytes(b"edited\0")
+        reference = tmp_path / ("edited" if edited else "stat")
+        shutil.copytree(repo, reference, copy_function=shutil.copy2)
+        expected = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+                       "--name-only", "-z", "--", cwd=reference).decode().split("\0")
+        seen, stop = [], threading.Event()
+        def observe(stop=stop, seen=seen):
+            while not stop.is_set():
+                if (repo / ".git/index.lock").exists():
+                    seen.append(True)
+                time.sleep(0.0001)
+        watcher = threading.Thread(target=observe)
+        watcher.start()
+        try:
+            actual = module.changed_paths(SimpleNamespace(paths=None, git_diff=base), repo)
+        finally:
+            stop.set()
+            watcher.join()
+        assert actual == sorted(set(expected) - {""})
+        assert not seen
+        assert index.read_bytes() == before
+        assert index.stat().st_mtime_ns == mtime
+
+
+@pytest.mark.parametrize("absent", [False, True])
+def test_private_index_descriptor_timestamp_and_cleanup(tmp_path, monkeypatch, absent):
+    import importlib.util
+    import os
+    import time
+    spec = importlib.util.spec_from_file_location("index_checker", CHECKER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    source = tmp_path / ("index\n" if os.name != "nt" else "index")
+    if not absent:
+        source.write_bytes(b"synthetic index bytes")
+        stamp = time.time_ns() - 123456789
+        os.utime(source, ns=(stamp, stamp))
+    monkeypatch.setenv("GIT_INDEX_FILE", "inherited")
+    monkeypatch.setenv("MARKER", "kept")
+    with pytest.raises(RuntimeError, match="cancel"):
+        with module.private_git_index(tmp_path, time.monotonic() + 10,
+                                      lambda: os.fsencode(source) + b"\n") as env:
+            private = Path(env["GIT_INDEX_FILE"])
+            assert env["MARKER"] == "kept"
+            assert os.environ["GIT_INDEX_FILE"] == "inherited"
+            assert private.with_suffix(".lock").exists()
+            assert not private.parent.is_relative_to(tmp_path)
+            if os.name != "nt":
+                assert private.parent.stat().st_mode & 0o777 == 0o700
+            if absent:
+                assert not private.exists()
+            else:
+                assert private.read_bytes() == source.read_bytes()
+                assert private.stat().st_mtime_ns == source.stat().st_mtime_ns
+            raise RuntimeError("cancel")
+    assert not private.parent.exists()
+
+
+def test_private_index_setup_failure_and_deadline(tmp_path):
+    import importlib.util
+    import os
+    import time
+    spec = importlib.util.spec_from_file_location("index_checker", CHECKER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(OSError):
+        with module.private_git_index(tmp_path, time.monotonic() + 10,
+                                      lambda: os.fsencode(tmp_path) + b"\n"):
+            pytest.fail("setup error yielded an index")
+    with pytest.raises(subprocess.TimeoutExpired):
+        with module.private_git_index(tmp_path, time.monotonic() - 1,
+                                      lambda: os.fsencode(tmp_path / "absent") + b"\n"):
+            pytest.fail("expired deadline yielded an index")

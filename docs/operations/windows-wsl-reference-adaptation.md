@@ -31,8 +31,8 @@ plugin, write an agent home, trust a hook, select a project Profile, or authoriz
 | Role selection | `config/capability-sources.json` | Select the smallest matching Profile pack; do not take the union automatically. |
 | Common skills | `plugins/mir-core/skills/`, `plugins/mir-code/skills/`, `plugins/mir-content/skills/` | Prefer a supported host plugin install. If that is unavailable, adapt only the needed workflow under a target-unique name. |
 | Lifecycle intent | `plugins/mir-lifecycle-hooks/` | Preserve the bounded continuity message, but replace the POSIX command with a reviewed target-owned Windows launcher. |
-| Claude agents | `.claude/agents/*.md` | Select only roles applicable to the target and remove assumptions about unavailable scripts or tools. |
-| Codex agents | `.codex/agents/*.toml` | Use the generated counterpart of each selected Claude agent; keep target-local model and permission policy authoritative. |
+| Claude agents | `.claude/agents/README.md` | Yoke delivers no common roles; keep project-owned definitions local. |
+| Codex agents | Project-local generated mirrors | Generate from project-owned Claude roles; keep target-local model and permission policy authoritative. |
 | Claude commands | `.claude/commands/*.md` | Treat as workflow examples. Codex uses the mapped `mir-core:design` or `mir-core:verify` skill intent instead of command aliases. |
 | Hooks | `docs/decisions/adr-90-role-plugins-and-common-hooks.md` and the lifecycle package | Keep target-coupled enforcement local. Never infer protected paths, family identity, or trust from Yoke. |
 | MCP | `.mcp.json.example` | Reference only. Yoke currently owns and registers no MCP server. |

@@ -87,14 +87,17 @@ def test_should_define_reproducible_per_axis_l1_denominator():
 
 
 def test_should_preserve_technical_terms_despite_style_ban():
-    text = read("mir-content/no-ai-slop")
+    text = read("mir-content/no-ai-slop", "references/words-and-patterns.md")
     assert "meaningful technical terms and proper names" in text
     assert "a project or product name" in text and "test harness" in text
     assert "Banned outright:" not in text
 
 
 def test_should_route_review_by_purpose():
-    for target in ("mir-code/bluebricks", "mir-code/code-review", "mir-core/verify"):
+    review = read("mir-code/code-review").splitlines()[2]
+    assert "diffs and PRs" in review and "bluebricks for architecture" in review
+    assert "verify for spec compliance and completion evidence" in review
+    for target in ("mir-code/bluebricks", "mir-core/verify"):
         text = read(target)
         assert "diff and PR review → code-review" in text
         assert "completion evidence and spec compliance → verify" in text
@@ -401,15 +404,16 @@ def test_should_scope_automation_ledger_to_authorized_persistent_runs():
     assert "A one-off, read-only browser observation creates no record" in text
     assert "use step 4 and verify the requested outcome without a ledger" in text
     assert text.index("Ledger creation and updates") < text.index("1. Give the run")
-    assert (
-        "4. For browser work, use an available browser tool, take the best supported semantic "
-        "snapshot,\n"
-        "   perform the smallest action, and verify the resulting page state before the next "
-        "action. If no\n"
-        "   compatible browser capability exists, report the unevaluated browser boundary "
-        "instead of\n"
-        "   inventing a command."
-    ) in text
+    browser = " ".join(text.split("4. For browser work", 1)[1].split("5. ", 1)[0].split())
+    for step in (
+        "use an available browser tool",
+        "take the best supported semantic or accessibility-tree snapshot",
+        "perform the smallest action",
+        "verify the resulting page state before the next action",
+        "If no compatible browser capability exists, report the unevaluated browser boundary",
+        "instead of inventing a command",
+    ):
+        assert step in browser
     assert "## Workflow\n1. Give the run" not in text
 
 
@@ -469,17 +473,16 @@ def test_should_prefer_local_test_naming_over_the_fallback():
     assert "Follow the repository's established test-naming convention" in text
     assert "only when none exists, use `should_return_X_when_Y`" in text
     assert "- Test names: `should_return_X_when_Y`." not in text
-    assert "6. Follow local test patterns" in text
+    assert "Follow local test patterns" in text
 
 
 @pytest.mark.parametrize("target,present,absent", [
     ("mir-core/verify", (
-        "verification — Evidence-gated completion",
-        "multi-axis verification, optionally delegated when the host provides sub-agents",
-    ), ("7-stage gate", "via multi-axis sub-agents")),
+        "Completion is an evidence claim", "evidence the repository declares",
+        "design, requirements and purpose",
+    ), ("7-stage gate", "via multi-axis sub-agents", "optionally delegated")),
     ("mir-core/design", (
-        "role-separated stages: design → independent review → delegated execution",
-        "→ independent evaluation", "using whatever agents the host provides",
+        "design fit against the original purpose", "implementation plan or interview",
     ), ("Claude design → Codex review", "executor dev → Codex eval")),
 ])
 def test_should_describe_legacy_intent_without_promising_runtimes(target, present, absent):
@@ -494,7 +497,7 @@ def test_should_report_coverage_only_from_a_coverage_tool():
     text = " ".join(read("mir-code/testing").split())
     assert "Fill Coverage only from a coverage tool's output" in text
     assert 'otherwise write "not measured"' in text
-    assert "{% or not measured}" in text
+    assert "For each failure" in text and "root cause and fix applied" in text
     assert "| {file} | {N} | {N} | {N} | {%} |" not in text
 
 
@@ -509,8 +512,8 @@ def test_should_route_korean_drafts_from_the_local_adaptation_area():
 
 def test_should_include_grill_requests_in_design_triggers():
     frontmatter = read("mir-core/design").split("---")[1]
-    assert "grill me, stress-test a plan" in frontmatter
-    assert "role-split, interview, grill me, stress-test a plan" in frontmatter
+    assert "stress-test a plan" in frontmatter
+    assert "interview for requirements" in frontmatter
     description = frontmatter.split('description: "', 1)[1].rsplit('"', 1)[0]
     assert len(description) <= 1024
 
@@ -519,14 +522,11 @@ def test_should_split_spec_audit_from_repository_audit_triggers():
     verify = read("mir-core/verify").split("---")[1]
     review = read("mir-code/code-review").split("---")[1]
     description = json.loads(verify.split("description: ", 1)[1].strip())
-    verify_triggers = description.split("Trigger: ", 1)[1].split("\n", 1)[0].split(", ")
-    assert "self-audit" in verify_triggers and "spec audit" in verify_triggers
-    assert "audit" not in verify_triggers
-    assert (
-        "Trigger: code review, pull request review, quality check, merge check, repository audit."
-    ) in review
-    for target in ("mir-core/verify", "mir-code/code-review"):
-        assert "completion evidence and spec compliance → verify" in read(target)
+    assert "self-audits" in description and "spec compliance" in description
+    assert "audit code quality" not in description
+    assert "audit code quality, debt and merge risk" in review
+    assert "verify for spec compliance and completion evidence" in review
+    assert "completion evidence and spec compliance → verify" in read("mir-core/verify")
 
 
 def test_should_reuse_the_repository_cursor_before_creating_a_run_ledger():
@@ -597,17 +597,9 @@ def test_should_offer_report_only_reframing_for_user_reported_stalls():
 
 
 @pytest.mark.parametrize("target,existing,added", [
-    ("mir-core/automation",
-     "runner, long-running, background, monitor, resume, compact, handoff, browser, scrape, E2E",
-     "stuck, going in circles, tried everything"),
-    ("mir-core/governance",
-     "instruction docs, governance review, project doctor, registry optimization, "
-     "or multi-repository policy analysis",
-     "improve a skill from past sessions, skill patch from traces"),
-    ("mir-core/efficiency",
-     "token efficiency, session efficiency, Claude usage report, Codex usage report, "
-     "cost analysis, AI readiness, repo cartography",
-     "concise output, terse responses"),
+    ("mir-core/automation", "long-running jobs", "investigate stalls or automate browser actions"),
+    ("mir-core/governance", "instruction sources", "registry policy"),
+    ("mir-core/efficiency", "context costs", "repository AI readiness"),
 ])
 def test_should_discover_existing_advice_without_losing_triggers(target, existing, added):
     frontmatter = read(target).split("---")[1]
@@ -723,7 +715,7 @@ def test_should_expose_per_turn_inventory_and_placement_at_efficiency_pointer():
     assert "[the optional reference](references/instruction-change-evaluation.md)" not in text
     frontmatter = text.split("---")[1]
     description = json.loads(frontmatter.split("description: ", 1)[1].strip())
-    assert "per-turn token load" in description
+    assert "per-turn instruction load" in description and "concise output" not in description
     assert len(description) <= 1024
 
 
@@ -737,9 +729,12 @@ def test_should_describe_native_lifecycle_reminder_and_pretooluse_handoff_guard(
     assert "SessionStart uses the native continuity reminder" in text
     assert "UserPromptSubmit/Stop hooks" not in text
     assert "four common handlers" in text
-    assert "silent without a valid plugin-form declaration" in text
-    assert "twelve opt-in project entries" in text
-    assert "read and write its handoff file, logs and memory index" in text
+    assert "references/handoff-packet.md#events-runtime-evidence-and-budgets" in text
+    delivery = read("mir-lifecycle-hooks/runtime-continuity", "references/handoff-packet.md")
+    events = " ".join(delivery.split())
+    assert "silent without a valid plugin-form declaration" in events
+    assert "twelve opt-in project entries" in events
+    assert "read and write its handoff file, logs and memory index" in events
     assert "it does not discover state, grant authority, or mutate files" not in text
     hooks = json.loads(
         (ROOT / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text(encoding="utf-8")
@@ -760,7 +755,10 @@ def test_should_share_whole_repository_audit_precedence(target):
         "AI-readiness review \u2192 efficiency."
     )
     text = read(target)
-    assert line in text.splitlines()
+    if target == "mir-code/code-review":
+        assert "audit code quality, debt and merge risk" in text.splitlines()[2]
+    else:
+        assert line in text.splitlines()
     assert "all whole-repository audits \u2192 repo-maintenance" not in text
 
 
@@ -849,16 +847,18 @@ def test_should_stage_instruction_doc_proposals_under_the_same_trace_rules():
     reference = read("mir-core/governance", "references/skill-patch-from-traces.md")
     assert len(reference.splitlines()) < 50
     description = read("mir-core/governance").splitlines()[2]
-    assert "improve instruction docs from past sessions" in description
+    assert "improve skills and instructions from past sessions" in description
 
 
 def test_should_route_korean_ai_diagnosis_from_both_descriptions():
     description = read("mir-content/korean-writing").splitlines()[2]
-    for trigger in ("AI \ud2f0", "AI \uc0c1\ud22c \ud45c\ud604", "\ud55c\uad6d\uc5b4 \uc9c4\ub2e8"):
+    for trigger in (
+        "diagnose Korean writing on request", "AI patterns without edits", "fluent-korean",
+    ):
         assert trigger in description
     english = read("mir-content/no-ai-slop").splitlines()[2]
-    assert "Korean-language text routes to `mir-content:korean-writing`." in english
-    assert english.endswith("Korean-language text routes to `mir-content:korean-writing`.")
+    assert "Detect or edit" in english and "English drafts" in english
+    assert "mir-content:korean-writing for Korean" in english
     assert not english.endswith("or asks whether writing reads as AI.")
 
 
@@ -879,9 +879,8 @@ def test_should_ask_every_unresolved_human_decision_in_explicit_grills():
 
 def test_should_discover_controlled_experiments_without_losing_test_triggers():
     description = json.loads(read("mir-code/testing").splitlines()[2].split(": ", 1)[1])
-    assert (
-        "test, TDD, unit test, integration test, experiment, benchmark, performance comparison"
-    ) in description
+    assert "Write and run scenario tests" in description
+    assert "compare performance in controlled experiments" in description
     assert not description.endswith("integration test")
     assert len(description) <= 1024
 
@@ -891,9 +890,7 @@ def test_should_discover_ordinary_memory_and_notes_lookups():
     text = read("mir-content/knowledge")
     description = json.loads(text.splitlines()[2].split(": ", 1)[1])
     for trigger in (
-        "knowledge, wiki, ingest, knowledge graph, taxonomy, provenance, contradiction",
-        "stale-claim, orphan, or knowledge-lint work",
-        "answer from notes or memory", "what did we decide", "prior decision lookup",
+        "Ingest or lint repository knowledge", "cited notes", "memory", "prior decisions",
     ):
         assert trigger in description, trigger
     assert not description.endswith("or knowledge-lint work.")

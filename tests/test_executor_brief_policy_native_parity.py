@@ -9,49 +9,11 @@ from pathlib import Path
 import pytest
 
 P1 = runpy.run_path(str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
-SUPPORT = P1['SUPPORT']
-DISPATCH = P1['PARITY']['DISPATCH']
+FIXTURES = runpy.run_path(str(Path(__file__).parent / 'fixtures/executor_brief_policy_support.py'))
+DISPATCH = FIXTURES['DISPATCH']
+brief_payload = FIXTURES['brief_payload']
+seed = FIXTURES['seed']
 binary = P1['binary']
-ORACLE = (Path(__file__).parent / 'fixtures/executor_brief_policy_oracle.py').read_text()
-
-
-def brief_payload():
-    return {
-        'version': 2, 'task_id': 'sample-task', 'slice_id': 'sample-slice',
-        'target_agent': 'offline-agent', 'user_intent': 'Update the owned file.',
-        'expanded_goal': 'Update code.txt with the delegated change.',
-        'owned_scope': ['code.txt'], 'verification_ids': ['python-tests'],
-        'stop_conditions': ['Stop if scope changes.'],
-        'resume_state_ref': 'tasks/dispatch/sample-task/sample-slice.json',
-        'source_refs': {'task_spec': 'tasks/spec.json', 'phase': 'tasks/phase.json'},
-    }
-
-
-def seed(root, bridge, *, limit=None):
-    launcher, environment, args = DISPATCH['seed'](root, 'success', SUPPORT)
-    for flag in ('--allow-path', '--verify-cmd'):
-        index = args.index(flag)
-        del args[index:index + 2]
-    config_path = root / 'config/mir-executor.local.json'
-    config = json.loads(config_path.read_text())
-    config['verifiers']['python-tests'] = config['verifiers'].pop('offline')
-    if bridge:
-        (root / 'tools/mir_executor/local.py').write_text(ORACLE)
-        if limit is not None:
-            config['input_limit_bytes'] = limit
-    else:
-        (root / 'tools/mir_executor/local.py').unlink()
-        config['native_policy'] = {
-            'version': 1, 'brief_profile': {'name': 'closed_verifier_v2'},
-            'brief_controls': {'mode': 'brief_owned'},
-            'result_policy': {'provider_output': 'sanitize_persisted_text',
-                              'attempt_artifact': 'result_json'},
-        }
-        if limit is not None:
-            config['native_policy']['brief_profile']['input_limit_bytes'] = limit
-    config_path.write_text(json.dumps(config))
-    (root / 'brief.json').write_text(json.dumps(brief_payload()))
-    return launcher, environment, args
 
 
 def snapshot(root, launcher, result):
@@ -119,7 +81,9 @@ def test_brief_profile_matches_bridge(binary, tmp_path, case):
                     options['verify_cmds'] = ['ruff']
                 elif case == 'resume_verify_empty':
                     options['verify_cmds'] = []
-                connection.execute('UPDATE jobs SET dispatch_options_json=?',
+                # A brief-owned dispatch stores no Codex arguments; a saved prompt
+                # is refused before these controls (Rust: project_saved_prompt_refused).
+                connection.execute("UPDATE jobs SET dispatch_options_json=?, codex_args='[]'",
                                    (json.dumps(options),))
         result = P1['invoke'](binary, root, environment, args)
         values.append(snapshot(root, launcher, result))

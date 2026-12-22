@@ -554,8 +554,10 @@ routes use the deployed lock's `agent_criteria[<target_agent>].category`, defaul
 to `implementation`, to resolve model/effort from policy. An optional matching
 `.codex/agents/<target_agent>.toml` supplies Codex instructions and sandbox;
 it cannot relax the Markdown definition's read-only restriction. Definition path
-and SHA256 identify the instructions used. Missing Markdown definitions emit a
-warning on stderr and continue without an agent route, preserving pre-v3 dispatch.
+and SHA256 identify the instructions used. A name without a
+Markdown definition is refused, even when the local hook returns a route: no prompt
+is rendered and no provider starts. A built-in operation needs no definition. The
+writer scope, `pre_execute` and a configured `validate_brief` run before the refusal.
 CLI dispatch forwards the route to the provider builder, honors its backend,
 base instructions and sandbox, and derives `expect_changes` from the route.
 A `read-only` route uses the read-only sandbox; Claude receives `--agent`.
@@ -736,7 +738,7 @@ target-local `resolve_agent_route` hooks through the bridge, including opaque
 validated briefs, repository read-only constraints and Codex definition overrides.
 They persist resolved backend/model/effort and restore saved resume options;
 resume resolves the agent again from the current integrity-checked brief and
-definitions. A missing definition warns and proceeds without an agent route.
+definitions. A missing definition refuses the dispatch or the resume.
 No agent-route shape is declined solely because it selects an agent. Invalid
 definitions or hook results fail with the reference diagnostic after ownership.
 Direct execute owns argument and cross-target admission errors natively. Its only
@@ -963,3 +965,8 @@ revisions. Executor sync places its copy of the binary and receipt in the reposi
 Use the [central Kit form](../../recipes/project-agent-kit/README.md#central-delivery-second-form)
 for account delivery of the nine project jobs through `harness/project-hooks.json` on a host
 with `mir-project-hooks-plugin-v2`. Do not register the same job locally and through the declaration.
+
+Mir Yoke delivers no common role definitions. Use `operation.review` for built-in read-only
+review dispatch. The legacy `codex-final-reviewer` alias still maps to that operation without
+a role file. Other retired names have no built-in restriction: define an explicit project-local
+role before using one as a dispatch target; a name without a definition is refused.

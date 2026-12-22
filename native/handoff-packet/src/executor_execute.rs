@@ -24,7 +24,6 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 pub(crate) type Result<T> = std::result::Result<T, String>;
-const BASE: &str = "You are a code-implementation sub-agent in an isolated git worktree for the Mir harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify only files inside this worktree, never edit tasks/plan.md, follow existing code style and structure, keep changes minimal and scoped to the brief, when tests are specified make them pass. Report a concise summary of what you changed.";
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 static OUTPUT_FAILED: AtomicBool = AtomicBool::new(false);
 static STDOUT_STARTED: AtomicBool = AtomicBool::new(false);
@@ -1822,7 +1821,8 @@ fn provider(
         .unwrap_or("workspace-write")
         .into();
     options.model = model.map(str::to_owned);
-    options.base_instructions = Some(BASE.into());
+    options.base_instructions =
+        Some(crate::executor_dispatch_provider::CODEX_BASE_INSTRUCTIONS.into());
     let mut config = json!({"project_doc_max_bytes":0});
     if let Some(effort) = effort {
         config["model_reasoning_effort"] = json!(effort);

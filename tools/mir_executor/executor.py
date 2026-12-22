@@ -262,6 +262,9 @@ class MirExecutor:
     def resolve_agent_route(self) -> AgentRoute | None:
         """Resolve only an explicitly selected agent through the common route seam."""
         if self._agent_route is not None:
+            from tools.mir_executor.dispatch import require_agent_definition
+
+            require_agent_definition(self._repo_root, self._agent_route.target_agent)
             return self._agent_route
         if self._target_agent is None:
             return None

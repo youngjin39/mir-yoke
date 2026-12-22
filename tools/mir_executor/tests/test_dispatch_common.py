@@ -217,7 +217,8 @@ def test_common_agent_route_api(tmp_path):
         "review", "codex", "m", "high", "def", "sha", "instructions", "read-only"
     )
     assert not dispatch.agent_route_expects_changes(route)
-    assert dispatch.resolve_agent_route(tmp_path, "missing") is None
+    with pytest.raises(ValueError, match="no definition for target agent 'missing'"):
+        dispatch.resolve_agent_route(tmp_path, "missing")
 
 
 def test_common_failure_preserves_metadata(tmp_path):

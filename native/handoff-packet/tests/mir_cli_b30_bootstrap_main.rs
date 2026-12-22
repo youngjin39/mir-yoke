@@ -10,6 +10,9 @@ use std::{
 };
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/former_profile.rs"]
+mod former_profile;
+use former_profile::Former;
 
 fn put(root: &Path, name: &str, body: impl AsRef<[u8]>) {
     let path = root.join(name);
@@ -189,17 +192,26 @@ fn replay_all_116_frozen_records() {
     assert_eq!(records.len(), 116);
     let mut failures = Vec::new();
     let mut replayed = 0;
+    let mut authored = 0;
     for (name, expected) in records {
         let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let actual = replay(&root, &name);
+        let mut former = Former::default();
+        let actual = replay(&root, &name, &mut former);
         replayed += 1;
         eprintln!("REPLAY {name}");
+        // Only an authored Profile is long enough to be frozen as a digest.
+        let profile = &expected["value"]["files"][".mir/repo-profile.toml"];
+        let profiles = usize::from(profile.is_object());
+        authored += profiles;
+        if former.places != [profiles; 2] {
+            failures.push(format!("{name}\nformer words: {:?}", former.places));
+        }
         if actual != expected {
             failures.push(format!("{name}\nactual: {actual}\nexpected: {expected}"));
         }
     }
-    assert_eq!(replayed, 116);
+    assert_eq!((replayed, authored), (116, 37));
     eprintln!("B30 bootstrap main: replayed={replayed}, exempt=0, total=116");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -791,7 +803,7 @@ fn case_args(root: &Path, mode: &str, as_json: bool, scenario: &str) -> Vec<Stri
     }
     args
 }
-fn replay(root: &Path, name: &str) -> Value {
+fn replay(root: &Path, name: &str, former: &mut Former) -> Value {
     let parts: Vec<_> = name.split('.').collect();
     let (mode, scenario, as_json) = if parts[1] == "argument_missing" {
         (format!("missing:{}", parts[2]), "", false)
@@ -828,6 +840,9 @@ fn replay(root: &Path, name: &str) -> Value {
         Ok(output) => {
             let mut written = BTreeMap::new();
             files(root, root, &mut written);
+            for body in written.values_mut() {
+                *body = json!(former.text(body.as_str().unwrap()));
+            }
             compact(
                 json!({"value":{"exit":output.exit,"stdout":output.stdout.as_str().unwrap(),
                 "stderr":output.stderr,"files":written,"subprocess":host.boundary.calls,
@@ -1003,4 +1018,54 @@ fn receipt_os_failures_and_leaf_race() {
                 .is_symlink()
         );
     }
+}
+
+#[test]
+fn bootstrap_after_daily_adoption_reports_both_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let args = case_args(&root, "synthetic_e2e", true, "");
+    put(
+        &root,
+        "config/adopter-boundary.json",
+        r#"{"schema_version":1,"provider_markers":["provider-marker"],"provider_text_markers":[],"provider_owners":[]}"#,
+    );
+    put(
+        &root,
+        "config/capability-sources.json",
+        r#"{"schema_version":1,"source":{"url":"https://example.invalid/provider","ref":"refs/heads/main"},"plugins":{"mir-core":{"path":"plugins/mir-core"}},"profiles":{"packs":{"code_app":["mir-core"]}}}"#,
+    );
+    put(
+        &root,
+        "harness_a.toml",
+        "[memory]\nenabled=true\nrequired=true\nbackend='sqlite_fts5'\ndb_path='.mir/memory.db'\nvector_mode='off'\n[[memory.external_archives]]\nslug='notes'\nroot='archive'\n",
+    );
+    put(&root, "archive/a.md", "Sentinel.");
+    let bootstrap = || {
+        let mut host = BoundaryHost::new(&root, "synthetic_e2e", None);
+        let out = m::main(&mut host, &args).unwrap();
+        assert_eq!(out.exit, 0, "{:?}", out.stdout.as_str());
+        serde_json::from_str::<Value>(out.stdout.as_str().unwrap()).unwrap()
+    };
+    bootstrap();
+    bootstrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_mir"))
+        .env_clear()
+        .current_dir(&root)
+        .args(["context", "sync"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let identity = || {
+        query(
+            &Connection::open(root.join(".mir/memory.db")).unwrap(),
+            "SELECT owner,source_slug FROM external_archives a JOIN external_documents d ON a.id=d.archive_id",
+        )
+    };
+    assert_eq!(identity(), json!([["family:sample", "sample"]]));
+    assert_eq!(
+        bootstrap()["changed_paths"],
+        json!([".mir/bootstrap-receipt.json", ".mir/memory.db"])
+    );
+    assert_eq!(identity(), json!([["family:sample", "sample"]]));
 }

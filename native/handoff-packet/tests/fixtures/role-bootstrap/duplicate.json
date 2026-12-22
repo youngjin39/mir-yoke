@@ -1,0 +1,14 @@
+{
+  "action": "duplicate",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "selected_agents": [
+    ".claude/agents/main.md",
+    ".claude/agents/main.md"
+  ],
+  "expected_success": false,
+  "expected_visible_result": "ValueError: duplicate selected agent",
+  "expected_durable_bytes": {}
+}

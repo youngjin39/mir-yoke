@@ -362,6 +362,19 @@ class CapabilityManager:
         fs::write(path, "").unwrap();
     }
     let records: Vec<Value> = serde_json::from_str(include_str!("../fixtures/y-e17.json")).unwrap();
+    // Every role the configured pack selects must exist before the first write.
+    let config: Value = serde_json::from_str(records[13]["config"].as_str().unwrap()).unwrap();
+    for source in config["profiles"]["packs"]["code_app"]["agents"]
+        .as_array()
+        .unwrap()
+    {
+        let source = root.join(source.as_str().unwrap());
+        let mirror = root
+            .join(".codex/agents")
+            .join(source.with_extension("toml").file_name().unwrap());
+        fs::write(source, "").unwrap();
+        fs::write(mirror, "").unwrap();
+    }
     for (relative, body) in [
         (".claude/settings.json", "{\"hooks\":{\"Test\":[]}}"),
         (".codex/hooks.json", "{}"),

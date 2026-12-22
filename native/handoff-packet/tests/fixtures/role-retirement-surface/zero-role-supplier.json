@@ -1,0 +1,16 @@
+{
+  "check": "No provider Markdown or catalog role remains",
+  "input": {
+    "directory": ".claude/agents",
+    "catalog": "config/repo-agent-management.json"
+  },
+  "expected": {
+    "markdown": [
+      "README.md"
+    ],
+    "catalog_agents": {}
+  },
+  "expected_durable_bytes": {
+    "provider": "unchanged"
+  }
+}

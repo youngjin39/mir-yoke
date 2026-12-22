@@ -526,3 +526,116 @@ fn replay_all_99_frozen_records() {
     eprintln!("B30 surfaces: replayed={replayed}, exempt={exempt}, total=99");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn explicit_selection_controls_role_surfaces() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = &temp.path().canonicalize().unwrap();
+    let mut host = Fake { mode: "valid" };
+    for name in SURFACES {
+        if !name.contains("/agents/") {
+            put(root, name, if name.ends_with(".json") { "{}" } else { "" });
+        }
+    }
+    put(
+        root,
+        "config/capability-sources.json",
+        r#"{"profiles":{"packs":{"code_app":{"agents":[]}}}}"#,
+    );
+    let (errors, _) = m::validate_surfaces(root, &mut host).unwrap();
+    assert!(!errors.iter().any(|e| e.contains("agent")), "{errors:?}");
+    put(
+        root,
+        "config/capability-sources.json",
+        r#"{"profiles":{"packs":{"code_app":{"agents":[".claude/agents/custom.md"]}}}}"#,
+    );
+    let (errors, _) = m::validate_surfaces(root, &mut host).unwrap();
+    assert!(errors.iter().any(|e| e.contains("custom.md")), "{errors:?}");
+    put(root, ".claude/agents/custom.md", "# Local role");
+    let (errors, _) = m::validate_surfaces(root, &mut host).unwrap();
+    assert!(
+        errors.iter().any(|e| e.contains("custom.toml")),
+        "{errors:?}"
+    );
+    put(root, ".codex/agents/custom.toml", "");
+    put(root, ".claude/agents/main-orchestrator.md", "");
+    put(root, ".codex/agents/main-orchestrator.toml", "");
+    let (errors, _) = m::validate_surfaces(root, &mut host).unwrap();
+    assert!(!errors.iter().any(|e| e.contains("agent")), "{errors:?}");
+}
+
+#[test]
+fn selected_pack_preserves_legacy_and_ignores_other_packs() {
+    for (pack, require_roles, invalid) in [
+        (json!([]), true, false),
+        (json!({}), true, false),
+        (json!({"agents":[]}), false, false),
+        (json!({"agents":null}), true, true),
+        (json!({"agents":"invalid"}), true, true),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = &temp.path().canonicalize().unwrap();
+        put(
+            root,
+            "config/capability-sources.json",
+            json!({
+                "profiles":{"aliases":{"code_app":"selected"},"packs":{
+                    "selected":pack,"other":{"agents":null}
+                }}
+            })
+            .to_string(),
+        );
+        let (errors, _) = m::validate_surfaces(root, &mut Fake { mode: "valid" }).unwrap();
+        assert_eq!(
+            errors.iter().any(|e| e.contains("sub-agent registry")),
+            require_roles,
+            "{errors:?}"
+        );
+        assert_eq!(
+            errors
+                .iter()
+                .any(|e| e.contains("invalid selected agent surfaces")),
+            invalid,
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn selected_main_missing_pair_is_named_without_catalog_changes() {
+    for missing in [
+        ".claude/agents/main-orchestrator.md",
+        ".codex/agents/main-orchestrator.toml",
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = &temp.path().canonicalize().unwrap();
+        for name in [
+            ".claude/agents/main-orchestrator.md",
+            ".codex/agents/main-orchestrator.toml",
+        ] {
+            if name != missing {
+                put(root, name, "selected");
+            }
+        }
+        put(
+            root,
+            "config/repo-agent-management.json",
+            "authored catalog",
+        );
+        put(
+            root,
+            "config/capability-sources.json",
+            json!({
+                "profiles":{"packs":{"code_app":{"agents":[".claude/agents/main-orchestrator.md"]}}}
+            })
+            .to_string(),
+        );
+        let before = fs::read(root.join("config/repo-agent-management.json")).unwrap();
+        let (errors, _) = m::validate_surfaces(root, &mut Fake { mode: "valid" }).unwrap();
+        assert!(errors.iter().any(|e| e.contains(missing)), "{errors:?}");
+        assert_eq!(
+            fs::read(root.join("config/repo-agent-management.json")).unwrap(),
+            before
+        );
+    }
+}

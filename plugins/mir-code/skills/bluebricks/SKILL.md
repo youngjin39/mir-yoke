@@ -1,17 +1,12 @@
 ---
 name: bluebricks
-description: "Proportional guidance for code writing, analysis, debugging, refactoring, architecture review, repository exploration, dependency analysis, and bluebricks-based development.\n\nTrigger: code, debug, refactor, architecture, module, repository, bluebrick, dependency"
+description: "Trace as-built code boundaries, hidden callers and change impact. Use design for unresolved choices."
 ---
 
 # AI-Ready Bluebricks Development
 
 Routing precedence: diff and PR review → code-review; completion evidence and spec compliance → verify; architecture analysis → bluebricks.
 Architecture precedence: existing, as-built architecture analysis → bluebricks; unresolved architecture choices and new design → design.
-
-## Use When
-- The task involves program development or codebase analysis.
-- The task touches multiple files, boundaries, or hidden project rules.
-- The task needs architecture, dependency, hazard, or validation awareness.
 
 Do not use this skill for pure writing, research, summaries, or other non-code tasks.
 
@@ -31,14 +26,10 @@ Do not add relationship retrieval as a preflight to every code task. Otherwise u
 are optional; use direct search when the answer location is already known or the question is outside
 the supported declared relationships.
 
-## Language Choice
-
-New code that runs as part of a product or tool (CLIs, hooks, services, servers, libraries,
-distributed tools) starts in Rust, fixtures first; apply `mir-code:rust`. For existing code of any
-kind (runtime, tools, analysis, ML/data), stability decides: port a stable component to Rust with
-parity, then retire the old implementation once the Rust path is stable; do not maintain both long
-term. Code that still changes frequently, notebooks and one-off scripts stay in their language until
-they settle, or where the repository's own policy says otherwise.
+New product and tool code starts in Rust, fixtures first (see `mir-code:rust`).
+Port stable components, including analysis and ML/data tools, with parity.
+Retire the old implementation once Rust is stable. Keep frequently changing code, notebooks
+and one-off scripts in their language until stable. Follow local policy exceptions.
 
 ## Workflow
 
@@ -51,14 +42,13 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
    rather than patching one call site. Finish every reached site before reporting.
    Tiny local edits need only a quick search.
 3. Decide whether the work is local, cross-module, or orchestration-level.
-4. Decide whether direct execution or delegation is cheaper and safer for this scope.
-5. Follow the Ponytail ladder before adding code: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
+4. Follow the Ponytail ladder before adding code: remove unnecessary work, reuse project code, use built-ins, justify a dependency, and write minimum custom code last.
    When implementation deliberately introduces a known limitation, leave a `shortcut:` marker immediately with a ceiling and an observable upgrade trigger using the [existing recipe](../code-review/references/repository-audit-and-debt.md).
-6. For non-trivial logic, run the smallest check that can fail for the changed behavior.
-7. When the repository already owns `tasks/tdd.json`, use it and the full matrix only for broad,
+5. For non-trivial logic, run the smallest check that can fail for the changed behavior.
+6. When the repository already owns `tasks/tdd.json`, use it and the full matrix only for broad,
    high-risk, release, restartable, or explicitly ledger-driven work. Otherwise use the
    repository's existing ledger, if any.
-8. Record a newly discovered hazard only when it is reusable and non-obvious.
+7. Record a newly discovered hazard only when it is reusable and non-obvious.
    After verifying a feature or fix, and only with write authority, re-read the governing
    intent (spec, plan, handoff or cursor). Update only existing durable docs affected by
    the change: architecture, business rules, security and engineering notes. Record
@@ -72,9 +62,6 @@ When identity, relation scope, lifecycle, evidence boundaries or an agent handof
 - Do not dump huge logs or whole diffs into context.
 - Use bounded output and targeted commands.
 - Scope reads/searches: `rg`/`grep` skip huge non-source artifacts (`*.sqlite*`, session/rollout logs, `.git`, `.venv`, `node_modules`) and avoid `--hidden`/`--no-ignore` on large trees; read large generated/data files by slice (`jq`/`grep`/ranged), not whole — override when the logs/data are the target.
-
-## Sub-agent Policy
-Delegate when a part is separable and its reads would crowd your context, such as a broad search or an independent review; work directly for a few known reads or a small edit.
 
 ## Safe Modification Rules
 - Apply repository-declared structure principles when present. Otherwise preserve existing module
@@ -94,13 +81,7 @@ Delegate when a part is separable and its reads would crowd your context, such a
 
 Executed relevant evidence is the primary proof. Independent review is proportional to uncertainty and risk.
 
-## Final Response
-When finishing, report:
-1. summary
-2. changed files
-3. validation performed
-4. risks or assumptions
-5. newly discovered AI-ready rules, if any
+Report the change, files, checks, risks, assumptions and any new AI-ready rules.
 
 When selecting a solution, apply the [expanded ladder and safeguards](references/sufficient-solution.md).
 

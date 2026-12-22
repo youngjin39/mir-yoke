@@ -176,7 +176,10 @@ def fake_git(tmp, action, state='ok'):
         out = (b'a.py\0old\0' if 'diff' in argv else
                b'abc\n' if 'rev-parse' in argv or 'log' in argv else b'')
         return SimpleNamespace(returncode=int(state == 'fail'), stdout=out, stderr=b'bad\xff\n')
-    with mock.patch.object(M.subprocess, 'run', side_effect=run):
+    def diff(argv, root):
+        return run(argv, capture_output=True, check=False, timeout=10)
+    with (mock.patch.object(M.subprocess, 'run', side_effect=run),
+          mock.patch.object(M, 'worktree_diff', side_effect=diff)):
         value = observe(lambda tmp: action(), tmp)
     return [value, calls]
 def pins(tmp, state, guarded=False):

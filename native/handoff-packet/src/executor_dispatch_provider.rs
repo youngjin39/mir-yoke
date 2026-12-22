@@ -3,7 +3,7 @@
 use crate::{
     executor_dispatch::CodexAttempt,
     executor_local::LocalConfig,
-    executor_policy::{self, Policy},
+    executor_policy::{self, Operation, Policy},
     executor_transport::{CallOptions, Client, Error as TransportError, TurnResult},
 };
 use serde_json::{Value, json};
@@ -84,7 +84,7 @@ pub fn account_codex_options(
     request: &CodexRequest<'_>,
     backend: &str,
     approvals: Option<&str>,
-) -> std::result::Result<CallOptions, DispatchGateError> {
+) -> std::result::Result<DispatchCall, DispatchGateError> {
     if backend != "codex" || approvals.is_some() {
         return Err(DispatchGateError::Compatibility);
     }
@@ -98,7 +98,7 @@ pub fn account_codex_options(
 pub(crate) fn account_snapshot_options(
     local: &LocalConfig,
     request: &CodexRequest<'_>,
-) -> std::result::Result<CallOptions, DispatchGateError> {
+) -> std::result::Result<DispatchCall, DispatchGateError> {
     let sandbox = effective_sandbox(local, request).map_err(DispatchGateError::Provider)?;
     if sandbox == "danger-full-access" {
         return Err(DispatchGateError::Compatibility);
@@ -124,9 +124,10 @@ pub fn account_codex_attempt(
 pub(crate) fn account_codex_attempt_prepared(
     provider: &VerifiedCodex,
     root: &Path,
-    options: CallOptions,
+    call: DispatchCall,
     run: &AccountCodexRun<'_>,
 ) -> std::result::Result<(CodexAttempt, ProviderGroupConfirmed), AccountWorkerError> {
+    let DispatchCall { options, operation } = call;
     let mut sinks = run
         .worktree
         .provider_sinks(root, Path::new(&options.cwd))
@@ -159,7 +160,7 @@ pub(crate) fn account_codex_attempt_prepared(
         &mut write,
     );
     match attempt {
-        Ok(attempt) => Ok((attempt, turn.group)),
+        Ok(attempt) => Ok((checked_output(operation, attempt), turn.group)),
         Err(error) => Err(AccountWorkerError::Output(error, turn.group)),
     }
 }
@@ -306,6 +307,8 @@ pub(crate) fn account_agent_route_with_lock(
     let reader = criteria.map_or(AgentReader::Account(&read), |criteria| {
         AgentReader::AccountSnapshot(&read_once, criteria)
     });
+    executor_policy::require_agent_definition_with_reader(root, name, reader)
+        .map_err(AgentReadError::account_error)?;
     if let Some(selection) = native.and_then(|policy| policy.agent_route.as_ref())
         && let Some(route) = selection
             .resolve_with_reader(root, name, policy, requested, slug, declared, reader)
@@ -330,7 +333,7 @@ pub(crate) fn account_agent_route_with_lock(
 }
 
 pub const CLAUDE_PROMPT: &str = "Read the task brief at .mir-dispatch/brief.md and implement it fully in this worktree. Do not edit tasks/plan.md.";
-pub const CODEX_BASE_INSTRUCTIONS: &str = "You are a code-implementation sub-agent in an isolated git worktree for the Mir harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify only files inside this worktree, never edit tasks/plan.md, follow existing code style and structure, keep changes minimal and scoped to the brief, when tests are specified make them pass. Report a concise summary of what you changed.";
+pub const CODEX_BASE_INSTRUCTIONS: &str = "Implement the requested change in an isolated git worktree for the Mir harness. Read .mir-dispatch/brief.md and implement the task fully. Rules: modify only files inside this worktree, never edit tasks/plan.md, follow existing code style and structure, keep changes minimal and scoped to the brief, when tests are specified make them pass. Report a concise summary of what you changed.";
 
 #[derive(Debug)]
 pub enum Error {
@@ -387,8 +390,46 @@ impl<'a> CodexRequest<'a> {
     }
 }
 
+/// Keep operation metadata local. Only the transport options go on the wire.
+#[derive(Clone)]
+pub struct DispatchCall {
+    options: CallOptions,
+    operation: Option<Operation>,
+}
+
+impl std::ops::Deref for DispatchCall {
+    type Target = CallOptions;
+
+    fn deref(&self) -> &CallOptions {
+        &self.options
+    }
+}
+
+impl From<CallOptions> for DispatchCall {
+    fn from(options: CallOptions) -> Self {
+        Self {
+            options,
+            operation: None,
+        }
+    }
+}
+
+fn checked_output(operation: Option<Operation>, attempt: CodexAttempt) -> CodexAttempt {
+    if operation == Some(Operation::Review) {
+        crate::executor_review::checked_attempt(attempt)
+    } else {
+        attempt
+    }
+}
+
 /// Build dispatch defaults separately from the transport's general-purpose defaults.
-pub fn codex_call_options(root: &Path, request: &CodexRequest<'_>) -> Result<CallOptions> {
+pub fn codex_call_options(root: &Path, request: &CodexRequest<'_>) -> Result<DispatchCall> {
+    if let Some(name) = request
+        .agent_route
+        .and_then(|route| route["target_agent"].as_str())
+    {
+        executor_policy::require_agent_definition(root, name).map_err(Error::Policy)?;
+    }
     let local = LocalConfig::load(root).map_err(Error::Local)?;
     validate_timeouts(&local, request)?;
     build_codex_options(request, effective_sandbox(&local, request)?)
@@ -426,7 +467,7 @@ fn effective_sandbox<'a>(local: &'a LocalConfig, request: &'a CodexRequest<'_>) 
     Ok(sandbox)
 }
 
-fn build_codex_options(request: &CodexRequest<'_>, sandbox: &str) -> Result<CallOptions> {
+fn build_codex_options(request: &CodexRequest<'_>, sandbox: &str) -> Result<DispatchCall> {
     let cwd = request
         .cwd
         .to_str()
@@ -446,7 +487,18 @@ fn build_codex_options(request: &CodexRequest<'_>, sandbox: &str) -> Result<Call
     options.config = Some(config);
     options.timeout = request.timeout;
     options.stall_timeout = request.stall_timeout;
-    Ok(options)
+    let operation = request
+        .agent_route
+        .and_then(|route| route["target_agent"].as_str())
+        .map(Operation::from_target)
+        .transpose()
+        .map_err(Error::Policy)?
+        .flatten();
+    if operation == Some(Operation::Review) {
+        options.sandbox = "read-only".into();
+        options.base_instructions = Some(crate::executor_review::BASE_INSTRUCTIONS.into());
+    }
+    Ok(DispatchCall { options, operation })
 }
 
 #[derive(Debug)]
@@ -597,7 +649,7 @@ fn progress_event(
 /// The optional event file's parent must already exist; event write errors surface.
 pub fn codex_attempt(
     command: Command,
-    options: CallOptions,
+    options: impl Into<DispatchCall>,
     initialize_timeout: Duration,
     kill_timeout: Duration,
     events_file: Option<&Path>,
@@ -614,12 +666,16 @@ pub fn codex_attempt(
 
 pub fn codex_attempt_with_teardown(
     command: Command,
-    mut options: CallOptions,
+    call: impl Into<DispatchCall>,
     initialize_timeout: Duration,
     kill_timeout: Duration,
     events_file: Option<&Path>,
     teardown: &mut dyn FnMut(bool),
 ) -> Result<CodexAttempt> {
+    let DispatchCall {
+        mut options,
+        operation,
+    } = call.into();
     let started = Instant::now();
     let requested_model = options.model.clone();
     options.approval_policy = "never".into();
@@ -654,6 +710,7 @@ pub fn codex_attempt_with_teardown(
         started,
         &mut write,
     )
+    .map(|attempt| checked_output(operation, attempt))
 }
 
 pub(crate) fn finish_codex_attempt(
@@ -811,6 +868,13 @@ fn python_repr(text: &str) -> String {
 /// Timeout kills and reaps the direct child on every platform. Descendant processes
 /// retaining inherited pipes are outside this adapter's supported process contract.
 pub fn claude_attempt(mut command: Command, options: &ClaudeOptions) -> Result<CodexAttempt> {
+    if let Some(target) = &options.target_agent
+        && Operation::from_target(target)
+            .map_err(Error::Policy)?
+            .is_some()
+    {
+        return Err(Error::Policy("dispatch operation requires Codex".into()));
+    }
     for (flag, value) in [
         ("--agent", &options.target_agent),
         ("--model", &options.model),

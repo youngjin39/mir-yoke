@@ -20,7 +20,7 @@ fn git_status_and_checkpoint_permissions() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let mut command = frozen::prepare(root);
-    executable::write(root.join("tools/git"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/git-calls\"\ncase \"$3\" in rev-parse) exit 0 ;; status) printf ' M a\\n?? b\\n' ;; esac\n").unwrap();
+    executable::write(root.join("tools/git"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/git-calls\"\ncase \"$4\" in rev-parse) exit 0 ;; status) printf ' M a\\n?? b\\n' ;; esac\n").unwrap();
     let target = root.join("project/tasks/handoffs/session-handoff-LATEST.md");
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     fs::write(&target, "curated\n").unwrap();
@@ -40,7 +40,7 @@ fn git_status_and_checkpoint_permissions() {
     assert_eq!(
         fs::read_to_string(root.join("home/git-calls")).unwrap(),
         format!(
-            "-C {} rev-parse --is-inside-work-tree\n-C {} status --short --untracked-files=all\n",
+            "--no-optional-locks -C {} rev-parse --is-inside-work-tree\n--no-optional-locks -C {} status --short --untracked-files=all\n",
             project.display(),
             project.display()
         )
@@ -88,7 +88,7 @@ fn assert_slow_git_budget(args: &[&str], min: Duration, max: Duration) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let mut command = frozen::prepare(root);
-        executable::write(root.join("tools/git"), format!("#!/bin/sh\nif [ \"$3\" = {phase} ]; then\n echo $$ > \"$HOME/git-pid\"\n exec /bin/sleep 10\nfi\nexit 0\n")).unwrap();
+        executable::write(root.join("tools/git"), format!("#!/bin/sh\nif [ \"$4\" = {phase} ]; then\n echo $$ > \"$HOME/git-pid\"\n exec /bin/sleep 10\nfi\nexit 0\n")).unwrap();
         if args[0] == "plugin" {
             fs::create_dir(root.join("project/harness")).unwrap();
             fs::write(
@@ -131,6 +131,43 @@ fn assert_slow_git_budget(args: &[&str], min: Duration, max: Duration) {
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&log).unwrap()["name"],
             "pre-compact"
+        );
+    }
+}
+
+#[test]
+fn plugin_checkpoints_disable_optional_git_locks() {
+    use std::fs;
+    for event in ["session-end", "pre-compact"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut command = frozen::prepare(root);
+        fs::create_dir(root.join("project/harness")).unwrap();
+        fs::write(
+            root.join("project/harness/project-hooks.json"),
+            r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":[]}"#,
+        )
+        .unwrap();
+        executable::write(
+            root.join("tools/git"),
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$HOME/git-calls\"\nexit 0\n",
+        )
+        .unwrap();
+        assert!(
+            command
+                .args(["plugin", event])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        let calls = fs::read_to_string(root.join("home/git-calls")).unwrap();
+        assert!(
+            calls
+                .lines()
+                .any(|line| line.starts_with("--no-optional-locks -C ")
+                    && line.ends_with(" status --short --untracked-files=all")),
+            "{event}: {calls}"
         );
     }
 }

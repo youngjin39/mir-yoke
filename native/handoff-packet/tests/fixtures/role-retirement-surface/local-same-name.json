@@ -1,0 +1,13 @@
+{
+  "check": "Local same-name read-only definition still routes locally",
+  "input": {
+    "target": "quality-agent",
+    "definition": "---\nname: quality-agent\nexecution_backend: claude\ndisallowedTools: Write, Edit\n---\nProject-owned review.\n"
+  },
+  "expected": {
+    "sandbox": "read-only"
+  },
+  "expected_durable_bytes": {
+    ".claude/agents/quality-agent.md": "---\nname: quality-agent\nexecution_backend: claude\ndisallowedTools: Write, Edit\n---\nProject-owned review.\n"
+  }
+}

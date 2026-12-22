@@ -200,6 +200,10 @@ def test_public_launcher_imports_installed_compatibility_package(mac_setup, fami
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected.stdout
     assert result.stderr == expected.stderr
+    if family == "memory":
+        # The console runs the memory family itself: the same bytes, no Python package imported.
+        assert not probe.exists()
+        return
     child_environment = [None, None, "utf-8-sig"]
     assert json.loads(probe.read_text()) == [str(origin), child_environment, child_environment]
 

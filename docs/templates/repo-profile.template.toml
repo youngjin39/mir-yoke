@@ -48,9 +48,6 @@ external_services = []
 
 [execution]
 delegated_execution_contract = "subagents_codex_first"
-delegation_required_tasks = []
-delegation_recommended_tasks = ["implementation", "tdd", "independent_review", "parallel_work"]
-main_direct_tasks = ["simple_investigation", "small_documentation_change", "configuration_inspection", "final_judgment"]
 codex_allowed_modes = []
 codex_blocked_modes = []
 review_scope = []

@@ -16,6 +16,7 @@
 .claude/hooks/post-edit-self-ingest.sh	9a18158ebf4936cc9d76286922904695924336957c255fba822ed38f6473b204
 .claude/hooks/post-edit-self-ingest.sh	e1d74439234c42b88fae874a80647780d11eac60c10920ba290d94bae0ecb66d
 .claude/hooks/pre-compact.sh	00a58c9b9faf9cc28091950db22c53b1e60c32551aa6c03190d195df0a489e38
+.claude/hooks/pre-compact.sh	22b824ba458fef7c598d34694b7bf68cf92ee8024944ba7cf7fd9687edf67664
 .claude/hooks/pre-compact.sh	359c5003943a0a017a1428c6961f8fae0f906d3f7d9ca8612b408d40a7f34fad
 .claude/hooks/pre-compact.sh	852b0f50a28293f13806bfbd69cc3a9203620b6aee8581fb68abbce4a6ca9488
 .claude/hooks/pre-compact.sh	8d661e56574089387a2eda0984cf2a0d1f183babcb9c8d6414f7a691a7b72ce6

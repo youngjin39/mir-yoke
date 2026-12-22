@@ -44,6 +44,12 @@ def provider(monkeypatch):
     return calls
 
 
+def define_reviewer(tmp_path):
+    definition = tmp_path / ".claude/agents/reviewer.md"
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text("---\nexecution_backend: codex\n---\nReview.\n")
+
+
 def local_hook(tmp_path, text):
     path = tmp_path / "tools/mir_executor/local.py"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,6 +58,7 @@ def local_hook(tmp_path, text):
 
 def test_item2_agent_constructor_and_codex(tmp_path, provider):
     selected = route(sandbox="read-only")
+    define_reviewer(tmp_path)
     runner = mod.MirExecutor(tmp_path, target_agent="reviewer", agent_route=selected)
     assert runner.repo_root == tmp_path
     assert runner.resolve_agent_route() == selected
@@ -70,6 +77,7 @@ def test_item2_agent_claude(tmp_path, monkeypatch):
     )
     spawn = AsyncMock(return_value=process)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    define_reviewer(tmp_path)
     runner = mod.MirExecutor(tmp_path, agent_route=route("claude"))
     result = asyncio.run(runner.run_agent_async(["exec", "review"], 30))
     assert result.stdout == "answer" and result.stderr == "warning"
@@ -147,6 +155,7 @@ def test_item3_read_only_agent_skips_writer(tmp_path, monkeypatch, provider):
         raise AssertionError("read-only provider must not acquire a writer lease")
 
     monkeypatch.setattr(mod, "writer_scope", reject)
+    define_reviewer(tmp_path)
     runner = mod.MirExecutor(tmp_path, agent_route=route(sandbox="read-only"))
     runner.run_codex(["exec", "review"], 30)
     asyncio.run(runner.run_agent_async(["exec", "review"], 30))
@@ -193,6 +202,8 @@ def test_item2_claude_cancellation_reaps_before_lease_release(tmp_path, monkeypa
     monkeypatch.setattr(mod, "writer_scope", scope)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=Process()))
 
+    define_reviewer(tmp_path)
+
     async def exercise():
         runner = mod.MirExecutor(tmp_path, agent_route=route("claude"))
         task = asyncio.create_task(runner.run_agent_async(["exec", "go"]))
@@ -238,3 +249,16 @@ def test_item3_execute_ledger_write_holds_lease(tmp_path, monkeypatch, async_cal
     else:
         runner.execute("change", "unit", ["exec", "go"])
     assert not active
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cached_route_missing_definition_refuses_before_effects(tmp_path, monkeypatch, explicit):
+    def reject(*args, **kwargs):
+        pytest.fail("writer or provider entered")
+
+    monkeypatch.setattr(mod, "writer_scope", reject)
+    monkeypatch.setattr(mod, "CodexMcpClient", reject)
+    runner = mod.MirExecutor(tmp_path, target_agent="reviewer" if explicit else None,
+                             agent_route=route(sandbox="workspace-write"))
+    with pytest.raises(ValueError, match="no definition for target agent 'reviewer'"):
+        asyncio.run(runner.run_agent_async(["exec", "review"], 30))

@@ -1,0 +1,43 @@
+{
+  "source": "4a1ccccc, K4/K5 and the two 018 rehearsal shapes. Synthetic files and sqlite-vec rows only.",
+  "replay": "cargo test --locked --offline --test move_k9 -- --nocapture",
+  "argv": ["context","sync","--db",".mir/memory.db","--project-root","."],
+  "fleet": ["--scan-approval","review.json"],
+  "profile": "[repo]\nslug='cedar'\n",
+  "review": {"slug":"cedar","previous_slug":"grove","approval":{"family":"cedar"}},
+  "archive": {"classifier_id":"archive-type-v1","deliver_documents":false,"archive":{"mode":"indexed","glob_include":["**/*.md"],"glob_exclude":[],"historical_glob":[],"chunk_size":800,"chunk_overlap":100}},
+  "embedding_config": "vector_mode='required'\n[memory.embedding]\nenabled=true\nrequired=true\nfingerprint='synthetic'\nbase_url='fixture://offline'\n",
+  "embedding": {"enabled":true,"required":true,"backend":"omlx_http","base_url":"fixture://offline","model":"bge-m3-mlx-fp16","fingerprint":"synthetic","dim":1024,"timeout_sec":10,"norm_tolerance":0.001,"api_key_env":"OMLX_API_KEY","auth_scheme":"Bearer"},
+  "file": "Ordinary sentinel.\n",
+  "archive_columns": ["slug","configured directory","stored root","owner","source per document"],
+  "single": [["notes","docs","./docs/","family:grove",["grove"]]],
+  "dot": [["notes",".",".","family:grove",["grove"]]],
+  "mixed": [["notes","docs","docs","family:grove",["grove","your-harness"]],["plans","tasks","tasks","family:grove",["grove"]]],
+  "effects": {
+    "convert": ["family:cedar","cedar","absolute","preserve chunks, vectors, vec_indexed_at and metadata"],
+    "repeat": "After fleet conversion, repeat the review and then run daily. Same output, zero row changes including clocks and marker rowids.",
+    "untouched": "Refusals and unconfigured registrations preserve the database bytes, journal mode and file list.",
+    "empty": "No registrations, no configured archives. Preserve existing output and zero registrations."
+  },
+  "single_output": [0,"notes: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
+  "mixed_output": [0,"notes: inserted=0 reindexed=0 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
+  "unconfigured": [0,"no archives configured\nstored registrations left untouched: 2\n",""],
+  "empty": [0,"no archives configured\n",""],
+  "refusal_columns": ["case","seed override or scenario","exit, stdout, stderr"],
+  "refusals": [
+    ["outside","outside config and review",[2,"archive sync refused: archive plan mismatch\ncheck=root archive=notes\n",""]],
+    ["traversal","UPDATE external_archives SET root_path='../outside' WHERE id=1",[2,"archive sync refused: archive plan mismatch\ncheck=root archive=notes\n",""]],
+    ["symlink","stored link to outside",[2,"archive sync refused: archive plan mismatch\ncheck=root archive=notes\n",""]],
+    ["wrong-root","UPDATE external_archives SET root_path='docs' WHERE id=2",[2,"archive sync refused: archive plan mismatch\ncheck=root archive=plans\n",""]],
+    ["third","UPDATE external_documents SET source_slug='third' WHERE archive_id=2",[2,"archive sync refused: archive plan mismatch\ncheck=previous-name archive=plans\n",""]],
+    ["family-before-root","UPDATE external_archives SET owner='family:other',root_path='../outside' WHERE id=2",[2,"archive sync refused: archive plan mismatch\ncheck=family archive=plans\n",""]],
+    ["slug","UPDATE external_archives SET slug='spare' WHERE id=2",[2,"archive sync refused: archive plan mismatch\ncheck=archive-slug archive=spare\n",""]],
+    ["unsafe-slug","UPDATE external_archives SET slug='/outside/secret'||char(10)||'extra' WHERE id=2",[2,"archive sync refused: archive plan mismatch\ncheck=archive-slug archive=-\n",""]],
+    ["no-config","no active file",[2,"archive sync refused: archive plan mismatch\ncheck=archive-list archive=-\n",""]],
+    ["missing-list","configured list omitted",[2,"archive sync refused: archive plan mismatch\ncheck=archive-list archive=-\n",""]],
+    ["classifier","unknown classifier on second archive",[2,"archive sync refused: archive plan mismatch\ncheck=classifier archive=plans\n",""]],
+    ["envelope","invalid previous name and invalid database",[2,"archive sync refused: archive plan mismatch\ncheck=previous-name archive=-\n",""]]
+  ],
+  "missing_db": [2,"no memory.db at .mir/memory.db — run 'mir migrate up' first\n",""],
+  "invalid_db": [1,"","DatabaseError: file is not a database\n"]
+}

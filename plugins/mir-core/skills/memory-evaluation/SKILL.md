@@ -1,6 +1,6 @@
 ---
 name: memory-evaluation
-description: "Evaluate or compare memory quality only when the owner requests a memory-quality evaluation or comparison. Does not activate for ordinary memory lookup, ingestion or cleanup."
+description: "Evaluate or compare memory quality only when the owner requests it. Excludes lookup, ingestion and cleanup."
 ---
 
 # Memory evaluation

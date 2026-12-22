@@ -1,0 +1,17 @@
+{
+  "check": "Provider-local delivery and retired markers removed",
+  "input": {
+    "sources": [
+      "config/capability-sources.json",
+      "config/adopter-boundary.json",
+      "config/template-assets.json"
+    ]
+  },
+  "expected": {
+    "allowlist": [],
+    "provider_local": []
+  },
+  "expected_durable_bytes": {
+    "provider": "unchanged"
+  }
+}

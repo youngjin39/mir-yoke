@@ -10,18 +10,12 @@ from typing import Any
 from mir.core.contracts.dispatch_brief import DispatchBrief, DispatchBriefSourceRefs
 from mir.core.contracts.task_spec import TaskSpec
 
-_ROLE_TO_TARGET_AGENT: dict[str, str] = {
-    "executor": "executor-agent",
-    "reviewer": "codex-final-reviewer",
-    "planner": "main-orchestrator",
-    "tester": "quality-agent",
-}
-
 
 def build_dispatch_brief(
     task_spec: TaskSpec,
     *,
     family_slug: str,
+    operation: str | None = None,
     change_id: str | None = None,
     verification_commands: tuple[str, ...] = (),
     phase_ref: str = "tasks/phase.json",
@@ -29,6 +23,19 @@ def build_dispatch_brief(
     """Build the persisted execution-lane handoff artifact."""
     del family_slug  # Reserved for future family-specific routing expansion.
 
+    # Older TaskSpecs carry only a binding. Preserve it in the resume identity.
+    if operation is None:
+        match task_spec.role_binding:
+            case "executor":
+                operation = "implement"
+            case "reviewer":
+                operation = "review"
+            case "planner":
+                operation = "plan"
+            case "tester":
+                operation = "test"
+    if operation not in ("implement", "review", "plan", "test"):
+        raise ValueError(f"unknown dispatch operation: 'operation.{operation}'")
     task_id = _derive_task_id(task_spec)
     slice_id = _derive_slice_id(task_spec, change_id=change_id)
     owned_scope = tuple(task_spec.scope)
@@ -39,9 +46,9 @@ def build_dispatch_brief(
         task_id=task_id,
         phase_id=task_spec.phase_tag,
         slice_id=slice_id,
-        target_agent=_ROLE_TO_TARGET_AGENT.get(task_spec.role_binding, "executor-agent"),
+        target_agent=f"operation.{operation}",
         user_intent=task_spec.intent.strip(),
-        expanded_goal=_expanded_goal(task_spec),
+        expanded_goal=_expanded_goal(task_spec, operation),
         owned_scope=owned_scope,
         out_of_scope=("Do not edit paths outside owned_scope without orchestration approval.",),
         verification_commands=verification,
@@ -122,10 +129,10 @@ def _derive_slice_id(task_spec: TaskSpec, *, change_id: str | None) -> str:
     return _slugify(f"{phase_part}-{task_spec.role_binding}") or "dispatch-slice"
 
 
-def _expanded_goal(task_spec: TaskSpec) -> str:
+def _expanded_goal(task_spec: TaskSpec, operation: str) -> str:
     return (
         f"{task_spec.intent.strip()} "
-        f"[role={task_spec.role_binding}, stack={task_spec.stack or 'default'}]"
+        f"[operation.{operation}, stack={task_spec.stack or 'default'}]"
     )
 
 

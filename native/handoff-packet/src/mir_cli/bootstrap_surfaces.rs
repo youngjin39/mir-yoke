@@ -287,7 +287,43 @@ fn registry(root: &Path, directory: &str, extension: &str) -> bool {
     })
 }
 pub fn validate_surfaces(root: &Path, host: &mut impl Host) -> Validation {
+    validate_surfaces_for_profile(root, "code_app", host)
+}
+
+pub fn validate_surfaces_for_profile(
+    root: &Path,
+    profile: &str,
+    host: &mut impl Host,
+) -> Validation {
     let mut errors = Vec::new();
+    // An explicit empty selection waives the role files; every other form keeps them.
+    let capabilities = json_text(&root.join("config/capability-sources.json")).ok();
+    let pack = capabilities.as_ref().and_then(|caps| {
+        let profiles = &caps["profiles"];
+        let selected = match profiles.get("aliases") {
+            None => profile,
+            Some(aliases) => match aliases.as_object()?.get(profile) {
+                None => profile,
+                Some(alias) => alias.as_str()?,
+            },
+        };
+        profiles["packs"].get(selected)
+    });
+    let mut require_roles = true;
+    let mut selection_error = None;
+    if let Some(pack) = pack.filter(|pack| pack.is_object() && pack.get("agents").is_some()) {
+        let catalog =
+            json_text(&root.join("config/repo-agent-management.json")).unwrap_or(Value::Null);
+        if !super::capabilities::historic_agent_selection(pack, &catalog) {
+            let selection = super::capabilities::selected_agent_paths(pack).and_then(|paths| {
+                require_roles = !paths.is_empty();
+                super::capabilities::validate_selected_agent_files(root, &paths)
+            });
+            if let Err(error) = selection {
+                selection_error = Some(format!("invalid selected agent surfaces: {error}"));
+            }
+        }
+    }
     const JSON: [&str; 6] = [
         ".claude/settings.json",
         ".codex/hooks.json",
@@ -310,6 +346,9 @@ pub fn validate_surfaces(root: &Path, host: &mut impl Host) -> Validation {
         "config/adopter-boundary.json",
         "config/adopter-payload.json",
     ] {
+        if !require_roles && relative.contains("/main-orchestrator.") {
+            continue;
+        }
         if !root.join(relative).is_file() {
             errors.push(format!("required harness surface is missing: {relative}"));
         }
@@ -322,14 +361,19 @@ pub fn validate_surfaces(root: &Path, host: &mut impl Host) -> Validation {
             errors.push(error);
         }
     }
-    for (directory, extension, message) in [
-        (".claude/agents", "md", "Claude sub-agent registry is empty"),
-        (".codex/agents", "toml", "Codex sub-agent registry is empty"),
-        (".claude/hooks", "sh", "Claude hook registry is empty"),
-    ] {
-        if !registry(root, directory, extension) {
-            errors.push(message.into());
+    errors.extend(selection_error);
+    if require_roles {
+        for (directory, extension, message) in [
+            (".claude/agents", "md", "Claude sub-agent registry is empty"),
+            (".codex/agents", "toml", "Codex sub-agent registry is empty"),
+        ] {
+            if !registry(root, directory, extension) {
+                errors.push(message.into());
+            }
         }
+    }
+    if !registry(root, ".claude/hooks", "sh") {
+        errors.push("Claude hook registry is empty".into());
     }
     let settings_path = root.join(".claude/settings.json");
     if settings_path.is_file() {

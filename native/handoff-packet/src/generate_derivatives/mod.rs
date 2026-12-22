@@ -8,6 +8,8 @@ mod paths;
 #[cfg(unix)]
 mod publish;
 mod reviewer;
+#[cfg(unix)]
+mod role_ownership;
 mod routing;
 mod settings_hooks;
 mod skills;
@@ -155,7 +157,15 @@ fn generate(
     let composition = composition
         .then(|| composition::Composition::read(&inputs))
         .transpose()?;
-    render(&inputs, profile, composition.as_ref(), skill_profile)?.publish(&output, existing)
+    let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    #[cfg(unix)]
+    role_ownership::plan(
+        &output,
+        &mut tree.0,
+        &[],
+        composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
+    )?;
+    tree.publish(&output, existing)
 }
 
 fn render(
@@ -549,18 +559,17 @@ fn quoted_args(args: Option<&Value>) -> Option<Vec<String>> {
         None => Some(vec![]),
         Some(Value::Array(args)) => args
             .iter()
-            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .map(|arg| documents::basic_string(arg.as_str()?).ok())
             .collect(),
         Some(Value::Object(args)) => args
             .keys()
-            .map(|arg| Some(format!("\"{}\"", arg.as_str()?)))
+            .map(|arg| documents::basic_string(arg.as_str()?).ok())
             .collect(),
-        Some(Value::String(args)) => Some(
-            args.as_str()?
-                .chars()
-                .map(|arg| format!("\"{arg}\""))
-                .collect(),
-        ),
+        Some(Value::String(args)) => args
+            .as_str()?
+            .chars()
+            .map(|arg| documents::basic_string(&arg.to_string()).ok())
+            .collect(),
         _ => None,
     }
 }
@@ -643,8 +652,9 @@ fn mcp_config(inputs: &Inputs<'_>, composition: bool) -> Result<(bool, String), 
         check_command_floats(command, path)?;
         let _ = write!(
             text,
-            "\n[mcp_servers.\"{name}\"]\ncommand = \"{}\"\nargs = [{}]\n",
-            command.py_str(),
+            "\n[mcp_servers.{}]\ncommand = {}\nargs = [{}]\n",
+            documents::basic_string(name)?,
+            documents::basic_string(&command.py_str())?,
             args.join(", ")
         );
         if composition && let Some(cwd) = server.get("cwd") {

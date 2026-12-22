@@ -59,3 +59,6 @@ config/capability-acknowledgements.local.json
 # Mir Yoke tracks its portable maintainer Profile; setup may replace it in a product-owned checkout.
 .mir/repo-profile.toml
 !.mir/repo-profile.toml
+
+# Role cleanup grants are portable tracked evidence, not runtime state.
+!.codex-sync/role-ownership.json

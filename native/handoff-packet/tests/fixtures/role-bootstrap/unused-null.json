@@ -1,0 +1,10 @@
+{
+  "action": "unused-null",
+  "expected_error": "invalid agent inventory",
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: invalid agent inventory",
+  "expected_durable_bytes": {}
+}

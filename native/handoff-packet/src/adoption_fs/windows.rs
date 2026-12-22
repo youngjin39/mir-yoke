@@ -190,6 +190,11 @@ fn information<T: Default>(file: &File, class: FILE_INFO_BY_HANDLE_CLASS) -> io:
     Ok(result)
 }
 
+pub(crate) fn single_link(file: &File) -> io::Result<bool> {
+    let info: FILE_STANDARD_INFO = information(file, FileStandardInfo)?;
+    Ok(info.NumberOfLinks == 1)
+}
+
 fn directory(file: File) -> io::Result<File> {
     let info: FILE_ATTRIBUTE_TAG_INFO = information(&file, FileAttributeTagInfo)?;
     // SAFETY: borrowed live handle; GetFileType does not take ownership.

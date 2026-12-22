@@ -232,13 +232,73 @@ fn argument_errors_match_python_argparse() {
 }
 
 #[test]
-fn query_still_requires_bound_python() {
+fn query_runs_without_bound_python() {
     let project = Project::new();
     let out = project.run(&["query", "sample"]);
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    assert!(out.stdout.is_empty(), "{out:?}");
-    assert_eq!(
-        out.stderr,
-        b"mir: cannot execute bound Python interpreter: missing or non-executable\n",
-    );
+    assert_ingest_output(&out, 0, "no matches for 'sample'\n", "");
+}
+
+#[cfg(unix)]
+fn paired_database_paths(args: &[&str]) {
+    let project = Project::new();
+    let base = project.root.parent().unwrap();
+    let alias = base.join("alias");
+    std::os::unix::fs::symlink(base, &alias).unwrap();
+    fs::write(project.root.join(ADR), MARKDOWN).unwrap();
+    let db = project.db();
+    let via = alias.join(db.strip_prefix(base).unwrap());
+    let seed = base.join("seed");
+    fs::copy(&db, &seed).unwrap();
+    let run = |path: &Path| {
+        let mut argv = args.to_vec();
+        argv.extend(["--db", path.to_str().unwrap()]);
+        let out = project.run(&argv);
+        assert!(out.status.success(), "{out:?}");
+        let mut rows = snapshot(&db);
+        for (table, col) in [("content_items", 4), ("content_items", 5), ("facts", 6)] {
+            for row in rows[table].as_array_mut().unwrap() {
+                assert!(row[col].take().as_str().unwrap().ends_with("+00:00"));
+            }
+        }
+        if matches!(args[0], "insert" | "ingest-md") {
+            assert_eq!(rows["facts"].as_array().unwrap().len(), 1);
+        }
+        (out, rows)
+    };
+    let expected = run(&db);
+    fs::copy(seed, &db).unwrap();
+    assert_eq!(run(&via), expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn insert_alias_above_database_parent() {
+    paired_database_paths(&[
+        "insert",
+        "--subject",
+        "fruit",
+        "--predicate",
+        "note",
+        "--object",
+        "banana",
+    ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn ingest_alias_above_database_parent() {
+    paired_database_paths(&["ingest-md", ADR]);
+}
+
+#[cfg(unix)]
+#[test]
+fn readers_alias_above_database_parent() {
+    for args in [
+        &["query", "sample"][..],
+        &["render"],
+        &["gc"],
+        &["reconcile-missing"],
+    ] {
+        paired_database_paths(args);
+    }
 }

@@ -1,0 +1,15 @@
+{
+  "check": "No delivery proof grants removal",
+  "input": {
+    "agent": ".claude/agents/quality-agent.md",
+    "definition": "Project-owned role\n",
+    "lock": null
+  },
+  "expected": {
+    "removals": {}
+  },
+  "expected_durable_bytes": {
+    ".claude/agents/quality-agent.md": "Project-owned role\n",
+    ".mir/capability-lock.json": null
+  }
+}

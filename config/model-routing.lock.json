@@ -1,60 +1,6 @@
 {
-  "agent_criteria": {
-    "codex-final-reviewer": {
-      "category": "final_review"
-    }
-  },
   "claude": {
-    "agents": {
-      "codex-final-reviewer": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "cwe-auditor": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "dep-auditor": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "executor-agent": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "fleet-doc-steward": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "main-orchestrator": {
-        "effort": null,
-        "model": "opus"
-      },
-      "ontology-validator": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "pipeline-validator": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "quality-agent": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "runtime-contract-reviewer": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "template-sync-validator": {
-        "effort": null,
-        "model": "sonnet"
-      },
-      "ui-reviewer": {
-        "effort": null,
-        "model": "sonnet"
-      }
-    },
+    "agents": {},
     "tiers": {
       "frontier": "opus",
       "standard": "sonnet"
@@ -62,20 +8,17 @@
   },
   "main": {
     "effort": "medium",
-    "model": "gpt-6.1-sol"
+    "model": "gpt-6.3-astra"
   },
   "policy": {
     "_generated_": "Generated from Mir Harness config/model-routing/central.toml; do not edit",
     "codex_main": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.3-astra",
       "reasoning_effort": "medium",
       "tier": "main"
     },
-    "custom_agent_pins": {
-      "allowed": []
-    },
     "delegation": {
-      "_comment_": "Provider-neutral Main/Sub contract. `mode` is the only switch a reader changes; no code hardcodes a sub-agent backend. Consumed by the Main agent of either CLI and projected into the global instruction files.",
+      "_comment_": "Provider-neutral Main/Sub contract. `mode` selects the delegation policy. Consumed by the Main agent of either CLI and copied into the routing lock; the global instruction files state the contract by hand.",
       "acceptance_evidence": {
         "rejected": [
           "self-report narrative",
@@ -88,11 +31,11 @@
         ],
         "rule": "The Main reads or re-runs the evidence itself. A sub agent's own claim of success is never acceptance."
       },
+      "claude_sub_agent_codex_launch": "forbidden",
       "default_backend": "codex",
       "main_agent": {
         "avoids": [
-          "reading whole files when a delegated summary plus verification result suffices",
-          "running the execution loop itself when a sub agent can"
+          "reading whole files when a delegated summary plus verification result suffices"
         ],
         "owns": [
           "user intent",
@@ -103,7 +46,7 @@
           "result adjudication"
         ]
       },
-      "mode": "force_codex",
+      "mode": "unrestricted",
       "modes": {
         "force_codex": "Every delegated execution step goes to Codex. A different backend requires an explicit user override recorded in the session.",
         "per_project": "The project declaration decides. A project without one falls back to default_backend.",
@@ -112,10 +55,7 @@
       },
       "project_declaration": {
         "fields": [
-          "delegated_execution_contract",
-          "delegation_required_tasks",
-          "delegation_recommended_tasks",
-          "main_direct_tasks"
+          "delegated_execution_contract"
         ],
         "path": ".mir/repo-profile.toml",
         "section": "execution"
@@ -127,64 +67,52 @@
       ],
       "sub_agent": {
         "owns": [
-          "file edits",
-          "tests",
-          "verification",
-          "review",
-          "iteration"
+          "work delegated when isolation, parallel work or keeping the Main's context free for judgment is worth the dispatch cost"
         ]
       }
     },
     "harness_source": "config/model-routing/central.toml",
     "model_tiers": {
       "economy": "gpt-6-luna",
-      "frontier": "gpt-6.1-sol",
-      "main": "gpt-6.1-sol",
-      "standard": "gpt-6.1-sol"
+      "frontier": "gpt-6.3-astra",
+      "main": "gpt-6.3-astra",
+      "standard": "gpt-6.3-astra"
     },
     "native_spawn": {
       "allow_recursive_delegation": true,
       "enabled": true,
-      "enforced_after": "2026-08-24T11:48:17Z",
-      "fork_turns_default": "none",
-      "fork_turns_forbidden": [
-        "all"
-      ],
-      "fork_turns_max_recent": 4,
       "max_concurrent_threads_per_session": 8,
-      "max_depth": 2,
-      "require_explicit_model": true,
-      "require_explicit_reasoning_effort": true
+      "max_depth": 2
     },
     "routing": {
       "by_category": {
         "architecture": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "xhigh",
           "tier": "frontier"
         },
         "complex_logic": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "high",
           "tier": "frontier"
         },
         "edge": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "high",
           "tier": "standard"
         },
         "exploration": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "medium",
           "tier": "standard"
         },
         "final_review": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "xhigh",
           "tier": "frontier"
         },
         "implementation": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "medium",
           "tier": "standard"
         },
@@ -194,7 +122,7 @@
           "tier": "economy"
         },
         "security": {
-          "model": "gpt-6.1-sol",
+          "model": "gpt-6.3-astra",
           "reasoning_effort": "xhigh",
           "tier": "frontier"
         },
@@ -205,7 +133,7 @@
         }
       },
       "default": {
-        "model": "gpt-6.1-sol",
+        "model": "gpt-6.3-astra",
         "reasoning_effort": "medium",
         "tier": "standard"
       },
@@ -218,7 +146,7 @@
         "low"
       ],
       "model_rank": [
-        "gpt-6.1-sol",
+        "gpt-6.3-astra",
         "gpt-6-luna"
       ]
     },
@@ -228,5 +156,5 @@
   "schema": "mir-model-routing-lock/v1",
   "source": "config/model-routing/repos/mir-yoke.toml",
   "source_repository": "mir-harness",
-  "source_sha256": "74d4018756fcf6d8b839643fc3243582baa51a62d4fd03ad45e8364fd86a8362"
+  "source_sha256": "02ac8970b7dccbdee02e8337aad5ae08fec9fcba31075cc511647c089e6d1bb1"
 }

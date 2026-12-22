@@ -1,0 +1,332 @@
+"""Portable role scalar round trips and publication refusal."""
+
+import pytest
+from test_derivative_generator_rules import mirror, put, role, success
+from test_derivative_generator_rules import rules_project as rules_project
+
+SUPPORTED = [
+    ("Simple text", "Simple text"),
+    ('"One\n  two"', "One two"),
+    ('"One\n\n  two"', "One\ntwo"),
+    ("'One\n  two''s'", "One two's"),
+    ("One\n  two\n\n  three", "One two\nthree"),
+    (">\n  One\n  two\n\n  three\n", "One two\nthree\n"),
+    (">-\n  One\n  two\n", "One two"),
+    ("|\n  One\n  two\n", "One\ntwo\n"),
+    ("|-\n  One\n  two\n", "One\ntwo"),
+    ('"a\\nb\\tc\\"d\\\\e\\/f"', 'a\nb\tc"d\\e/f'),
+    ('"One\\\n  two"', "Onetwo"),
+]
+REFUSED = [
+    ">+\n  text",
+    "|+\n  text",
+    ">2\n  text",
+    "|-2\n  text",
+    ">\n\ttext",
+    "text\n\tcontinued",
+    '"unfinished',
+    "'unfinished",
+    '"bad\\q"',
+    "&anchor text",
+    "!tag text",
+    "*alias",
+    "[text]",
+    "{a: b}",
+]
+
+
+@pytest.mark.parametrize(("scalar", "expected"), SUPPORTED)
+def test_description_round_trip(rules_project, scalar, expected):
+    root, run, _ = rules_project
+    put(root, ".claude/agents/sample.md", f"---\nname: sample\ndescription: {scalar}\n---\nBody.\n")
+    success(run())
+    assert mirror(root)["description"] == expected
+    assert mirror(root)["name"] == "sample"
+
+
+@pytest.mark.parametrize("scalar", REFUSED)
+def test_invalid_description_refuses_without_writes(rules_project, scalar):
+    root, run, _ = rules_project
+    role(root)
+    success(run())
+    put(root, ".claude/agents/sample.md", f"---\nname: sample\ndescription: {scalar}\n---\nBody.\n")
+    before = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    result = run()
+    assert result.returncode == 2
+    assert "sample.md" in result.stderr and "description" in result.stderr
+    assert before == {
+        str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()
+    }
+
+
+# Review reproductions and additional YAML boundary cases; expected values are literals.
+REWORK_CASES = [
+    ("plain-0", "alpha", "alpha"),
+    ("plain-1", "café 😀", "café 😀"),
+    ("plain-2", "a # b", "a"),
+    ("plain-3", "a\tb", None),
+    ("plain-4", "alpha\n  beta", "alpha beta"),
+    ("plain-5", "alpha\n\n  beta", "alpha\nbeta"),
+    ("plain-6", "\n  alpha", None),
+    ("plain-7", "alpha\n", "alpha"),
+    ("plain-8", "alpha\n   \n  beta", "alpha\nbeta"),
+    ("plain-9", "alpha  ", "alpha"),
+    ("plain-10", "alpha\n    deeper\n  end", "alpha deeper end"),
+    ("plain-11", "alpha\n\n", "alpha"),
+    ("single-0", "'alpha'", "alpha"),
+    ("single-1", "'café 😀'", "café 😀"),
+    ("single-2", "'a # b'", "a # b"),
+    ("single-3", "'a\tb'", "a\tb"),
+    ("single-4", "'alpha\n  beta'", "alpha beta"),
+    ("single-5", "'alpha\n\n  beta'", "alpha\nbeta"),
+    ("single-6", "'\n  alpha'", " alpha"),
+    ("single-7", "'alpha\n'", "alpha "),
+    ("single-8", "'alpha\n   \n  beta'", "alpha\nbeta"),
+    ("single-9", "'alpha  '", "alpha  "),
+    ("single-10", "'alpha\n    deeper\n  end'", "alpha deeper end"),
+    ("single-11", "'alpha\n\n'", "alpha\n"),
+    ("double-0", '"alpha"', "alpha"),
+    ("double-1", '"café 😀"', "café 😀"),
+    ("double-2", '"a # b"', "a # b"),
+    ("double-3", '"a\tb"', "a\tb"),
+    ("double-4", '"alpha\n  beta"', "alpha beta"),
+    ("double-5", '"alpha\n\n  beta"', "alpha\nbeta"),
+    ("double-6", '"\n  alpha"', " alpha"),
+    ("double-7", '"alpha\n"', "alpha "),
+    ("double-8", '"alpha\n   \n  beta"', "alpha\nbeta"),
+    ("double-9", '"alpha  "', "alpha  "),
+    ("double-10", '"alpha\n    deeper\n  end"', "alpha deeper end"),
+    ("double-11", '"alpha\n\n"', "alpha\n"),
+    ("fold-0", ">\n  alpha", "alpha\n"),
+    ("fold-1", ">\n  café 😀", "café 😀\n"),
+    ("fold-2", ">\n  a # b", "a # b\n"),
+    ("fold-3", ">\n  a\tb", "a\tb\n"),
+    ("fold-4", ">\n  alpha\n  beta", "alpha beta\n"),
+    ("fold-5", ">\n  alpha\n\n  beta", "alpha\nbeta\n"),
+    ("fold-6", ">\n  \n  alpha", None),
+    ("fold-7", ">\n  alpha\n", "alpha\n"),
+    ("fold-8", ">\n  alpha\n   \n  beta", None),
+    ("fold-9", ">\n  alpha  ", None),
+    ("fold-10", ">\n  alpha\n    deeper\n  end", None),
+    ("fold-11", ">\n  alpha\n\n", "alpha\n"),
+    ("fold--0", ">-\n  alpha", "alpha"),
+    ("fold--1", ">-\n  café 😀", "café 😀"),
+    ("fold--2", ">-\n  a # b", "a # b"),
+    ("fold--3", ">-\n  a\tb", "a\tb"),
+    ("fold--4", ">-\n  alpha\n  beta", "alpha beta"),
+    ("fold--5", ">-\n  alpha\n\n  beta", "alpha\nbeta"),
+    ("fold--6", ">-\n  \n  alpha", None),
+    ("fold--7", ">-\n  alpha\n", "alpha"),
+    ("fold--8", ">-\n  alpha\n   \n  beta", None),
+    ("fold--9", ">-\n  alpha  ", None),
+    ("fold--10", ">-\n  alpha\n    deeper\n  end", None),
+    ("fold--11", ">-\n  alpha\n\n", "alpha"),
+    ("literal-0", "|\n  alpha", "alpha\n"),
+    ("literal-1", "|\n  café 😀", "café 😀\n"),
+    ("literal-2", "|\n  a # b", "a # b\n"),
+    ("literal-3", "|\n  a\tb", "a\tb\n"),
+    ("literal-4", "|\n  alpha\n  beta", "alpha\nbeta\n"),
+    ("literal-5", "|\n  alpha\n\n  beta", "alpha\n\nbeta\n"),
+    ("literal-6", "|\n  \n  alpha", "\nalpha\n"),
+    ("literal-7", "|\n  alpha\n", "alpha\n"),
+    ("literal-8", "|\n  alpha\n   \n  beta", "alpha\n \nbeta\n"),
+    ("literal-9", "|\n  alpha  ", "alpha  \n"),
+    ("literal-10", "|\n  alpha\n    deeper\n  end", "alpha\n  deeper\nend\n"),
+    ("literal-11", "|\n  alpha\n\n", "alpha\n"),
+    ("literal--0", "|-\n  alpha", "alpha"),
+    ("literal--1", "|-\n  café 😀", "café 😀"),
+    ("literal--2", "|-\n  a # b", "a # b"),
+    ("literal--3", "|-\n  a\tb", "a\tb"),
+    ("literal--4", "|-\n  alpha\n  beta", "alpha\nbeta"),
+    ("literal--5", "|-\n  alpha\n\n  beta", "alpha\n\nbeta"),
+    ("literal--6", "|-\n  \n  alpha", "\nalpha"),
+    ("literal--7", "|-\n  alpha\n", "alpha"),
+    ("literal--8", "|-\n  alpha\n   \n  beta", "alpha\n \nbeta"),
+    ("literal--9", "|-\n  alpha  ", "alpha  "),
+    ("literal--10", "|-\n  alpha\n    deeper\n  end", "alpha\n  deeper\nend"),
+    ("literal--11", "|-\n  alpha\n\n", "alpha"),
+    ("escaped", '"a\\nb\\tc\\"d\\\\e\\/f"', 'a\nb\tc"d\\e/f'),
+    ("escaped-end", '"a\\\n  b"', "ab"),
+    ("crlf", ">\n  alpha\n  beta", "alpha beta\n"),
+    ("followed-key", '"hello"', "hello"),
+    ("plain-colon", "alpha: beta", None),
+    ("quote-comment", '"alpha" # comment', None),
+    ("block-comment", "> # comment\n  alpha", None),
+    ("plain-nbsp", "alpha\n  \xa0beta\xa0", "alpha \xa0beta\xa0"),
+    ("plain-fs", "alpha\n  \x1cbeta\x1c", None),
+    ("literal-spaces", "|-\n  alpha\n    \n  beta", "alpha\n  \nbeta"),
+    ("escaped-blank", '"a\\\n\n  b"', None),
+    ("columnzero-comment", ">\n  a\n# comment\n  b", None),
+    ("leading-key", "\n  value", None),
+    ("empty-literal", "|\n\n", ""),
+    ("next-double", '\n  "a\\nb"', None),
+    ("next-single", "\n  'a''b'", None),
+    ("next-fold", "\n  >\n    a\n    b", None),
+    ("next-anchor", "\n  &anchor text", None),
+    ("next-tag", "\n  !!str text", None),
+    ("next-alias", "\n  *anchor", None),
+    ("next-flow", "\n  [a, b]", None),
+    ("next-map", "\n  {a: b}", None),
+    ("own-0-control-0", '"a\x00b"', None),
+    ("own-1-control-1", '"a\x01b"', None),
+    ("own-2-control-2", '"a\x08b"', None),
+    ("own-3-control-3", '"a\x0bb"', None),
+    ("own-4-control-4", '"a\x0cb"', None),
+    ("own-5-control-5", '"a\x1cb"', None),
+    ("own-6-control-6", '"a\x1fb"', None),
+    ("own-7-control-7", '"a\x7fb"', None),
+    ("own-8-control-8", '"a\x80b"', None),
+    ("own-9-control-9", '"a\x9fb"', None),
+    ("own-10-control-10", '"a\ufeffb"', None),
+    ("own-11-control-11", '"a\ufffeb"', None),
+    ("own-12-control-12", '"a\uffffb"', None),
+    ("own-13-next", "\n  plain", None),
+    ("own-14-next", "\n  |\n    a", None),
+    ("own-15-next", "\n  >-\n    a", None),
+    ("own-16-next", "\n  # comment", None),
+    ("own-17-next", '\n\n  "a"', None),
+    ("own-18-next", "\n  !tag a", None),
+    ("own-19-fold", ">\n\n  a", None),
+    ("own-20-fold", ">-\n  a\n    b", None),
+    ("own-21-fold", ">\n  a  ", None),
+    ("own-22-fold", ">\n  a\n    \n  b", None),
+    ("own-23-fold", ">-\n  \xa0a\xa0", "\xa0a\xa0"),
+    ("own-24-edge", "a # comment", "a"),
+    ("own-25-edge", "a\t# comment", None),
+    ("own-26-edge", "a#b", "a#b"),
+    ("own-27-edge", "a: b", None),
+    ("own-28-edge", "a:", None),
+    ("own-29-edge", "a\n  b: c", None),
+    ("own-30-edge", "a # c\n  b", None),
+    ("own-31-edge", '"# a"', "# a"),
+    ("own-32-edge", "'a # b'", "a # b"),
+    ("own-33-edge", "a\n  \xa0b\xa0", "a \xa0b\xa0"),
+    ("own-34-edge", "|-\n  a\n    \n  b", "a\n  \nb"),
+    ("own-35-edge", "|-\n\n  a", "\na"),
+    ("own-36-edge", '"a\\\n\n\n  b"', None),
+    ("own-37-edge", '"a\\\n  b"', "ab"),
+    ("own-38-edge", '"a\n  \xa0b\xa0"', "a \xa0b\xa0"),
+]
+
+REWORK_CASES += [
+    ("review-refusal-0", ">+\n  x", None),
+    ("review-refusal-1", "|+\n  x", None),
+    ("review-refusal-2", ">2\n  x", None),
+    ("review-refusal-3", "|-2\n  x", None),
+    ("review-refusal-4", ">\n\tx", None),
+    ("review-refusal-5", "text\n\tcontinued", None),
+    ("review-refusal-6", '"unfinished', None),
+    ("review-refusal-7", "'unfinished", None),
+    ("review-refusal-8", '"bad\\q"', None),
+    ("review-refusal-9", "&a x", None),
+    ("review-refusal-10", "!tag x", None),
+    ("review-refusal-11", "*alias", None),
+    ("review-refusal-12", "[x]", None),
+    ("review-refusal-13", "{a: b}", None),
+    ("review-refusal-14", ">0\n  x", None),
+    ("review-refusal-15", "|9-\n  x", None),
+    ("review-refusal-16", ">++\n  x", None),
+    ("review-refusal-17", "> -\n  x", None),
+    ("review-refusal-18", "|--\n  x", None),
+    ("review-refusal-19", '"x" tail', None),
+    ("review-refusal-20", "'x' tail", None),
+    ("review-refusal-21", '"x\\u0041"', None),
+    ("review-refusal-22", '"x\\r"', None),
+    ("review-refusal-23", '"x\\x41"', None),
+    ("review-refusal-24", '"x\\"', None),
+    ("review-refusal-25", "\ttext", None),
+    ("review-refusal-26", '"a\n\tb"', None),
+    ("review-refusal-27", "'a\n \tb'", None),
+    ("review-refusal-28", ">\n   a\n  b", None),
+    ("extra-0", "# comment", None),
+    ("extra-1", "true", None),
+    ("extra-2", "false", None),
+    ("extra-3", "null", None),
+    ("extra-4", "123", None),
+    ("extra-5", "1.2", None),
+    ("extra-6", "- item", None),
+    ("extra-7", "? key", None),
+    ("extra-8", ": value", None),
+    ("extra-9", "|\n   ", None),
+    ("extra-10", "|-\n    \n  a", None),
+    ("extra-11", '"a\n  \ufeffb"', None),
+    ("extra-12", '"a\\\n   \n  b"', None),
+    ("extra-13", ">-\n  a\n  b  ", None),
+    ("empty-key", "", ""),
+    ("empty-key-blank", "\n", ""),
+    ("nbsp-first", "\xa0alpha\xa0", "\xa0alpha\xa0"),
+    ("literal-trailing", "|-\n  a  ", "a  "),
+]
+
+
+REWORK_CASES += [("raw-crlf", ">\r\n  alpha\r\n  beta", "alpha beta\n")]
+
+
+@pytest.mark.parametrize(("case", "scalar", "expected"), REWORK_CASES)
+def test_review_scalar(rules_project, case, scalar, expected):
+    if expected is None:
+        test_invalid_description_refuses_without_writes(rules_project, scalar)
+    else:
+        test_description_round_trip(rules_project, scalar, expected)
+
+
+G1B_CASES = [
+    ('new-bool-true', 'true', None),
+    ('new-bool-false', 'False', None),
+    ('new-null', 'null', None),
+    ('new-null-tilde', '~', None),
+    ('new-int', '42', None),
+    ('new-negative-int', '-3', None),
+    ('new-float-version', '1.2', None),
+    ('new-semver', '1.2.3', '1.2.3'),
+    ('new-digit-sentence', '2 reviewers handle this task', '2 reviewers handle this task'),
+    ('new-zero-sentence', '0 failures are expected', '0 failures are expected'),
+    ('new-dotnet', '.NET role reviewer', '.NET role reviewer'),
+    ('new-dash-word', '-reviewer', '-reviewer'),
+    ('new-plus-word', '+reviewer', '+reviewer'),
+    ('new-question-word', '?reviewer', '?reviewer'),
+    ('new-colon-word', ':reviewer', ':reviewer'),
+    ('new-yes', 'yes', None),
+    ('new-on', 'ON', None),
+    ('new-yes-sentence', 'yes please review', 'yes please review'),
+    ('new-url', 'https://example.test/docs', 'https://example.test/docs'),
+    ('new-url-port', 'http://localhost:3000/docs', 'http://localhost:3000/docs'),
+    ('new-url-fragment', 'https://example.test/docs#review', 'https://example.test/docs#review'),
+    ('new-plain-tab', 'alpha\tbeta', None),
+    ('new-nel-plain', 'alpha\x85beta', None),
+    ('new-ls-plain', 'alpha\u2028beta', None),
+    ('new-ps-plain', 'alpha\u2029beta', None),
+    ('new-bom-plain', 'alpha\ufeffbeta', None),
+    ('new-nel-quoted', '"alpha\x85beta"', None),
+    ('new-ls-quoted', '"alpha\u2028beta"', None),
+    ('new-ps-quoted', '"alpha\u2029beta"', None),
+    ('new-bom-quoted', '"alpha\ufeffbeta"', None),
+    ('new-comment-only', '# comment', None),
+    ('new-comment-continuation', 'alpha # comment\n  beta', None),
+    ('new-comment-colon', 'alpha # See: docs', 'alpha'),
+    ('new-comment-terminal-colon', 'alpha # Notes:', 'alpha'),
+    ('new-continuation-digit', 'Review the implementation\n  2 times',
+     'Review the implementation 2 times'),
+    ('new-continuation-boolean', 'The answer is\n  yes', 'The answer is yes'),
+    ('new-fold-indent', '>\n  alpha\n    beta', None),
+    ('new-fold-leading-empty', '>\n\n  alpha', None),
+    ('new-fold-trailing-space', '>\n  alpha  ', None),
+    ('new-fold-space-empty', '>\n  alpha\n    \n  beta', None),
+    ('new-next-empty', '', ''),
+    ('new-next-comment', '\n# comment\n  beta', None),
+    ('new-empty-quoted', '""', ''),
+    ('new-unicode-nbsp', 'alpha\n  \xa0beta\xa0', 'alpha \xa0beta\xa0'),
+    ('trailing-tab', 'alpha\t', None),
+    ('first-line-trailing-tab', 'alpha\t\n  beta', None),
+    ('continuation-trailing-tab', 'alpha\n  beta\t', None),
+    ('comment-tab', 'alpha #\tcomment', 'alpha'),
+    ('continued-boolean', 'true\n  role', 'true role'),
+]
+
+
+@pytest.mark.parametrize(("case", "scalar", "expected"), G1B_CASES)
+def test_g1b_scalar(rules_project, case, scalar, expected):
+    if expected is None:
+        test_invalid_description_refuses_without_writes(rules_project, scalar)
+    else:
+        test_description_round_trip(rules_project, scalar, expected)

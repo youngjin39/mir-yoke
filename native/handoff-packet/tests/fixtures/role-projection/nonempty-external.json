@@ -1,0 +1,21 @@
+{
+  "action": "nonempty-external",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "producer": "production generator admission; inspected renderer action (admission overrides supported for baseline red runs)",
+  "expected_visible": "nonzero; root bytes and names unchanged; fresh-only ruling applies",
+  "expected_durable": "nonzero; root bytes and names unchanged; fresh-only ruling applies",
+  "ruling": "External output is fresh-only.",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 420,
+    "cleanup": "source-absent",
+    "schema": 1
+  },
+  "scenario": "repeat external generation into a production-created root"
+}

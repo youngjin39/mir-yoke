@@ -406,10 +406,61 @@ def test_indivisible_output_and_graph_endpoint(interpreter, target):
     }
 
 
+def private_index_admissions(tree):
+    """Nodes that only the private Git index helper may use, in that helper alone.
+
+    The helper serves the checker's own command line. ADR-91 forbids temporary
+    files and environment input in the server, so the server must not reach it:
+    see test_server_cannot_reach_the_checker_command_line_diff.
+    """
+    helpers = [node for node in tree.body
+               if isinstance(node, ast.FunctionDef) and node.name == "private_git_index"]
+    assert len(helpers) == 1
+    environment = ast.dump(ast.parse("dict(os.environ)", mode="eval").body)
+    reads = [node for node in ast.walk(helpers[0])
+             if isinstance(node, ast.Call) and ast.dump(node) == environment]
+    assert len(reads) == 1
+    admitted = {id(node) for node in ast.walk(reads[0])
+                if isinstance(node, ast.Attribute) and node.attr == "environ"}
+    names = set()
+    for node in ast.walk(helpers[0]):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and (node.value.id, node.attr) in {
+                    ("shutil", "copyfileobj"), ("tempfile", "TemporaryDirectory")}):
+            names.add(id(node.value))
+    assert len(names) == 2
+    return admitted | names
+
+
+def test_server_cannot_reach_the_checker_command_line_diff():
+    chain = {"private_git_index": "worktree_diff", "worktree_diff": "changed_paths",
+             "changed_paths": "main", "main": "module"}
+
+    server = ast.parse(SERVER.read_text(), feature_version=(3, 9))
+    # A string counts too: getattr could carry it.
+    named = {value for node in ast.walk(server)
+             for value in (getattr(node, "attr", None), getattr(node, "id", None),
+                           getattr(node, "value", None)) if isinstance(value, str)}
+    assert not named & (set(chain) - {"main"})
+    # The server has a main of its own. Under any alias the checker's is an attribute or a string.
+    assert not [node for node in ast.walk(server)
+                if getattr(node, "attr", None) == "main" or getattr(node, "value", None) == "main"]
+    checker = ast.parse(
+        (ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py").read_text(),
+        feature_version=(3, 9))
+    users = {name: set() for name in chain}
+    for item in checker.body:
+        for node in ast.walk(item):
+            if isinstance(node, ast.Name) and node.id in chain:
+                users[node.id].add(getattr(item, "name", "module"))
+    assert users == {name: {caller} for name, caller in chain.items()}
+
+
 def test_static_closed_imports_and_no_environment():
+    checker = ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py"
     files = [
         SERVER,
-        ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py",
+        checker,
         ROOT / "plugins/mir-mcp/shared/relations_query.py",
     ]
     reviewed = {
@@ -420,6 +471,8 @@ def test_static_closed_imports_and_no_environment():
     for path in files:
         tree = ast.parse(path.read_text(), feature_version=(3, 9))
         allowed = reviewed | ({"ctypes", "msvcrt", "threading"} if path == SERVER else set())
+        allowed |= {"contextlib", "shutil", "tempfile"} if path == checker else set()
+        admitted = private_index_admissions(tree) if path == checker else set()
         loaders = []
         kernel_attributes = set()
         windows_imports = {
@@ -435,11 +488,17 @@ def test_static_closed_imports_and_no_environment():
                 for alias in node.names:
                     if alias.name in {"ctypes", "msvcrt"}:
                         assert alias.asname is None and node.lineno in windows_imports
+                    if alias.name in {"os", "shutil", "tempfile"}:
+                        assert alias.asname is None
             if isinstance(node, ast.ImportFrom):
                 assert (node.module or "").split(".")[0] in allowed
-                assert (node.module or "").split(".")[0] not in {"ctypes", "msvcrt"}
+                assert (node.module or "").split(".")[0] not in {
+                    "ctypes", "msvcrt", "os", "shutil", "tempfile",
+                }
+            if isinstance(node, ast.Name) and node.id in {"shutil", "tempfile"}:
+                assert id(node) in admitted
             if isinstance(node, ast.Attribute):
-                assert node.attr not in {
+                assert id(node) in admitted or node.attr not in {
                     "environ", "getenv", "putenv", "expanduser", "system", "popen",
                     "posix_spawn", "spawnv", "spawnve", "path_hooks", "meta_path",
                 }

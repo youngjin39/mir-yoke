@@ -134,7 +134,10 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
         ("config-hard-link", "scope"),
         ("definition-hard-link", "scope"),
         ("supply", "supply"),
-        ("absent-profile-and-definition", ""),
+        (
+            "absent-profile-and-definition",
+            "DispatchBrief error: no definition for target agent 'sample-agent'",
+        ),
         ("snapshot-admitted", ""),
         ("admitted", ""),
     ] {
@@ -237,19 +240,8 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
             }
             _ => {}
         }
-        if matches!(
-            case,
-            "admitted"
-                | "snapshot-admitted"
-                | "absent-profile-and-definition"
-                | "definition-hard-link"
-        ) {
+        if case != "absent-profile-and-definition" {
             fs::create_dir_all(root.join(".claude/agents")).unwrap();
-        }
-        if matches!(
-            case,
-            "admitted" | "snapshot-admitted" | "definition-hard-link"
-        ) {
             fs::write(root.join(DEFINITION), MARKDOWN).unwrap();
         }
         if matches!(case, "admitted" | "snapshot-admitted") {
@@ -379,10 +371,7 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
             "{case}: admission prepared a child command"
         );
         assert!(!marker.exists(), "{case}");
-        if matches!(
-            case,
-            "admitted" | "snapshot-admitted" | "absent-profile-and-definition"
-        ) {
+        if matches!(case, "admitted" | "snapshot-admitted") {
             let read = Check::Read(root.join(DEFINITION));
             assert_eq!(
                 checks.iter().filter(|check| **check == read).count(),
@@ -407,12 +396,6 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
                 .map(Path::new),
                 "{case}: jobs DB leaf checks"
             );
-        }
-        if case == "absent-profile-and-definition" {
-            let prepared = result.unwrap();
-            assert!(prepared.profile.as_table().unwrap().is_empty());
-            assert!(prepared.route.is_none());
-            continue;
         }
         if matches!(case, "admitted" | "snapshot-admitted") {
             let prepared = result.unwrap();

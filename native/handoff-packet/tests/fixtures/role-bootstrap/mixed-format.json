@@ -1,0 +1,28 @@
+{
+  "action": "mixed-format",
+  "selected_agents": [
+    ".claude/agents/main.md",
+    "agents/worker.md"
+  ],
+  "expected_success": false,
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "ValueError: invalid selected agent path",
+  "expected_durable_bytes": {},
+  "expected_surface_result": [
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: .claude/agents/main-orchestrator.md",
+    "required harness surface is missing: .codex/agents/main-orchestrator.toml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "invalid selected agent surfaces: invalid selected agent path",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "sources": [
+    "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/external_store.rs:184-244,330-359,508-546 and src/mir/core/engine/memory/migrations/017_adr53_context_metadata.sql:23,40-47",
+    "Y@8d70345ef92d9bbd5a336aca4410db7bfcd9306c native/handoff-packet/src/mir_cli/context.rs:181-245, context_sync.rs:32-62 and native/handoff-packet/tests/fixtures/move/k4.json",
+    "Legacy keys are synthetic input pairs from the scope in 17-12c/schema-diff.md:86-99. Last two columns cite src/mir/cli/context.py and src/mir/core/engine/memory/external_store.py. No consumer capture or runtime.",
+    "17-13 K5 second pass, Y@450d3211. The renamed rows model S@private (394 and 485,552) with the profile spelling supplied by Main. Only an explicit fleet review admits the previous spelling."
+  ],
+  "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k5 -- --nocapture",
+  "recipe": "Fresh migrated 018 per scenario and direction. Project cwd, empty environment, mir context sync, optionally --scan-approval review.json. Expand absolute paths under the canonical temp directory. Fixed migration and seed times, omit scan and insert clocks. No stream substitutions. Seed x.md and y.md at archive metadata version 5 and preserve their manual status. Count UPDATE OF owner and source_slug, including redundant writes. Repeat each successful scan. On refusal compare paths and bytes.",
+  "delta": "The parent writes your-harness on every insert and refresh. Daily registration also ignores the profile. This breaks subsequent admission. Repair only missing or template fields under the admitted family and refuse malformed declarations or copied identities before any write.",
+  "config": "[memory]\n[[memory.external_archives]]\nslug='fresh'\nroot='docs'\n",
+  "archive": {"slug":"fresh","mode":"indexed","glob_include":["**/*.md"],"glob_exclude":[],"historical_glob":[],"chunk_size":800,"chunk_overlap":100},
+  "profiles": {
+    "declared":"[repo]\nslug='cedar'\n", "absent":null, "missing-key":"[repo]\nname='trial'\n",
+    "broken":"[repo]\nslug='cedar'\n[", "wrong-type":"[repo]\nslug=5", "empty":"[repo]\nslug=''", "non-table":"repo=123",
+    "reserved":"[repo]\nslug='your-harness'", "invalid":"[repo]\nslug='Cedar'", "duplicate":"[repo]\nslug='cedar'\nslug='elm'"
+  },
+  "file": ["Sentinel.\n","841aa0c66e3c8ace31c6c3a39bd2f5f88794bf386aced718f2a771b216988e8c"],
+  "edit": ["Edited.\n","ce4e3c856c66c878cddb4817df6e6e6444fbcca224e03c9fc77405103e323138"],
+  "outputs": {
+    "added":[0,"fresh: inserted=1 reindexed=0 unchanged=0 deleted=0\n",""],
+    "added-pair":[0,"fresh: inserted=2 reindexed=0 unchanged=0 deleted=0\n",""],
+    "changed":[0,"fresh: inserted=0 reindexed=1 unchanged=0 deleted=0\n",""],
+    "same":[0,"fresh: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
+    "pair":[0,"fresh: inserted=0 reindexed=0 unchanged=2 deleted=0\n",""],
+    "refreshed":[0,"fresh: inserted=0 reindexed=2 unchanged=0 deleted=0\n",""],
+    "refuse":[2,"archive sync refused: archive plan mismatch\n",""],
+    "invalid":[1,"","ValueError: invalid .mir/repo-profile.toml identity\ncheck=family archive=-\n"]
+  },
+  "k9_checks": {
+    "linked-parent":"database archive=-",
+    "profile":"family archive=-", "no-profile":"family archive=-", "no-profile-null":"family archive=-", "no-key":"family archive=-",
+    "copied-owner":"family archive=fresh", "copied-source":"previous-name archive=fresh", "late-foreign":"previous-name archive=fresh",
+    "empty-source":"previous-name archive=fresh", "unlisted":"archive-slug archive=last",
+    "previous":"family archive=fresh", "mixed":"previous-name archive=fresh", "wrong-previous":"family archive=fresh",
+    "same-as-target":"previous-name archive=-", "bad-grammar":"previous-name archive=-", "template":"previous-name archive=-",
+    "reserved":"previous-name archive=-", "wrong-type":"previous-name archive=-", "null-member":"previous-name archive=-",
+    "positional":"previous-name archive=-", "unknown-member":"review archive=-",
+    "third-source":"previous-name archive=fresh", "third-owner":"family archive=fresh"
+  },
+  "parent": {
+    "fresh-daily":["added","family:your-harness","your-harness"],
+    "fresh-fleet":["added","family:cedar","your-harness"],
+    "fleet-then-daily":["refuse","family:cedar","your-harness"],
+    "daily-then-fleet":["refuse","family:your-harness","your-harness"],
+    "daily-pair":"pair only for template owner and sources, including malformed declarations",
+    "null-owner":[1,"","OperationalError: Invalid column type Null at index: 3, name: owner\n"],
+    "fleet-pair":"pair only for cedar owner and sources with matching profile and review"
+  },
+  "seed": "INSERT INTO external_archives(id,slug,root_path,mode,glob_include,owner,created_at) VALUES(1,'fresh',?,'indexed','**/*.md',?,'fixed')",
+  "document": "INSERT INTO external_documents(archive_id,relative_path,file_hash,source_slug,status) VALUES(1,?,?,?,'expired')",
+  "audit": "CREATE TABLE writes(field TEXT); CREATE TRIGGER observe_owner AFTER UPDATE OF owner ON external_archives BEGIN INSERT INTO writes VALUES('owner'); END; CREATE TRIGGER observe_source AFTER UPDATE OF source_slug ON external_documents BEGIN INSERT INTO writes VALUES(NEW.relative_path); END;",
+  "targets": {
+    "project":["family:cedar","cedar","cedar"],
+    "fallback":["family:your-harness","your-harness","your-harness"]
+  },
+  "columns": ["case","profile","before (owner,x.md,y.md)","daily","fleet","after success","cumulative updates after either pass"],
+  "cases": [
+    ["template","declared",["family:your-harness","your-harness","your-harness"],"pair","refreshed","project",["owner","x.md","y.md"]],
+    ["own","declared",["family:cedar","cedar","cedar"],"pair","refreshed","project",[]],
+    ["mixed","declared",["family:your-harness","cedar","your-harness"],"pair","refreshed","project",["owner","y.md"]],
+    ["null-source","declared",["family:cedar",null,null],"pair","refreshed","project",["x.md","y.md"]],
+    ["null-owner","declared",[null,null,"cedar"],"pair","refreshed","project",["owner","x.md"]],
+    ["no-profile","absent",["family:your-harness","your-harness","your-harness"],"pair","refuse","fallback",[]],
+    ["no-profile-null","absent",["family:your-harness",null,null],"pair","refuse","fallback",["x.md","y.md"]],
+    ["no-key","missing-key",["family:your-harness",null,"your-harness"],"pair","refuse","fallback",["x.md"]],
+    ["copied-owner","declared",["family:other",null,"your-harness"],"refuse","refuse"],
+    ["copied-source","declared",["family:cedar","cedar","other"],"refuse","refuse"],
+    ["late-foreign","declared",["family:your-harness",null,"other"],"refuse","refuse"],
+    ["empty-source","declared",["family:your-harness","your-harness",""],"refuse","refuse"]
+  ],
+  "copied": ["family:other","other","other"],
+  "mismatched-family": [["other","cedar"],["cedar","other"],["other","other"]],
+  "unresolved": ["broken","wrong-type","empty","reserved","invalid","duplicate","non-table"],
+  "unsafe": ["linked-file","linked-parent","directory","hardlink","invalid-utf8"],
+  "unlisted": ["family:your-harness","other","your-harness"],
+  "refresh": {
+    "seed":"INSERT INTO external_documents(archive_id,relative_path,file_hash) VALUES(1,'x.md',?)",
+    "before":[null,null,"1"], "after":["your-harness","5","5"]
+  },
+  "renamed": {
+    "slug":"sample-s2",
+    "review":{"previous_slug":"sample-s"},
+    "seeds":{
+      "previous":["family:sample-s","sample-s","sample-s"],
+      "mixed":["family:your-harness","sample-s","your-harness"],
+      "current":["family:sample-s2","sample-s2","sample-s2"],
+      "third-source":["family:sample-s","sample-s","other"],
+      "third-owner":["family:other","sample-s","sample-s"]
+    },
+    "shapes":["previous","mixed"],
+    "route_columns":["case","include review member","steps (route,stream)"],
+    "routes":[
+      ["daily",true,[["daily","refuse"]]],
+      ["fleet-without",false,[["fleet","refuse"]]],
+      ["fleet-twice",true,[["fleet","refreshed"],["fleet","pair"]]],
+      ["fleet-daily",true,[["fleet","refreshed"],["daily","pair"]]],
+      ["daily-fleet-daily",true,[["daily","refuse"],["fleet","refreshed"],["daily","pair"]]]
+    ],
+    "success":["current",["owner","x.md","y.md"]],
+    "refusal_columns":["case","seed","review fields","stream (preserve seed, zero updates)"],
+    "refusals":[
+      ["wrong-previous","previous",{"previous_slug":"another"},"refuse"],
+      ["same-as-target","current",{"previous_slug":"sample-s2"},"refuse"],
+      ["bad-grammar","current",{"previous_slug":"Invalid!"},"refuse"],
+      ["template","current",{"previous_slug":"your-harness"},"refuse"],
+      ["reserved","current",{"previous_slug":"unknown"},"refuse"],
+      ["wrong-type","current",{"previous_slug":123},"refuse"],
+      ["null-member","current",{"previous_slug":null},"refuse"],
+      ["positional","previous",["sample-s"],"refuse"],
+      ["unknown-member","current",{"previous_slug":"sample-s","alias":"other"},"refuse"],
+      ["third-source","third-source",{"previous_slug":"sample-s"},"refuse"],
+      ["third-owner","third-owner",{"previous_slug":"sample-s"},"refuse"]
+    ]
+  },
+  "order": [
+    ["added","file"],["same","file"],["changed","edit"],
+    ["changed","edit","force-content"],["changed","edit","force-metadata"],["same","edit"]
+  ],
+  "force-content": "INSERT INTO external_store_meta VALUES('force_content_reindex:archive:1','1')",
+  "force-metadata": "UPDATE external_store_meta SET value='4' WHERE key='schema_metadata_version:archive:1'",
+  "legacy": [
+    ["sample-j","family:sample-j","J@private","419","658,721"],
+    ["sample-q","family:sample-q","Q@private","420","783,851"],
+    ["sample-r","family:sample-r","R@private","492","678,741"],
+    ["sample-x","family:sample-x","X@private","421","658,736"],
+    ["sample-o","family:sample-o","O@private","425","658,721"],
+    ["sample-u","family:sample-u","U@private","628,671","685,748"],
+    ["sample-w","family:sample-w","W@private","447","658,721"]
+  ]
+}

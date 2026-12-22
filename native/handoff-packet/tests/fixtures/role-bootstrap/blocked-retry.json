@@ -1,0 +1,15 @@
+{
+  "action": "blocked-retry",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": true,
+  "expected_durable_bytes": {
+    "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
+    "config/repo-agent-management.json": "958f804424b914780ba323a30ab9b8825ae45415b4c07d06db23a06dad7ea1c6"
+  },
+  "selected_agents": [],
+  "expected_visible_result": "success",
+  "expected_blocked_result": "ValueError: required harness surface is missing or unsafe: .codex/agents/main.toml"
+}

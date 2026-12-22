@@ -10,7 +10,7 @@ CASES = (
     ("mir-core/design", "frontier-interview.md", "mattpocock/skills at 5beb35b", (
         "consequential", "owner-requested", "Grill-style elicit", "Derive-first",
         "design tree", "prerequisites", "whole frontier", "numbered", "recommended answer",
-        '"yes"', "recompute", "frontier is empty", "look up", "already-available",
+        '"yes"', "recompute", "frontier is empty", "look up", "repository and environment evidence",
         "independent questions", "confirmation", "never interactive pickers",
     )),
     ("mir-core/design", "interview-fallback.md", "ADR-58 item 4", (
@@ -38,8 +38,8 @@ CASES = (
         "fresh reviewer", "advisory evidence", "not require", "never an LLM acceptance gate",
     )),
     ("mir-code/code-review", "advisory-consensus.md", "ADR-58 item 1", (
-        "disputed high-impact", "advocate", "adversarial reviewer", "judge",
-        "existing reviewers", "no new packaged agents", "advisory",
+        "disputed high-impact", "counterexamples", "uncertainty", "verified defects",
+        "independent reviewers", "not independent consensus", "advisory",
         "deterministic checks", "only hard blockers",
     )),
 )

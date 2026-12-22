@@ -15,6 +15,18 @@ CASES = {}
 ONBOARDING = dict(schema_version=1, profile='content_workspace', archives=[
     dict(path='notes', kind='directory')], scan={})
 PROVIDER = 'https://example.invalid/provider.git'
+# Deliberate changes since the capture. The records hold only the length and SHA-256 of an
+# authored Profile, so its text is put back into the former words before the comparison.
+# [paths] now lists the generated cleanup grant; [execution] no longer staffs tasks.
+FORMER_PROFILE = {row['name']: (row['today'], row['former']) for row in json.loads(
+    FIXTURE.parents[1].joinpath('former-profile.json').read_text(encoding='utf-8'))}
+
+
+def former_profile(body, places):
+    for name, (today, former) in FORMER_PROFILE.items():
+        places[name] = places.get(name, 0) + body.count(today)
+        body = body.replace(today, former)
+    return body
 
 
 def compact(value):
@@ -52,7 +64,9 @@ def fake(tmp, call, replies):
 
 
 def profile(tmp, mode):
-    body = M._repo_profile_text(tmp, 'sample', 'code_app', 'Build tools', ['Rust'])
+    # The Profile an existing project still holds.
+    body = former_profile(
+        M._repo_profile_text(tmp, 'sample', 'code_app', 'Build tools', ['Rust']), PLACES)
     changes = {'invalid': '[', 'no_repo': '', 'repo_type': 'repo=1',
                'execution_type': 'execution=1\n' + body.split('[execution]')[0],
                'gates_type': 'gates=1\n' + body.split('[gates]')[0]}
@@ -100,7 +114,8 @@ def authored(tmp, mode):
         ONBOARDING if content else None, 'Purpose\n' if content else None,
         replace_provider_profile=mode == 'replace'),
         [(0, 'a' * 40)] if mode != 'bad_commit' else [(0, 'invalid')])
-    files = {p.relative_to(tmp).as_posix(): compact(p.read_text().replace(str(tmp), '<tmp>'))
+    files = {p.relative_to(tmp).as_posix(): compact(
+                 former_profile(p.read_text(), PLACES).replace(str(tmp), '<tmp>'))
              for p in sorted(tmp.rglob('*')) if p.is_file()}
     return [result, files]
 
@@ -183,9 +198,9 @@ for p in M._PROFILE_CHOICES:
     CASES['memory.' + p] = lambda tmp, p=p: M._memory_config_text('sample', p, ONBOARDING)
     CASES['contract.' + p] = lambda tmp, p=p: M._product_contract_text('sample', p, 'Build tools')
     for i, stack in enumerate([[], ['Rust'], ['Rust', 'SQL', '\u00e9']]):
-        CASES[f'profile_text.{p}.{i}'] = lambda tmp, p=p, s=stack: M._repo_profile_text(
-            tmp, 'sample-project', p, 'Build "tools"\n\u00e9', s, base_commit='b' * 40).replace(
-                str(tmp), '<tmp>')
+        CASES[f'profile_text.{p}.{i}'] = lambda tmp, p=p, s=stack: former_profile(
+            M._repo_profile_text(tmp, 'sample-project', p, 'Build "tools"\n\u00e9', s,
+                                 base_commit='b' * 40), PLACES).replace(str(tmp), '<tmp>')
 CASES['memory.no_onboarding'] = lambda tmp: M._memory_config_text(
     'sample', 'content_workspace', None)
 for prefix, function, modes in [
@@ -214,6 +229,14 @@ CASES['urls'] = lambda tmp: [M._normalise_git_url(v) for v in [PROVIDER, 'SSH://
 CASES['urls_edge'] = lambda tmp: [M._normalise_git_url(v) for v in ['a/b@host:x/y', 'dir/sub:x',
     ' \x1chost:a.git\x1f', 'https://ho\tst/a.git', 'https://host:+1/a.git', 'ssh://a/b@host/c.git']]
 RECORDS = json.loads(FIXTURE.read_text()) if FIXTURE.exists() else {}
+# How often the running case put each former wording back.
+PLACES = {}
+
+
+def profiles_in(name):
+    kind, _, mode = name.partition('.')
+    return int(kind in ('profile_text', 'validate') or kind == 'authored' and mode in (
+        'fresh', 'bad_commit', 'content', 'content_kept', 'replace'))
 
 
 def test_every_case_has_a_frozen_record():
@@ -222,4 +245,7 @@ def test_every_case_has_a_frozen_record():
 
 @pytest.mark.parametrize('name', sorted(CASES))
 def test_reference_matches_frozen_record(name, tmp_path):
-    assert observe(CASES[name], tmp_path) == RECORDS[name]
+    PLACES.clear()
+    actual = observe(CASES[name], tmp_path)
+    assert [PLACES.get(k, 0) for k in FORMER_PROFILE] == [profiles_in(name)] * 2, PLACES
+    assert actual == RECORDS[name]

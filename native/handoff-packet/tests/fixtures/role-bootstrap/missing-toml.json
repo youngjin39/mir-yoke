@@ -1,0 +1,13 @@
+{
+  "action": "missing-toml",
+  "routes": [
+    "python",
+    "native"
+  ],
+  "expected_success": false,
+  "expected_durable_bytes": {},
+  "selected_agents": [
+    ".claude/agents/main.md"
+  ],
+  "expected_visible_result": "ValueError: required harness surface is missing or unsafe: .codex/agents/main.toml"
+}

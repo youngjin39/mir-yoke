@@ -784,11 +784,11 @@ fn registered_parent_retarget_after_identity_check_is_refused() {
 root = pathlib.Path({root})
 args = sys.argv[1:]
 assert args[0] == '-C' and pathlib.Path(args[1]).is_relative_to(root)
-if args[2:4] == ['worktree', 'remove'] and args[4].endswith('/wt-clean'):
+if args[2:4] == ['worktree', 'move'] and args[4].endswith('/wt-clean'):
     alias = root / 'registered'
     alias.unlink()
     alias.symlink_to(root / 'outside', target_is_directory=True)
-    (root / 'remove-argv.json').write_text(json.dumps(args))
+    (root / 'move-argv.json').write_text(json.dumps(args))
 os.execv({git}, [{git}, *args])
 "#,
             root = json!(fixture.0),
@@ -823,7 +823,7 @@ os.execv({git}, [{git}, *args])
     let result: Value =
         serde_json::from_slice(&fs::read(fixture.0.join("result.json")).unwrap()).unwrap();
     assert!(
-        fixture.0.join("remove-argv.json").is_file(),
+        fixture.0.join("move-argv.json").is_file(),
         "shim must trigger after validation"
     );
     // Git matches a stable registered symlink via its physical spelling too.

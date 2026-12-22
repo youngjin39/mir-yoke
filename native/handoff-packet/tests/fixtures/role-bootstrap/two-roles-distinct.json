@@ -1,0 +1,42 @@
+{
+  "action": "two-roles-distinct",
+  "routes": [
+    "native",
+    "python"
+  ],
+  "expected_visible_result": "success",
+  "expected_durable_bytes": {
+    "compile": {
+      "config/repo-agent-management.json": "c52eb5b109463549d977b71324e975699fee43ac87e2416a1992e35b401b8817"
+    },
+    "reset": {
+      "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
+      "config/repo-agent-management.json": "c52eb5b109463549d977b71324e975699fee43ac87e2416a1992e35b401b8817"
+    },
+    "authored": {
+      ".ai-harness": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      ".mir": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      ".mir/repo-profile.toml": "ec2de910455929d86fc8911175e2dc3de61dd9adff1c69de745d9cf1faa8610c",
+      "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
+      "config/repo-agent-management.json": "c52eb5b109463549d977b71324e975699fee43ac87e2416a1992e35b401b8817",
+      "docs": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "harness_a.toml": "23bca3509ea194e2029fe6f6cb74385fee726f085e5f7f71f1ad162b3f06beb7",
+      "tasks": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tasks/plan.md": "f4eba6232dede57690ef03726d567f9a79634abe2fff21594eb1499495251df8",
+      "tasks/tdd.json": "361d21d878fcdacebdd8bb4efd0a2dbade2591334644adb92cfb28afbd66d68c"
+    }
+  },
+  "expected_surface_result": [
+    "required harness surface is missing: AGENTS.md",
+    "required harness surface is missing: .claude/settings.json",
+    "required harness surface is missing: .codex/config.toml",
+    "required harness surface is missing: .codex/hooks.json",
+    "required harness surface is missing: .ai-harness/deny-list.yaml",
+    "required harness surface is missing: .claude/agents/main-orchestrator.md",
+    "required harness surface is missing: .codex/agents/main-orchestrator.toml",
+    "required harness surface is missing: config/sub-agent-policy.json",
+    "required harness surface is missing: config/adopter-boundary.json",
+    "Claude hook registry is empty",
+    "hook runtime requires jq on PATH for JSON payload parsing"
+  ]
+}

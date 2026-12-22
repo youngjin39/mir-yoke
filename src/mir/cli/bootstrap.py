@@ -650,7 +650,8 @@ protected_paths = [
   "config/adopter-boundary.json", "config/adopter-payload.json",
   "profiles/**", "playwright/.auth/**", "state/**", "logs/**",
 ]
-generated_paths = ["AGENTS.md", ".codex/**", "docs/memory-map.md", "tasks/lessons.md"]
+generated_paths = ["AGENTS.md", ".codex/**", ".codex-sync/role-ownership.json", \
+"docs/memory-map.md", "tasks/lessons.md"]
 architecture_refs = ["ARCHITECTURE.md", "docs/decisions/"]
 configuration_paths = ["pyproject.toml", "config/"]
 verification_paths = ["tests/"]
@@ -673,9 +674,6 @@ external_services = []
 
 [execution]
 delegated_execution_contract = "subagents_codex_first"
-delegation_required_tasks = ["adopter_wide_template_contract_or_bootstrap_change", "release_review"]
-delegation_recommended_tasks = ["implementation", "tests", "independent_review"]
-main_direct_tasks = ["small_documentation_change", "configuration_inspection", "final_judgment"]
 codex_allowed_modes = ["code", "review", "tdd"]
 codex_blocked_modes = []
 review_scope = {code_paths}
@@ -741,6 +739,9 @@ def _ensure_authored_files(
     *,
     replace_provider_profile: bool = False,
 ) -> None:
+    catalog_updates = (
+        _plan_adopter_agent_catalog(root, profile) if replace_provider_profile else None
+    )
     authored_directories = [
         root / relative for relative in (".mir", "docs", "tasks", ".ai-harness")
     ]
@@ -795,7 +796,9 @@ def _ensure_authored_files(
             _atomic_write_text(definition_path, definition_body)
 
     if replace_provider_profile:
-        _reset_provider_contract_state(root, slug, profile, purpose)
+        _reset_provider_contract_state(
+            root, slug, profile, purpose, catalog_updates=catalog_updates
+        )
         _reset_provider_task_state(root, purpose)
 
     tdd_path = root / "tasks" / "tdd.json"
@@ -1024,7 +1027,61 @@ Commands: `scripts/mir.sh capability status --project-root . --json`,
 '''
 
 
-def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
+def _historic_agent_selection(pack: dict, catalog: object) -> bool:
+    # Historic means nonempty, no modern path, and no inventory agent has source_path.
+    paths = pack.get("agents")
+    inventory = catalog.get("catalog") if isinstance(catalog, dict) else None
+    agents = inventory.get("agents") if isinstance(inventory, dict) else None
+    return (
+        isinstance(paths, list) and bool(paths)
+        and not any(isinstance(p, str) and p.startswith(".claude/agents/") for p in paths)
+        and not any(isinstance(a, dict) and "source_path" in a
+                    for a in (agents.values() if isinstance(agents, dict) else ()))
+    )
+
+
+def _selected_agent_paths(pack: dict) -> list[str]:
+    paths = pack.get("agents")
+    if not isinstance(paths, list):
+        raise ValueError("selected agents must be an explicit array")
+    seen: set[str] = set()
+    for relative in paths:
+        if (
+            not isinstance(relative, str)
+            or not relative.startswith(".claude/agents/")
+            or not relative.endswith(".md")
+            or len(relative.split("/")) != 3
+            or "\\" in relative
+            or relative.split("/")[-1] in (".md", "..md")
+        ):
+            raise ValueError("invalid selected agent path")
+        slug = Path(relative).stem
+        if slug in seen:
+            raise ValueError("duplicate selected agent")
+        seen.add(slug)
+    return paths
+
+
+def _validate_selected_agent_files(root: Path, paths: list[str]) -> None:
+    for relative in paths:
+        mirror = f".codex/agents/{Path(relative).stem}.toml"
+        for name in (relative, mirror):
+            if not _is_safe_existing_project_file(root, root / name):
+                raise ValueError(f"required harness surface is missing or unsafe: {name}")
+    # Distinct path strings can still name one file: a case variant or a hard link.
+    # Two entries never share a file of either kind; one entry's own two files may be one.
+    seen: dict[tuple[int, int], tuple[str, str]] = {}
+    for relative in paths:
+        for name in (relative, f".codex/agents/{Path(relative).stem}.toml"):
+            status = (root / name).stat()
+            owner, first = seen.setdefault((status.st_dev, status.st_ino), (relative, name))
+            if owner != relative:
+                raise ValueError(
+                    f"selected agent sources resolve to one file: {first} and {name}"
+                )
+
+
+def _plan_adopter_agent_catalog(root: Path, profile: str) -> dict[str, str]:
     """Replace the provider catalog with the selected external capability surface."""
     path = root / "config" / "repo-agent-management.json"
     expected = _release_payload_digests(root).get("config/repo-agent-management.json")
@@ -1033,7 +1090,7 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
         or not _is_safe_existing_project_file(root, path)
         or hashlib.sha256(path.read_bytes()).hexdigest() != expected
     ):
-        return []
+        return {}
     try:
         catalog = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -1051,11 +1108,15 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
     if not isinstance(pack, dict) or not isinstance(plugins, dict):
         raise ValueError(f"capability source has no usable pack for profile {profile!r}")
 
-    selected_agent_slugs = {
-        Path(relative).stem
-        for relative in pack.get("agents", [])
-        if isinstance(relative, str)
-    }
+    historic = _historic_agent_selection(pack, catalog)
+    if historic:
+        selected_paths = [p for p in pack["agents"] if isinstance(p, str)]
+    else:
+        if not isinstance(capabilities.get("agents", {}), dict):
+            raise ValueError("invalid agent inventory")
+        selected_paths = _selected_agent_paths(pack)
+        _validate_selected_agent_files(root, selected_paths)
+    selected_agent_slugs = {Path(relative).stem for relative in selected_paths}
     selected_skill_slugs = {
         skill
         for plugin_name in pack.get("plugins", [])
@@ -1081,6 +1142,9 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
     ):
         raise ValueError(f"repository agent catalog has no template for {profile!r}")
 
+    if not historic and not all(isinstance(entry, dict) for entry in agents.values()):
+        raise ValueError("invalid agent inventory")
+
     selected_agents = {
         slug: metadata
         for slug, metadata in agents.items()
@@ -1097,6 +1161,13 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
     if set(selected_skills) != selected_skill_slugs:
         missing = sorted(selected_skill_slugs - set(selected_skills))
         raise ValueError(f"repository agent catalog is missing selected skills: {missing}")
+    for relative in ([] if historic else selected_paths):
+        metadata = selected_agents[Path(relative).stem]
+        if metadata.get("source_path") != relative or sum(
+            isinstance(entry, dict) and entry.get("source_path") == relative
+            for entry in agents.values()
+        ) != 1:
+            raise ValueError("selected agent source does not match inventory")
     for metadata in selected_agents.values():
         recommended = metadata.get("recommended_skills")
         if isinstance(recommended, list):
@@ -1112,15 +1183,16 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
         ]
         for role in ("control_plane", "execution", "review", "specialist")
     }
-    if len(roles["control_plane"]) != 1 or len(roles["execution"]) > 1:
+    if (historic or selected_paths) and (
+        len(roles["control_plane"]) != 1 or len(roles["execution"]) > 1
+    ):
         raise ValueError(
             "selected adopter catalog requires one orchestrator and at most one executor"
         )
-    agent_pack = {
-        "orchestrator": roles["control_plane"][0],
-        "reviewers": roles["review"],
-        "specialists": roles["specialist"],
-    }
+    agent_pack = {}
+    if roles["control_plane"]:
+        agent_pack["orchestrator"] = roles["control_plane"][0]
+    agent_pack.update(reviewers=roles["review"], specialists=roles["specialist"])
     if roles["execution"]:
         agent_pack["executor"] = roles["execution"][0]
     template["default_agent_pack"] = agent_pack
@@ -1157,19 +1229,24 @@ def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
         "Repository-local adopter catalog; reusable skills are supplied by pinned external "
         "Mir capabilities."
     )
-    return _rewrite_release_matched(
-        root,
-        {"config/repo-agent-management.json": json.dumps(catalog, indent=2) + "\n"},
-    )
+    return {"config/repo-agent-management.json": json.dumps(catalog, indent=2) + "\n"}
+
+
+def _compile_adopter_agent_catalog(root: Path, profile: str) -> list[str]:
+    return _rewrite_release_matched(root, _plan_adopter_agent_catalog(root, profile))
 
 
 def _reset_provider_contract_state(
-    root: Path, slug: str, profile: str, purpose: str
+    root: Path, slug: str, profile: str, purpose: str,
+    *, catalog_updates: dict[str, str] | None = None,
 ) -> None:
+    if catalog_updates is None:
+        catalog_updates = _plan_adopter_agent_catalog(root, profile)
     code_paths = ", ".join(_PROFILE_CODE_PATHS[profile])
     changed = _rewrite_release_matched(
         root,
         {
+            **catalog_updates,
             "CLAUDE.md": _product_contract_text(slug, profile, purpose),
             ".ai-harness/bluebricks.md": (
                 "# Product Bluebricks\n\n"
@@ -1187,7 +1264,6 @@ def _reset_provider_contract_state(
             ),
         },
     )
-    changed.extend(_compile_adopter_agent_catalog(root, profile))
     if not changed:
         return
     generator = root / "scripts/generate_codex_derivatives.sh"
@@ -1247,7 +1323,8 @@ def _load_capability_sources(root: Path, profile: str) -> dict:
     packs = profiles.get("packs")
     aliases = profiles.get("aliases", {})
     selected = aliases.get(profile, profile) if isinstance(aliases, dict) else profile
-    if not isinstance(packs, dict) or selected not in packs:
+    # Only a string alias names a pack; a list or object would be unhashable here.
+    if not isinstance(packs, dict) or not isinstance(selected, str) or selected not in packs:
         raise ValueError(f"capability source has no pack for profile {profile!r}")
     return raw
 
@@ -1508,8 +1585,34 @@ def _validate_json_file(path: Path) -> str | None:
     return None
 
 
-def _validate_surfaces(root: Path) -> tuple[list[str], dict]:
+def _validate_surfaces(root: Path, profile: str = "code_app") -> tuple[list[str], dict]:
     errors: list[str] = []
+    # An explicit empty selection waives the role files; every other form keeps them.
+    pack = None
+    try:
+        capabilities = json.loads((root / "config/capability-sources.json").read_text())
+        profiles = capabilities["profiles"]
+        aliases = profiles.get("aliases", {})
+        if isinstance(aliases, dict):
+            selected = aliases.get(profile, profile)
+            if isinstance(selected, str):
+                pack = profiles["packs"].get(selected)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    require_roles = True
+    selection_error = None
+    if isinstance(pack, dict) and "agents" in pack:
+        try:
+            try:
+                catalog = json.loads((root / "config/repo-agent-management.json").read_text())
+            except (OSError, ValueError):
+                catalog = None
+            if not _historic_agent_selection(pack, catalog):
+                paths = _selected_agent_paths(pack)
+                require_roles = bool(paths)
+                _validate_selected_agent_files(root, paths)
+        except ValueError as exc:
+            selection_error = f"invalid selected agent surfaces: {exc}"
     required_files = (
         "CLAUDE.md",
         "AGENTS.md",
@@ -1525,6 +1628,8 @@ def _validate_surfaces(root: Path) -> tuple[list[str], dict]:
         "config/adopter-payload.json",
     )
     for relative in required_files:
+        if not require_roles and "/main-orchestrator." in relative:
+            continue
         if not (root / relative).is_file():
             errors.append(f"required harness surface is missing: {relative}")
     for relative in (
@@ -1540,10 +1645,13 @@ def _validate_surfaces(root: Path) -> tuple[list[str], dict]:
             error = _validate_json_file(path)
             if error:
                 errors.append(error)
-    if not any((root / ".claude" / "agents").glob("*.md")):
-        errors.append("Claude sub-agent registry is empty")
-    if not any((root / ".codex" / "agents").glob("*.toml")):
-        errors.append("Codex sub-agent registry is empty")
+    if selection_error:
+        errors.append(selection_error)
+    if require_roles:
+        if not any((root / ".claude" / "agents").glob("*.md")):
+            errors.append("Claude sub-agent registry is empty")
+        if not any((root / ".codex" / "agents").glob("*.toml")):
+            errors.append("Codex sub-agent registry is empty")
     if not any((root / ".claude" / "hooks").glob("*.sh")):
         errors.append("Claude hook registry is empty")
 
@@ -1906,7 +2014,7 @@ def main(argv: list[str]) -> int:
 
     # Read-only preflight: do not create config, DBs, or projections when the
     # copied harness surfaces or existing authored policy are invalid.
-    surface_errors, hook_runtime = _validate_surfaces(root)
+    surface_errors, hook_runtime = _validate_surfaces(root, profile)
     errors.extend(surface_errors)
     try:
         _load_capability_sources(root, profile)
