@@ -434,17 +434,17 @@ def private_index_admissions(tree):
 
 def test_server_cannot_reach_the_checker_command_line_diff():
     chain = {"private_git_index": "worktree_diff", "worktree_diff": "changed_paths",
-             "changed_paths": "main"}
+             "changed_paths": "main", "main": "module"}
 
     server = ast.parse(SERVER.read_text(), feature_version=(3, 9))
     # A string counts too: getattr could carry it.
     named = {value for node in ast.walk(server)
              for value in (getattr(node, "attr", None), getattr(node, "id", None),
                            getattr(node, "value", None)) if isinstance(value, str)}
-    assert not named & set(chain)
-    assert not [node for node in ast.walk(server) if isinstance(node, ast.Attribute)
-                and node.attr == "main" and isinstance(node.value, ast.Name)
-                and node.value.id in {"ONTOLOGY", "RELATIONS"}]
+    assert not named & (set(chain) - {"main"})
+    # The server has a main of its own. Under any alias the checker's is an attribute or a string.
+    assert not [node for node in ast.walk(server)
+                if getattr(node, "attr", None) == "main" or getattr(node, "value", None) == "main"]
     checker = ast.parse(
         (ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py").read_text(),
         feature_version=(3, 9))

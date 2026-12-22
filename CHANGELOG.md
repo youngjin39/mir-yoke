@@ -45,7 +45,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   and refuses a missing root that still has stored documents.
 - The derivative generator owns `.codex/agents` one file at a time. It removes a
   mirror only with a tracked grant in `.codex-sync/role-ownership.json` and names
-  every other orphan as kept.
+  every other orphan as kept. `--check` passes in a project that has neither role
+  record yet, while nothing else differs.
 - Project sync and the account installers keep an edited retired file, name it
   once and go on.
 - The skill entries are shorter, and no skill tells the reader to delegate or

@@ -59,7 +59,7 @@ pub(super) fn run(
         .map_or(&[][..], |c| c.preserve.as_slice());
     let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
     destinations.directory(Path::new(".codex/agents"))?;
-    let removals = super::role_ownership::plan(
+    let (removals, kept_unproved) = super::role_ownership::plan(
         &project,
         &mut tree.0,
         preserve,
@@ -99,6 +99,9 @@ pub(super) fn run(
         });
     }
     if check {
+        if super::role_ownership::only_unrecorded(&plan.changes, kept_unproved) {
+            return Ok(0);
+        }
         // Check preserves contents, modes, modification times and names. Reads
         // may advance atime. Without staging, drift can precede a staging error.
         let mut changes: Vec<_> = plan

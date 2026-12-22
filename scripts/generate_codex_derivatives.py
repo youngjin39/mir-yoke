@@ -713,6 +713,7 @@ def role_plan(output, stage):
                        if p.name.endswith(".toml") and (not p.is_dir() or p.is_symlink()))
     removals = []
     retained = set()
+    kept_unproved = False
     for target in sorted(targets):
         path = output / target
         exists = path.exists() or path.is_symlink()
@@ -757,6 +758,7 @@ def role_plan(output, stage):
         if exists:
             print(f"kept {display_path(target)}", file=sys.stderr)
             retained.add(target)
+            kept_unproved = True
     extra = [row for row in old_doc["mappings"]
              if any(t in retained and t not in new for t in row["targets"])]
     if extra:
@@ -769,7 +771,7 @@ def role_plan(output, stage):
     write_text(stage / GRANTS, json.dumps(grants, indent=2, ensure_ascii=False) + "\n")
     write_text(stage / RECEIPTS,
                json.dumps(receipts, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-    return removals
+    return removals, kept_unproved
 
 
 def main():
@@ -829,7 +831,7 @@ def main():
             render_output(stage, agents, nested, args,
                           os.environ.get("CODEX_DERIVATION_PROFILE") or "core")
             try:
-                removals = role_plan(output, stage)
+                removals, kept_unproved = role_plan(output, stage)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 raise OwnershipError(str(error)) from error
             def payload(path):
@@ -855,6 +857,13 @@ def main():
                 if (current.exists() or current.is_symlink()) and Path(relative) not in staged:
                     obsolete.append(Path(relative))
             if args.check:
+                # The first write adds both records. A project that has neither is
+                # unrecorded, not drifted, while no mirror was kept unproved.
+                records = [Path(GRANTS), Path(RECEIPTS)]
+                if (not (removals or obsolete or kept_unproved)
+                        and sorted(changed) == sorted(records)
+                        and not any((output / relative).exists() for relative in records)):
+                    return 0
                 for relative in sorted(changed):
                     status = "changed" if (output / relative).exists() else "missing"
                     print(f"{status} {relative.as_posix()}")

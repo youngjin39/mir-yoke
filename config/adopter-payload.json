@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "cbfee2e7c2ef5c0cae93015fe597dc7462ef9ed8485e3f111f8a3b6d42d91111"
+      "sha256": "35a3d4d6e9fbc841f9a4134b8b88c9925f6c9545c162263ec6328f538549f95e"
     },
     {
       "classification": "reference",
@@ -2267,7 +2267,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/role-projection.md",
-      "sha256": "e032f9fb883f8950feb162b3e5401d063cff16ddb4d689ec8de782030142ec2a"
+      "sha256": "24e1ba114cef6c90525a30f8413e8367fa7844ffceb13cc79daf8efa9dc34c39"
     },
     {
       "classification": "reference",
@@ -3299,7 +3299,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/in_place.rs",
-      "sha256": "1a975810e2c645cc26768f03a8c6f3b0cc7171b0526a1046cdec0e28dcee7f39"
+      "sha256": "f6bbaf3c70e27d4b2774539aa3c118438467e09103c33edca9f26c0212db1014"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3329,7 +3329,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/role_ownership.rs",
-      "sha256": "3ffe3cc278ece69468dfde74c7f26595a75a372129f27a2aef0b465ed928bc79"
+      "sha256": "a2cfd8735476aca65e4d6dbfd2584ef3bc8fcd8a8932f9633ebae0a3f9fcf564"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9581,7 +9581,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_in_place.rs",
-      "sha256": "b408dcb444904b080b4c8a604ddb07c0b70b89245b8c78a5fb15b9bcf65b2b51"
+      "sha256": "cfe0bef972c73e92d6565ddde722ea0b074aa30448459e37e342d4706fb4eaaf"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11693,7 +11693,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "scripts/generate_codex_derivatives.py",
-      "sha256": "c8631279a47ab7cfd739a3a555d1d5ac100a1255627d7d58e8de17ab7be9f422"
+      "sha256": "0c9e47711a1ea696c0512dc6f2584a1b3c9bf3575b788365684e8c98a4756793"
     },
     {
       "classification": "reference",
@@ -13535,7 +13535,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_derivative_generator_rules.py",
-      "sha256": "f98cf4f7c6c9e460887cc1427e3d1cb8e9b227a0639759c2c7961bb2611793b7"
+      "sha256": "027d7f69f3056cdd8139c3b753aaf390f529d34bbbf0b410d99edccf1cb559ca"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13895,7 +13895,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_git.py",
-      "sha256": "0bb2aa3f90593d14a823c4cfacd8d6a35940a9f6f4e82317b0c3224dd33b0d3c"
+      "sha256": "b211f8148fc7bceaf77340617948c8309eed22443fe61fe0b2b0b97907c5f17b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13967,7 +13967,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_security.py",
-      "sha256": "67331cd5467d2ed71a527c71e483a439d3bad4b3ad6f24e8ee7c5e57394d2cad"
+      "sha256": "d1ba3a9161f21fc5492960e0db5c47dd7ab968f6dab7cab86450c5e40d1a30a9"
     },
     {
       "classification": "template-maintainer-tool",

@@ -18,7 +18,9 @@ A successful publication or exact identity admission can issue a grant. A refusa
 cannot. Interrupted or inconsistent evidence keeps a file rather than proving it.
 
 `--check` uses the same plan and names owned removals by exact path. It exits 1
-for owned drift and writes nothing inside the inspected project. Reviewer-only
+for owned drift and writes nothing inside the inspected project. The first write
+adds both records. A project that has neither exits 0 while nothing else differs
+and every live mirror that is not preserved equals its rendering. Reviewer-only
 composition remains keep-only and issues no sync records. Preserved role and
 sync subtrees remain untouched. External output must be fresh and empty.
 

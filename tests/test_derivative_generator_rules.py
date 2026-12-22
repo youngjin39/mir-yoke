@@ -168,6 +168,60 @@ def test_check_in_place_preserves_tree(rules_project, case):
     assert snapshot(root) == before
 
 
+def test_check_without_role_records_reports_only_real_drift(rules_project):
+    """The same rule as the native check: absent records alone are not drift."""
+    root, run, _ = rules_project
+    role(root)
+    success(run())
+    records = [root / ".codex-sync/agent-receipts.json", root / ".codex-sync/role-ownership.json"]
+    lines = [f"missing {path.relative_to(root).as_posix()}\n" for path in records]
+
+    def check(status, stdout, stderr=""):
+        before = snapshot(root)
+        result = run("--check")
+        assert (result.returncode, result.stdout, result.stderr) == (status, stdout, stderr)
+        assert snapshot(root) == before
+
+    for path, line in zip(records, lines, strict=True):
+        saved = path.read_bytes()
+        path.unlink()
+        check(1, line)
+        # Two changes, but only one of them is a record.
+        rendered = (root / "AGENTS.md").read_text(encoding="utf-8")
+        put(root, "AGENTS.md", "drift\n")
+        check(1, line + "changed AGENTS.md\n")
+        put(root, "AGENTS.md", rendered)
+        path.write_bytes(saved)
+    # Both records exist, and both are stale.
+    saved = [path.read_bytes() for path in records]
+    for path in records:
+        path.write_bytes(path.read_bytes() + b"\n")
+    check(1, "".join(lines).replace("missing", "changed"))
+    for path, data in zip(records, saved, strict=True):
+        path.write_bytes(data)
+    for path in records:
+        path.unlink()
+    check(0, "")
+
+    missing = "".join(lines)
+    leftover = put(root, ".agents/skills/gone/SKILL.md", "old\n")
+    before = snapshot(root)
+    result = run("--check")
+    assert (result.returncode, result.stderr) == (1, "")
+    assert "obsolete .agents/skills" in result.stdout and missing in result.stdout
+    assert snapshot(root) == before
+    shutil.rmtree(leftover.parents[1])
+    orphan = put(root, ".codex/agents/orphan.toml", 'name = "orphan"\n')
+    check(1, missing, "kept .codex/agents/orphan.toml\n")
+    orphan.unlink()
+    rendered = (root / ".codex/agents/sample.toml").read_text(encoding="utf-8")
+    put(root, ".codex/agents/sample.toml", 'name = "edited"\n')
+    check(1, missing, "kept .codex/agents/sample.toml\n")
+    put(root, ".codex/agents/sample.toml", rendered)
+    put(root, "AGENTS.md", "drift\n")
+    check(1, missing + "changed AGENTS.md\n")
+
+
 def test_check_with_hooks_is_silent_when_equal(rules_project):
     root, run, _ = rules_project
     fixture = ROOT / "native/handoff-packet/tests/fixtures/derivatives/scalar-values/project"

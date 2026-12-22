@@ -448,6 +448,70 @@ fn check_is_clean_after_in_place() {
     }
 }
 
+// The first write adds the two role records. A project without them must not
+// turn red for that alone, and must not go quiet about a mirror nobody proved.
+#[test]
+fn check_without_role_records_reports_only_real_drift() {
+    const RECORDS: [&str; 2] = [
+        ".codex-sync/agent-receipts.json",
+        ".codex-sync/role-ownership.json",
+    ];
+    let check = |project: &Path, status: i32, stdout: &str, stderr: &str| {
+        let before = snapshot(project);
+        let result = invoke(project, &["--check"]);
+        assert_eq!(result.status.code(), Some(status), "{result:?}");
+        assert_eq!(std::str::from_utf8(&result.stdout).unwrap(), stdout);
+        assert_eq!(std::str::from_utf8(&result.stderr).unwrap(), stderr);
+        assert_eq!(snapshot(project), before);
+    };
+    let scratch = scratch();
+    let project = fixture_copy(scratch.path(), "in-place-fresh");
+    success(invoke(&project, &[]), "");
+    for record in RECORDS {
+        let path = project.join(record);
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        check(&project, 1, &format!("missing {record}\n"), "");
+        // Two changes, but only one of them is a record.
+        let agents = fs::read(project.join("AGENTS.md")).unwrap();
+        fs::write(project.join("AGENTS.md"), "drift\n").unwrap();
+        check(
+            &project,
+            1,
+            &format!("missing {record}\nchanged AGENTS.md\n"),
+            "",
+        );
+        fs::write(project.join("AGENTS.md"), agents).unwrap();
+        fs::write(&path, bytes).unwrap();
+    }
+    // Both records exist, and both are stale.
+    let saved = RECORDS.map(|record| fs::read(project.join(record)).unwrap());
+    for (record, bytes) in RECORDS.iter().zip(&saved) {
+        fs::write(project.join(record), [bytes.as_slice(), b"\n"].concat()).unwrap();
+    }
+    let stale = RECORDS.map(|record| format!("changed {record}\n")).concat();
+    check(&project, 1, &stale, "");
+    for record in RECORDS {
+        fs::remove_file(project.join(record)).unwrap();
+    }
+    check(&project, 0, "", "");
+
+    let missing = RECORDS.map(|record| format!("missing {record}\n")).concat();
+    let orphan = project.join(".codex/agents/orphan.toml");
+    fs::write(&orphan, "name = \"orphan\"\n").unwrap();
+    check(&project, 1, &missing, "kept .codex/agents/orphan.toml\n");
+    fs::remove_file(orphan).unwrap();
+
+    let mirror = project.join(".codex/agents/sample.toml");
+    let rendered = fs::read(&mirror).unwrap();
+    fs::write(&mirror, "name = \"edited\"\n").unwrap();
+    check(&project, 1, &missing, "kept .codex/agents/sample.toml\n");
+    fs::write(&mirror, rendered).unwrap();
+
+    fs::write(project.join("AGENTS.md"), "drift\n").unwrap();
+    check(&project, 1, &format!("{missing}changed AGENTS.md\n"), "");
+}
+
 #[test]
 fn check_rejects_conflicting_arguments() {
     let scratch = scratch();

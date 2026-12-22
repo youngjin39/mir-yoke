@@ -282,6 +282,8 @@ def test_should_refuse_invalid_head_before_spawn(server, tmp_path, monkeypatch, 
     ("log", "-1", "--format=%H", "--", ".env"),
     ("diff", "--quiet", "--no-ext-diff", "--no-textconv", "HEAD", "--", ".env"),
     ("status", ";", "touch", "marker"),
+    # A temporary index copy would need this form. ADR-91 admits neither.
+    ("rev-parse", "--path-format=absolute", "--git-path", "index"),
 ])
 def test_should_refuse_invalid_or_protected_slots(server, repo, monkeypatch, suffix):
     monkeypatch.setattr(subprocess, "Popen", forbid_child)

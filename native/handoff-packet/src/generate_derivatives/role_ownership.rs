@@ -193,16 +193,34 @@ fn reviewer_plan(project: &Path, tree: &mut BTreeMap<PathBuf, Entry>) -> Result<
     Ok(())
 }
 
+/// The first write adds both records. A project that has neither is unrecorded,
+/// not drifted, when nothing else would change and no mirror was kept unproved.
+pub(super) fn only_unrecorded(
+    changes: &BTreeMap<PathBuf, &'static str>,
+    kept_unproved: bool,
+) -> bool {
+    !kept_unproved
+        && changes.len() == 2
+        && [GRANTS, RECEIPTS]
+            .iter()
+            .all(|record| changes.get(Path::new(record)) == Some(&"missing"))
+}
+
+/// Target, digest of its granted bytes, and mode.
+type Removal = (PathBuf, String, u32);
+
+/// Returns the proved removals, and whether a mirror was kept without proof.
 pub(super) fn plan(
     project: &Path,
     tree: &mut BTreeMap<PathBuf, Entry>,
     preserve: &[PathBuf],
     keep_only: bool,
-) -> Result<Vec<(PathBuf, String, u32)>, Failure> {
+) -> Result<(Vec<Removal>, bool), Failure> {
     if keep_only {
         reviewer_plan(project, tree)?;
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
+    let mut kept_unproved = false;
     let kept = |p: &Path| super::composition::preserved(preserve, p);
     // A malformed legacy manifest is unproved, never a deletion grant.
     let old_manifest =
@@ -293,6 +311,7 @@ pub(super) fn plan(
                     if let Some(n) = name.to_str().filter(|n| n.ends_with(".toml")) {
                         targets.insert(format!(".codex/agents/{n}"));
                     } else if name.as_encoded_bytes().ends_with(b".toml") {
+                        kept_unproved = true;
                         eprintln!(
                             "kept {}",
                             super::in_place::print_path(&Path::new(".codex/agents").join(name))
@@ -403,6 +422,7 @@ pub(super) fn plan(
             continue;
         }
         if live.is_some() {
+            kept_unproved = true;
             eprintln!("kept {}", super::in_place::print_path(path));
             retained.insert(target);
         }
@@ -443,7 +463,7 @@ pub(super) fn plan(
             put(tree, RECEIPTS, &receipts)?;
         }
     }
-    Ok(removals)
+    Ok((removals, kept_unproved))
 }
 
 // Capture the actual staged mode, including the caller's umask.
