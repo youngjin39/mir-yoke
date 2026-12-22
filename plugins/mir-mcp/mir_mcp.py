@@ -1433,44 +1433,12 @@ def run_git(io, label, *suffix, windows=None):
             raise Refusal("E_GIT") from None
     if not git_preflight(io):
         raise Refusal("E_GIT")
-    try:
-        env = dict(GIT_ENV)
-        if kind == "diff":
-            def discover():
-                output, code = _git_capture(
-                    [*GIT_PREFIX, "-C", str(io.root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
-                    env, deadline, windows)
-                if code:
-                    raise Refusal("E_GIT")
-                return bytes(output)
-            with ONTOLOGY.private_git_index(io.root, deadline, discover, env) as private_env:
-                output, code = _git_capture([*GIT_PREFIX, "-C", str(io.root), *suffix], private_env, deadline, windows)
-        else:
-            output, code = _git_capture([*GIT_PREFIX, "-C", str(io.root), *suffix], env, deadline, windows)
-        if kind == "diff":
-            return bool(code) if code in (0, 1) else None
-        if code != 0:
-            return None
-        if kind == "status":
-            return bool(output)
-        commit = output.decode("ascii").strip()
-        if kind == "log" and not commit:
-            return ""
-        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
-            raise Refusal("E_GIT")
-        return commit
-    except subprocess.TimeoutExpired:
-        raise Refusal("E_TIMEOUT") from None
-    except (OSError, UnicodeError):
-        raise Refusal("E_GIT") from None
-
-
-def _git_capture(argv, env, deadline, windows):
     child = None
     try:
         child = subprocess.Popen(
-            argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            shell=False, env=env,
+            [*GIT_PREFIX, "-C", str(io.root), *suffix],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            shell=False, env=dict(GIT_ENV),
             **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
         )
         if windows:
@@ -1498,7 +1466,22 @@ def _git_capture(argv, env, deadline, windows):
                 if remaining <= 0:
                     raise Refusal("E_TIMEOUT")
                 code = child.wait(timeout=remaining)
-        return output, code
+        if kind == "diff":
+            return bool(code) if code in (0, 1) else None
+        if code != 0:
+            return None
+        if kind == "status":
+            return bool(output)
+        commit = output.decode("ascii").strip()
+        if kind == "log" and not commit:
+            return ""
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", commit):
+            raise Refusal("E_GIT")
+        return commit
+    except subprocess.TimeoutExpired:
+        raise Refusal("E_TIMEOUT") from None
+    except (OSError, UnicodeError):
+        raise Refusal("E_GIT") from None
     finally:
         if child is not None:
             if child.poll() is None:

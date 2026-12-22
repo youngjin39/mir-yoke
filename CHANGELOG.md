@@ -59,7 +59,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   Unsupported description forms are refused, and frontmatter never reaches a
   generated body.
 - Hook and deadline paths no longer write the Git index, so a killed `git status`
-  or `git diff` leaves no empty `index.lock`.
+  or `git diff` leaves no empty `index.lock`. The `mir-mcp` server keeps its Git
+  calls of 0.18.0; its `diff` can still refresh the index of the target.
 - `executor sweep` moves an orphan worktree aside and checks it again before
   removal, so late or hidden work is kept.
 - Memory commands resolve the folders above a supplied directory, so a project

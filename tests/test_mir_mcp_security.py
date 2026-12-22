@@ -409,13 +409,14 @@ def test_indivisible_output_and_graph_endpoint(interpreter, target):
 def private_index_admissions(tree):
     """Nodes that only the private Git index helper may use, in that helper alone.
 
-    The one environment read is the default for a caller without an environment.
-    The server is not such a caller: see test_server_gives_the_index_helper_its_own_environment.
+    The helper serves the checker's own command line. ADR-91 forbids temporary
+    files and environment input in the server, so the server must not reach it:
+    see test_server_cannot_reach_the_checker_command_line_diff.
     """
     helpers = [node for node in tree.body
                if isinstance(node, ast.FunctionDef) and node.name == "private_git_index"]
     assert len(helpers) == 1
-    environment = ast.dump(ast.parse("dict(os.environ if env is None else env)", mode="eval").body)
+    environment = ast.dump(ast.parse("dict(os.environ)", mode="eval").body)
     reads = [node for node in ast.walk(helpers[0])
              if isinstance(node, ast.Call) and ast.dump(node) == environment]
     assert len(reads) == 1
@@ -431,27 +432,28 @@ def private_index_admissions(tree):
     return admitted | names
 
 
-def test_server_gives_the_index_helper_its_own_environment():
-    tree = ast.parse(SERVER.read_text(), feature_version=(3, 9))
-    # These two read the process environment through the helper's default.
-    assert not [node for node in ast.walk(tree)
-                if isinstance(node, (ast.Attribute, ast.Name, ast.Constant))
-                and {getattr(node, "attr", None), getattr(node, "id", None),
-                     str(getattr(node, "value", None))} & {"worktree_diff", "changed_paths"}]
-    uses = [node for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute) and node.attr == "private_git_index"]
-    calls = [node for node in ast.walk(tree)
-             if isinstance(node, ast.Call) and node.func in uses]
-    assert len(uses) == len(calls) == 1
-    assert ast.dump(calls[0]) == ast.dump(ast.parse(
-        "ONTOLOGY.private_git_index(io.root, deadline, discover, env)", mode="eval").body)
-    runner = next(node for node in tree.body
-                  if isinstance(node, ast.FunctionDef) and node.name == "run_git")
-    bound = [node for node in ast.walk(runner)
-             if isinstance(node, ast.Name) and node.id == "env" and isinstance(node.ctx, ast.Store)]
-    assert len(bound) == 1
-    assert [ast.unparse(node.value) for node in ast.walk(runner)
-            if isinstance(node, ast.Assign) and bound[0] in node.targets] == ["dict(GIT_ENV)"]
+def test_server_cannot_reach_the_checker_command_line_diff():
+    chain = {"private_git_index": "worktree_diff", "worktree_diff": "changed_paths",
+             "changed_paths": "main"}
+
+    server = ast.parse(SERVER.read_text(), feature_version=(3, 9))
+    # A string counts too: getattr could carry it.
+    named = {value for node in ast.walk(server)
+             for value in (getattr(node, "attr", None), getattr(node, "id", None),
+                           getattr(node, "value", None)) if isinstance(value, str)}
+    assert not named & set(chain)
+    assert not [node for node in ast.walk(server) if isinstance(node, ast.Attribute)
+                and node.attr == "main" and isinstance(node.value, ast.Name)
+                and node.value.id in {"ONTOLOGY", "RELATIONS"}]
+    checker = ast.parse(
+        (ROOT / "plugins/mir-mcp/ontology/scripts/ontology_check.py").read_text(),
+        feature_version=(3, 9))
+    users = {name: set() for name in chain}
+    for item in checker.body:
+        for node in ast.walk(item):
+            if isinstance(node, ast.Name) and node.id in chain:
+                users[node.id].add(getattr(item, "name", "module"))
+    assert users == {name: {caller} for name, caller in chain.items()}
 
 
 def test_static_closed_imports_and_no_environment():

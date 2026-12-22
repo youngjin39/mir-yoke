@@ -1988,7 +1988,8 @@ def test_real_git_private_index_binary_attributes(package, tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     def git(*args, cwd=repo):
-        return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=True).stdout
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, check=True).stdout
     git("init", "-q")
     git("config", "core.hooksPath", "/dev/null")
     (repo / ".gitattributes").write_text("tracked-*1 binary\ntracked-*2 -diff\n")
@@ -2011,7 +2012,7 @@ def test_real_git_private_index_binary_attributes(package, tmp_path):
         expected = git("diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                        "--name-only", "-z", "--", cwd=reference).decode().split("\0")
         seen, stop = [], threading.Event()
-        def observe():
+        def observe(stop=stop, seen=seen):
             while not stop.is_set():
                 if (repo / ".git/index.lock").exists():
                     seen.append(True)
@@ -2030,7 +2031,7 @@ def test_real_git_private_index_binary_attributes(package, tmp_path):
 
 
 @pytest.mark.parametrize("absent", [False, True])
-def test_private_index_descriptor_timestamp_and_cleanup(tmp_path, absent):
+def test_private_index_descriptor_timestamp_and_cleanup(tmp_path, monkeypatch, absent):
     import importlib.util
     import os
     import time
@@ -2042,13 +2043,14 @@ def test_private_index_descriptor_timestamp_and_cleanup(tmp_path, absent):
         source.write_bytes(b"synthetic index bytes")
         stamp = time.time_ns() - 123456789
         os.utime(source, ns=(stamp, stamp))
-    supplied = {"GIT_INDEX_FILE": "inherited", "MARKER": "kept"}
+    monkeypatch.setenv("GIT_INDEX_FILE", "inherited")
+    monkeypatch.setenv("MARKER", "kept")
     with pytest.raises(RuntimeError, match="cancel"):
         with module.private_git_index(tmp_path, time.monotonic() + 10,
-                                      lambda: os.fsencode(source) + b"\n", supplied) as env:
+                                      lambda: os.fsencode(source) + b"\n") as env:
             private = Path(env["GIT_INDEX_FILE"])
             assert env["MARKER"] == "kept"
-            assert supplied["GIT_INDEX_FILE"] == "inherited"
+            assert os.environ["GIT_INDEX_FILE"] == "inherited"
             assert private.with_suffix(".lock").exists()
             assert not private.parent.is_relative_to(tmp_path)
             if os.name != "nt":

@@ -567,7 +567,7 @@ def touches(path, changed):
 
 
 @contextmanager
-def private_git_index(root, deadline, discover, env=None):
+def private_git_index(root, deadline, discover):
     """Copy one effective index descriptor, preserving racy-index timestamps.
 
     discover owns subprocess capture, deadlines and reap policy. Never use the
@@ -601,19 +601,25 @@ def private_git_index(root, deadline, discover, env=None):
             pass
         if time.monotonic() >= deadline:
             raise subprocess.TimeoutExpired("git", 0)
-        child_env = dict(os.environ if env is None else env)
+        child_env = dict(os.environ)
         child_env["GIT_INDEX_FILE"] = target
         yield child_env
 
 
 def worktree_diff(argv, root):
     deadline = time.monotonic() + 10
+
     def discover():
-        result = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
-            capture_output=True, check=False, timeout=max(0, deadline - time.monotonic()))
+        result = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-path", "index"],
+            capture_output=True, check=False, timeout=max(0, deadline - time.monotonic()),
+        )
         if result.returncode:
-            raise ValueError("git diff failed: " + result.stderr.decode("utf-8", errors="replace").strip())
+            raise ValueError(
+                "git diff failed: " + result.stderr.decode("utf-8", errors="replace").strip()
+            )
         return result.stdout
+
     with private_git_index(root, deadline, discover) as env:
         return subprocess.run(argv, capture_output=True, check=False,
                               timeout=max(0, deadline - time.monotonic()), env=env)

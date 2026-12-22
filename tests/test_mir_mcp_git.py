@@ -118,11 +118,6 @@ def test_should_run_only_exact_argv_and_environment(server, repo, monkeypatch, s
     calls = []
 
     def capture(argv, **kwargs):
-        if "GIT_INDEX_FILE" in kwargs.get("env", {}):
-            index = Path(kwargs["env"]["GIT_INDEX_FILE"])
-            assert index.with_suffix(".lock").exists()
-            assert index.read_bytes() == (repo / ".git/index").read_bytes()
-            assert index.stat().st_mtime_ns == (repo / ".git/index").stat().st_mtime_ns
         calls.append((argv, kwargs))
         return original(argv, **kwargs)
 
@@ -130,20 +125,13 @@ def test_should_run_only_exact_argv_and_environment(server, repo, monkeypatch, s
     value = query(server, repo, suffix)
     expected = setup_git(repo, "rev-parse", "HEAD") if suffix[0] in ("log", "rev-parse") else False
     assert value == expected
-    argv, kwargs = calls[1 if suffix[0] == "diff" else 0]
+    argv, kwargs = calls[0]
     assert argv == [*PREFIX, "-C", str(repo), *suffix]
-    expected_env = dict(ENV)
-    if suffix[0] == "diff":
-        assert calls[0][0] == [*PREFIX, "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-path", "index"]
-        private = Path(kwargs["env"]["GIT_INDEX_FILE"])
-        assert not private.parent.exists()
-        expected_env["GIT_INDEX_FILE"] = str(private)
     assert kwargs == {
         "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
-        "shell": False, "env": expected_env,
+        "shell": False, "env": ENV,
         **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),
     }
-
 
 
 @pytest.mark.parametrize("interpreter", INTERPRETERS, ids=INTERPRETERS)
@@ -665,46 +653,3 @@ def test_threaded_git_matches_normal_queries_and_joins(server, repo, suffix):
     finally:
         io.close()
     assert set(threading.enumerate()) == before
-
-
-@pytest.mark.parametrize("style", ["text", "nul", "binary", "-diff"])
-def test_diff_does_not_refresh_stale_index(server, repo, style):
-    import threading
-
-    (repo / "source.txt").write_bytes(b"source\0" if style == "nul" else b"source\n")
-    if style in ("binary", "-diff"):
-        (repo / ".gitattributes").write_text("source.txt " + style + "\n")
-    files = [repo / f"tracked-{i:04}" for i in range(1000)]
-
-    for path in files:
-        path.write_bytes(b"source\0" if path.name.endswith("0") else b"source\n")
-    setup_git(repo, "add", ".")
-    setup_git(repo, "commit", "-qm", "fixture")
-    index = repo / ".git/index"
-    before = index.read_bytes()
-    mtime = index.stat().st_mtime_ns
-    seen = []
-    stop = threading.Event()
-
-    def observe():
-        while not stop.is_set():
-            if (repo / ".git/index.lock").exists():
-                seen.append(True)
-            time.sleep(0.0001)
-
-    observer = threading.Thread(target=observe)
-    observer.start()
-    try:
-        for edited in [False, True]:
-            later = time.time_ns() + 2_000_000_000
-            for path in [*files, repo / "source.txt"]:
-                os.utime(path, ns=(later, later))
-            if edited:
-                (repo / "source.txt").write_bytes(b"changed\n")
-            assert query(server, repo, SUFFIXES[3]) is edited
-            assert index.read_bytes() == before
-            assert index.stat().st_mtime_ns == mtime
-    finally:
-        stop.set()
-        observer.join()
-    assert not seen
