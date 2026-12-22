@@ -9983,7 +9983,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_entry.rs",
-      "sha256": "46eedc67c7f5ea436b2eaa2472db379ca9eaca9613cb8feb355def8871bcc826"
+      "sha256": "c0be2b03020ffa2d3af34001d8e4b6bb48e9caaca78204f277248f094455c248"
     },
     {
       "classification": "template-maintainer-tool",

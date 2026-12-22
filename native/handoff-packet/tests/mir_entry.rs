@@ -328,7 +328,15 @@ fn memory_help_matches_real_pinned_python() {
         .args(["memory", "--help"])
         .output()
         .unwrap();
-    assert_eq!(actual, expected);
+    // Python 3.14 leaves `{...} ...` on one line of the usage and 3.12 wraps it. The
+    // console prints the wrapped form, which `memory-console.json` pins byte for byte.
+    let unwrapped = |mut out: std::process::Output| {
+        let text = String::from_utf8(out.stdout).unwrap();
+        let text = text.replacen("gc}\n                  ...\n", "gc} ...\n", 1);
+        out.stdout = text.into_bytes();
+        out
+    };
+    assert_eq!(unwrapped(actual), unwrapped(expected));
 }
 
 #[test]
