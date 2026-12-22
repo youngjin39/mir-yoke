@@ -13019,7 +13019,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/retained_package_closure.json",
-      "sha256": "d672e3e4bce97e342be8d5644f5569c85ddb4c0dd0ae26a6608c66bca22492cd"
+      "sha256": "f700374dd4395d394aefc742aae2777f1514b796fdd2b3180295b0cbb1b875c6"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14159,7 +14159,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_retained_package_contract.py",
-      "sha256": "fd7e56fec8ce27c4bd6ac080febab31c69b15f59bb7676650039638ef61a89fa"
+      "sha256": "9ec7ad7f9ee7f21cfcb073f11fc7fa7a9b71d0507f10750a155a2fea0839fbd1"
     },
     {
       "classification": "template-maintainer-tool",
