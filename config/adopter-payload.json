@@ -2777,7 +2777,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/data/adoption-hook-digests.tsv",
-      "sha256": "0923702faaf62f04d4e0249de692ef21720e292c787f9c054d7e5762e8ca9815"
+      "sha256": "ec12b1e58872da60dd26c0973073bf54d478fad495e9bfa459f289c5919de207"
     },
     {
       "classification": "template-maintainer-tool",
@@ -2789,7 +2789,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/data/kit-digests.tsv",
-      "sha256": "f895163e22a041e26ee3a2223df32a28d7580438bc054df9a67b9152638cb621"
+      "sha256": "04010574d187af7c85e9be017bf2f9eee6a8719591a33ed7f3766e37908c8fa9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3671,7 +3671,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/context_sync.rs",
-      "sha256": "28eff80ab10279b280586d25fc18f48f35b67adf3ce00b34e3bcd2766a951358"
+      "sha256": "ee296dd8a9114f9b18a4ab4c1d97b8ba57f10f02cabf3db9ec197536f40b496b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8441,7 +8441,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/role-projection/manifest-unclosed-duplicate-object.json",
-      "sha256": "0bf49d41ff49e845d19d88ec6f2a2d0a7186ffe1ebbf2c966b6304986dc4c877"
+      "sha256": "1ce7d74b1fd0c8e652c48c1bef0bd671cc87a7ad5a6962ecebe88272e53f500f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10457,7 +10457,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/e17_production_replays.rs",
-      "sha256": "760bc17a17d89290a93985c610f017138e302a5ef91323c328eac610858deb53"
+      "sha256": "9e6c3f2622f3a6c71d54121f50d190ac34402cf7b8c1aa50c89eb268b708690d"
     },
     {
       "classification": "template-maintainer-tool",

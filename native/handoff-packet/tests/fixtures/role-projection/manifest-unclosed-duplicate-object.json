@@ -28,7 +28,7 @@
           "--check"
         ],
         "rc": 1,
-        "stdout": "drift .codex-sync/manifest.json\n",
+        "stdout": "changed .codex-sync/manifest.json\n",
         "stderr": "",
         "unchanged": true
       },

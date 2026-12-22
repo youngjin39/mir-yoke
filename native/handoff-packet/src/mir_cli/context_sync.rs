@@ -409,14 +409,20 @@ fn console_parent(
         let parent = db.parent().unwrap_or(Path::new("."));
         // Resolve the parent once for both admission and root inference. Keep
         // the database leaf as supplied, including a linked memory.db.
-        let parent = loader::resolve_path(
-            &cwd,
-            &crate::executor_text::os_text(parent.as_os_str()),
-            &home,
-        )
-        // An unresolvable parent keeps the lexical spelling, so the root
-        // resolver and the missing-database refusal below decide as before.
-        .unwrap_or_else(|_| parent.to_path_buf());
+        let parent = if parent.file_name().is_some_and(|n| n == ".mir") {
+            // The project's own spelling names its root. A linked .mir must
+            // reach the Profile check, which refuses it.
+            parent.to_path_buf()
+        } else {
+            loader::resolve_path(
+                &cwd,
+                &crate::executor_text::os_text(parent.as_os_str()),
+                &home,
+            )
+            // An unresolvable parent keeps the lexical spelling, so the root
+            // resolver and the missing-database refusal below decide as before.
+            .unwrap_or_else(|_| parent.to_path_buf())
+        };
         let inferred = if db.file_name().is_some_and(|n| n == "memory.db")
             && parent.file_name().is_some_and(|n| n == ".mir")
         {
