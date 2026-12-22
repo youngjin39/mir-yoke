@@ -223,9 +223,13 @@ pub(super) fn archive_set(
             message: e.to_string(),
         };
     let daily;
-    let (family, previous_slug) = match route {
-        SyncRoute::Bootstrap => (None, None),
-        SyncRoute::Reviewed(review) => (Some(&review.family), review.previous_slug.clone()),
+    let (family, previous_slug, review) = match route {
+        SyncRoute::Bootstrap => (None, None, None),
+        SyncRoute::Reviewed(review) => (
+            Some(&review.family),
+            review.previous_slug.clone(),
+            Some(review.index.clone()),
+        ),
         SyncRoute::Daily => {
             daily = family::declared(project_root).map_err(|_| external_store::HelperError {
                 kind: "ValueError",
@@ -234,7 +238,7 @@ pub(super) fn archive_set(
                     Mismatch::new("family")
                 ),
             })?;
-            (daily.as_ref(), None)
+            (daily.as_ref(), None, None)
         }
     };
     let source = family.map_or(family::TEMPLATE, Family::document_source);
@@ -280,6 +284,7 @@ pub(super) fn archive_set(
         registrations,
         source: source.into(),
         previous_slug,
+        review,
         project: project_root.to_owned(),
         plan: if reviewed {
             external_store::ArchivePlan::Reviewed
@@ -314,8 +319,6 @@ pub(super) fn sync_set<'e>(
     if rows.is_empty() {
         return Ok((0, "no archives configured\n".into()));
     }
-    let db = db.for_source(&set.source);
-    let (mut failed, mut output) = (false, String::new());
     if reindex_missing_vectors {
         if cfg["memory"]["embedding"]["enabled"] != true {
             return Ok((
@@ -327,6 +330,47 @@ pub(super) fn sync_set<'e>(
             return Ok((2, "missing-vector reindex requires sqlite-vec\n".into()));
         }
     }
+    let mut refusals = String::new();
+    let result = sync_archives(
+        db,
+        cfg,
+        set,
+        &rows,
+        &mut refusals,
+        reindex_missing_vectors,
+        build_embed_fn,
+    );
+    if refusals.is_empty() {
+        return result;
+    }
+    // However the rest ended, its output must not hide a refused archive.
+    let (code, rest) = result.unwrap_or_else(|e| (1, format!("{}: {e}\n", e.kind)));
+    Ok((code.max(1), refusals + &rest))
+}
+
+fn sync_archives<'e>(
+    db: &external_store::ExternalStore<'_>,
+    cfg: &Value,
+    set: &external_store::ArchiveSet,
+    rows: &[external_store::RegisteredArchive],
+    refusals: &mut String,
+    reindex_missing_vectors: bool,
+    build_embed_fn: impl FnOnce() -> std::result::Result<
+        Option<&'e mut external_store::EmbedFn<'e>>,
+        external_store::HelperError,
+    >,
+) -> std::result::Result<(i32, String), external_store::HelperError> {
+    let mut archives = Vec::new();
+    for row in rows {
+        match db.for_archive(set, row) {
+            Ok(scan) => archives.push((row.id, &row.slug, scan)),
+            Err(e) if e.kind == "ExternalStoreError" => {
+                refusals.push_str(&format!("{}: archive sync refused: {e}\n", row.slug));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let (mut failed, mut output) = (false, String::new());
     let mut embed_fn = match build_embed_fn() {
         Ok(backend) => backend,
         Err(e) if e.kind == "NativeRouteUnavailable" => return Err(e),
@@ -356,7 +400,7 @@ pub(super) fn sync_set<'e>(
                 "missing-vector reindex requires an embedding backend\n".into(),
             ));
         };
-        for (id, slug) in rows {
+        for (id, slug, db) in archives {
             let result =
                 match db.reindex_missing_vectors(id, Some(encode), fingerprint.unwrap_or("")) {
                     Err(e) if e.kind == "ExternalStoreError" => {
@@ -379,8 +423,8 @@ pub(super) fn sync_set<'e>(
         }
         return Ok((i32::from(failed), output));
     }
-    for (id, slug) in rows {
-        let mut result = match db.scan_with_vectors(
+    for (id, slug, db) in archives {
+        let scan = match db.scan_with_vectors(
             id,
             embed_fn
                 .as_mut()
@@ -393,17 +437,25 @@ pub(super) fn sync_set<'e>(
                 output.push_str(&format!("{slug}: vector indexing refused: {}\n", e.message));
                 continue;
             }
+            Ok(result)
+                if !result.failed.is_empty()
+                    && embed_fn.is_some()
+                    && cfg["memory"]["vector_mode"] == "optional" =>
+            {
+                output.push_str(&format!(
+                    "[degraded] {slug}: vector indexing failed \u{2014} retrying FTS-only\n"
+                ));
+                db.scan(id, None)
+            }
+            other => other,
+        };
+        let result = match scan {
+            Err(e) if e.kind == external_store::ARCHIVE_CHANGED => {
+                refusals.push_str(&format!("{slug}: archive sync refused: {e}\n"));
+                continue;
+            }
             other => other?,
         };
-        if !result.failed.is_empty()
-            && embed_fn.is_some()
-            && cfg["memory"]["vector_mode"] == "optional"
-        {
-            output.push_str(&format!(
-                "[degraded] {slug}: vector indexing failed \u{2014} retrying FTS-only\n"
-            ));
-            result = db.scan(id, None)?;
-        }
         for (rel, reason) in &result.failed {
             output.push_str(&format!("  [failed] {rel}: {reason}\n"));
         }

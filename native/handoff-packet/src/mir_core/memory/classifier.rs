@@ -1,5 +1,5 @@
-//! Pure metadata classification for one reviewed archive. The caller owns
-//! path admission, manual status preservation and successful scan markers.
+//! Pure metadata classification for one archive under a reviewed classifier id. The
+//! caller owns path admission, manual status preservation and successful scan markers.
 use super::{
     approval::{ArchiveApproval, Refusal},
     external_store::{
@@ -17,6 +17,19 @@ enum Rules {
     ArchiveType,
     Migration,
     TaskLog,
+}
+
+impl Rules {
+    fn named(id: &str) -> Option<Self> {
+        Some(match id {
+            "paths-v1" => Rules::Paths,
+            "yoke-v1" => Rules::Yoke,
+            "archive-type-v1" => Rules::ArchiveType,
+            "migration-v1" => Rules::Migration,
+            "task-log-v1" => Rules::TaskLog,
+            _ => return None,
+        })
+    }
 }
 
 pub struct Classifier<'a> {
@@ -38,17 +51,28 @@ pub struct Classification {
 impl<'a> Classifier<'a> {
     /// Use the same project root and archive as the admitted scan plan.
     pub fn new(project: &Path, approved: &'a ArchiveApproval) -> Result<Self, Refusal> {
-        let id = approved.classifier_id.as_str();
-        let rules = match id {
-            "paths-v1" => Rules::Paths,
-            "yoke-v1" => Rules::Yoke,
-            "archive-type-v1" => Rules::ArchiveType,
-            "migration-v1" => Rules::Migration,
-            "task-log-v1" => Rules::TaskLog,
-            _ => return Err(Refusal::Classifier),
-        };
         let archive = &approved.archive;
-        let root = Path::new(&archive.root);
+        Self::for_archive(
+            project,
+            &approved.classifier_id,
+            &archive.root,
+            &archive.historical_glob,
+        )
+    }
+
+    pub(super) fn known(id: &str) -> bool {
+        Rules::named(id).is_some()
+    }
+
+    /// A sync reads the id, root and globs of a registered archive from the store.
+    pub(super) fn for_archive(
+        project: &Path,
+        id: &'a str,
+        stored_root: &str,
+        historical_glob: &[String],
+    ) -> Result<Self, Refusal> {
+        let rules = Rules::named(id).ok_or(Refusal::Classifier)?;
+        let root = Path::new(stored_root);
         // A project-root archive has no metadata prefix even if the project is named docs.
         let root = if root == project {
             String::new()
@@ -60,10 +84,9 @@ impl<'a> Classifier<'a> {
                 .unwrap_or_default()
                 .replace(std::path::MAIN_SEPARATOR, "/")
         } else {
-            archive.root.clone()
+            stored_root.to_owned()
         };
-        let historical =
-            compile_pattern_set(&archive.historical_glob).map_err(|_| Refusal::Archives)?;
+        let historical = compile_pattern_set(historical_glob).map_err(|_| Refusal::Archives)?;
         Ok(Self {
             id,
             rules,

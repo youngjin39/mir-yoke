@@ -1,21 +1,35 @@
 //! Library-only archive helpers and vector/FTS indexer; Python remains the live reference.
 #![forbid(unsafe_code)]
 use super::{
-    approval::{Mismatch, absolute_root},
+    approval::{Mismatch, Refusal, absolute_root},
+    classifier::Classifier,
     distill::_parse_frontmatter,
     family::TEMPLATE,
 };
 use crate::{captures, digest::sha256, executor_development_packet::render};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 pub const DEFAULT_CHUNK_SIZE: i64 = 800;
 pub const DEFAULT_CHUNK_OVERLAP: i64 = 100;
 pub const DEFAULT_EMBED_DIM: usize = 1024;
 pub const CURRENT_METADATA_VERSION: &str = "5";
 pub const ARCHIVE_METADATA_VERSION_PREFIX: &str = "schema_metadata_version:archive:";
 pub const ARCHIVE_CONTENT_REINDEX_PREFIX: &str = "force_content_reindex:archive:";
+/// The reviewed classifier that every later sync of the archive uses. Until a current
+/// version marker is back, some documents can still follow the previous one.
+pub const ARCHIVE_CLASSIFIER_PREFIX: &str = "classifier_id:archive:";
+/// A sync registered another historical glob and has not refreshed every document yet.
+pub const ARCHIVE_GLOB_CHANGED_PREFIX: &str = "historical_glob_changed:archive:";
 pub const EMBEDDING_FINGERPRINT_KEY: &str = "external_embedding_fingerprint";
+/// The kind of the error that ends the scan of an archive that another sync changed.
+pub(crate) const ARCHIVE_CHANGED: &str = "ArchiveChanged";
+/// Keeps the row of an equal value, so that a repeated run writes nothing.
+const MARKER_UPSERT: &str = "INSERT INTO external_store_meta(key,value) VALUES (?,?)
+     ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value";
 pub const SENTENCE_BOUNDARY: &str = r"(?<=[.!?\u3002!?])\s+";
 pub const PARAGRAPH_BOUNDARY: &str = "\n\n";
 pub const METADATA_ROOTS: &[&str] = &["docs", "tasks", ".ai-harness"];
@@ -115,6 +129,69 @@ pub(crate) struct ArchiveSet {
     pub(crate) registrations: Vec<PinnedArchive>,
     pub(crate) source: String,
     pub(crate) previous_slug: Option<String>,
+    pub(crate) review: Option<ReviewedIndex>,
+}
+
+/// What a review says about the index beyond the registrations.
+#[derive(Clone)]
+pub(crate) struct ReviewedIndex {
+    /// Classifier id by archive slug.
+    pub(crate) classifiers: BTreeMap<String, String>,
+    /// The encoder of the chunk vectors that the store already holds.
+    pub(crate) encoder: Option<String>,
+    /// The fingerprint of the resolved configuration when it enables embedding.
+    pub(crate) configured: Option<String>,
+}
+
+impl ReviewedIndex {
+    fn encoder_mismatch(&self, c: &rusqlite::Connection) -> Result<bool> {
+        let Some(vectors) = chunk_vectors(c)? else {
+            return Ok(true);
+        };
+        if vectors == 0 {
+            return Ok(self.encoder.is_some());
+        }
+        let recorded = meta(c, EMBEDDING_FINGERPRINT_KEY)?;
+        let proven = match (&recorded, &self.encoder) {
+            (Some(recorded), Some(named)) if recorded != named => return Ok(true),
+            (Some(proven), _) | (None, Some(proven)) => proven,
+            (None, None) => return Ok(true),
+        };
+        // Vector indexing trims the configured value too.
+        Ok(self.configured.as_ref().is_some_and(|f| f.trim() != proven))
+    }
+}
+
+/// `None` when the table exists and cannot be counted. A preflight reader has no
+/// vec0 module, so it counts the shadow table that holds one row for each vector.
+fn chunk_vectors(c: &rusqlite::Connection) -> Result<Option<i64>> {
+    if !c.table_exists(None, "external_chunks_vec")? {
+        return Ok(Some(0));
+    }
+    let count = |table| {
+        c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+            r.get::<_, i64>(0)
+        })
+    };
+    Ok(count("external_chunks_vec")
+        .or_else(|_| count("external_chunks_vec_rowids"))
+        .ok())
+}
+
+fn outdated(version: Option<String>) -> bool {
+    version.is_none_or(|v| {
+        int_ver(&Value::String(v)) < int_ver(&Value::String(CURRENT_METADATA_VERSION.into()))
+    })
+}
+
+fn meta(c: &rusqlite::Connection, key: &str) -> Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    Ok(c.query_row(
+        "SELECT value FROM external_store_meta WHERE key=?",
+        [key],
+        |r| r.get(0),
+    )
+    .optional()?)
 }
 
 impl ArchiveSet {
@@ -314,12 +391,29 @@ impl ArchiveSet {
             [],
             |r| r.get(0),
         )?;
-        Ok(orphan.then(|| Mismatch::new("archive-link")))
+        if orphan {
+            return Ok(Some(Mismatch::new("archive-link")));
+        }
+        if let Some(review) = &self.review
+            && review.encoder_mismatch(c)?
+        {
+            return Ok(Some(Mismatch::new("encoder")));
+        }
+        Ok(None)
     }
 }
 
+pub(crate) struct RegisteredArchive {
+    pub(crate) id: i64,
+    pub(crate) slug: String,
+    /// The reviewed classifier, or the stored one on every other route.
+    classifier_id: Option<String>,
+    /// This registration withdrew a current version marker.
+    was_current: bool,
+}
+
 pub(crate) enum RegistrationOutcome {
-    Registered(Vec<(i64, String)>),
+    Registered(Vec<RegisteredArchive>),
     Refused(Mismatch),
 }
 
@@ -380,6 +474,30 @@ pub struct ExternalStore<'a> {
     source: &'a str,
     staged: bool,
     direct: std::cell::RefCell<Vec<PinnedArchive>>,
+    rules: ArchiveRules<'a>,
+}
+/// What a sync adds to the scan of one archive. A library scan keeps the defaults.
+#[derive(Default)]
+struct ArchiveRules<'a> {
+    classifier: Option<Classifier<'a>>,
+    /// The classifier id and the historical glob that the scan classifies with.
+    registered: Option<(Option<&'a str>, Vec<String>)>,
+    /// The registration withdrew a current version marker. The first scan then counts
+    /// a document whose metadata is already right as unchanged.
+    was_current: std::cell::Cell<bool>,
+    /// A metadata-only refresh must not revive a document that an operator expired.
+    keep_terminal: bool,
+}
+#[derive(Clone, Copy)]
+enum Refresh {
+    Changed,
+    /// `every` rewrites each document. Without it a document whose metadata is
+    /// already right counts as unchanged.
+    Metadata {
+        keep_terminal: bool,
+        every: bool,
+    },
+    Content,
 }
 fn store_error(message: impl Into<String>) -> HelperError {
     HelperError {
@@ -426,6 +544,7 @@ impl<'a> ExternalStore<'a> {
             source: TEMPLATE,
             staged: false,
             direct: Default::default(),
+            rules: Default::default(),
         }
     }
     pub(crate) fn for_bootstrap(mut self) -> Self {
@@ -438,6 +557,57 @@ impl<'a> ExternalStore<'a> {
             staged: self.staged,
             ..ExternalStore::for_sync(self.connection, self.clock)
         }
+    }
+    pub(crate) fn for_archive<'s>(
+        &'s self,
+        set: &'s ArchiveSet,
+        row: &'s RegisteredArchive,
+    ) -> Result<ExternalStore<'s>> {
+        let mut db = self.for_source(&set.source);
+        // `register` has no place to record a changed glob, so a library list keeps
+        // the library rule and computes every status anew. A staged bootstrap does so
+        // too, because its released bytes have no such record.
+        db.rules.keep_terminal = set.plan != ArchivePlan::Exact && !self.staged;
+        db.rules.was_current.set(row.was_current);
+        let a = self.fetch_archive(row.id)?.registration;
+        if let Some(id) = &row.classifier_id {
+            let classifier =
+                Classifier::for_archive(&set.project, id, &a.root_path, &a.historical_glob);
+            db.rules.classifier = Some(classifier.map_err(|refusal| {
+                store_error(match refusal {
+                    Refusal::Classifier => {
+                        format!("unknown classifier {}", crate::executor_execute::repr(id))
+                    }
+                    _ => "invalid historical glob".into(),
+                })
+            })?);
+        }
+        db.rules.registered = Some((row.classifier_id.as_deref(), a.historical_glob));
+        Ok(db)
+    }
+    /// Every write of a scan starts here. Another sync can register a classifier or a
+    /// historical glob at any time, so compare them under the write lock.
+    fn begin(&self, archive: i64) -> Result<rusqlite::Transaction<'_>> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.connection.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        if let Some((id, globs)) = &self.rules.registered {
+            let stored: Option<String> = tx.query_row(
+                "SELECT historical_glob FROM external_archives WHERE id=?",
+                [archive],
+                |r| r.get(0),
+            )?;
+            if meta(&tx, &format!("{ARCHIVE_CLASSIFIER_PREFIX}{archive}"))?.as_deref() != *id
+                || compile_globs(stored.as_deref()) != *globs
+            {
+                return Err(HelperError {
+                    kind: ARCHIVE_CHANGED,
+                    message: "another sync changed the classifier or the historical glob".into(),
+                });
+            }
+        }
+        Ok(tx)
     }
     /// Only explicit registrations made through this handle can supply a
     /// library caller's omitted list. Never reconstruct it from stored rows.
@@ -456,24 +626,53 @@ impl<'a> ExternalStore<'a> {
         if self.connection.vec_available {
             ensure_external_vec_table(&tx, DEFAULT_EMBED_DIM)?;
         }
-        for (slug, root) in aliases {
+        if let Some(encoder) = set.review.as_ref().and_then(|r| r.encoder.as_ref()) {
+            tx.execute(
+                "INSERT OR IGNORE INTO external_store_meta(key,value) VALUES (?,?)",
+                [EMBEDDING_FINGERPRINT_KEY, encoder],
+            )?;
+        }
+        let stored: BTreeMap<String, (i64, String)> = tx
+            .prepare(
+                "SELECT a.slug,a.id,m.value FROM external_archives a
+                 JOIN external_store_meta m ON m.key=? || CAST(a.id AS TEXT)",
+            )?
+            .query_map([ARCHIVE_CLASSIFIER_PREFIX], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        // `for_archive` refuses these archives. Do not touch their rows here either.
+        let refused = |slug: &str| {
+            set.review.is_none()
+                && stored
+                    .get(slug)
+                    .is_some_and(|(_, id)| !Classifier::known(id))
+        };
+        for (slug, root) in aliases.into_iter().filter(|(slug, _)| !refused(slug)) {
             tx.execute(
                 "UPDATE external_archives SET root_path=? WHERE slug=?",
                 [root, slug],
             )?;
         }
-        let mut rows = Vec::new();
+        let mut rows: Vec<(i64, String)> = Vec::new();
+        let mut were_current = std::collections::BTreeSet::new();
         if set.plan == ArchivePlan::Standalone {
             rows = tx
                 .prepare("SELECT id,slug FROM external_archives ORDER BY id")?
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
-            tx.execute(
-                "UPDATE external_archives SET owner=?1 WHERE owner IS NOT ?1",
-                [format!("family:{}", set.source)],
-            )?;
+            for (id, _) in rows.iter().filter(|(_, slug)| !refused(slug)) {
+                tx.execute(
+                    "UPDATE external_archives SET owner=?1 WHERE id=?2 AND owner IS NOT ?1",
+                    rusqlite::params![format!("family:{}", set.source), id],
+                )?;
+            }
         }
         for (archive, _) in &set.registrations {
+            if refused(&archive.slug) {
+                rows.push((stored[&archive.slug].0, archive.slug.clone()));
+                continue;
+            }
             // Under the same write lock the reviewed paths have just matched.
             // Normalize spelling before register_in detects actual content moves.
             if set.plan == ArchivePlan::Reviewed {
@@ -482,11 +681,42 @@ impl<'a> ExternalStore<'a> {
                     rusqlite::params![archive.root_path, archive.slug],
                 )?;
             }
-            rows.push((self.register_in(&tx, archive)?, archive.slug.clone()));
+            // Register deletes the version marker after a changed glob, and so does a
+            // failed scan. Only this row tells them apart. A negative rowid leaves the
+            // rowids of the lasting markers as they would be without it.
+            if !self.staged {
+                tx.execute(
+                    "INSERT OR IGNORE INTO external_store_meta(rowid,key,value)
+                     SELECT -id,?1 || CAST(id AS TEXT),'1' FROM external_archives
+                     WHERE slug=?2 AND historical_glob IS NOT ?3",
+                    rusqlite::params![
+                        ARCHIVE_GLOB_CHANGED_PREFIX,
+                        archive.slug,
+                        joined(&archive.historical_glob)
+                    ],
+                )?;
+            }
+            let id = self.register_in(&tx, archive)?;
+            if let Some(review) = &set.review
+                && let Some(approved) = review.classifiers.get(&archive.slug)
+                && tx.execute(
+                    MARKER_UPSERT,
+                    [&format!("{ARCHIVE_CLASSIFIER_PREFIX}{id}"), approved],
+                )? > 0
+            {
+                // No document follows the new id yet. The next successful scan of any
+                // route brings the version marker back.
+                let key = format!("{ARCHIVE_METADATA_VERSION_PREFIX}{id}");
+                if !outdated(meta(&tx, &key)?) {
+                    were_current.insert(id);
+                }
+                tx.execute("DELETE FROM external_store_meta WHERE key=?", [&key])?;
+            }
+            rows.push((id, archive.slug.clone()));
         }
         // The whole selected set passed matches under BEGIN IMMEDIATE. Repair sources
         // even when hashes and metadata versions would skip every document below.
-        for (id, _) in &rows {
+        for (id, _) in rows.iter().filter(|(_, slug)| !refused(slug)) {
             tx.execute(
                 "UPDATE external_documents SET source_slug=?1
                  WHERE archive_id=?2 AND source_slug IS NOT ?1",
@@ -495,7 +725,16 @@ impl<'a> ExternalStore<'a> {
         }
         tx.commit()?;
         rows.sort_by_key(|row| row.0);
-        Ok(RegistrationOutcome::Registered(rows))
+        let rows = rows.into_iter().map(|(id, slug)| RegisteredArchive {
+            id,
+            classifier_id: match &set.review {
+                Some(review) => review.classifiers.get(&slug).cloned(),
+                None => stored.get(&slug).map(|(_, id)| id.clone()),
+            },
+            was_current: were_current.contains(&id),
+            slug,
+        });
+        Ok(RegistrationOutcome::Registered(rows.collect()))
     }
     pub fn register(&self, a: &Registration) -> Result<i64> {
         let physical;
@@ -684,6 +923,17 @@ impl<'a> ExternalStore<'a> {
         Ok((text.into(), sha256(&data), data.len()))
     }
     fn document_metadata(&self, a: &ArchiveRow, rel: &str, text: &str) -> Result<Vec<Value>> {
+        if let Some(classifier) = &self.rules.classifier {
+            let c = classifier.classify(rel, text)?;
+            return Ok(vec![
+                serde_json::json!(self.source),
+                serde_json::json!(c.category),
+                serde_json::json!(c.layer),
+                serde_json::json!(c.status),
+                serde_json::json!(c.title),
+                serde_json::json!(c.frontmatter_json),
+            ]);
+        }
         let logical = logical_metadata_path(&a.registration.root_path, rel);
         let category = derive_doc_category(&logical);
         let layer = derive_layer(&logical);
@@ -729,7 +979,7 @@ impl<'a> ExternalStore<'a> {
             a.registration.chunk_size,
             a.registration.chunk_overlap,
         )?;
-        let tx = self.connection.conn.unchecked_transaction()?;
+        let tx = self.begin(a.id)?;
         let values = self.document_metadata(a, rel, &text)?;
         let m = Self::metadata_params(&values);
         tx.execute(
@@ -837,7 +1087,7 @@ impl<'a> ExternalStore<'a> {
     }
     pub fn cascade_delete_document(&self, archive: i64, rel: &str) -> Result<()> {
         use rusqlite::{OptionalExtension, params};
-        let tx = self.connection.conn.unchecked_transaction()?;
+        let tx = self.begin(archive)?;
         let doc = tx
             .query_row(
                 "SELECT id FROM external_documents WHERE archive_id=? AND relative_path=?",
@@ -859,14 +1109,23 @@ impl<'a> ExternalStore<'a> {
         forced: bool,
         force_content: bool,
     ) -> Result<bool> {
-        self.reindex_with_vectors(a, rel, forced, force_content, None, None)
+        let refresh = if force_content {
+            Refresh::Content
+        } else if forced {
+            Refresh::Metadata {
+                keep_terminal: false,
+                every: true,
+            }
+        } else {
+            Refresh::Changed
+        };
+        self.reindex_with_vectors(a, rel, refresh, None, None)
     }
     fn reindex_with_vectors(
         &self,
         a: &ArchiveRow,
         rel: &str,
-        forced: bool,
-        force_content: bool,
+        refresh: Refresh,
         embed_fn: Option<&mut EmbedFn<'_>>,
         batch_size: Option<usize>,
     ) -> Result<bool> {
@@ -879,13 +1138,19 @@ impl<'a> ExternalStore<'a> {
             self.index_file_with_vectors(a, rel, embed_fn, None)?;
             return Ok(true);
         };
-        if old_hash == hash && !force_content && !forced {
+        if old_hash == hash && matches!(refresh, Refresh::Changed) {
             return Ok(false);
         }
         let values = self.document_metadata(a, rel, &text)?;
         let m = Self::metadata_params(&values);
-        let metadata_only = old_hash == hash && !force_content;
-        let chunks = if metadata_only {
+        let metadata_only = match refresh {
+            Refresh::Metadata {
+                keep_terminal,
+                every,
+            } if old_hash == hash => Some((keep_terminal, every)),
+            _ => None,
+        };
+        let chunks = if metadata_only.is_some() {
             vec![]
         } else {
             chunk_text(
@@ -894,17 +1159,26 @@ impl<'a> ExternalStore<'a> {
                 a.registration.chunk_overlap,
             )?
         };
-        let tx = self.connection.conn.unchecked_transaction()?;
+        let tx = self.begin(a.id)?;
         tx.execute(
             "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
             params![m[0], doc],
         )?;
-        if metadata_only {
-            tx.execute(
-                "UPDATE external_documents SET doc_category=?,layer=?,
-                status=?,title=?,frontmatter_json=? WHERE id=?",
-                params![m[1], m[2], m[3], m[4], m[5], doc],
+        let mut written = true;
+        if let Some((keep_terminal, every)) = metadata_only {
+            // Every classifier gives `expired` to the category `archive`, so in there it
+            // is no operator's mark. No classifier gives `archived`.
+            let rows = tx.execute(
+                "UPDATE external_documents SET doc_category=n.c,layer=n.l,status=n.s,title=n.t,
+                frontmatter_json=n.f FROM (SELECT ?1 c,?2 l,CASE WHEN ?6 AND (status='archived'
+                OR status='expired' AND doc_category IS NOT 'archive')
+                THEN status ELSE ?3 END s,?4 t,?5 f
+                FROM external_documents WHERE id=?7) n
+                WHERE id=?7 AND (?8 OR (doc_category,layer,status,title,frontmatter_json)
+                IS NOT (n.c,n.l,n.s,n.t,n.f))",
+                params![m[1], m[2], m[3], m[4], m[5], keep_terminal, doc, every],
             )?;
+            written = rows > 0;
         } else {
             self.delete_document_chunks(doc)?;
             tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
@@ -927,7 +1201,7 @@ impl<'a> ExternalStore<'a> {
             self.insert_chunks(doc, &chunks, embed_fn, batch_size)?;
         }
         tx.commit()?;
-        Ok(true)
+        Ok(written)
     }
     pub fn vector_coverage(&self, archive: i64) -> Result<(i64, i64)> {
         let eligible = self.connection.conn.query_row(
@@ -1096,17 +1370,24 @@ impl<'a> ExternalStore<'a> {
             .collect::<std::result::Result<_, _>>()?;
         let meta = format!("{ARCHIVE_METADATA_VERSION_PREFIX}{id}");
         let content = format!("{ARCHIVE_CONTENT_REINDEX_PREFIX}{id}");
+        let glob_changed = format!("{ARCHIVE_GLOB_CHANGED_PREFIX}{id}");
         let version = self.meta("schema_metadata_version")?;
-        let forced = !stored.is_empty()
-            && self.meta(&meta)?.is_none_or(|v| {
-                int_ver(&Value::String(v))
-                    < int_ver(&Value::String(CURRENT_METADATA_VERSION.into()))
-            });
-        let force_content = self.meta(&content)?.is_some();
+        let was_current = self.rules.was_current.take();
+        let refresh = if self.meta(&content)?.is_some() {
+            Refresh::Content
+        } else if outdated(self.meta(&meta)?) {
+            Refresh::Metadata {
+                keep_terminal: self.rules.keep_terminal && self.meta(&glob_changed)?.is_none(),
+                every: !was_current,
+            }
+        } else {
+            Refresh::Changed
+        };
         let mut result = ScanResult::default();
         for rel in stored.difference(&fs) {
             match self.cascade_delete_document(id, rel) {
                 Ok(()) => result.deleted += 1,
+                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("delete: {e}"))),
             }
         }
@@ -1118,6 +1399,7 @@ impl<'a> ExternalStore<'a> {
                 batch_size,
             ) {
                 Ok(_) => result.inserted += 1,
+                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("insert: {e}"))),
             }
         }
@@ -1125,26 +1407,29 @@ impl<'a> ExternalStore<'a> {
             match self.reindex_with_vectors(
                 &archive,
                 rel,
-                forced,
-                force_content,
+                refresh,
                 embed_fn.as_mut().map(|f| &mut **f as &mut EmbedFn<'_>),
                 batch_size,
             ) {
                 Ok(true) => result.reindexed += 1,
                 Ok(false) => result.unchanged += 1,
+                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("reindex: {e}"))),
             }
         }
-        let tx = c.unchecked_transaction()?;
+        let tx = self.begin(id)?;
         // Bootstrap publishes a physical SQLite snapshot. REPLACE assigns the
         // released marker rowids. Live scans preserve unchanged markers.
         let marker_sql = if self.staged {
             "INSERT OR REPLACE INTO external_store_meta(key,value) VALUES (?,?)"
         } else {
-            "INSERT INTO external_store_meta(key,value) VALUES (?,?)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value IS NOT excluded.value"
+            MARKER_UPSERT
         };
         if result.failed.is_empty() {
+            tx.execute(
+                "DELETE FROM external_store_meta WHERE key=?",
+                [&glob_changed],
+            )?;
             tx.execute(marker_sql, [&meta, CURRENT_METADATA_VERSION])?;
             tx.execute("DELETE FROM external_store_meta WHERE key=?", [&content])?;
         } else {
@@ -1185,16 +1470,7 @@ impl<'a> ExternalStore<'a> {
         Ok(result)
     }
     fn meta(&self, key: &str) -> Result<Option<String>> {
-        use rusqlite::OptionalExtension;
-        Ok(self
-            .connection
-            .conn
-            .query_row(
-                "SELECT value FROM external_store_meta WHERE key=?",
-                [key],
-                |r| r.get(0),
-            )
-            .optional()?)
+        meta(&self.connection.conn, key)
     }
 }
 #[derive(Debug, PartialEq, Eq)]

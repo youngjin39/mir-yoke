@@ -153,6 +153,40 @@ mod tests {
         assert_eq!(markers(), [6, 7]);
     }
 
+    /// The released bytes leave no trace of a changed glob, not even a deleted row.
+    #[test]
+    fn bootstrap_never_records_a_changed_glob() {
+        let tmp = project();
+        let root = tmp.path();
+        let db = root.join(".mir/staged.db");
+        let config = root.join("harness_a.toml");
+        let plain = fs::read_to_string(&config).unwrap();
+        fs::write(&config, format!("{plain}historical_glob=['docs/one.md']\n")).unwrap();
+        memory::connect(&db).unwrap().conn.execute_batch(
+            "CREATE TABLE writes(entry TEXT); CREATE TRIGGER seen AFTER INSERT ON external_store_meta
+             BEGIN INSERT INTO writes VALUES(NEW.rowid||' '||NEW.key); END",
+        ).unwrap();
+        let state = || -> (String, String) {
+            memory::connect(&db)
+                .unwrap()
+                .conn
+                .query_row(
+                    "SELECT (SELECT status FROM external_documents),
+                 (SELECT group_concat(entry,',') FROM (SELECT entry FROM writes ORDER BY rowid))",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+        };
+        let first = "2 schema_metadata_version:archive:1,3 schema_metadata_version";
+        assert_eq!(context_main(root, &db, root, "fixed").unwrap().0, 0);
+        assert_eq!(state(), ("expired".into(), first.into()));
+        fs::write(&config, plain).unwrap();
+        assert_eq!(context_main(root, &db, root, "fixed").unwrap().0, 0);
+        let second = "4 schema_metadata_version:archive:1,5 schema_metadata_version";
+        assert_eq!(state(), ("active".into(), format!("{first},{second}")));
+    }
+
     #[test]
     fn bootstrap_ignores_unlisted_owners_and_sources() {
         for (owner, source) in [

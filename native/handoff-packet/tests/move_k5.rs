@@ -146,13 +146,14 @@ fn second_run_keeps_converged_rows() {
             } else {
                 (&f["targets"][case[5].as_str().unwrap()], case[6].clone())
             };
-            let out = if key == "refuse" {
-                refusal(&f, case[0].as_str().unwrap())
-            } else {
-                f["outputs"][key].clone()
-            };
-            let expected = json!([out, rows, writes]);
             for pass in 1..=if key == "refuse" { 1 } else { 2 } {
+                // A review classifies the seeds once. Nothing changes after pass 1.
+                let out = if key == "refuse" {
+                    refusal(&f, case[0].as_str().unwrap())
+                } else {
+                    f["outputs"][if pass == 1 { key } else { "pair" }].clone()
+                };
+                let expected = json!([out, rows, writes]);
                 let actual = observe(root, fleet);
                 eprintln!("{} fleet={fleet} pass={pass} {actual}", case[0]);
                 if actual != expected {

@@ -30,12 +30,15 @@ struct Review {
     database: PathBuf,
     slug: String,
     approval: approval::ScanApproval,
-    #[serde(default, deserialize_with = "previous_slug")]
+    #[serde(default, deserialize_with = "present")]
     previous_slug: Option<String>,
+    /// The encoder of the chunk vectors that the store already holds.
+    #[serde(default, deserialize_with = "present")]
+    encoder: Option<String>,
 }
 
-// Only omission means no previous identity. An explicit null is invalid.
-fn previous_slug<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+// Only omission means no previous identity or encoder. An explicit null is invalid.
+fn present<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
     // Keep a present non-string distinct from omission so the grammar check
     // below can identify the invalid field without echoing its value.
     let value: serde_json::Value = serde::Deserialize::deserialize(de)?;
@@ -45,6 +48,7 @@ fn previous_slug<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Strin
 pub(super) struct ReviewedFamily {
     pub family: family::Family,
     pub previous_slug: Option<String>,
+    pub index: external_store::ReviewedIndex,
 }
 
 fn reviewed_config(
@@ -79,6 +83,11 @@ fn reviewed_config(
     {
         return Err(Mismatch::new("previous-name"));
     }
+    if review.encoder.as_deref().is_some_and(|encoder| {
+        encoder.is_empty() || encoder.trim() != encoder || encoder.chars().any(char::is_control)
+    }) {
+        return Err(Mismatch::new("encoder"));
+    }
     let admission =
         family::admit_resolved(root, &review.slug).map_err(|_| Mismatch::new("family"))?;
     let text = std::fs::read_to_string(config).map_err(|_| Mismatch::new("config"))?;
@@ -90,15 +99,26 @@ fn reviewed_config(
         return Err(Mismatch::new("database"));
     }
     let mut cfg = plan.config.to_dict();
+    let mut classifiers = std::collections::BTreeMap::new();
     for (i, item) in plan.archives().iter().enumerate() {
-        Classifier::new(root, item).map_err(|e| Mismatch::from(e).at(&item.archive.slug))?;
+        let slug = &item.archive.slug;
+        Classifier::new(root, item).map_err(|e| Mismatch::from(e).at(slug))?;
+        classifiers.insert(slug.clone(), item.classifier_id.clone());
         cfg["memory"]["external_archives"][i]["root"] = item.archive.root.clone().into();
     }
+    let embedding = &cfg["memory"]["embedding"];
+    let configured = (embedding["enabled"] == true)
+        .then(|| embedding["fingerprint"].as_str().unwrap_or_default().into());
     Ok((
         cfg,
         ReviewedFamily {
             family,
             previous_slug: review.previous_slug,
+            index: external_store::ReviewedIndex {
+                classifiers,
+                encoder: review.encoder,
+                configured,
+            },
         },
     ))
 }

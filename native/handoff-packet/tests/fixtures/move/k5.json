@@ -23,6 +23,7 @@
     "changed":[0,"fresh: inserted=0 reindexed=1 unchanged=0 deleted=0\n",""],
     "same":[0,"fresh: inserted=0 reindexed=0 unchanged=1 deleted=0\n",""],
     "pair":[0,"fresh: inserted=0 reindexed=0 unchanged=2 deleted=0\n",""],
+    "refreshed":[0,"fresh: inserted=0 reindexed=2 unchanged=0 deleted=0\n",""],
     "refuse":[2,"archive sync refused: archive plan mismatch\n",""],
     "invalid":[1,"","ValueError: invalid .mir/repo-profile.toml identity\ncheck=family archive=-\n"]
   },
@@ -55,11 +56,11 @@
   },
   "columns": ["case","profile","before (owner,x.md,y.md)","daily","fleet","after success","cumulative updates after either pass"],
   "cases": [
-    ["template","declared",["family:your-harness","your-harness","your-harness"],"pair","pair","project",["owner","x.md","y.md"]],
-    ["own","declared",["family:cedar","cedar","cedar"],"pair","pair","project",[]],
-    ["mixed","declared",["family:your-harness","cedar","your-harness"],"pair","pair","project",["owner","y.md"]],
-    ["null-source","declared",["family:cedar",null,null],"pair","pair","project",["x.md","y.md"]],
-    ["null-owner","declared",[null,null,"cedar"],"pair","pair","project",["owner","x.md"]],
+    ["template","declared",["family:your-harness","your-harness","your-harness"],"pair","refreshed","project",["owner","x.md","y.md"]],
+    ["own","declared",["family:cedar","cedar","cedar"],"pair","refreshed","project",[]],
+    ["mixed","declared",["family:your-harness","cedar","your-harness"],"pair","refreshed","project",["owner","y.md"]],
+    ["null-source","declared",["family:cedar",null,null],"pair","refreshed","project",["x.md","y.md"]],
+    ["null-owner","declared",[null,null,"cedar"],"pair","refreshed","project",["owner","x.md"]],
     ["no-profile","absent",["family:your-harness","your-harness","your-harness"],"pair","refuse","fallback",[]],
     ["no-profile-null","absent",["family:your-harness",null,null],"pair","refuse","fallback",["x.md","y.md"]],
     ["no-key","missing-key",["family:your-harness",null,"your-harness"],"pair","refuse","fallback",["x.md"]],
@@ -92,9 +93,9 @@
     "routes":[
       ["daily",true,[["daily","refuse"]]],
       ["fleet-without",false,[["fleet","refuse"]]],
-      ["fleet-twice",true,[["fleet","pair"],["fleet","pair"]]],
-      ["fleet-daily",true,[["fleet","pair"],["daily","pair"]]],
-      ["daily-fleet-daily",true,[["daily","refuse"],["fleet","pair"],["daily","pair"]]]
+      ["fleet-twice",true,[["fleet","refreshed"],["fleet","pair"]]],
+      ["fleet-daily",true,[["fleet","refreshed"],["daily","pair"]]],
+      ["daily-fleet-daily",true,[["daily","refuse"],["fleet","refreshed"],["daily","pair"]]]
     ],
     "success":["current",["owner","x.md","y.md"]],
     "refusal_columns":["case","seed","review fields","stream (preserve seed, zero updates)"],
