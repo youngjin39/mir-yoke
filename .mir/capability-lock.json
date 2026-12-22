@@ -378,7 +378,7 @@
     "mir-core": {
       "package_kind": "skills",
       "path": "plugins/mir-core",
-      "sha256": "dfc48e6ffae19791e96c519d04798ccb54d855a5a8d373ef58aec809b8fe9547"
+      "sha256": "0db6763009c6ac7185d5fbf5933b892270b5bae5b129c8c6323e29629e2d54d4"
     },
     "mir-lifecycle-hooks": {
       "package_kind": "skills-hooks",
@@ -436,7 +436,7 @@
       },
       "package_kind": "mcp-stdio",
       "path": "plugins/mir-mcp",
-      "sha256": "f57474952b72b45177ce6c414ca5df0ef0b6b23c9c00892f63eaa2298a6cac24"
+      "sha256": "f6db5a65c70f4198687edb89fdf1787b4ef59503da988085ef4ab54c68e733f2"
     }
   },
   "profile": "hybrid_pipeline",
