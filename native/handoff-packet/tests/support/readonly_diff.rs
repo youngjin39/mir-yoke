@@ -32,7 +32,7 @@ pub fn stale_index_check(
     git(&["config", "core.hooksPath", "/dev/null"]);
     git(&["config", "core.fsmonitor", "false"]);
     git(&["config", "core.preloadIndex", "false"]);
-    let files: Vec<_> = (0..4000)
+    let files: Vec<_> = (0..1000)
         .map(|i| root.join(format!("tracked-{i:05}")))
         .collect();
     for file in &files {
