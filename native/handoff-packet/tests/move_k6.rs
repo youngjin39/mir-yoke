@@ -248,6 +248,7 @@ impl Project {
     fn sync(&self, route: &str) -> Value {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
         cmd.env_clear()
+            .env("TMPDIR", std::env::temp_dir())
             .env("NO_PROXY", "*")
             .current_dir(self.tmp.path())
             .args(["context", "sync"]);

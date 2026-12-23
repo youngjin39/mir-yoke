@@ -201,6 +201,7 @@ fn frozen_relations_and_project_hooks() {
             }))
             .env_clear()
             .env("HOME", &root)
+            .env("TMPDIR", &root)
             .current_dir(&root)
             .output()
             .unwrap();

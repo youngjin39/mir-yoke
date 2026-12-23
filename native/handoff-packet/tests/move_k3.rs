@@ -105,6 +105,7 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
     let out = Command::new(env!("CARGO_BIN_EXE_mir"))
         .env_clear()
         .env("HOME", &root)
+        .env("TMPDIR", std::env::temp_dir())
         .current_dir(&root)
         .args(
             data["argv"]
@@ -246,7 +247,7 @@ fn writer_rechecks_schema_before_configuration() {
             _ => unreachable!(),
         }
         let before = snapshot_project(dir.path()).unwrap();
-        let result = verified.connect_sync();
+        let result = verified.connect_sync(&store::lock_root());
         if change == "remove" {
             assert!(result.is_err(), "writer recreated missing database");
         } else {
@@ -288,6 +289,7 @@ fn daily_sync_runs_on_a_deployed_database() {
             Command::new(&console)
                 .env_clear()
                 .env("HOME", &home)
+                .env("TMPDIR", &base)
                 .current_dir(&root)
                 .args(args)
                 .output()
@@ -390,11 +392,14 @@ fn alias_above_database_parent_is_pinned_between_ledger_opens() {
     let Schema::Current018(plain) = inspect(&db).unwrap() else {
         panic!("expected 018")
     };
-    let physical = read(plain.connect_sync().unwrap());
+    let physical = read(plain.connect_sync(&store::lock_root()).unwrap());
     let via = alias.join("project/memory.db");
     let Schema::Current018(verified) = inspect(&via).unwrap() else {
         panic!("expected 018")
     };
     fs::remove_file(alias).unwrap();
-    assert_eq!(read(verified.connect_sync().unwrap()), physical);
+    assert_eq!(
+        read(verified.connect_sync(&store::lock_root()).unwrap()),
+        physical
+    );
 }

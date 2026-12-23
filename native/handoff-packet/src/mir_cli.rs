@@ -1,12 +1,13 @@
 //! Library-only CLI ports; no dispatch or live caller.
 #![forbid(unsafe_code)]
-mod argparse;
+pub(crate) mod argparse;
 pub mod context;
 pub mod context_sync;
 pub mod memory;
 pub mod migrate;
 pub mod policy;
 pub mod relations;
+pub mod settings;
 
 pub mod r#loop;
 
@@ -24,3 +25,4 @@ pub mod project_hooks;
 #[cfg(test)]
 mod artifact_redirect_tests;
 mod embedding_http;
+mod embedding_key;

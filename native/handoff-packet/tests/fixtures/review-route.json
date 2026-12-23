@@ -1,0 +1,235 @@
+{
+  "about": [
+    "The model and effort of a built-in operation, for the native reader (tests/review_route.rs) and the portable one (tools/mir_executor/tests/test_review_route.py).",
+    "files: path in the project and content, in place of the files of the top level; `account` is the account file. Text is written as it is, everything else as JSON.",
+    "arguments: what the caller adds to the dispatch. hook: the project has its own route for the target.",
+    "route: model and effort of the route. job: model and effort that the dispatch records. invalid_file: a settings file cannot be read and stderr names it."
+  ],
+  "files": {
+    "account": {
+      "routing": {
+        "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+        "by_category": {
+          "final_review": {"model": "gpt-review", "reasoning_effort": "xhigh"},
+          "unit": {"model": "gpt-unit", "reasoning_effort": "low"}
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "the account file holds the category",
+      "target": "operation.review",
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "xhigh"]
+    },
+    {
+      "name": "the alias without a role file",
+      "target": "codex-final-reviewer",
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "xhigh"]
+    },
+    {
+      "name": "the category of the ledger does not replace it",
+      "target": "operation.review",
+      "arguments": ["--change-id", "sample", "--category", "unit"],
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "xhigh"]
+    },
+    {
+      "name": "the project has its own route for the target",
+      "target": "operation.review",
+      "hook": true,
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "xhigh"]
+    },
+    {
+      "name": "the caller names the model",
+      "target": "operation.review",
+      "arguments": ["--model", "gpt-named"],
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-named", "xhigh"]
+    },
+    {
+      "name": "the caller names the effort",
+      "target": "operation.review",
+      "arguments": ["--reasoning-effort", "low"],
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "low"]
+    },
+    {
+      "name": "the caller names both",
+      "target": "operation.review",
+      "arguments": ["--model", "gpt-named", "--reasoning-effort", "low"],
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-named", "low"]
+    },
+    {
+      "name": "the project file holds the category and the account file has no routes",
+      "target": "operation.review",
+      "files": {
+        "account": {},
+        "config/sub-agent-policy.json": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"final_review": {"model": "gpt-project", "reasoning_effort": "high"}}
+          }
+        }
+      },
+      "route": ["gpt-project", "high"],
+      "job": ["gpt-project", "high"]
+    },
+    {
+      "name": "both files hold the category: the routes of the account file are the ones that count",
+      "target": "operation.review",
+      "files": {
+        "account": {
+          "routing": {"by_category": {"final_review": {"model": "gpt-review", "reasoning_effort": "xhigh"}}}
+        },
+        "config/sub-agent-policy.json": {
+          "routing": {"by_category": {"final_review": {"model": "gpt-project", "reasoning_effort": "high"}}}
+        }
+      },
+      "route": ["gpt-review", "xhigh"],
+      "job": ["gpt-review", "xhigh"]
+    },
+    {
+      "name": "the account file has routes without the category and the project file holds it",
+      "target": "operation.review",
+      "files": {
+        "account": {"routing": {"default": {"model": "gpt-default", "reasoning_effort": "medium"}}},
+        "config/sub-agent-policy.json": {
+          "routing": {"by_category": {"final_review": {"model": "gpt-project", "reasoning_effort": "high"}}}
+        }
+      },
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "the copy in the lock counts without an account file",
+      "target": "operation.review",
+      "files": {
+        "config/model-routing.lock.json": {
+          "policy": {
+            "routing": {"by_category": {"final_review": {"model": "gpt-lock", "reasoning_effort": "high"}}}
+          }
+        }
+      },
+      "route": ["gpt-lock", "high"],
+      "job": ["gpt-lock", "high"]
+    },
+    {
+      "name": "an unreadable account file is named and the next layer decides",
+      "target": "operation.review",
+      "files": {
+        "account": "not JSON",
+        "config/sub-agent-policy.json": {
+          "routing": {"by_category": {"final_review": {"model": "gpt-project", "reasoning_effort": "high"}}}
+        }
+      },
+      "route": ["gpt-project", "high"],
+      "job": ["gpt-project", "high"],
+      "invalid_file": true
+    },
+    {
+      "name": "no file holds the category",
+      "target": "operation.review",
+      "files": {
+        "account": {"routing": {"default": {"model": "gpt-default", "reasoning_effort": "medium"}}}
+      },
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "no file holds the category and the ledger has one with a route",
+      "target": "codex-final-reviewer",
+      "files": {
+        "account": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"unit": {"model": "gpt-unit", "reasoning_effort": "low"}}
+          }
+        }
+      },
+      "arguments": ["--change-id", "sample", "--category", "unit"],
+      "route": [null, null],
+      "job": ["gpt-unit", "low"]
+    },
+    {
+      "name": "an empty category is none",
+      "target": "operation.review",
+      "files": {
+        "account": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"final_review": {}}
+          }
+        }
+      },
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "a category that is no object is none",
+      "target": "operation.review",
+      "files": {
+        "account": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"final_review": "gpt-review"}
+          }
+        }
+      },
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "the default route fills what the category leaves out",
+      "target": "operation.review",
+      "files": {
+        "account": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"final_review": {"model": "gpt-review"}}
+          }
+        }
+      },
+      "route": ["gpt-review", "medium"],
+      "job": ["gpt-review", "medium"]
+    },
+    {
+      "name": "the alias with a role file keeps the pin and the category of the role",
+      "target": "codex-final-reviewer",
+      "files": {
+        "account": {
+          "routing": {
+            "default": {"model": "gpt-default", "reasoning_effort": "medium"},
+            "by_category": {"final_review": {"model": "gpt-review", "reasoning_effort": "xhigh"}}
+          }
+        },
+        ".claude/agents/codex-final-reviewer.md": "---\nexecution_backend: codex\neffort: high\n---\nReview the change.\n",
+        ".codex/agents/codex-final-reviewer.toml": "sandbox_mode = \"read-only\"\n"
+      },
+      "route": ["gpt-default", "high"],
+      "job": ["gpt-default", "high"]
+    },
+    {
+      "name": "the built-in implementation keeps the default route",
+      "target": "operation.implement",
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "the built-in plan keeps the default route",
+      "target": "operation.plan",
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    },
+    {
+      "name": "the built-in test keeps the default route",
+      "target": "operation.test",
+      "route": [null, null],
+      "job": ["gpt-default", "medium"]
+    }
+  ]
+}

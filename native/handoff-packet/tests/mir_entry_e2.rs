@@ -45,6 +45,7 @@ fn isolated_command(executable: &std::path::Path, root: &std::path::Path) -> Com
     command
         .env_clear()
         .env("HOME", root)
+        .env("TMPDIR", root)
         .env("USERPROFILE", root)
         .env("PYTHONIOENCODING", "utf-8")
         .current_dir(root);
@@ -211,6 +212,8 @@ fn check_family(family: &str) {
             r#"{"policy": {}}"#,
         )
         .unwrap();
+        // Beside a lock, too, `policy resolve` asks for the account file: name one for it.
+        fs::write(root.join("account-policy.json"), "{}").unwrap();
         fs::create_dir(root.join("runtime")).unwrap();
         fs::write(root.join("runtime/data"), "payload\n").unwrap();
         fs::write(root.join("helper.py"), "print('script extension')\n").unwrap();
@@ -230,6 +233,7 @@ fn check_family(family: &str) {
             }
         }
         let output = isolated_command(&mir, &root)
+            .env("MIR_SUB_AGENT_POLICY", root.join("account-policy.json"))
             .args(
                 r["argv"]
                     .as_array()
@@ -272,6 +276,10 @@ fn check_family(family: &str) {
                 .unwrap(),
                 "018"
             );
+        }
+        // The reference created an empty database for this refusal; a read creates none.
+        if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
+            assert!(!root.join("memory.db").exists(), "{}", r["argv"]);
         }
         if let Some(body) = r["manifest"].as_str() {
             assert_eq!(

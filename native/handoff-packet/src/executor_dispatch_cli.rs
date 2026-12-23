@@ -472,11 +472,9 @@ fn dispatch_with_policy(
                 if route["$type"] != "agent_route" || !route["value"].is_object() {
                     return Err(format!("invalid route for target agent: {}", repr(name)));
                 }
-                Some(executor_policy::narrow_agent_route(
-                    root,
-                    name,
-                    route["value"].clone(),
-                )?)
+                let route =
+                    executor_policy::narrow_agent_route(root, name, route["value"].clone())?;
+                Some(policy()?.review_route(route))
             }
         };
         Ok((text, brief_text, agent))

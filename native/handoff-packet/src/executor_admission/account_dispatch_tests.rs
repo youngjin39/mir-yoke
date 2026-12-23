@@ -55,6 +55,7 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
         ),
     );
     let stand_in = fixture.path("git-diff-check");
+    let account = crate::delegation_policy::account_file_in(&fixture.home);
     assert_eq!(
         std::process::Command::new(&stand_in)
             .env_clear()
@@ -215,7 +216,14 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
             "result" => {
                 native["result_policy"] = json!({"provider_output":"sanitize_persisted_text"})
             }
-            "backend" => route = json!({"policy":{"delegation":{"mode":"force_claude"}}}),
+            "backend" => {
+                fs::create_dir(root.join("harness")).unwrap();
+                fs::write(
+                    root.join("harness/project-policy.json"),
+                    r#"{"schema_version":1,"delegation":{"mode":"force_claude"}}"#,
+                )
+                .unwrap();
+            }
             "sandbox" => config["codex_sandbox_default"] = json!("danger-full-access"),
             "approvals" => args["approval_policy"] = json!("on-request"),
             "async" => args["use_async"] = json!(true),
@@ -247,6 +255,11 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
         if matches!(case, "admitted" | "snapshot-admitted") {
             profile = "[repo]\nslug = 'sample-checkout'\n";
             route["policy"]["routing"]["by_category"]["unit"]["model"] = json!("gpt-5.4");
+            if case == "admitted" {
+                // The account file supplies the routes, whatever the lock holds in their place.
+                fs::create_dir_all(account.parent().unwrap()).unwrap();
+                fs::write(&account, route["policy"].take().to_string()).unwrap();
+            }
             route["agent_criteria"]["sample-agent"]["category"] = json!("unit");
             config["input_limit_bytes"] = json!(8192);
         }
@@ -363,6 +376,7 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
                     ] {
                         fs::remove_file(root.join(path)).unwrap();
                     }
+                    assert_eq!(fs::remove_file(&account).is_ok(), case == "admitted");
                 }
             })
         });

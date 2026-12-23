@@ -2,8 +2,12 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/account_home.rs"]
+mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+
+use account_home::{AccountHome, STALE_LOCK};
 
 use handoff_packet::user_runtime_install::sha256_bytes;
 use regex::Regex;
@@ -276,7 +280,7 @@ fn compare_trees(actual: &Tree, expected: &Tree, label: &str) {
 fn guard_worker_fixtures_are_consumed() {
     assert_eq!(
         sha256_bytes(FIXTURE.as_bytes()),
-        "923bc354ef145cc4e86c41498215a612c5470d6ea35431da8fec2bc97821eb42"
+        "7cfa11d53fe35d6d69258bc45ea80f0d89a416fe4c997f22c9e85868f885fd69"
     );
     let protocol = protocol();
     assert_eq!(protocol.schema_version, 1);
@@ -531,7 +535,7 @@ fn completed_guard_refusal_stays_strict() {
     let (vectors, _) = vectors.split_once("\"###;").unwrap();
     let vectors: serde_json::Value = serde_json::from_str(vectors).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
-        let (name, payload, lock, escape, status, stderr): (
+        let (name, payload, policy, escape, status, stderr): (
             String,
             String,
             Option<String>,
@@ -542,9 +546,13 @@ fn completed_guard_refusal_stays_strict() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         admitted(&protocol, root);
-        if let Some(lock) = lock {
-            write(&root.join("config/model-routing.lock.json"), lock);
-        }
+        // The table sets the mode in the account file, so the project keeps none of its own.
+        fs::remove_file(root.join("harness/project-policy.json")).unwrap();
+        write(&root.join("config/model-routing.lock.json"), STALE_LOCK);
+        let account = AccountHome::new();
+        account.set(policy.as_deref());
+        let expected = vectors["stderr"][stderr].as_str().unwrap();
+        let expected = expected.replace("{ACCOUNT}", account.file().to_str().unwrap());
         if status != 0 && name != "malformed event" {
             fs::remove_file(root.join(".mir/runtime")).unwrap();
         }
@@ -555,13 +563,13 @@ fn completed_guard_refusal_stays_strict() {
             if escape {
                 child.env("MIR_R3_FALLBACK", "1");
             }
-            let output = invoke(&mut child, payload.as_bytes());
+            let output = invoke(account.apply(&mut child), payload.as_bytes());
             let after = snapshot(root);
             compare_trees(&after, &before, &name);
             let verdict = Verdict {
                 status,
                 stdout: String::new(),
-                stderr: vectors["stderr"][stderr].as_str().unwrap().into(),
+                stderr: expected.clone(),
             };
             verdict.check(
                 &output,

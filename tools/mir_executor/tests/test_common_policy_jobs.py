@@ -28,8 +28,10 @@ def write_policy(root, data):
 
 
 @pytest.mark.parametrize("mode", ["obey_user", "user_command_priority"])
-def test_common_canonical_mode(tmp_path, mode):
-    write_policy(tmp_path, {"mode": mode})
+def test_common_canonical_mode(tmp_path, mode, monkeypatch):
+    account = tmp_path / "account.json"
+    account.write_text(json.dumps({"mode": mode}))
+    monkeypatch.setattr(policy, "default_global_policy_path", lambda: account)
     assert policy.load_sub_agent_policy(tmp_path).mode == "user_command_priority"
 
 
@@ -59,16 +61,46 @@ def test_common_optional_local_and_delegation_merge(tmp_path, monkeypatch):
 
 def test_common_lock_path_seam(tmp_path, monkeypatch):
     lock = tmp_path / "custom-lock.json"
-    lock.write_text(json.dumps({"policy": {"delegation": {"mode": "unrestricted"}}}))
+    lock.write_text(json.dumps(
+        {"policy": {"delegation": {"mode": "force_codex", "default_backend": "claude"}}}))
     monkeypatch.setattr(policy, "model_routing_lock_path", lambda root: lock)
-    assert policy.load_sub_agent_policy(tmp_path).mode == "unrestricted"
-
-
-def test_common_unresolved_mode_warning(tmp_path, capsys):
-    write_policy(tmp_path, {"mode": "typo"})
     resolved = policy.load_sub_agent_policy(tmp_path)
-    assert resolved.unresolved_mode == "typo"
-    assert "typo" in capsys.readouterr().err
+    assert (resolved.mode, resolved.default_backend) == ("unrestricted", "claude")
+
+
+def test_common_unresolved_mode_warning(tmp_path, capsys, monkeypatch):
+    account = tmp_path / "account.json"
+    account.write_text(json.dumps({"mode": "typo"}))
+    monkeypatch.setattr(policy, "default_global_policy_path", lambda: account)
+    resolved = policy.load_sub_agent_policy(tmp_path)
+    assert (resolved.mode, resolved.unresolved_mode) == ("unrestricted", None)
+    assert capsys.readouterr().err == f"[mir policy] {account} (delegation): invalid mode\n"
+
+
+def test_common_account_file_shadows_the_lock_copy(tmp_path, capsys, monkeypatch):
+    def route():
+        return policy.load_sub_agent_policy(tmp_path).resolve_category("unit")["model"]
+
+    lock = tmp_path / "config/model-routing.lock.json"
+    lock.parent.mkdir()
+    lock.write_text('{"policy": {"routing": {"default": {"model": "lock-model"}}}}')
+    account = tmp_path / "account.json"
+    monkeypatch.setattr(policy, "default_global_policy_path", lambda: account)
+    assert route() == "lock-model"
+    account.write_text('{"routing": {"default": {"model": "account-model"}}}')
+    assert route() == "account-model"
+    account.write_text('{"delegation": {"mode": "select"}}')
+    assert route() is None
+    assert capsys.readouterr().err == ""
+    for text, reason in (
+        ("[]", "first non-space byte must be '{'"),
+        ('{"a":1,"a":1}', "duplicate key"),
+    ):
+        account.write_text(text)
+        assert route() == "lock-model"
+        assert capsys.readouterr().err == "".join(
+            f"[mir policy] {account} ({part}): {reason}\n" for part in ("delegation", "routing")
+        )
 
 
 def make_job(**overrides):
@@ -205,7 +237,7 @@ def test_common_delegation_project_evidence_accessors(tmp_path):
         },
     )
     resolved = policy.load_sub_agent_policy(tmp_path)
-    assert resolved.delegation_mode() == "user_command_priority"
+    assert resolved.delegation_mode() == "unrestricted"
     assert resolved.project_declaration() == {"path": ".mir/repo-profile.toml"}
     assert resolved.acceptance_evidence_required() == ["filesystem", "diff", "tests"]
     assert resolved.delegation_resolution_order() == resolved.resolution_order()
@@ -310,5 +342,5 @@ def test_common_unreadable_policy_is_reported(tmp_path, capsys, monkeypatch, bro
 
     resolved = policy.load_sub_agent_policy(tmp_path)
 
-    assert resolved.mode == "select"
+    assert resolved.mode == "unrestricted"
     assert "unreadable" in capsys.readouterr().err

@@ -53,6 +53,7 @@ impl Project {
             .args(args)
             .env_clear()
             .env("HOME", &self.root)
+            .env("TMPDIR", self.mir.parent().unwrap())
             .env("PATH", self.mir.parent().unwrap())
             .current_dir(&self.root)
             .output()
@@ -224,7 +225,7 @@ fn argument_errors_match_python_argparse() {
         "",
         concat!(
             "usage: mir memory [-h]\n",
-            "                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
+            "                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n",
             "                  ...\n",
             "mir memory: error: unrecognized arguments: --unknown\n",
         ),

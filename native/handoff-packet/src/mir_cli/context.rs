@@ -134,7 +134,7 @@ use crate::mir_core::{
         approval::Mismatch,
         distill, external_store,
         family::{self, Family},
-        store,
+        store, vector_index,
     },
 };
 use serde_json::json;
@@ -189,6 +189,7 @@ pub fn do_sync_with_embedding<'e>(
     sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
 }
 
+pub(super) const DISABLED: &str = "missing-vector reindex requires memory.embedding.enabled=true\n";
 pub(super) fn refused(reason: Mismatch) -> (i32, String) {
     (
         2,
@@ -321,10 +322,7 @@ pub(super) fn sync_set<'e>(
     }
     if reindex_missing_vectors {
         if cfg["memory"]["embedding"]["enabled"] != true {
-            return Ok((
-                2,
-                "missing-vector reindex requires memory.embedding.enabled=true\n".into(),
-            ));
+            return Ok((2, DISABLED.into()));
         }
         if !db.connection.vec_available {
             return Ok((2, "missing-vector reindex requires sqlite-vec\n".into()));
@@ -839,6 +837,22 @@ pub(super) fn console_parent(
 }
 const PULL_USAGE: &str = "usage: mir context pull [-h] [--history] [--json] [--k K]\n                        [--path TARGET_PATHS] [--risk {low,normal,high}]\n                        [--db DB] [--project-root PROJECT_ROOT]\n                        query\n";
 const PULL_HELP: &str = "\npositional arguments:\n  query                 search query\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results (default: 8)\n  --path TARGET_PATHS   repository-relative task target (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
+/// What one pull answers from, apart from the database and the query's vector.
+struct Pull<'a> {
+    query: &'a str,
+    k: i64,
+    k_overflow: bool,
+    history: bool,
+    json_output: bool,
+    scopes: Vec<String>,
+    profile: ProfileTaskContext,
+    cfg: Value,
+    /// The embedding service is configured and its client was built.
+    enabled: bool,
+    library: bool,
+    degraded: bool,
+    notices: Vec<String>,
+}
 fn main_inner(
     argv: &[&str],
     cwd: &Path,
@@ -977,7 +991,9 @@ fn main_inner(
     };
     unknown.splice(0..0, parent_unknown.iter().copied());
     if !unknown.is_empty() {
-        return Ok((2, Vec::new(), format!("usage: mir context [-h] {{pull,sync}} ...\nmir context: error: unrecognized arguments: {}\n", unknown.join(" ")).into_bytes()));
+        let (usage, unknown) = (super::context_sync::usage(), unknown.join(" "));
+        let text = format!("{usage}mir context: error: unrecognized arguments: {unknown}\n");
+        return Ok((2, Vec::new(), text.into_bytes()));
     }
     let actual_cwd;
     let needs_cwd = db.is_none()
@@ -1049,22 +1065,12 @@ fn main_inner(
             ));
         }
     };
-    let connection = store::connect(
-        &db,
-        store::ConnectOptions {
-            timeout: None,
-            vec_loading: if embedding.is_none() {
-                store::VecLoading::Bundled
-            } else {
-                store::VecLoading::Disabled
-            },
-        },
-    )?;
-    let c = &connection.conn;
     let profile = crate::mir_core::context::profile_task_context::build_profile_task_context(
         &root, query, &paths, risk,
     )?;
-    let scopes = if history {
+    // The references of the Profile go along with a target. Without one they would hide
+    // every archive that the Profile does not name.
+    let scopes = if history || string_list(&profile.value["task"]["target_paths"]).is_empty() {
         Vec::new()
     } else {
         string_list(&profile_search_scopes(&profile.value))
@@ -1077,37 +1083,115 @@ fn main_inner(
     let mut backend = if embedding.is_none() && cfg["memory"]["embedding"]["enabled"] == true {
         match super::context_sync::backend(&cfg["memory"]["embedding"]) {
             Ok(provider) => Some(provider),
-            Err(_) => {
+            Err(e) => {
                 degraded = true;
-                notices.push("[degraded] embedding unavailable \u{2014} FTS-only results".into());
+                let mut notice =
+                    "[degraded] embedding unavailable \u{2014} FTS-only results".to_owned();
+                if e.kind == super::embedding_key::REFUSED {
+                    notice += &format!(": {e}");
+                }
+                notices.push(notice);
                 None
             }
         }
     } else {
         None
     };
+    let request = Pull {
+        query,
+        k,
+        k_overflow,
+        history,
+        json_output,
+        scopes,
+        profile,
+        cfg,
+        enabled: backend.is_some(),
+        library: embedding.is_some(),
+        degraded,
+        notices,
+    };
+    let read = |encoded: Option<&Encoded>| -> Result<Option<Output>> {
+        let options = store::ConnectOptions {
+            timeout: None,
+            vec_loading: if request.library {
+                store::VecLoading::Disabled
+            } else {
+                store::VecLoading::Bundled
+            },
+        };
+        store::read(&db, &store::lock_root(), options, |connection| {
+            Ok(answer(connection, &request, encoded))
+        })?
+    };
+    if let Some(output) = read(None)? {
+        return Ok(output);
+    }
+    // The service can be slow, so it works between two reads and not inside one.
+    let encoded = backend
+        .as_mut()
+        .ok_or("embedding provider unavailable")?
+        .encode(&[query.into()])
+        .map_err(|e| e.message);
+    Ok(read(Some(&encoded))?.ok_or("the query vector was not used")?)
+}
+/// The service's answer for the query, or its error message.
+type Encoded = std::result::Result<Vec<Vec<f64>>, String>;
+/// The notice for a search that failed in its vector half: the embedding service or its
+/// fingerprint, or the vectors in the database. `None` for a failure of the text half.
+fn vector_failure(e: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    let index = if let Some(e) = e.downcast_ref::<vector_index::Error>() {
+        matches!(e, vector_index::Error::Sql(_))
+    } else {
+        e.downcast_ref::<external_store::HelperError>()?.kind == "OperationalError"
+    };
+    Some(if index {
+        "[degraded] vector index failed \u{2014} FTS-only results"
+    } else {
+        "[degraded] embedding unavailable \u{2014} FTS-only results"
+    })
+}
+/// Reads and renders one answer; it can run twice. `None` asks for the query's vector,
+/// which a search needs only when the database holds vectors that it can compare.
+fn answer(
+    connection: &store::Connection,
+    request: &Pull,
+    encoded: Option<&Encoded>,
+) -> Result<Option<Output>> {
+    let Pull {
+        query,
+        k,
+        k_overflow,
+        history,
+        json_output,
+        enabled,
+        ref scopes,
+        ref profile,
+        ref cfg,
+        ..
+    } = *request;
+    let (mut degraded, mut notices) = (request.degraded, request.notices.clone());
+    let c = &connection.conn;
     let clock = crate::executor_execute::utc_now;
-    let es = external_store::ExternalStore::new(&connection, &clock)?;
-    let enabled = backend.is_some();
-    let mut encode = |texts: &[String]| {
-        backend
-            .as_mut()
-            .ok_or_else(|| external_store::HelperError {
+    let es = external_store::ExternalStore::for_reading(connection, &clock)?;
+    let wanted = std::cell::Cell::new(false);
+    let mut encode = |_: &[String]| {
+        wanted.set(encoded.is_none());
+        let missing = || Err("embedding provider unavailable".into());
+        encoded
+            .cloned()
+            .unwrap_or_else(missing)
+            .map_err(|message| external_store::HelperError {
                 kind: "RuntimeError",
-                message: "embedding provider unavailable".into(),
-            })?
-            .encode(texts)
-            .map_err(|e| external_store::HelperError {
-                kind: "RuntimeError",
-                message: e.message,
+                message,
             })
     };
     if k_overflow {
-        return Ok((
+        return Ok(Some((
             1,
             Vec::new(),
             b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-        ));
+        )));
     }
     let (facts, blocked) = search_fact_rows(c, query, k, history)?;
     if !blocked.is_empty() {
@@ -1131,14 +1215,13 @@ fn main_inner(
             .into(),
         );
     }
-    // An embedding/search error retries exactly once without the provider.
     let hits = if archives == 0 {
         Vec::new()
     } else {
-        match es.search(
+        let mut found = es.search(
             query,
             k,
-            &scopes,
+            scopes,
             history,
             enabled.then_some(&mut encode),
             if enabled {
@@ -1146,22 +1229,27 @@ fn main_inner(
             } else {
                 None
             },
-        ) {
-            Ok(hits) => hits,
-            Err(_) if enabled => {
-                degraded = true;
-                notices.push("[degraded] embedding unavailable — FTS-only results".into());
-                es.search(query, k, &scopes, history, None, None)
-                    .unwrap_or_default()
-            }
-            Err(_) => Vec::new(),
+        );
+        if found.is_err() && wanted.get() {
+            return Ok(None);
+        }
+        // A failure of the vector half retries exactly once without it.
+        if enabled && let Some(notice) = found.as_ref().err().and_then(|e| vector_failure(&**e)) {
+            degraded = true;
+            notices.push(notice.into());
+            found = es.search(query, k, scopes, history, None, None);
+        }
+        match found {
+            Err(e) if e.is::<rusqlite::Error>() => return Err(e),
+            // Only a scope that is no valid pattern is left: it matches nothing.
+            found => found.unwrap_or_default(),
         }
     };
     let (mut chunks, mut seen) = (Vec::new(), Vec::new());
     for hit in hits {
-        let data = std::fs::read(Path::new(&hit.root).join(&hit.relative_path));
-        let data = match data {
-            Ok(data) if crate::digest::sha256(&data) == hit.file_hash => data,
+        let text = external_store::ExternalStore::read_inside(&hit.root, &hit.relative_path);
+        let data = match text {
+            Ok((text, hash, _)) if hash == hit.file_hash => text.into_bytes(),
             _ => {
                 notices.push("[stale] index entry skipped \u{2014} run 'mir context sync'".into());
                 continue;
@@ -1221,7 +1309,7 @@ fn main_inner(
             ("chunks", json_text(&json!(bounded))),
         ]) + "\n"
     } else {
-        let mut lines = profile_context_lines(&profile);
+        let mut lines = profile_context_lines(profile);
         if archives != 0 {
             lines.extend(notices.clone());
         }
@@ -1255,7 +1343,7 @@ fn main_inner(
             lines.join("\n") + "\n"
         }
     };
-    let stderr = if embedding.is_some() {
+    let stderr = if request.library {
         VEC_NOTICE.into()
     } else if connection.vec_available {
         String::new()
@@ -1265,7 +1353,7 @@ fn main_inner(
             connection.vec_reason
         )
     };
-    Ok((0, out.into_bytes(), stderr.into_bytes()))
+    Ok(Some((0, out.into_bytes(), stderr.into_bytes())))
 }
 fn splitlines(s: &str) -> Vec<&str> {
     let mut lines = Vec::new();

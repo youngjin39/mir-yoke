@@ -32,6 +32,7 @@ enum Mode<'a> {
     Output(&'a Path),
     InPlace,
     Check,
+    #[cfg_attr(windows, allow(dead_code))]
     CheckOutput(&'a Path),
 }
 
@@ -157,14 +158,18 @@ fn generate(
     let composition = composition
         .then(|| composition::Composition::read(&inputs))
         .transpose()?;
-    let mut tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
+    let tree = render(&inputs, profile, composition.as_ref(), skill_profile)?;
     #[cfg(unix)]
-    role_ownership::plan(
-        &output,
-        &mut tree.0,
-        &[],
-        composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
-    )?;
+    let tree = {
+        let mut tree = tree;
+        role_ownership::plan(
+            &output,
+            &mut tree.0,
+            &[],
+            composition.as_ref().is_some_and(|c| c.reviewer.is_some()),
+        )?;
+        tree
+    };
     tree.publish(&output, existing)
 }
 

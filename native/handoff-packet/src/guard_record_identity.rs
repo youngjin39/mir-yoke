@@ -67,14 +67,14 @@ pub fn host_identity(wait: Duration) -> Option<GuardIdentity> {
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
-fn uids() -> Option<(u32, u32)> {
+pub(crate) fn uids() -> Option<(u32, u32)> {
     // SAFETY: getuid and geteuid take no arguments and cannot fail.
     Some(unsafe { (libc::getuid(), libc::geteuid()) })
 }
 
 /// Off Unix there are no process UIDs and therefore no identity.
 #[cfg(not(unix))]
-fn uids() -> Option<(u32, u32)> {
+pub(crate) fn uids() -> Option<(u32, u32)> {
     None
 }
 

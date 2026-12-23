@@ -1,0 +1,69 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/memory.rs:313,611,1099,1145,1265,1318-1339",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/store.rs:465-495"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b3.",
+  "recipe": "Apply the embedded migrations, run seed, then the sql of the state. wal closes the database in WAL mode, live keeps one idle WAL connection with uncheckpointed commits, leftover keeps only its database and WAL, keep holds the connection. Then write files by database suffix. TMPDIR of the console is its lock directory.",
+  "baseline": "The answers, the corrupt and the locked lines are the released console's. It took no lease, wrote a projection through a link, and doctor opened a writer: it changed the journal mode, played a hot journal back and refused a read-only file. The usage lines in outputs name --exclude-path, which render got later. The answer of doctor has no warning any more: the console opens the store with the linked sqlite-vec.",
+  "effects": "A reader changes no database, sidecar, mode or directory entry; when the WAL holds data, SQLite's reader may create or mark its SHM. render --apply replaces the projection alone.",
+  "files": {"harness_a.toml": "[memory]\n", "out.md": "manual\n"},
+  "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'plant'); INSERT INTO content_items(id,source,metadata_json) VALUES (1,'self_ingest_md','{\"path\":\"gone.md\"}'),(2,'self_ingest_md','{\"path\":\"kept.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from,valid_to) VALUES (1,'lesson','apple café','active',1,'2001-01-01'),(1,'title','apple guide','active',1,NULL),(2,'lesson','pear','active',2,'2999-01-01'),(2,'tag','apple history','expired',2,NULL),(2,'tag','apple old','superseded',NULL,NULL);",
+  "readers": {
+    "query": {"argv": ["memory", "query", "apple"], "answer": [0, "  #1  lesson  apple café\n  #2  title  apple guide\n", ""]},
+    "history": {"argv": ["memory", "query", "apple", "--history"], "answer": [0, "  #1  [active]  lesson  apple café\n  #2  [active]  title  apple guide\n  #4  [expired]  tag  apple history\n  #5  [superseded]  tag  apple old\n", ""]},
+    "render": {"argv": ["memory", "render"], "answer": [0, "<!-- mir:generated:start -->\n## Keyword → File Index (DB projection)\n\n| Keyword | File | Title |\n|---|---|---|\n| — | gone.md | apple guide |\n| — | kept.md | plant |\n\n## Active Lessons (DB projection)\n\n- **fruit**: apple café\n- **plant**: pear\n<!-- mir:generated:end -->\n", ""]},
+    "reconcile": {"argv": ["memory", "reconcile-missing", "--dry-run"], "answer": [0, "dry_run: would_expire=3\n", ""]},
+    "gc": {"argv": ["memory", "gc", "--json"], "answer": [0, "{\"applied\":false,\"expired\":1,\"kept_active\":3}\n", ""]},
+    "doctor": {"argv": ["memory", "doctor"], "answer": [1, "memory doctor: not_ready\n  [not-ready] at least one external archive must be configured\n  [not-ready] no external archives are registered\n  [not-ready] archive sync produced no searchable documents/chunks\n", ""]}
+  },
+  "apply": {"argv": ["memory", "render", "--apply", "--target", "lessons", "--output-path", "out.md"], "answer": [0, "render applied → out.md\n", ""], "file": "manual\n\n\n<!-- mir:generated:start -->\n## Active Lessons (DB projection)\n\n- **fruit**: apple café\n- **plant**: pear\n<!-- mir:generated:end -->\n"},
+  "refusals": {
+    "locked": {"line": [1, "", "OperationalError: database is locked\n"],
+      "doctor": [1, "memory doctor: not_ready\n  [not-ready] at least one external archive must be configured\n  [not-ready] memory doctor operational failure: database is locked\n", ""]},
+    "corrupt": {"line": [1, "", "DatabaseError: file is not a database\n"],
+      "doctor": [1, "memory doctor: not_ready\n  [not-ready] at least one external archive must be configured\n  [not-ready] memory doctor operational failure: file is not a database\n", ""]},
+    "recovery": {"line": [1, "", "OperationalError: attempt to write a readonly database\n"],
+      "doctor": [1, "memory doctor: not_ready\n  [not-ready] at least one external archive must be configured\n  [not-ready] memory doctor operational failure: attempt to write a readonly database\n", ""]},
+    "untrusted": {"line": [1, "", "OSError: the database or its lock is not a plain trusted file, or it changed\n"],
+      "doctor": [1, "memory doctor: not_ready\n  [not-ready] at least one external archive must be configured\n  [not-ready] memory doctor operational failure: the database or its lock is not a plain trusted file, or it changed\n", ""]}
+  },
+  "states": [
+    {"id": "closed", "want": "answer"},
+    {"id": "closed-wal", "wal": "closed", "want": "answer"},
+    {"id": "live-wal", "wal": "live", "want": "answer"},
+    {"id": "leftover-wal", "wal": "leftover", "want": "answer"},
+    {"id": "cold-journal", "files": {"-journal": "\u0000entinel"}, "want": "answer"},
+    {"id": "read-only", "read_only": true, "want": "answer"},
+    {"id": "hot-journal", "files": {"-journal": "x"}, "want": "recovery"},
+    {"id": "corrupt", "files": {"": "not a database"}, "want": "corrupt"},
+    {"id": "sqlite-writer", "sql": "BEGIN EXCLUSIVE; INSERT INTO facts(status) VALUES ('active')", "keep": true, "want": "locked"}
+  ],
+  "locks": [
+    {"id": "absent", "want": "answer"},
+    {"id": "file", "want": "answer"},
+    {"id": "not writable", "mode": 320, "locks": 0, "want": "answer"},
+    {"id": "not readable", "mode": 0, "locks": 0, "want": "answer"},
+    {"id": "not searchable", "mode": 384, "locks": 0, "want": "answer"},
+    {"id": "open to others", "mode": 511, "locks": 0, "want": "answer"},
+    {"id": "linked directory", "locks": 1, "want": "answer"},
+    {"id": "linked database", "locks": 1, "want": "answer"},
+    {"id": "hard-linked database", "locks": 0, "want": "untrusted"},
+    {"id": "database directory open to others", "locks": 0, "want": "answer"},
+    {"id": "linked lock", "locks": 1, "want": "untrusted"},
+    {"id": "hard-linked lock", "locks": 1, "want": "untrusted"}
+  ],
+  "outputs": [
+    {"id": "existing"},
+    {"id": "new", "path": "nested/out.md"},
+    {"id": "mode"},
+    {"id": "link", "link": "real.md"},
+    {"id": "link to the database", "link": ".mir/memory.db", "want": [2, "", "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --output-path: names the memory database or one of its files\n"]},
+    {"id": "hard link", "want": [2, "", "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --output-path: names the memory database or one of its files\n"]},
+    {"id": "database", "path": ".mir/memory.db", "want": [2, "", "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --output-path: names the memory database or one of its files\n"]},
+    {"id": "absent sidecar", "path": ".mir/memory.db-wal", "want": [2, "", "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --output-path: names the memory database or one of its files\n"]},
+    {"id": "absent sidecar in capitals", "path": ".mir/MEMORY.DB-JOURNAL", "want": [2, "", "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --output-path: names the memory database or one of its files\n"]},
+    {"id": "directory", "want": [1, "", "IsADirectoryError: [Errno 21] Is a directory: '@PROJECT@/out.md'\n"]},
+    {"id": "read-only", "want": [1, "", "RuntimeError: Permission denied (os error 13)\n"]}
+  ]
+}

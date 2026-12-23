@@ -89,7 +89,10 @@ fn read(root: &Path, sql: &str) -> Value {
 
 fn sync(root: &Path, fleet: bool) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
-    cmd.env_clear().current_dir(root).args(["context", "sync"]);
+    cmd.env_clear()
+        .env("TMPDIR", std::env::temp_dir())
+        .current_dir(root)
+        .args(["context", "sync"]);
     if fleet {
         cmd.args(["--scan-approval", "review.json"]);
     }

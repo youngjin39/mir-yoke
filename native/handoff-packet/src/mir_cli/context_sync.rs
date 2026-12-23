@@ -1,4 +1,5 @@
 //! Console admission for context sync with configured oMLX embedding.
+use super::argparse::{names, parent_help};
 use crate::{
     executor_execute::repr,
     mir_core::{
@@ -13,8 +14,22 @@ use crate::{
     },
 };
 use std::path::{Path, PathBuf};
-const TOP: &str = "usage: mir context [-h] {pull,sync} ...\n";
-const SYNC: &str = "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT]\n";
+mod chunks;
+const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
+/// Every command with its line in the help. The console refuses all others before it
+/// dispatches one, so a command that is missing here cannot run.
+const COMMANDS: &[(&str, &str)] = &[
+    ("pull", "ADR-53 D2: hybrid context retrieval"),
+    ("sync", "ADR-53 D2: scan all configured archives"),
+    (
+        chunks::COMMAND,
+        "embed every document again that has a chunk without a\nvector",
+    ),
+];
+pub(super) fn usage() -> String {
+    format!("usage: mir context [-h] {{{}}} ...\n", names(COMMANDS, ","))
+}
+const SYNC: &str = "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT] [--embed-batch-size N]\n                        [--scan-approval FILE]\n";
 const OPTIONS: &[&str] = &[
     "--help",
     "--reindex-missing-vectors",
@@ -58,14 +73,13 @@ fn reviewed_config(
     home: &Path,
 ) -> Result<(serde_json::Value, ReviewedFamily), Mismatch> {
     let config = root.join("harness_a.toml");
-    for (path, check) in [
-        (file, "review"),
-        (config.as_path(), "archive-list"),
-        (db, "database"),
-    ] {
+    for (path, check) in [(file, "review"), (config.as_path(), "archive-list")] {
         if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
             return Err(Mismatch::new(check));
         }
+    }
+    if store::admit(db).is_err() || !db.is_file() {
+        return Err(Mismatch::new("database"));
     }
     let json = std::fs::read(file).map_err(|_| Mismatch::new("review"))?;
     let review: Review = serde_json::from_slice(&json).map_err(|_| Mismatch::new("review"))?;
@@ -171,22 +185,24 @@ fn diag(sync: bool, message: &str) -> Output {
         String::new(),
         format!(
             "{}mir context{}: error: {message}\n",
-            if sync { SYNC } else { TOP },
+            if sync { SYNC.to_owned() } else { usage() },
             if sync { " sync" } else { "" }
         ),
     )
 }
+fn invalid(action: &str) -> Output {
+    let (action, names) = (repr(action), names(COMMANDS, ", "));
+    let message = format!("argument action: invalid choice: {action} (choose from {names})");
+    diag(false, &message)
+}
 fn help(sync: bool) -> Output {
-    let body = if sync {
-        "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n"
+    let text = if sync {
+        SYNC.to_owned()
+            + "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n  --embed-batch-size N  texts in one request (default: 32)\n  --scan-approval FILE  apply a reviewed archive plan\n"
     } else {
-        "\npositional arguments:\n  {pull,sync}\n    pull       ADR-53 D2: hybrid context retrieval\n    sync       ADR-53 D2: scan all configured archives\n\noptions:\n  -h, --help   show this help message and exit\n"
+        usage() + &parent_help(COMMANDS)
     };
-    (
-        0,
-        format!("{}{body}", if sync { SYNC } else { TOP }),
-        String::new(),
-    )
+    (0, text, String::new())
 }
 pub(super) fn python_path(raw: &Path) -> PathBuf {
     let normalized: PathBuf = raw
@@ -267,6 +283,10 @@ fn console_parent(
     let Some(&action) = argv.first() else {
         return diag(false, "the following arguments are required: action");
     };
+    let known = |token: &str| COMMANDS.iter().any(|command| command.0 == token);
+    if !known(action) && !option_like(action) {
+        return invalid(action);
+    }
     let mut sync = false;
     if action == "pull" {
         return match super::context::console_parent(argv, Path::new("/"), &path, parent_unknown) {
@@ -276,6 +296,10 @@ fn console_parent(
                 String::from_utf8_lossy(&err).into(),
             ),
             Err(e) => {
+                let e = match e.downcast::<rusqlite::Error>() {
+                    Ok(e) => store::Error::Sql(*e).into(),
+                    Err(e) => e,
+                };
                 let message = if let Some(error) = e.downcast_ref::<store::Error>() {
                     format!("{}: {error}\n", error.python_class())
                 } else {
@@ -288,9 +312,17 @@ fn console_parent(
     let (mut db, mut root, mut reindex) = (None, None, false);
     let mut review = None;
     let (mut unknown, mut i) = (parent_unknown.to_vec(), 0);
+    let (mut limits, mut dry_run) = (external_store::chunks::Limits::default(), false);
+    if action == chunks::COMMAND {
+        (limits, dry_run, db) = match chunks::parse(&argv[1..]) {
+            Ok(parsed) => parsed,
+            Err(answer) => return answer,
+        };
+        (sync, reindex, i) = (true, true, argv.len());
+    }
     while let Some(&token) = argv.get(i) {
         i += 1;
-        if !sync && token == "pull" {
+        if !sync && i > 1 && known(token) {
             return console_parent(&argv[i - 1..], path, &unknown);
         }
         if !sync && token == "sync" {
@@ -301,13 +333,7 @@ fn console_parent(
             && !sync
             && let Some(next) = argv.get(i)
         {
-            return diag(
-                false,
-                &format!(
-                    "argument action: invalid choice: {} (choose from pull, sync)",
-                    repr(next)
-                ),
-            );
+            return invalid(next);
         }
         if token == "--" {
             unknown.extend_from_slice(&argv[i - 1..]);
@@ -337,17 +363,11 @@ fn console_parent(
             })
             .collect();
         let option = match matches.as_slice() {
-            [] if sync && name == "--scan-approval" => name,
+            [] if sync && ["--scan-approval", chunks::BATCH].contains(&name) => name,
             [o] if sync || **o == "--help" => **o,
             [] | [_] => {
                 if !sync && !option_like(token) {
-                    return diag(
-                        false,
-                        &format!(
-                            "argument action: invalid choice: {} (choose from pull, sync)",
-                            repr(token)
-                        ),
-                    );
+                    return invalid(token);
                 }
                 unknown.push(token);
                 continue;
@@ -393,6 +413,11 @@ fn console_parent(
             if review.replace(value).is_some() {
                 return refused(Mismatch::new("review"));
             }
+        } else if option == chunks::BATCH {
+            limits.texts = match chunks::count(option, value) {
+                Ok(texts) => Some(texts),
+                Err(message) => return diag(sync, &message),
+            };
         } else if option == "--db" {
             db = Some(value);
         } else {
@@ -459,15 +484,13 @@ fn console_parent(
             &home,
         )
         .map_err(|e| format!("OSError: {e}"))?;
+        let missing = || {
+            let shown = crate::executor_text::os_text(db.as_os_str());
+            let line = format!("no memory.db at {shown} — run 'mir migrate up' first\n");
+            (2, line, String::new())
+        };
         if !db.is_file() {
-            return Ok((
-                2,
-                format!(
-                    "no memory.db at {} — run 'mir migrate up' first\n",
-                    crate::executor_text::os_text(db.as_os_str())
-                ),
-                String::new(),
-            ));
+            return Ok(missing());
         }
         let (cfg, family) = if let Some(file) = review {
             match reviewed_config(&path(Path::new(file)), &root, &db, &home) {
@@ -489,6 +512,10 @@ fn console_parent(
                 }
             }
         };
+        let limited = action == chunks::COMMAND || limits.texts.is_some();
+        if limited && cfg["memory"]["embedding"]["enabled"] != true {
+            return Ok((2, super::context::DISABLED.into(), String::new()));
+        }
         let preflight = |reader: &rusqlite::Connection| -> Result<_, String> {
             use super::context::SyncRoute;
             let route = family
@@ -514,6 +541,9 @@ fn console_parent(
                 None => Ok(Ok(set)),
             }
         };
+        if dry_run {
+            return Ok(chunks::plan(&db, &root, preflight).unwrap_or_else(|refusal| refusal));
+        }
         // A normal read can create WAL sidecars even on a closed database.
         // This preview can veto a scan, never admit a schema or ignore a live WAL.
         let preview = match store::connect_read_only(&db) {
@@ -540,11 +570,7 @@ fn console_parent(
             Ok(ledger::Schema::Current018(verified)) => verified,
             Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
             Err(store::Error::Snapshot(_)) => {
-                return Ok((
-                    2,
-                    "archive sync refused: unverified memory.db schema\n".into(),
-                    String::new(),
-                ));
+                return Ok((2, UNVERIFIED.into(), String::new()));
             }
             Err(e) => return Err(format!("{}: {e}", e.python_class())),
         };
@@ -570,9 +596,11 @@ fn console_parent(
         {
             return Ok((0, notice, String::new()));
         }
-        let conn = verified
-            .connect_sync()
-            .map_err(|e| format!("{}: {e}", e.python_class()))?;
+        let conn = match verified.connect_sync(&store::lock_root()) {
+            Ok(conn) => conn,
+            Err(_) if !db.is_file() => return Ok(missing()),
+            Err(e) => return Err(format!("{}: {e}", e.python_class())),
+        };
         let stderr = if conn.vec_available {
             String::new()
         } else {
@@ -582,7 +610,8 @@ fn console_parent(
             )
         };
         let clock = crate::executor_execute::utc_now;
-        let es = external_store::ExternalStore::for_sync(&conn, &clock);
+        let mut es = external_store::ExternalStore::for_sync(&conn, &clock);
+        es.limits = Some(&limits);
         let emb = &cfg["memory"]["embedding"];
         let instance = std::cell::RefCell::new(
             None::<omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>>,
@@ -609,9 +638,16 @@ fn console_parent(
                 Ok(None)
             }
         });
+        drop(es);
+        // The close folds the WAL into the database, so it is a write like the others.
+        // Everything is committed: without a lease the connection closes as it always did.
+        let last = (!conn.lease_refused()).then(|| conn.write_lease());
+        drop(conn);
+        drop(last);
+        let bare = limits.notice(emb["enabled"] == true);
         match result {
-            Ok((code, out)) => Ok((code, out, stderr)),
-            Err(e) => Ok((1, String::new(), format!("{stderr}{}: {e}\n", e.kind))),
+            Ok((code, out)) => Ok((code, out + &bare, stderr)),
+            Err(e) => Ok((1, bare, format!("{stderr}{}: {e}\n", e.kind))),
         }
     })();
     result.unwrap_or_else(|e| (1, String::new(), format!("{e}\n")))
@@ -774,6 +810,12 @@ pub(super) fn backend(
             return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
         }
     }
+    // Last, so that the file is read only for a connection that nothing else refuses.
+    let stored = if key.is_empty() {
+        super::embedding_key::read(emb)?
+    } else {
+        None
+    };
     Ok(omlx_http::from_config(
         omlx_http::BackendCfg {
             base_url: emb["base_url"].as_str().unwrap_or_default().into(),
@@ -784,7 +826,7 @@ pub(super) fn backend(
             api_key_env: emb["api_key_env"].as_str().unwrap_or_default().into(),
             auth_scheme: emb["auth_scheme"].as_str().unwrap_or_default().into(),
         },
-        |name| std::env::var(name).unwrap_or_default(),
+        |name| stored.unwrap_or_else(|| std::env::var(name).unwrap_or_default()),
         super::embedding_http::HttpTransport {
             unbounded_timeout: emb["timeout_sec"].as_i64().is_none(),
             ..Default::default()

@@ -46,6 +46,7 @@ fn crlf_pull_console_matches_python_bytes() {
         .args(["context", "pull", "apple", "--db", "memory.db", "--k", "1"])
         .current_dir(&root)
         .env_clear()
+        .env("TMPDIR", &root)
         .envs(
             ["SystemRoot", "WINDIR", "HOME", "MIR_HUB_DB_PATH"]
                 .into_iter()

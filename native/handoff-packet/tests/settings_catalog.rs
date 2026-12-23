@@ -180,10 +180,15 @@ fn catalog_marks_guard_and_loosening_rows() {
             "stop_audit.review=off",
             "pre_compact.handoff=preserve",
             "merge_gate.mode=off",
-            "merge_gate.missing_sanitize_list=silent"
+            "merge_gate.missing_sanitize_list=silent",
+            "delegation.mode=force_claude",
+            "delegation.mode=select",
+            "delegation.mode=per_project",
+            "delegation.mode=unrestricted",
+            "delegation.mode=user_command_priority"
         ]
     );
-    // Every row's class, counted: 9 apply, 16 confirm, 2 never.
+    // Every row's class, counted: 12 apply, 17 confirm, 2 never.
     let all = rows(&catalog, &["job", "side-job", "policy", "deny-list"]);
     assert_eq!(
         all.len(),
@@ -193,7 +198,7 @@ fn catalog_marks_guard_and_loosening_rows() {
     let count = |class: &str| all.iter().filter(|row| text(row, "agent") == class).count();
     assert_eq!(
         (count("apply"), count("confirm"), count("never")),
-        (9, 16, 2)
+        (12, 17, 2)
     );
     let deny = rows(&catalog, &["deny-list"]);
     let marks: Vec<(&str, &str)> = deny
@@ -264,4 +269,16 @@ fn catalog_has_no_host_path_or_repo_name() {
             _ => {}
         }
     }
+}
+
+#[test]
+fn the_strict_insert_is_off_and_an_agent_may_apply_it() {
+    let rows = rows(&catalog(), &["policy"]);
+    let row = rows.iter().find(|row| row["family"] == "memory_write");
+    let row = row.expect("no row for memory_write");
+    assert_eq!(row["key"], "arguments");
+    assert_eq!(row["values"], serde_json::json!(["strict"]));
+    assert_eq!(row["default"], Value::Null);
+    assert_eq!(row["loosens"], Value::Null);
+    assert_eq!(row["agent"], "apply");
 }

@@ -1,0 +1,168 @@
+{
+ "sources": [
+  "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:896-999",
+  "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/external_store.rs"
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b7.",
+ "recipe": "Write files, apply the embedded migrations, scan the notes, give each chunk a vector and record the encoder, then run seed. A case asks the healthy project first, in both forms, then changes the service or runs sql, and asks again. requests counts what the service gets for one pull.",
+ "baseline": "hybrid, text and service are the answers of the released console; it gave service for a damaged vector table too, and an empty list with exit 0 for a damaged text index. vectors and the error lines are new.",
+ "effects": "A pull changes no file.",
+ "files": {
+  "harness_a.toml": "[memory]\n",
+  "notes/apple.md": "apple apple\n",
+  "notes/sub/pear.md": "apple pear plum\n"
+ },
+ "seed": "INSERT INTO entities(id,slug) VALUES (91,'fruit'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status) VALUES (91,'lesson','apple café','active');",
+ "answers": {
+  "hybrid": {
+   "text": [
+    0,
+    "[fact] #1 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-12 score=0.033333\n  apple apple\n[chunk] [active] notes:sub/pear.md@0-16 score=0.032787\n  apple pear plum\n",
+    ""
+   ],
+   "json": [
+    0,
+    "{\"degraded\": false, \"notices\": [], \"repository_context\": null, \"facts\": [{\"id\": 1, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 12, \"score\": 0.03333333333333333, \"status\": \"active\", \"snippet\": \"apple apple\\n\"}, {\"archive_slug\": \"notes\", \"relative_path\": \"sub/pear.md\", \"byte_start\": 0, \"byte_end\": 16, \"score\": 0.03278688524590164, \"status\": \"active\", \"snippet\": \"apple pear plum\\n\"}]}\n",
+    ""
+   ]
+  },
+  "text": {
+   "text": [
+    0,
+    "[fact] #1 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-12 score=0.016667\n  apple apple\n[chunk] [active] notes:sub/pear.md@0-16 score=0.016393\n  apple pear plum\n",
+    ""
+   ],
+   "json": [
+    0,
+    "{\"degraded\": false, \"notices\": [], \"repository_context\": null, \"facts\": [{\"id\": 1, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 12, \"score\": 0.016666666666666666, \"status\": \"active\", \"snippet\": \"apple apple\\n\"}, {\"archive_slug\": \"notes\", \"relative_path\": \"sub/pear.md\", \"byte_start\": 0, \"byte_end\": 16, \"score\": 0.01639344262295082, \"status\": \"active\", \"snippet\": \"apple pear plum\\n\"}]}\n",
+    ""
+   ]
+  },
+  "service": {
+   "text": [
+    0,
+    "[degraded] embedding unavailable — FTS-only results\n[fact] #1 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-12 score=0.016667\n  apple apple\n[chunk] [active] notes:sub/pear.md@0-16 score=0.016393\n  apple pear plum\n",
+    ""
+   ],
+   "json": [
+    0,
+    "{\"degraded\": true, \"notices\": [\"[degraded] embedding unavailable — FTS-only results\"], \"repository_context\": null, \"facts\": [{\"id\": 1, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 12, \"score\": 0.016666666666666666, \"status\": \"active\", \"snippet\": \"apple apple\\n\"}, {\"archive_slug\": \"notes\", \"relative_path\": \"sub/pear.md\", \"byte_start\": 0, \"byte_end\": 16, \"score\": 0.01639344262295082, \"status\": \"active\", \"snippet\": \"apple pear plum\\n\"}]}\n",
+    ""
+   ]
+  },
+  "vectors": {
+   "text": [
+    0,
+    "[degraded] vector index failed — FTS-only results\n[fact] #1 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-12 score=0.016667\n  apple apple\n[chunk] [active] notes:sub/pear.md@0-16 score=0.016393\n  apple pear plum\n",
+    ""
+   ],
+   "json": [
+    0,
+    "{\"degraded\": true, \"notices\": [\"[degraded] vector index failed — FTS-only results\"], \"repository_context\": null, \"facts\": [{\"id\": 1, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 12, \"score\": 0.016666666666666666, \"status\": \"active\", \"snippet\": \"apple apple\\n\"}, {\"archive_slug\": \"notes\", \"relative_path\": \"sub/pear.md\", \"byte_start\": 0, \"byte_end\": 16, \"score\": 0.01639344262295082, \"status\": \"active\", \"snippet\": \"apple pear plum\\n\"}]}\n",
+    ""
+   ]
+  },
+  "stale": {
+   "text": [
+    0,
+    "[stale] index entry skipped — run 'mir context sync'\n[fact] #1 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-12 score=0.033333\n  apple apple\n",
+    ""
+   ],
+   "json": [
+    0,
+    "{\"degraded\": false, \"notices\": [\"[stale] index entry skipped — run 'mir context sync'\"], \"repository_context\": null, \"facts\": [{\"id\": 1, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 12, \"score\": 0.03333333333333333, \"status\": \"active\", \"snippet\": \"apple apple\\n\"}]}\n",
+    ""
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "service down",
+   "service": "down",
+   "requests": 0,
+   "want": "service"
+  },
+  {
+   "id": "service refuses",
+   "service": "refuses",
+   "requests": 1,
+   "want": "service"
+  },
+  {
+   "id": "vector of the wrong size",
+   "service": "short",
+   "requests": 1,
+   "want": "service"
+  },
+  {
+   "id": "another encoder",
+   "sql": "UPDATE external_store_meta SET value='synthetic-v2' WHERE value='synthetic-v1';",
+   "requests": 0,
+   "want": "service"
+  },
+  {
+   "id": "vector table cannot be counted",
+   "sql": "DROP TABLE external_chunks_vec_rowids;",
+   "requests": 0,
+   "want": "vectors"
+  },
+  {
+   "id": "vector table cannot be searched",
+   "sql": "DROP TABLE external_chunks_vec_chunks;",
+   "requests": 1,
+   "want": "vectors"
+  },
+  {
+   "id": "no text index",
+   "sql": "DROP TABLE external_chunks_fts;",
+   "requests": 1,
+   "error": "no such table: external_chunks_fts"
+  },
+  {
+   "id": "no text index, embedding off",
+   "off": true,
+   "sql": "DROP TABLE external_chunks_fts;",
+   "requests": 0,
+   "error": "no such table: external_chunks_fts"
+  },
+  {
+   "id": "no text index, service down",
+   "service": "down",
+   "sql": "DROP TABLE external_chunks_fts;",
+   "requests": 0,
+   "error": "no such table: external_chunks_fts"
+  },
+  {
+   "id": "no text index, no vectors",
+   "sql": "DROP TABLE external_chunks_fts; DROP TABLE external_chunks_vec_rowids;",
+   "requests": 0,
+   "error": "no such table: external_chunks_fts"
+  },
+  {
+   "id": "damaged text index",
+   "sql": "DELETE FROM external_chunks_fts_data;",
+   "requests": 1,
+   "error": "fts5: corruption found reading blob 10 from table \"external_chunks_fts\""
+  },
+  {
+   "id": "damaged text index, embedding off",
+   "off": true,
+   "sql": "DELETE FROM external_chunks_fts_data;",
+   "requests": 0,
+   "error": "fts5: corruption found reading blob 10 from table \"external_chunks_fts\""
+  },
+  {
+   "id": "no archive table",
+   "sql": "PRAGMA foreign_keys=OFF; DROP TABLE external_archives;",
+   "requests": 0,
+   "error": "no such table: external_archives"
+  },
+  {
+   "id": "no document table",
+   "off": true,
+   "sql": "PRAGMA foreign_keys=OFF; DROP TABLE external_documents;",
+   "requests": 0,
+   "error": "no such table: external_documents"
+  }
+ ]
+}

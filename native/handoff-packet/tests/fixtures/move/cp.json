@@ -1,0 +1,964 @@
+{
+ "source": "Written by hand after four rehearsals of a move. The pull with a path is the answer of the revision before this change; without a path that revision answers \"\" and names no document. The sync of that revision prints every line here but the one that starts with '[degraded] documents without vectors'.",
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_cp.",
+ "recipe": "files is the project before its first sync. A step writes the named settings into harness_a.toml, writes files (a number is a text of so many pieces, null removes), sets what is wrong with the service (fault), and runs mir with argv or the edit hook for one path. requests is the number of texts of each request, vectors is path, stored vectors and pieces of each document. A key case changes the settings of the section key, writes settings.json with file (pad fills it up to that size, kind makes something else of it) and changes a document before `mir context sync`; sent is the authorization header of each request, rule the text after the name of the setting.",
+ "placeholders": "@URL@ and @PORT@ are the service, @OTHER@ is a second service that must never be asked, @PROJECT@ is the project and @BASE@ the folder above it.",
+ "files": {
+  "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\nchunk_size = 50\nchunk_overlap = 0\n[[memory.external_archives]]\nslug = \"plans\"\nroot = \"plans\"\nchunk_size = 50\nchunk_overlap = 0\n",
+  ".mir/repo-profile.toml": "[repo]\nslug = \"cedar\"\n[paths]\narchitecture_refs = [\"docs/plan.md\"]\n",
+  "docs/plan.md": "# Plan\n",
+  "notes/apple.md": "# Apple\n\napple note\n",
+  "notes/long.md": "First part of the long note.\n\nSecond part of the long note.\n\nThird part of the long note.\n",
+  "notes/pear.md": "# Pear\n\npear note\n",
+  "plans/plum.md": "# Plum\n\nplum plan\n"
+ },
+ "settings": {
+  "on": "vector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='synthetic-v1'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\ntimeout_sec=1\n",
+  "off": "vector_mode='optional'\n[memory.embedding]\nenabled=false\nfingerprint='synthetic-v1'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\ntimeout_sec=1\n",
+  "required": "vector_mode='required'\n[memory.embedding]\nenabled=true\nrequired=true\nfingerprint='synthetic-v1'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\ntimeout_sec=1\n"
+ },
+ "vectors": "SELECT group_concat(line, ', ') FROM (SELECT relative_path || ' ' || count(v.rowid) || '/' || count(c.id) line FROM external_documents d LEFT JOIN external_chunks c ON c.document_id=d.id LEFT JOIN external_chunks_vec v ON v.rowid=c.id GROUP BY d.id ORDER BY archive_id, relative_path)",
+ "steps": {
+  "pull": [
+   {
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "context",
+     "pull",
+     "plum"
+    ],
+    "out": [
+     0,
+     "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "context",
+     "pull",
+     "pear note",
+     "--json"
+    ],
+    "out": [
+     0,
+     "{\"degraded\": false, \"notices\": [], \"repository_context\": {\"repository\": {\"slug\": \"cedar\", \"repository_type\": \"unknown\", \"purpose\": \"\", \"technology_stack\": [], \"profile_verified_at\": \"\"}, \"task\": {\"query\": \"pear note\", \"risk\": \"normal\", \"target_paths\": []}, \"safety\": {\"protected_paths\": [], \"generated_paths\": [], \"preserve\": {}, \"boundaries\": {}, \"gates\": {}}, \"selected_refs\": [{\"kind\": \"architecture\", \"path\": \"docs/plan.md\"}], \"freshness\": {\"state\": \"unverified\", \"base_commit\": \"unverified\", \"head\": \"\", \"changed_selected\": [], \"changed_selected_count\": 0, \"reason\": \"repository HEAD is unavailable\"}, \"needs_investigation\": true, \"warnings\": []}, \"facts\": [], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"pear.md\", \"byte_start\": 0, \"byte_end\": 18, \"score\": 0.016666666666666666, \"status\": \"active\", \"snippet\": \"# Pear\\n\\npear note\\n\"}]}\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "context",
+     "pull",
+     "plum",
+     "--path",
+     "docs/plan.md"
+    ],
+    "out": [
+     0,
+     "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "context",
+     "pull",
+     "plum",
+     "--path",
+     "plum.md"
+    ],
+    "out": [
+     0,
+     "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "context",
+     "pull",
+     "plum",
+     "--history"
+    ],
+    "out": [
+     0,
+     "[repository] cedar type=unknown\n[context-ref] architecture docs/plan.md\n[profile-freshness] state=unverified base=unverified reason=repository HEAD is unavailable\n[context-advisory] inspect only the selected or uncertain boundary before expanding\n[chunk] [active] plans:plum.md@0-18 score=0.016667\n  # Plum\n  \n  plum plan\n",
+     ""
+    ]
+   }
+  ],
+  "service down": [
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=0 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "requests": []
+   },
+   {
+    "fault": "down",
+    "write": {
+     "notes/long.md": 4
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
+     ""
+    ],
+    "vectors": "apple.md 1/1, long.md 0/4, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "fault": "down",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=0 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "requests": []
+   },
+   {
+    "fault": "down",
+    "write": {
+     "notes/long.md": "First part of the long note.\n\nSecond part of the long note.\n\nThird part of the long note.\n"
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 0; repair: mir context backfill-vectors\n",
+     ""
+    ],
+    "vectors": "apple.md 1/1, long.md 0/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "argv": [
+     "context",
+     "backfill-vectors"
+    ],
+    "out": [
+     0,
+     "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",
+     ""
+    ],
+    "requests": [
+     3
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "fault": "down",
+    "write": {
+     "notes/apple.md": "",
+     "notes/pear.md": null
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=1 unchanged=1 deleted=1\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "vectors": "apple.md 0/0, long.md 3/3, plum.md 1/1"
+   }
+  ],
+  "service slow": [
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "fault": "slow",
+    "write": {
+     "notes/long.md": 4
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "[degraded] notes: vector indexing failed — retrying FTS-only\nnotes: inserted=0 reindexed=3 unchanged=0 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 3; repair: mir context backfill-vectors\n",
+     ""
+    ],
+    "vectors": "apple.md 1/1, long.md 0/4, pear.md 1/1, plum.md 1/1"
+   }
+  ],
+  "switched off": [
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "settings": "off",
+    "write": {
+     "notes/apple.md": "new apple",
+     "notes/pear.md": "new pear",
+     "plans/plum.md": "new plum"
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=2 unchanged=1 deleted=0\nplans: inserted=0 reindexed=1 unchanged=0 deleted=0\n[degraded] documents without vectors: 3 (apple.md, pear.md, plum.md); stored vectors removed: 3; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\n",
+     ""
+    ],
+    "vectors": "apple.md 0/1, long.md 3/3, pear.md 0/1, plum.md 0/1"
+   },
+   {
+    "settings": "off",
+    "write": {
+     "notes/apple.md": "newer apple"
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ]
+   }
+  ],
+  "required": [
+   {
+    "settings": "required",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "fault": "down",
+    "write": {
+     "notes/long.md": "One long note."
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     1,
+     "  [failed] long.md: reindex: Server error '500 Down' for url '@URL@embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nnotes: inserted=0 reindexed=0 unchanged=2 deleted=0 failed=1\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   }
+  ],
+  "edit hook": [
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "write": {
+     "notes/long.md": 4
+    },
+    "hook": "docs/plan.md",
+    "out": [
+     0,
+     "",
+     ""
+    ],
+    "requests": [
+     4
+    ]
+   },
+   {
+    "fault": "down",
+    "write": {
+     "notes/long.md": "First part of the long note.\n\nSecond part of the long note.\n\nThird part of the long note.\n"
+    },
+    "hook": "docs/plan.md",
+    "out": [
+     0,
+     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (long.md); stored vectors removed: 4; repair: mir context backfill-vectors\"}\n",
+     ""
+    ],
+    "vectors": "apple.md 1/1, long.md 0/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "settings": "off",
+    "write": {
+     "notes/apple.md": "new apple"
+    },
+    "hook": "docs/plan.md",
+    "out": [
+     0,
+     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (apple.md); stored vectors removed: 1; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\"}\n",
+     ""
+    ]
+   }
+  ],
+  "request size": [
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=3 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     1,
+     3,
+     1,
+     1
+    ],
+    "vectors": "apple.md 1/1, long.md 3/3, pear.md 1/1, plum.md 1/1"
+   },
+   {
+    "write": {
+     "notes/long.md": 70
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     32,
+     32,
+     6
+    ]
+   },
+   {
+    "write": {
+     "notes/long.md": 71
+    },
+    "argv": [
+     "context",
+     "sync",
+     "--embed-batch-size",
+     "40"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=1 unchanged=2 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n",
+     ""
+    ],
+    "requests": [
+     40,
+     31
+    ]
+   },
+   {
+    "write": {
+     "notes/new.md": 33
+    },
+    "hook": "docs/plan.md",
+    "out": [
+     0,
+     "",
+     ""
+    ],
+    "requests": [
+     32,
+     1
+    ]
+   },
+   {
+    "settings": "off",
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "write": {
+     "notes/long.md": 69
+    },
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=1 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 1 (long.md); stored vectors removed: 71; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\n",
+     ""
+    ]
+   },
+   {
+    "settings": "on",
+    "argv": [
+     "context",
+     "backfill-vectors"
+    ],
+    "out": [
+     0,
+     "notes: vector_coverage=104/104 reindexed=1 unchanged=3\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n",
+     ""
+    ],
+    "requests": [
+     32,
+     32,
+     5
+    ]
+   }
+  ],
+  "many documents": [
+   {
+    "settings": "on",
+    "write": {
+     "notes/a1.md": "apple 1",
+     "notes/a2.md": "apple 2",
+     "notes/a3.md": "apple 3",
+     "notes/a4.md": "apple 4",
+     "notes/a5.md": "apple 5",
+     "notes/a6.md": "apple 6"
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=9 reindexed=0 unchanged=0 deleted=0\nplans: inserted=1 reindexed=0 unchanged=0 deleted=0\n",
+     ""
+    ]
+   },
+   {
+    "settings": "off",
+    "write": {
+     "notes/a1.md": "apple 1 again",
+     "notes/a2.md": "apple 2 again",
+     "notes/a3.md": "apple 3 again",
+     "notes/a4.md": "apple 4 again",
+     "notes/a5.md": "apple 5 again",
+     "notes/a6.md": "apple 6 again"
+    },
+    "argv": [
+     "context",
+     "sync"
+    ],
+    "out": [
+     0,
+     "notes: inserted=0 reindexed=6 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n[degraded] documents without vectors: 6 (a1.md, a2.md, a3.md, a4.md, a5.md, ...); stored vectors removed: 6; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\n",
+     ""
+    ]
+   }
+  ]
+ },
+ "key": {
+  "secret": "synthetic-key-0001",
+  "settings": "vector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='synthetic-v1'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\ntimeout_sec=1\napi_key_settings_path='@BASE@/settings.json'\n",
+  "file": "{\"auth\": {\"api_key\": \"synthetic-key-0001\"}, \"host\": \"x\"}",
+  "cases": [
+   {
+    "id": "the key of the file",
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   },
+   {
+    "id": "an empty variable counts as absent",
+    "env": {
+     "SYNTHETIC_KEY": ""
+    },
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   },
+   {
+    "id": "the variable wins",
+    "env": {
+     "SYNTHETIC_KEY": "from-the-variable"
+    },
+    "sent": [
+     "Bearer from-the-variable"
+    ]
+   },
+   {
+    "id": "the variable wins, so no rule is asked",
+    "kind": "absent",
+    "env": {
+     "SYNTHETIC_KEY": "from-the-variable"
+    },
+    "settings": {
+     "timeout_sec=1": "timeout_sec=1\nauth_scheme='Token'"
+    },
+    "sent": [
+     "Token from-the-variable"
+    ]
+   },
+   {
+    "id": "an address without a path",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1:@PORT@'"
+    },
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   },
+   {
+    "id": "address with a name",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://localhost:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with a user",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://user@127.0.0.1:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with a user in the port",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1:@PORT@@127.0.0.1:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address without a port",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with an empty port",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1:/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with https",
+    "settings": {
+     "base_url='@URL@'": "base_url='https://127.0.0.1:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address of another machine",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://192.0.2.1:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with a longer name",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1.example.invalid:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address with a query",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://127.0.0.1:@PORT@/v1/?a=b'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "address in capitals",
+    "settings": {
+     "base_url='@URL@'": "base_url='HTTP://127.0.0.1:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "the address is asked before the file",
+    "kind": "absent",
+    "settings": {
+     "base_url='@URL@'": "base_url='http://localhost:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "the scheme is asked before the file",
+    "kind": "absent",
+    "settings": {
+     "timeout_sec=1": "timeout_sec=1\nauth_scheme='Token'"
+    },
+    "sent": [],
+    "rule": "auth_scheme is not Bearer"
+   },
+   {
+    "id": "no file",
+    "kind": "absent",
+    "sent": [],
+    "rule": "there is no file to read, or it is a link"
+   },
+   {
+    "id": "a link",
+    "kind": "link",
+    "sent": [],
+    "rule": "there is no file to read, or it is a link"
+   },
+   {
+    "id": "a folder",
+    "kind": "folder",
+    "sent": [],
+    "rule": "not a regular file of this account"
+   },
+   {
+    "id": "a file of another account",
+    "settings": {
+     "@BASE@/settings.json": "/etc/hosts"
+    },
+    "sent": [],
+    "rule": "not a regular file of this account"
+   },
+   {
+    "id": "the largest file",
+    "pad": 65536,
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   },
+   {
+    "id": "one byte more",
+    "pad": 65537,
+    "sent": [],
+    "rule": "the file is larger than 64 KiB"
+   },
+   {
+    "id": "no JSON",
+    "file": "auth.api_key=synthetic-key-0001",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "no key",
+    "file": "{\"auth\":{}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "a number",
+    "file": "{\"auth\":{\"api_key\":1}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "an empty key",
+    "file": "{\"auth\":{\"api_key\":\"\"}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "a key with a line break",
+    "file": "{\"auth\": {\"api_key\": \"synthetic-key-0001\\r\\nX-Other: 1\"}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "a key with a blank",
+    "file": "{\"auth\": {\"api_key\": \"synthetic-key-0001 1\"}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "a key that is not ASCII",
+    "file": "{\"auth\": {\"api_key\": \"synthetic-key-0001\\u00e9\"}}",
+    "sent": [],
+    "rule": "no printable ASCII without blanks at auth.api_key"
+   },
+   {
+    "id": "the home is the one of the account, not HOME",
+    "settings": {
+     "@BASE@/settings.json": "~/mir-cp-no-such-folder/settings.json"
+    },
+    "sent": [],
+    "rule": "there is no file to read, or it is a link"
+   },
+   {
+    "id": "a service that is required",
+    "exit": 1,
+    "settings": {
+     "vector_mode='optional'": "vector_mode='required'",
+     "enabled=true": "enabled=true\nrequired=true",
+     "base_url='@URL@'": "base_url='http://localhost:@PORT@/v1/'"
+    },
+    "sent": [],
+    "rule": "base_url is not http://127.0.0.1:<port>[/path]"
+   },
+   {
+    "id": "a proxy gets nothing",
+    "env": {
+     "HTTP_PROXY": "@OTHER@"
+    },
+    "sent": [],
+    "rule": "a proxy of the environment applies",
+    "kind": "absent"
+   },
+   {
+    "id": "a proxy that leaves this address out",
+    "env": {
+     "HTTP_PROXY": "@OTHER@",
+     "NO_PROXY": "127.0.0.1"
+    },
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   },
+   {
+    "id": "another place gets nothing",
+    "fault": "moved",
+    "sent": [
+     "Bearer synthetic-key-0001"
+    ]
+   }
+  ],
+  "values": {
+   "'/srv/service/settings.json'": [
+    0,
+    "notes: inserted=3"
+   ],
+   "'~/service/settings.json'": [
+    0,
+    "notes: "
+   ],
+   "'settings.json'": [
+    2,
+    "api_key_settings_path"
+   ],
+   "'~other/settings.json'": [
+    2,
+    "api_key_settings_path"
+   ],
+   "''": [
+    2,
+    "api_key_settings_path"
+   ],
+   "7": [
+    2,
+    "api_key_settings_path"
+   ]
+  }
+ },
+ "links": {
+  "recipe": "A synced project whose .mir/memory.db is a link to a file in another folder. Every command and the edit hook of a decision record must give what they give without a link (followed), or end with the rule and leave the store as it is (refused).",
+  "commands": [
+   [
+    "memory",
+    "query",
+    "plum"
+   ],
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "kiwi",
+    "--predicate",
+    "note",
+    "--object",
+    "green"
+   ],
+   [
+    "migrate",
+    "status"
+   ],
+   [
+    "migrate",
+    "up"
+   ],
+   [
+    "migrate",
+    "up",
+    "--existing-only",
+    "--lock-root",
+    "@LOCKS@"
+   ],
+   [
+    "context",
+    "pull",
+    "plum",
+    "--path",
+    "plum.md"
+   ],
+   [
+    "context",
+    "sync"
+   ],
+   [
+    "memory",
+    "doctor"
+   ]
+  ],
+  "followed": [
+   "untracked",
+   "a repository above",
+   "in the folder"
+  ],
+  "refused": [
+   "tracked",
+   "tracked in capitals",
+   "no repository",
+   "a linked folder",
+   "a missing target",
+   "a folder as target"
+  ],
+  "rule": "memory.db is a link and is not followed: it must lie in the real .mir of its project, lead to a regular file of the same owner, and be unknown to the Git repository of the project",
+  "outside": [
+   {
+    "argv": [
+     "memory",
+     "query",
+     "plum",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "no matches for 'plum'\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "memory",
+     "insert",
+     "--subject",
+     "kiwi",
+     "--predicate",
+     "note",
+     "--object",
+     "green",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "fact id=1\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "migrate",
+     "status",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "schema_version: 018\n",
+     ""
+    ]
+   }
+  ]
+ }
+}

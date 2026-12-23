@@ -43,7 +43,7 @@ pub(crate) fn id(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
-fn relative(path: &str) -> bool {
+pub(super) fn relative(path: &str) -> bool {
     path.chars().count() <= 512
         && !path.contains(['\\', ':'])
         && !path.chars().any(char::is_control)
@@ -116,30 +116,34 @@ pub(super) fn source(input: &[u8]) -> Option<Value> {
         return None;
     }
     let source = &request["source"];
-    match source.as_object()?.len() {
-        1 => {
-            let hash = source["commit"].as_str()?;
-            if !matches!(hash.len(), 40 | 64)
-                || !hash
+    valid_source(source).then(|| source.clone())
+}
+
+/// A run uses the working tree as it is. The other valid sources need a snapshot.
+pub(super) fn working(source: &Value) -> Result<(), &'static str> {
+    match source["add"].as_array() {
+        None => Err("commit-source"),
+        Some(add) if !add.is_empty() => Err("overlay-source"),
+        Some(_) => Ok(()),
+    }
+}
+
+pub(super) fn valid_source(source: &Value) -> bool {
+    match source.as_object().map(|fields| fields.len()) {
+        Some(1) => source["commit"].as_str().is_some_and(|hash| {
+            matches!(hash.len(), 40 | 64)
+                && hash
                     .bytes()
                     .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            {
-                return None;
-            }
-        }
-        2 if source["working"] == true => {
-            let add = source["add"].as_array()?;
+        }),
+        Some(2) if source["working"] == true => source["add"].as_array().is_some_and(|add| {
             let mut paths = HashSet::new();
-            if add.len() > 64
-                || !add.iter().all(|item| {
+            add.len() <= 64
+                && add.iter().all(|item| {
                     item.as_str()
                         .is_some_and(|p| relative(p) && paths.insert(p.to_lowercase()))
                 })
-            {
-                return None;
-            }
-        }
-        _ => return None,
+        }),
+        _ => false,
     }
-    Some(source.clone())
 }

@@ -1,13 +1,20 @@
 //! Console and library branches of cli/memory.py.
+use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
+mod doctor;
+mod fact;
+
+mod ranked;
+mod vector;
 
 const START: &str = "<!-- mir:generated:start -->";
 const END: &str = "<!-- mir:generated:end -->";
 const RENDER_USAGE: &str = concat!(
     "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n",
-    "                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n"
+    "                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n",
+    "                         [--exclude-path PREFIX]\n"
 );
 #[derive(Debug)]
 struct DirectoryError(std::path::PathBuf);
@@ -28,7 +35,15 @@ impl fmt::Display for DirectoryError {
 impl std::error::Error for DirectoryError {}
 
 pub fn render_memory_map_section(conn: &rusqlite::Connection) -> rusqlite::Result<String> {
-    let rows = distill::recall_ingested_index(conn)?;
+    render_memory_map_without(conn, &[])
+}
+/// Leaves out each document whose recorded path starts with one of the prefixes.
+fn render_memory_map_without(
+    conn: &rusqlite::Connection,
+    excluded: &[&str],
+) -> rusqlite::Result<String> {
+    let mut rows = distill::recall_ingested_index(conn)?;
+    rows.retain(|row| !excluded.iter().any(|prefix| row.path.starts_with(prefix)));
     let mut lines = vec![
         "## Keyword \u{2192} File Index (DB projection)".to_owned(),
         String::new(),
@@ -101,47 +116,97 @@ pub fn render(
     apply: bool,
     output: Option<&Path>,
 ) -> Result<Output, Error> {
-    let run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let mut sections = Vec::new();
-        if matches!(target, "memory-map" | "all") {
-            sections.push(render_memory_map_section(conn)?);
-        }
-        if matches!(target, "lessons" | "all") {
-            sections.push(render_lessons_section(conn)?);
-        }
-        let body = sections.join("\n\n");
-        let Some(path) = output.filter(|_| apply) else {
-            return Ok((0, format!("{START}\n{body}\n{END}\n").into_bytes(), vec![]));
-        };
-        let existing = if path.is_file() {
-            // Path.read_text uses universal newlines.
-            std::fs::read_to_string(path)?
-                .replace("\r\n", "\n")
-                .replace('\r', "\n")
-        } else {
-            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)?;
-            }
-            String::new()
-        };
-        let updated = inject_markers(&existing, &body);
-        #[cfg(windows)]
-        let updated = updated.replace('\n', "\r\n");
-        // Path.write_text writes in place: it keeps the mode bits and follows a symlink.
-        std::fs::write(path, updated).map_err(|error| -> Box<dyn std::error::Error> {
-            if path.is_dir() {
-                Box::new(DirectoryError(path.to_owned()))
-            } else {
-                Box::new(error)
-            }
-        })?;
-        Ok((
-            0,
-            format!("render applied \u{2192} {}\n", path.display()).into_bytes(),
-            vec![],
-        ))
+    render_sections(conn, target, &[])
+        .and_then(|body| {
+            // Path.write_text writes in place: it keeps the mode bits and follows a symlink.
+            publish(&body, output.filter(|_| apply), |path, text| {
+                std::fs::write(path, text)
+            })
+        })
+        .map_err(Error)
+}
+fn render_sections(
+    conn: &rusqlite::Connection,
+    target: &str,
+    excluded: &[&str],
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut sections = Vec::new();
+    if matches!(target, "memory-map" | "all") {
+        sections.push(render_memory_map_without(conn, excluded)?);
+    }
+    if matches!(target, "lessons" | "all") {
+        sections.push(render_lessons_section(conn)?);
+    }
+    Ok(sections.join("\n\n"))
+}
+fn publish(
+    body: &str,
+    output: Option<&Path>,
+    write: impl FnOnce(&Path, &str) -> std::io::Result<()>,
+) -> Result<Output, Box<dyn std::error::Error>> {
+    let Some(path) = output else {
+        return Ok((0, format!("{START}\n{body}\n{END}\n").into_bytes(), vec![]));
     };
-    run().map_err(Error)
+    let existing = if path.is_file() {
+        // Path.read_text uses universal newlines.
+        std::fs::read_to_string(path)?
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+    } else {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        String::new()
+    };
+    let updated = inject_markers(&existing, body);
+    #[cfg(windows)]
+    let updated = updated.replace('\n', "\r\n");
+    write(path, &updated).map_err(|error| -> Box<dyn std::error::Error> {
+        if path.is_dir() {
+            Box::new(DirectoryError(path.to_owned()))
+        } else {
+            Box::new(error)
+        }
+    })?;
+    Ok((
+        0,
+        format!("render applied \u{2192} {}\n", path.display()).into_bytes(),
+        vec![],
+    ))
+}
+/// The console's writer. The rename replaces the name `path` in one step: a link there is
+/// replaced itself, and the file behind it stays as it was.
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mode = match path.metadata() {
+        Ok(old) if !old.is_file() => {
+            return Err(std::io::Error::other(
+                "the output path is not a regular file",
+            ));
+        }
+        Ok(old) => {
+            // A file that refused a write still does.
+            std::fs::File::options().write(true).open(path)?;
+            Some(old.permissions())
+        }
+        Err(_) => None,
+    };
+    // `tempfile_in` and its writer would put the random name into an error for people.
+    let mut staged = tempfile::Builder::new().prefix(".mir-render-").make_in(
+        path.parent().unwrap_or(Path::new("")),
+        |new| {
+            std::fs::File::options()
+                .write(true)
+                .create_new(true)
+                .open(new)
+        },
+    )?;
+    staged.as_file_mut().write_all(text.as_bytes())?;
+    if let Some(mode) = mode {
+        staged.as_file().set_permissions(mode)?;
+    }
+    staged.persist(path)?;
+    Ok(())
 }
 #[derive(Clone, Copy)]
 enum RenderAction {
@@ -150,6 +215,7 @@ enum RenderAction {
     Output,
     Apply,
     Db,
+    Exclude,
 }
 const RENDER_OPTIONS: &[OptionSpec<RenderAction>] = &[
     OptionSpec {
@@ -185,6 +251,12 @@ const RENDER_OPTIONS: &[OptionSpec<RenderAction>] = &[
         metavar: Some("DB"),
         help: "",
     },
+    OptionSpec {
+        action: RenderAction::Exclude,
+        name: "--exclude-path",
+        metavar: Some("PREFIX"),
+        help: "omit paths with this prefix from the map (repeatable)",
+    },
 ];
 fn render_main(
     argv: &[&str],
@@ -200,6 +272,7 @@ fn render_main(
         )
     };
     let (mut target, mut output, mut db, mut apply) = ("all", None, explicit_db, false);
+    let mut excluded = Vec::new();
     let mut unknown = caller.unknown();
     let mut i = 1;
     let mut options = true;
@@ -301,6 +374,7 @@ fn render_main(
             RenderAction::Output => output = Some(Path::new(value)),
             RenderAction::Apply => apply = true,
             RenderAction::Db => db = Path::new(value),
+            RenderAction::Exclude => excluded.push(value),
         }
     }
     if !unknown.is_empty() {
@@ -322,11 +396,24 @@ fn render_main(
             vec![],
         ));
     }
-    let conn = caller.open_db(&db, apply).map_err(|e| Error(Box::new(e)))?;
-    let output = output.map(python_path);
+    let output = output.filter(|_| apply).map(python_path);
     let resolved_output = output.as_ref().map(|p| root.join(p));
-    let mut result = render(&conn, target, apply, resolved_output.as_deref())?;
-    if let Some(label) = output.filter(|_| apply) {
+    if let Some(path) = &resolved_output
+        && store::is_database_file(&db, path)
+    {
+        return Ok(fail(
+            "argument --output-path: names the memory database or one of its files".into(),
+        ));
+    }
+    let write: fn(&Path, &str) -> std::io::Result<()> = match caller {
+        Caller::Console(_) => replace_file,
+        Caller::Library => |path, text| std::fs::write(path, text),
+    };
+    let mut result = caller
+        .with_db(&db, false, |conn| render_sections(conn, target, &excluded))
+        .and_then(|body| publish(&body, resolved_output.as_deref(), write))
+        .map_err(Error)?;
+    if let Some(label) = output {
         result.1 = format!("render applied \u{2192} {}\n", label.display()).into_bytes();
     }
     Ok(result)
@@ -387,27 +474,37 @@ impl std::error::Error for Error {
 }
 const WARNING: &str = "sqlite-vec unavailable, FTS5-only mode: sqlite-vec package not installed: \
     import of sqlite_vec halted; None in sys.modules\n";
-const USAGE: &str = concat!(
-    "usage: mir memory [-h]\n",
-    "                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
-    "                  ...\n"
-);
-
-const PARENT_HELP: &str = concat!(
-    "\npositional arguments:\n",
-    "  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
-    "    insert              insert a minimal triple\n",
-    "    query               FTS5 keyword search\n",
-    "    ingest-md           ADR-05 S1: ingest a whitelisted markdown file\n",
-    "                        frontmatter\n",
-    "    render              P50-B: project DB contents into markdown (dry-run by\n",
-    "                        default)\n",
-    "    reconcile-missing   B2-FOLLOWUP: expire active facts whose source doc no\n",
-    "                        longer exists\n",
-    "    doctor              verify the required memory baseline\n",
-    "    gc                  expire facts whose valid_to date has passed\n",
-    "\noptions:\n  -h, --help            show this help message and exit\n"
-);
+/// Every command with its line in the help. The console refuses all others before it
+/// dispatches one, so a command that is missing here cannot run.
+const COMMANDS: &[(&str, &str)] = &[
+    ("insert", "insert a minimal triple"),
+    ("inspect", "show one fact and where it came from"),
+    ("replace", "put a new value in the place of an active fact"),
+    ("retire", "end facts with a reason"),
+    ("query", "FTS5 keyword search"),
+    (
+        "ingest-md",
+        "ADR-05 S1: ingest a whitelisted markdown file\nfrontmatter",
+    ),
+    (
+        "render",
+        "P50-B: project DB contents into markdown (dry-run by\ndefault)",
+    ),
+    (
+        "reconcile-missing",
+        "B2-FOLLOWUP: expire active facts whose source doc no\nlonger exists",
+    ),
+    ("doctor", "verify the required memory baseline"),
+    ("gc", "expire facts whose valid_to date has passed"),
+    (
+        "backfill-vec",
+        "store a vector for every fact that a query can show",
+    ),
+];
+fn usage() -> String {
+    let names = names(COMMANDS, ",");
+    format!("usage: mir memory [-h]\n                  {{{names}}}\n                  ...\n")
+}
 
 /// Only the source files in reconcile-missing use --project-root.
 /// Python's default_db_path() always uses the working directory here.
@@ -434,7 +531,7 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
                     true,
                 ));
             }
-            return Ok((0, format!("{USAGE}{PARENT_HELP}").into_bytes(), vec![]));
+            return Ok((0, (usage() + &parent_help(COMMANDS)).into_bytes(), vec![]));
         }
         unknown.push(token);
     }
@@ -444,20 +541,18 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
             true,
         ));
     };
-    if !matches!(
-        action,
-        "insert" | "query" | "ingest-md" | "render" | "reconcile-missing" | "doctor" | "gc"
-    ) {
+    if COMMANDS.iter().all(|command| command.0 != action) {
         return Ok(diagnostic(
             &format!(
-                "argument action: invalid choice: {} (choose from insert, query, ingest-md, render, reconcile-missing, doctor, gc)",
-                crate::executor_execute::repr(action)
+                "argument action: invalid choice: {} (choose from {})",
+                crate::executor_execute::repr(action),
+                names(COMMANDS, ", ")
             ),
             true,
         ));
     }
-    if unknown.is_empty() && matches!(action, "doctor" | "ingest-md") {
-        return main(argv, Path::new(""));
+    if action == "backfill-vec" {
+        return Ok(vector::backfill(argv, Caller::Console(&unknown)).unwrap_or_else(|out| out));
     }
     let root = std::env::current_dir().map_err(|e| Error(Box::new(e)))?;
     let db = root.join(".mir/memory.db");
@@ -494,28 +589,62 @@ impl<'a> Caller<'a> {
         }
     }
 
-    fn open_db(self, path: &Path, write: bool) -> Result<rusqlite::Connection, store::Error> {
-        if write || matches!(self, Self::Library) {
-            return Ok(store::connect(path, None)?.conn);
+    /// Runs `body` on the database, for the console under a lease. There a write runs it
+    /// once; everything else is a read that changes nothing, and can run it twice.
+    fn with_db<T>(
+        self,
+        path: &Path,
+        write: bool,
+        body: impl Fn(&rusqlite::Connection) -> Result<T, Box<dyn std::error::Error>>,
+    ) -> Result<T, Box<dyn std::error::Error>> {
+        if matches!(self, Self::Library) {
+            return body(&store::connect(path, None)?.conn);
         }
-        // Avoid creating sidecars for a quiet DB. Read a live WAL through
-        // SQLite's locking reader when a static snapshot is unavailable.
-        let conn = match store::connect_read_only(path) {
-            Ok(db) => db.conn,
-            Err(store::Error::Snapshot(_)) => rusqlite::Connection::open_with_flags(
-                path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )?,
-            Err(e) => return Err(e),
+        let (locks, run) = (store::lock_root(), |db: &store::Connection| {
+            Ok(body(&db.conn))
+        });
+        // A fact can have a vector, and the table of vectors needs its extension.
+        let options = store::ConnectOptions {
+            timeout: None,
+            vec_loading: store::VecLoading::Bundled,
         };
-        // Validate the header here so all read actions report the same database error.
-        conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-        Ok(conn)
+        if write {
+            store::write(path, &locks, options, run)?
+        } else {
+            store::read(path, &locks, options, run)?
+        }
+    }
+
+    /// The answer of a console writer that wrote nothing because the database is gone or
+    /// has another ledger. Any other error stays one.
+    fn refused(
+        self,
+        action: &str,
+        [db, shown]: [&Path; 2],
+        error: Box<dyn std::error::Error>,
+    ) -> Result<Output, Error> {
+        if matches!(self, Self::Console(_)) {
+            if !db.is_file() {
+                return Ok(missing(shown));
+            }
+            if let Some(store::Error::Snapshot(reason)) = error.downcast_ref() {
+                let line = format!("memory {action} refused: {reason}\n");
+                return Ok((2, line.into_bytes(), vec![]));
+            }
+        }
+        Err(Error(error))
     }
 }
 
-const QUERY_USAGE: &str =
-    "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB] keyword\n";
+fn missing(shown: &Path) -> Output {
+    let shown = shown.display();
+    let line = format!("no memory.db at {shown} \u{2014} run `mir migrate up` first\n");
+    (2, line.into_bytes(), vec![])
+}
+
+const QUERY_USAGE: &str = "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]
+                        [--semantic | --hybrid]
+                        keyword\n";
 enum Action {
     Help,
     Limit,
@@ -556,9 +685,9 @@ const OPTIONS: &[OptionSpec] = &[
 ];
 fn diagnostic(message: &str, parent: bool) -> Output {
     let (usage, prog) = if parent {
-        (USAGE, "mir memory")
+        (usage(), "mir memory")
     } else {
-        (QUERY_USAGE, "mir memory query")
+        (QUERY_USAGE.to_owned(), "mir memory query")
     };
     (
         2,
@@ -580,6 +709,7 @@ fn help() -> Output {
             text.push_str(&format!("  {label:15}{}\n", option.help));
         }
     }
+    text.push_str(ranked::HELP);
     (0, text.into_bytes(), vec![])
 }
 fn option_like(token: &str) -> bool {
@@ -590,12 +720,14 @@ struct Query<'a> {
     db: Option<&'a str>,
     limit: Option<i64>,
     history: bool,
+    rank: Option<ranked::Rank>,
 }
 fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
     let (mut keyword, mut db, mut limit, mut history) = (None, None, Some(10), false);
     let mut unknown = caller.unknown();
     let mut options = true;
     let mut keyword_end = None;
+    let mut rank = None;
     let mut i = usize::from(argv.first() == Some(&"query"));
     while let Some(&token) = argv.get(i) {
         i += 1;
@@ -607,6 +739,12 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
             continue;
         }
         if options && option_like(token) {
+            if let Some(next) = ranked::Rank::named(token, caller) {
+                if rank.replace(next).is_some_and(|first| first != next) {
+                    return Err(diagnostic(next.conflict(), false));
+                }
+                continue;
+            }
             let (name, explicit) = token
                 .split_once('=')
                 .map_or((token, None), |(n, v)| (n, Some(v)));
@@ -712,6 +850,7 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
         db,
         limit,
         history,
+        rank,
     })
 }
 
@@ -738,6 +877,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         db,
         limit,
         history,
+        rank,
     } = match parse(argv, caller) {
         Ok(query) => query,
         Err(output) => return Ok(output),
@@ -751,8 +891,16 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             vec![],
         ));
     }
-    let run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let conn = caller.open_db(&path, false)?;
+    if let Some(rank) = rank {
+        let search = ranked::Search {
+            keyword,
+            limit,
+            history,
+            rank,
+        };
+        return Ok(search.run(&path).unwrap_or_else(|out| out));
+    }
+    let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         let Some(limit) = limit else {
             return Ok((
                 1,
@@ -760,7 +908,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
                 b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
             ));
         };
-        let rows = distill::fts_search(&conn, keyword, limit, history)?;
+        let rows = distill::fts_search(conn, keyword, limit, history)?;
         let mut out = String::new();
         if rows.is_empty() {
             out = format!(
@@ -782,11 +930,13 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             } else {
                 String::new()
             };
+            // Python prints the missing value as `None`.
+            let [predicate, body] = [predicate, body].map(|v| v.unwrap_or_else(|| "None".into()));
             out.push_str(&format!("  #{fid}  {status}{predicate}  {body}\n"));
         }
         Ok((0, out.into_bytes(), caller.warning(WARNING)))
     };
-    run().map_err(Error)
+    caller.with_db(&path, false, run).map_err(Error)
 }
 
 /// Explicit root and clock keep the port isolated from process-global cwd changes.
@@ -806,6 +956,9 @@ fn dispatch(
     clock: impl Fn() -> std::time::SystemTime,
     caller: Caller,
 ) -> Result<Output, Error> {
+    if let Some(output) = fact::main(argv, [explicit_db, root], &clock, caller) {
+        return output;
+    }
     if argv.first() == Some(&"query") {
         return query_main(argv, explicit_db, caller);
     }
@@ -952,6 +1105,13 @@ fn dispatch(
         let message = format!("unrecognized arguments: {}", unknown.join(" "));
         return Ok(diagnostic(&message, true));
     }
+    if insert && matches!(caller, Caller::Console(_)) {
+        match fact::check_insert(root, &fields) {
+            Ok(None) => (),
+            Ok(Some(problem)) => return Ok(fail(problem)),
+            Err(refused) => return Ok(refused),
+        }
+    }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
     let default_db;
     let fallback = if !insert && explicit_db.as_os_str().is_empty() {
@@ -964,34 +1124,24 @@ fn dispatch(
     let normalized = insert.then(|| python_path(db));
     let db = normalized.as_deref().unwrap_or(db);
     if !db.is_file() {
-        return Ok((
-            2,
-            format!(
-                "no memory.db at {} \u{2014} run `mir migrate up` first\n",
-                db.display()
-            )
-            .into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(db));
     }
-    let mut run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let conn = store::connect(db, None)?;
+    if globs.is_empty() {
+        globs.extend_from_slice(distill::DEFAULT_WHITELIST);
+    }
+    let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         if insert {
             let triple = distill::Triple::new(
                 fields["--subject"],
                 fields["--predicate"],
                 fields["--object"],
             );
-            let id = distill::insert_triple(&conn.conn, &triple, consent, &clock)?;
-            conn.conn.execute_batch("COMMIT")?;
+            let id = distill::insert_triple(conn, &triple, consent, &clock)?;
+            conn.execute_batch("COMMIT")?;
             return Ok((0, format!("fact id={id}\n").into_bytes(), vec![]));
         }
-        if globs.is_empty() {
-            globs.extend_from_slice(distill::DEFAULT_WHITELIST);
-        }
         let source = root.join(path.unwrap_or_default());
-        let result = match distill::ingest_markdown_file(&source, &conn.conn, root, &globs, &clock)
-        {
+        let result = match distill::ingest_markdown_file(&source, conn, root, &globs, &clock) {
             Ok(result) => result,
             Err(distill::WriteError::Relation(e)) => {
                 return Ok((2, vec![], format!("error: {e}\n").into_bytes()));
@@ -1013,7 +1163,9 @@ fn dispatch(
         };
         Ok((0, text.into_bytes(), vec![]))
     };
-    run().map_err(Error)
+    caller
+        .with_db(db, true, run)
+        .or_else(|e| caller.refused(action, [db, db], e))
 }
 
 // The vector loader is deliberately unavailable in this isolated library slice.
@@ -1257,28 +1409,30 @@ fn check_main(
             std::path::absolute(cwd.join(project.unwrap_or(""))).map_err(|e| Error(Box::new(e)))?;
         let root = crate::supply::resolve(&root)
             .map_err(|e| Error(Box::new(std::io::Error::other(format!("{e:?}")))))?;
-        return doctor_main(&root, as_json, clock);
+        return doctor_main(&root, as_json, clock, caller);
     }
     let shown = python_path(db);
     let db = &cwd.join(&shown);
     if !db.is_file() {
-        return Ok((
-            2,
-            format!(
-                "no memory.db at {} \u{2014} run `mir migrate up` first\n",
-                shown.display()
-            )
-            .into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(&shown));
     }
-    let conn = caller
-        .open_db(db, if reconcile { !dry_run } else { apply })
-        .map_err(|e| Error(Box::new(e)))?;
+    let failed = |write, e| {
+        if write {
+            return caller.refused(action, [db, &shown], e);
+        }
+        Err(Error(e))
+    };
     if reconcile {
-        let count =
-            distill::reconcile_missing_source(&conn, project.map(Path::new), cwd, dry_run, clock)
-                .map_err(|e| Error(Box::new(e)))?;
+        let project = project.map(Path::new);
+        let count = caller.with_db(db, !dry_run, |conn| {
+            Ok(distill::reconcile_missing_source(
+                conn, project, cwd, dry_run, &clock,
+            )?)
+        });
+        let count = match count {
+            Ok(count) => count,
+            Err(e) => return failed(!dry_run, e),
+        };
         let prefix = if dry_run {
             "dry_run: would_expire"
         } else {
@@ -1287,12 +1441,18 @@ fn check_main(
         // The frozen CLI disables the optional vector loader's logger.
         return Ok((0, format!("{prefix}={count}\n").into_bytes(), vec![]));
     }
-    let result = crate::mir_core::audit_log::AuditLog::with_clock(&conn, clock)
-        .gc_scan(!apply)
-        .map_err(|e| match caller {
-            Caller::Library => Error(Box::new(GcFailure(e))),
-            Caller::Console(_) => Error(Box::new(e)),
-        })?;
+    let result = caller.with_db(db, apply, |conn| {
+        crate::mir_core::audit_log::AuditLog::with_clock(conn, &clock)
+            .gc_scan(!apply)
+            .map_err(|e| match caller {
+                Caller::Library => GcFailure(e).into(),
+                Caller::Console(_) => e.into(),
+            })
+    });
+    let result = match result {
+        Ok(result) => result,
+        Err(e) => return failed(apply, e),
+    };
     let text = if as_json {
         let mut payload = result.clone();
         payload["applied"] = serde_json::json!(apply);
@@ -1315,12 +1475,32 @@ fn doctor_main(
     root: &Path,
     as_json: bool,
     clock: impl Fn() -> std::time::SystemTime,
+    caller: Caller,
 ) -> Result<Output, Error> {
-    let mut stderr = String::new();
-    let (code, report) = run_doctor(root, None, root, clock, |path| {
-        let connection = store::connect(path, None)?;
-        stderr.push_str(GC_DOCTOR_WARNING);
-        Ok(connection)
+    // Only a database that opened gives the warning, and it gives it once.
+    let warning = std::cell::RefCell::new(String::new());
+    let console = matches!(caller, Caller::Console(_));
+    let (code, report) = doctor(root, None, root, clock, console, |path, inspect| {
+        let run = |db: &store::Connection| {
+            *warning.borrow_mut() = match (caller, db.vec_reason()) {
+                (Caller::Library, _) => GC_DOCTOR_WARNING.into(),
+                (_, None) => String::new(),
+                (_, Some(reason)) => {
+                    format!("sqlite-vec unavailable, FTS5-only mode: {reason}\n")
+                }
+            };
+            Ok(inspect(db))
+        };
+        match caller {
+            Caller::Console(_) => {
+                let options = store::ConnectOptions {
+                    timeout: None,
+                    vec_loading: store::VecLoading::Bundled,
+                };
+                store::read(path, &store::lock_root(), options, run)
+            }
+            Caller::Library => run(&store::connect(path, None)?),
+        }
     })?;
     let errors = report["errors"].as_array().into_iter().flatten();
     let text = if as_json {
@@ -1348,9 +1528,14 @@ fn doctor_main(
                 ));
             }
         }
+        if let Some(index) = report["vector"]["fact_index"].as_str()
+            && index != "ready"
+        {
+            text.push_str(&format!("  facts: {index}\n"));
+        }
         text
     };
-    Ok((code, text.into_bytes(), stderr.into_bytes()))
+    Ok((code, text.into_bytes(), warning.into_inner().into_bytes()))
 }
 
 /// Library doctor boundary; reports the configured DB while inspecting a staged copy.
@@ -1360,6 +1545,24 @@ pub fn run_doctor(
     home: &Path,
     clock: impl Fn() -> std::time::SystemTime,
     mut connect: impl FnMut(&Path) -> Result<store::Connection, store::Error>,
+) -> Result<(i32, serde_json::Value), Error> {
+    doctor(root, db_override, home, clock, false, |db, inspect| {
+        Ok(inspect(&connect(db)?))
+    })
+}
+
+/// The report and its errors after one inspection of the database.
+type Findings = (serde_json::Value, Vec<String>);
+
+/// `read` runs the inspection. Each run starts from the same report, so a second run
+/// replaces the first.
+fn doctor(
+    root: &Path,
+    db_override: Option<&Path>,
+    home: &Path,
+    clock: impl Fn() -> std::time::SystemTime,
+    vectors: bool,
+    read: impl FnOnce(&Path, &dyn Fn(&store::Connection) -> Findings) -> Result<Findings, store::Error>,
 ) -> Result<(i32, serde_json::Value), Error> {
     use crate::mir_core::config::loader;
     use serde_json::json;
@@ -1372,26 +1575,28 @@ pub fn run_doctor(
         "embedding":"disabled","status":"off"}});
     let mut errors = Vec::<String>::new();
     let mut code = 1;
-    let mut run = || -> Result<(), Box<dyn std::error::Error>> {
+    let failure = |e: &dyn fmt::Display| format!("memory doctor operational failure: {e}");
+    type Configured = Option<(std::path::PathBuf, serde_json::Value)>;
+    let mut configure = || -> Result<Configured, Box<dyn std::error::Error>> {
         if !root.is_dir() {
             code = 2;
             errors.push(format!(
                 "project root is not a directory: {}",
                 crate::supply::plain(root.to_owned()).display()
             ));
-            return Ok(());
+            return Ok(None);
         }
         if !root.join("harness_a.toml").is_file() {
             code = 2;
             errors.push("active harness_a.toml is missing".into());
-            return Ok(());
+            return Ok(None);
         }
         let cfg = match loader::load_config(Some(root), home, root) {
             Ok(c) => c,
             Err(e) => {
                 code = 2;
                 errors.push(e.to_string());
-                return Ok(());
+                return Ok(None);
             }
         };
         let config = cfg.to_dict();
@@ -1436,10 +1641,21 @@ pub fn run_doctor(
                 "memory database is missing: {}",
                 crate::supply::plain(db.to_owned()).display()
             ));
-            return Ok(());
+            return Ok(None);
         }
-        let connection = connect(db)?;
+        Ok(Some((db.to_owned(), config)))
+    };
+    let inspect = |connection: &store::Connection,
+                   config: &serde_json::Value,
+                   service: Option<&doctor::Service>,
+                   report: &mut serde_json::Value,
+                   errors: &mut Vec<String>|
+     -> Result<(), Box<dyn std::error::Error>> {
         let conn = &connection.conn;
+        let memory = &config["memory"];
+        let archives = memory["external_archives"]
+            .as_array()
+            .ok_or_else(|| std::io::Error::other("invalid archive configuration"))?;
         report["vector"]["sqlite_vec"] = json!(if connection.vec_available {
             "available"
         } else {
@@ -1490,8 +1706,14 @@ pub fn run_doctor(
         .collect();
         if missing.is_empty() {
             report["memory"]["fts5"] = json!("ok");
+            // The probe writes, so it works on a copy in memory.
             let probe = || -> Result<(), Box<dyn std::error::Error>> {
-                conn.execute_batch("BEGIN")?;
+                use rusqlite::backup::{Backup, StepResult};
+                let mut copy = rusqlite::Connection::open_in_memory()?;
+                if Backup::new(conn, &mut copy)?.step(-1)? != StepResult::Done {
+                    return Err(std::io::Error::other("database is locked").into());
+                }
+                let conn = &copy;
                 let triple = distill::Triple::new(
                     "mir-memory-doctor",
                     "doctor_probe",
@@ -1505,9 +1727,7 @@ pub fn run_doctor(
                 }
                 Ok(())
             };
-            let result = probe();
-            conn.execute_batch("ROLLBACK")?;
-            match result {
+            match probe() {
                 Ok(()) => report["memory"]["round_trip"] = json!("ok"),
                 Err(e) => {
                     report["memory"]["round_trip"] = json!("failed");
@@ -1636,13 +1856,31 @@ pub fn run_doctor(
                 }
             }
         }
-        if memory["vector_mode"] != "off" {
+        if let Some(service) = service {
+            doctor::check(connection, memory, service, &mut report["vector"], errors)?;
+        } else if memory["vector_mode"] != "off" {
             report["vector"]["status"] = json!("unavailable");
         }
         Ok(())
     };
-    if let Err(e) = run() {
-        errors.push(format!("memory doctor operational failure: {e}"));
+    match configure() {
+        Ok(Some((db, config))) => {
+            let service = vectors.then(|| doctor::ask(&config["memory"]));
+            let service = service.as_ref();
+            let found = read(&db, &|connection| {
+                let (mut report, mut errors) = (report.clone(), errors.clone());
+                if let Err(e) = inspect(connection, &config, service, &mut report, &mut errors) {
+                    errors.push(failure(&e));
+                }
+                (report, errors)
+            });
+            match found {
+                Ok(found) => (report, errors) = found,
+                Err(e) => errors.push(failure(&e)),
+            }
+        }
+        Ok(None) => (),
+        Err(e) => errors.push(failure(&e)),
     }
     if errors.is_empty() {
         code = 0;

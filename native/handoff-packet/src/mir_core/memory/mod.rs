@@ -4,6 +4,8 @@ pub mod backends;
 pub mod classifier;
 pub mod distill;
 pub mod external_store;
+pub(crate) mod fact_search;
+pub(crate) mod fact_vectors;
 pub mod family;
 pub mod predicates;
 pub mod relation_facts;

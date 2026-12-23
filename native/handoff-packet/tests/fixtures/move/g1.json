@@ -1,0 +1,1094 @@
+{
+ "sources": [
+  "H@private native/mir-hooks/src/mir_core/memory/vec_backfill.rs:190-257 (batches, the order of a batch, --limit)",
+  "H@private native/mir-hooks/src/mir_cli/memory_vector.rs:32-36,150-190,340-352 (options, default 64, the first four fields of the line)"
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_g1.",
+ "recipe": "Build the project as in b3.json and write config with the address of a synthetic service and its encoder. vectors names the facts that have a vector of an older program, encoder is what it recorded; after runs last. The service puts each text on the axis of its length, an older vector lies on the first axis.",
+ "stored": "The recorded encoder, the facts with a vector, those of them with the vector of their own text, and the stamped facts.",
+ "new": "replaced, removed, every use of skipped, the lower bound of --batch-size, every refusal and the choice of the facts are new. The reference has no replaced or removed, prints reset instead, always skipped=0, and leaves out facts with valid_to and facts of an archived subject. The usage of `mir memory` names the commands that came later.",
+ "files": {},
+ "config": "[memory]\nvector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='@ENCODER@'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\n",
+ "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'plant'); INSERT INTO facts(id,subject_entity_id,predicate,object_literal,object_entity_id,polarity,status,valid_to) VALUES (1,1,'lesson','apple',NULL,'asserted','active',NULL),(2,1,'lesson','old apple',NULL,'asserted','active','2001-01-01'),(3,1,'status','archived',NULL,'asserted','active',NULL),(4,2,'lesson','expired apple',NULL,'asserted','expired','2001-01-01'),(5,2,'lesson','rejected apple',NULL,'asserted','rejected',NULL),(6,1,'apple_of',NULL,2,'asserted','active',NULL),(7,2,'lesson','superseded apple',NULL,'asserted','superseded',NULL);",
+ "states": [
+  {
+   "id": "no vectors",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "no facts",
+   "sql": "DELETE FROM facts",
+   "preview": "embedded=0 skipped=0 total=0 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+   "requests": [],
+   "stored": [
+    null,
+    null,
+    null,
+    []
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "017",
+   "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "live WAL",
+   "wal": "live",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "unknown encoder",
+   "vectors": [
+    1,
+    2,
+    4
+   ],
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=3 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=3 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "only the chunks have an encoder",
+   "vectors": [
+    3
+   ],
+   "sql": "INSERT INTO external_store_meta(key,value) VALUES ('external_embedding_fingerprint','synthetic-v1')",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=1 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=1 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "another encoder",
+   "vectors": [
+    1,
+    2,
+    3
+   ],
+   "encoder": "synthetic-v0",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=3 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=3 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "one missing, two retired",
+   "vectors": [
+    1,
+    3,
+    4,
+    7
+   ],
+   "encoder": "synthetic-v1",
+   "preview": "embedded=0 skipped=0 total=1 dry_run=True replaced=0 removed=2\n",
+   "line": "embedded=1 skipped=0 total=1 dry_run=False replaced=0 removed=2\n",
+   "requests": [
+    [
+     "old apple"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     2
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "one retired",
+   "vectors": [
+    1,
+    2,
+    3,
+    5
+   ],
+   "encoder": "synthetic-v1",
+   "preview": "embedded=0 skipped=0 total=0 dry_run=True replaced=0 removed=1\n",
+   "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=1\n",
+   "requests": [],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "only retired facts, unknown encoder",
+   "vectors": [
+    1,
+    2
+   ],
+   "after": "UPDATE facts SET status='superseded'",
+   "preview": "embedded=0 skipped=0 total=0 dry_run=True replaced=0 removed=2\n",
+   "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=2\n",
+   "requests": [],
+   "stored": [
+    null,
+    [],
+    [],
+    []
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "an encoder without a table",
+   "vectors": [],
+   "encoder": "synthetic-v1",
+   "after": "DROP TABLE facts_vec",
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "batches of two",
+   "vectors": [
+    1,
+    2
+   ],
+   "argv": [
+    "--batch-size",
+    "2"
+   ],
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=2 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=2 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple"
+    ],
+    [
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "limit 1",
+   "argv": [
+    "--limit",
+    "1"
+   ],
+   "preview": "embedded=0 skipped=0 total=1 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=1 skipped=0 total=1 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": {
+    "line": "embedded=1 skipped=0 total=1 dry_run=False replaced=0 removed=0\n",
+    "requests": [
+     [
+      "old apple"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "limit 1, unknown encoder",
+   "vectors": [
+    1,
+    2,
+    3
+   ],
+   "argv": [
+    "--limit=1"
+   ],
+   "preview": "embedded=0 skipped=0 total=1 dry_run=True replaced=3 removed=0\n",
+   "line": "embedded=1 skipped=0 total=1 dry_run=False replaced=3 removed=0\n",
+   "requests": [
+    [
+     "apple"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": {
+    "line": "embedded=1 skipped=0 total=1 dry_run=False replaced=0 removed=0\n",
+    "requests": [
+     [
+      "old apple"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "limit 0",
+   "argv": [
+    "--limit",
+    "0"
+   ],
+   "preview": "embedded=0 skipped=0 total=0 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+   "requests": [],
+   "stored": [
+    null,
+    null,
+    null,
+    []
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "limit 0, unknown encoder",
+   "vectors": [
+    1,
+    2
+   ],
+   "argv": [
+    "--limit",
+    "0"
+   ],
+   "preview": "embedded=0 skipped=0 total=0 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+   "requests": [],
+   "stored": [
+    null,
+    [
+     1,
+     2
+    ],
+    [],
+    [
+     1,
+     2
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  },
+  {
+   "id": "a negative limit is none",
+   "argv": [
+    "--limit",
+    "-1"
+   ],
+   "preview": "embedded=0 skipped=0 total=3 dry_run=True replaced=0 removed=0\n",
+   "line": "embedded=3 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "requests": [
+    [
+     "apple",
+     "old apple",
+     "archived"
+    ]
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ],
+   "again": {
+    "line": "embedded=0 skipped=0 total=0 dry_run=False replaced=0 removed=0\n",
+    "requests": []
+   }
+  }
+ ],
+ "faults": [
+  {
+   "id": "down at the second batch",
+   "fault": "down",
+   "at": 2,
+   "out": [
+    1,
+    "embedded=1 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: Server error '500 Down' for url '@URL@embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n"
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": "embedded=2 skipped=0 total=2 dry_run=False replaced=0 removed=0\n"
+  },
+  {
+   "id": "down at the second batch, unknown encoder",
+   "fault": "down",
+   "at": 2,
+   "vectors": [
+    1,
+    2
+   ],
+   "out": [
+    1,
+    "embedded=1 skipped=0 total=3 dry_run=False replaced=2 removed=0\n",
+    "RuntimeError: Server error '500 Down' for url '@URL@embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n"
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": "embedded=2 skipped=0 total=2 dry_run=False replaced=0 removed=0\n"
+  },
+  {
+   "id": "down at once, unknown encoder",
+   "fault": "down",
+   "at": 1,
+   "vectors": [
+    1,
+    2
+   ],
+   "out": [
+    1,
+    "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: Server error '500 Down' for url '@URL@embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\n"
+   ],
+   "stored": [
+    null,
+    [
+     1,
+     2
+    ],
+    [],
+    [
+     1,
+     2
+    ]
+   ],
+   "again": "embedded=3 skipped=0 total=3 dry_run=False replaced=2 removed=0\n"
+  },
+  {
+   "id": "a number that is none",
+   "fault": "nan",
+   "at": 2,
+   "out": [
+    1,
+    "embedded=1 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: embedding[0] is not finite: nan\n"
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": "embedded=2 skipped=0 total=2 dry_run=False replaced=0 removed=0\n"
+  },
+  {
+   "id": "a number that is none, unknown encoder",
+   "fault": "nan",
+   "at": 1,
+   "vectors": [
+    1,
+    2
+   ],
+   "out": [
+    1,
+    "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: embedding[0] is not finite: nan\n"
+   ],
+   "stored": [
+    null,
+    [
+     1,
+     2
+    ],
+    [],
+    [
+     1,
+     2
+    ]
+   ],
+   "again": "embedded=3 skipped=0 total=3 dry_run=False replaced=2 removed=0\n"
+  },
+  {
+   "id": "too few vectors",
+   "fault": "count",
+   "at": 2,
+   "out": [
+    1,
+    "embedded=1 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: the service returned 0 vectors for 1 texts\n"
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": "embedded=2 skipped=0 total=2 dry_run=False replaced=0 removed=0\n"
+  },
+  {
+   "id": "a short vector",
+   "fault": "size",
+   "at": 2,
+   "out": [
+    1,
+    "embedded=1 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: row 0: dim=3 != 1024\n"
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1
+    ],
+    [
+     1
+    ],
+    [
+     1
+    ]
+   ],
+   "again": "embedded=2 skipped=0 total=2 dry_run=False replaced=0 removed=0\n"
+  }
+ ],
+ "half": {
+  "vectors": [
+   1,
+   2
+  ],
+  "after": "CREATE TRIGGER stop BEFORE UPDATE OF vec_indexed_at ON facts WHEN new.id=3 BEGIN SELECT RAISE(ABORT,'stop'); END",
+  "out": [
+   1,
+   "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+   "OperationalError: stop\n"
+  ],
+  "stored": [
+   null,
+   [
+    1,
+    2
+   ],
+   [],
+   [
+    1,
+    2
+   ]
+  ]
+ },
+ "others": {
+  "others": [
+   {
+    "argv": [
+     "memory",
+     "query",
+     "old"
+    ],
+    "answer": [
+     0,
+     "  #2  lesson  old apple\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "memory",
+     "insert",
+     "--subject",
+     "kiwi",
+     "--predicate",
+     "note",
+     "--object",
+     "green"
+    ],
+    "answer": [
+     0,
+     "fact id=8\n",
+     ""
+    ]
+   }
+  ],
+  "line": "embedded=2 skipped=1 total=3 dry_run=False replaced=0 removed=0\n",
+  "stored": [
+   "synthetic-v1",
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    3
+   ],
+   [
+    1,
+    3
+   ]
+  ],
+  "again": "embedded=1 skipped=0 total=1 dry_run=False replaced=0 removed=0\n"
+ },
+ "two": [
+  {
+   "id": "the same encoder",
+   "other": "synthetic-v1",
+   "vectors": [
+    1,
+    2
+   ],
+   "second": "embedded=3 skipped=0 total=3 dry_run=False replaced=2 removed=0\n",
+   "first": [
+    0,
+    "embedded=0 skipped=3 total=3 dry_run=False replaced=0 removed=0\n",
+    ""
+   ],
+   "stored": [
+    "synthetic-v1",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ]
+  },
+  {
+   "id": "another encoder",
+   "other": "synthetic-v2",
+   "vectors": [
+    1,
+    2
+   ],
+   "second": "embedded=3 skipped=0 total=3 dry_run=False replaced=2 removed=0\n",
+   "first": [
+    1,
+    "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: another run changed the encoder of the fact vectors\n"
+   ],
+   "stored": [
+    "synthetic-v2",
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2,
+     3
+    ]
+   ]
+  }
+ ],
+ "refusals": [
+  {
+   "id": "help",
+   "argv": [
+    "--help"
+   ],
+   "requests": 0,
+   "out": [
+    0,
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\n\nStores a vector for every fact that `mir memory query` can show.\n--dry-run only counts, --limit caps the facts (default: all),\n--batch-size is the number of facts in one request (default: 64).\n",
+    ""
+   ]
+  },
+  {
+   "id": "--batch-size 0",
+   "argv": [
+    "--batch-size",
+    "0"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: argument --batch-size: invalid int value: '0'\n"
+   ]
+  },
+  {
+   "id": "--batch-size=-1",
+   "argv": [
+    "--batch-size=-1"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: argument --batch-size: invalid int value: '-1'\n"
+   ]
+  },
+  {
+   "id": "--batch-size many",
+   "argv": [
+    "--batch-size",
+    "many"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: argument --batch-size: invalid int value: 'many'\n"
+   ]
+  },
+  {
+   "id": "--limit 1.5",
+   "argv": [
+    "--limit",
+    "1.5"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: argument --limit: invalid int value: '1.5'\n"
+   ]
+  },
+  {
+   "id": "--limit",
+   "argv": [
+    "--limit"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: argument --limit: expected one argument\n"
+   ]
+  },
+  {
+   "id": "--dry-run=yes",
+   "argv": [
+    "--dry-run=yes"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --dry-run=yes\n"
+   ]
+  },
+  {
+   "id": "--d",
+   "argv": [
+    "--d"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory backfill-vec [-h] [--dry-run] [--limit LIMIT]\n                               [--batch-size BATCH_SIZE] [--db DB]\nmir memory backfill-vec: error: ambiguous option: --d could match --dry-run, --db\n"
+   ]
+  },
+  {
+   "id": "unknown arguments",
+   "argv": [
+    "--reset",
+    "now"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --reset now\n"
+   ]
+  },
+  {
+   "id": "no database",
+   "argv": [
+    "--db",
+    "other.db"
+   ],
+   "requests": 0,
+   "out": [
+    2,
+    "no memory.db at other.db — run `mir migrate up` first\n",
+    ""
+   ]
+  },
+  {
+   "id": "no enabled service",
+   "config": "[memory]\n",
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "error: memory backfill-vec requires memory.embedding.enabled=true\n"
+   ]
+  },
+  {
+   "id": "a preview without an enabled service",
+   "argv": [
+    "--dry-run"
+   ],
+   "config": "[memory]\n",
+   "requests": 0,
+   "out": [
+    2,
+    "",
+    "error: memory backfill-vec requires memory.embedding.enabled=true\n"
+   ]
+  },
+  {
+   "id": "a wrong configuration",
+   "config": "[memory.embedding]\nenabled = true\n",
+   "requests": 0,
+   "out": "context sync"
+  },
+  {
+   "id": "a wrong address",
+   "config": "[memory]\nvector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='synthetic-v1'\nbase_url='http://127.0.0.1:x/'\n",
+   "requests": 0,
+   "out": [
+    1,
+    "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "RuntimeError: embedding backend unavailable: Invalid port: 'x'\n"
+   ]
+  },
+  {
+   "id": "another ledger",
+   "sql": "DELETE FROM schema_migrations WHERE version='014'",
+   "requests": 1,
+   "out": [
+    2,
+    "memory backfill-vec refused: unverified memory.db schema\n",
+    ""
+   ]
+  },
+  {
+   "id": "a writer works",
+   "lease": "write",
+   "requests": 0,
+   "out": [
+    1,
+    "",
+    "OperationalError: database is locked\n"
+   ]
+  },
+  {
+   "id": "a reader does not end",
+   "lease": "read",
+   "requests": 1,
+   "out": [
+    1,
+    "embedded=0 skipped=0 total=3 dry_run=False replaced=0 removed=0\n",
+    "OperationalError: database is locked\n"
+   ]
+  }
+ ]
+}

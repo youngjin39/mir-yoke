@@ -67,8 +67,25 @@ fn archive_policy(v: &Value) -> Result<(), std::string::String> {
     }
     Ok(())
 }
+/// `api_key_settings_path` stands in a section only where the project declares it, so that a
+/// reviewed section without it stays as it is.
 fn embedding(v: &Value) -> Result<Value, ValidationError> {
-    EmbeddingConfig::from_dict(v).map(|v| v.to_dict())
+    let (mut fields, name) = (v.clone(), "api_key_settings_path");
+    let path = fields
+        .as_object_mut()
+        .and_then(|fields| fields.remove(name));
+    let mut section = EmbeddingConfig::from_dict(&fields)?.to_dict();
+    if let Some(path) = path {
+        let text = path.as_str().unwrap_or_default();
+        if !text.starts_with("~/") && !Path::new(text).is_absolute() {
+            return Err(
+                json!(["ValidationError", [{"loc": [name], "type": "value_error",
+                "msg": "Value error, a text with an absolute path or one after ~/ is required"}]]),
+            );
+        }
+        section[name] = path;
+    }
+    Ok(section)
 }
 fn archive(v: &Value) -> Result<Value, ValidationError> {
     ExternalArchiveConfig::from_dict(v).map(|v| v.to_dict())
@@ -295,7 +312,10 @@ pub fn resolve_memory_db(
         return Err(fail("memory.db_path must be project-relative"));
     }
     let path = resolve_path(root, authored, home)?;
-    if !path.starts_with(resolve_path(root, ".mir", home)?) {
+    let link = crate::mir_core::memory::store::admit(&root.join(authored));
+    if link.map_err(|e| fail(e.to_string()))?.is_none()
+        && !path.starts_with(resolve_path(root, ".mir", home)?)
+    {
         return Err(fail(
             "memory.db_path must stay inside the project .mir directory",
         ));

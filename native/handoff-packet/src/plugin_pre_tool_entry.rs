@@ -1,7 +1,7 @@
 //! Admission and dispatch for the ordinary and versioned plugin PreToolUse entries.
 #![forbid(unsafe_code)]
 
-use crate::delegation_policy::{MALFORMED, PermissionSource, decide, is_delegation_tool};
+use crate::delegation_policy::{Answer, MALFORMED, account_file, decide, is_delegation_tool};
 use crate::plugin_declaration::{MAX_DECLARATION_BYTES, PluginDeclaration, starts_with_object};
 use serde_json::Value;
 use std::{
@@ -45,8 +45,6 @@ fn project_root(
 
 #[doc(hidden)]
 pub fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>, &'static str> {
-    const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
-
     let harness = project.join("harness");
     // No entry at the path, even through a linked `harness`: absent, so a project without the
     // file is untouched. A link at the file itself is an entry, whatever it points to.
@@ -67,7 +65,13 @@ pub fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("cannot inspect harness directory"),
     }
-    let path = harness.join(name);
+    read_object_file(&harness.join(name))
+}
+
+/// One bounded regular file whose text starts as a JSON object; a link is refused, not followed.
+pub(crate) fn read_object_file(path: &Path) -> Result<Option<Vec<u8>>, &'static str> {
+    const MAX_BYTES: u64 = MAX_DECLARATION_BYTES as u64;
+
     let check_file = |meta: fs::Metadata| {
         if !meta.is_file() {
             Err("file is not a regular file")
@@ -77,7 +81,7 @@ pub fn read_harness_object(project: &Path, name: &str) -> Result<Option<Vec<u8>>
             Ok(())
         }
     };
-    match fs::symlink_metadata(&path) {
+    match fs::symlink_metadata(path) {
         Ok(meta) => check_file(meta)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("cannot inspect file"),
@@ -148,6 +152,15 @@ pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
     Ok(input)
 }
 
+/// The name of a file that holds a credential.
+#[doc(hidden)]
+pub fn secret(name: &str) -> bool {
+    matches!(name, ".env" | "credentials" | "id_rsa" | "id_ed25519")
+        || name.starts_with(".env.")
+        || name.starts_with("credentials.")
+        || [".pem", ".key", ".p12"].iter().any(|s| name.ends_with(s))
+}
+
 // jq processes JSON document streams and keeps the final input's status.
 #[doc(hidden)]
 pub fn stream_extract(documents: &[Value], nested: bool, keys: &[&str]) -> Option<String> {
@@ -207,7 +220,7 @@ pub fn delegation_decision(
     input: &[u8],
     project: &Path,
     extract_tool_name: impl FnOnce(&[u8]) -> Option<String>,
-) -> Option<(u8, &'static str)> {
+) -> Option<Answer> {
     // Match the downstream guard's Bash framing without changing its input.
     let normalized;
     let event = if input.contains(&0) {
@@ -222,7 +235,7 @@ pub fn delegation_decision(
     };
     // Keep single-event framing and scan the original documents when framing leaves a stream.
     if serde_json::from_slice::<Value>(event).is_ok() {
-        decide(event, project, PermissionSource::Plugin)
+        decide(event, project, account_file)
     } else if extract_tool_name(event)
         .as_deref()
         .is_some_and(is_delegation_tool)
@@ -236,7 +249,7 @@ pub fn delegation_decision(
                     .is_some_and(is_delegation_tool)
             })
     {
-        Some(MALFORMED)
+        Some(MALFORMED.into())
     } else {
         None
     }
@@ -265,10 +278,11 @@ pub fn run(
             return ExitCode::from(code);
         }
     };
-    if let Some((code, message)) = delegation_decision(&input, &project, extract_tool_name) {
-        let _ = io::stderr().write_all(message.as_bytes());
-        if code != 0 {
-            return ExitCode::from(code);
+    if let Some(answer) = delegation_decision(&input, &project, extract_tool_name) {
+        let _ = io::stdout().write_all(answer.stdout.as_bytes());
+        let _ = io::stderr().write_all(answer.stderr.as_bytes());
+        if answer.status != 0 {
+            return ExitCode::from(answer.status);
         }
     }
     // A relative override still supplies the direct entry's default tool-path base.

@@ -1,0 +1,176 @@
+{
+  "sources": ["retire: src/mir/cli/memory.py:265-270,382-426 of a project's local copy of this console, sha256 c82e5d2aa493c2e3e57863eb1a29c2f98db307b1dbc6a4874def144dbbeef0e7; Python 3.12 argparse, 80 columns", "inspect and replace: new, no older program has them here"],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_h.",
+  "recipe": "Each case starts from the seed in a closed WAL database, runs its sql and then its steps in their order. unchanged compares the bytes of every file, facts and audit the rows. A time that the console wrote reads @NOW@.",
+  "differences": "The reference wrote with any ledger and without a lease. It failed with a traceback on an id that no SQLite integer holds; here that id is unknown. Its parent usage names its own commands. The usage here names those of this console.",
+  "files": {},
+  "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'basket'),(3,'src/basket.rs'); INSERT INTO content_items(id,source,text_hash,metadata_json) VALUES (1,'self_ingest_md','c0ffee','{\"path\":\"docs/fruit.md\"}'),(2,'self_ingest_md','c0ffee','{\"path\":'),(3,'self_ingest_md',NULL,'{\"path\":7}'),(4,'self_ingest_md','c0ffee',NULL); INSERT INTO facts(id,subject_entity_id,predicate,object_entity_id,object_literal,polarity,valid_from,valid_to,status,confidence,created_from,scope,project_path) VALUES (1,1,'color',NULL,'red','asserted','2026-01-01T00:00:00+00:00',NULL,'active',1.0,1,'global',NULL),(2,1,'color',NULL,'green','asserted','2025-01-01T00:00:00+00:00','2026-01-01','superseded',0.5,NULL,'global',NULL),(3,2,'implemented_in',3,NULL,'asserted','2026-01-01T00:00:00+00:00',NULL,'active',1.0,1,'project','/project'),(4,1,'taste',NULL,'sweet','asserted','2026-01-01T00:00:00+00:00',NULL,'active',1.0,2,'global',NULL),(5,1,'size',NULL,'big','asserted','2026-01-01T00:00:00+00:00',NULL,'active',1.0,3,'global',NULL),(6,1,'shape',NULL,'round','asserted','2026-01-01T00:00:00+00:00',NULL,'active',1.0,4,'global',NULL),(7,1,'season',NULL,'autumn',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",
+  "017": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018';",
+  "facts": "SELECT group_concat(id || ' ' || coalesce(status,'-') || ' ' || coalesce(object_literal,'-') || coalesce(' until ' || valid_to,''), ', ') FROM (SELECT * FROM facts ORDER BY id)",
+  "audit": "SELECT coalesce(group_concat(event || ' ' || payload, ' | '),'') FROM (SELECT * FROM audit_log ORDER BY id)",
+  "mixed": [
+    [
+      ["1", "2"],
+      "error: fact id=2 is not active (superseded)\n"
+    ],
+    [
+      ["2", "1"],
+      "error: fact id=2 is not active (superseded)\n"
+    ],
+    [
+      ["1", "999"],
+      "error: fact id=999 is unknown\n"
+    ],
+    [
+      ["4", "1", "7"],
+      "error: fact id=7 is not active (None)\n"
+    ]
+  ],
+  "cases": [
+    {
+      "id": "retire",
+      "steps": [
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", "3", "--reason", "wrong source", "--dry-run"], "answer": [0, "dry_run: would_retire=2\n", ""], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", "3", "--reason", "wrong source"], "answer": [0, "retired=2\n", ""], "facts": "1 rejected red until @NOW@, 2 superseded green until 2026-01-01, 3 rejected - until @NOW@, 4 active sweet, 5 active big, 6 active round, 7 - autumn", "audit": "memory.retire {\"fact_id\":1,\"reason\":\"wrong source\"} | memory.retire {\"fact_id\":3,\"reason\":\"wrong source\"}"},
+        {"argv": ["memory", "query", "red"], "answer": [0, "no matches for 'red'\n", ""]},
+        {"argv": ["memory", "query", "red", "--history"], "answer": [0, "  #1  [rejected]  color  red\n", ""]},
+        {"argv": ["memory", "inspect", "--fact-id", "1"], "answer": [0, "{\"id\":1,\"status\":\"rejected\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"red\",\"object_literal\":\"red\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":\"@NOW@\",\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":1,\"source\":{\"kind\":\"file\",\"path\":\"docs/fruit.md\",\"text_hash\":\"c0ffee\"}}\n", ""]},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source"], "answer": [2, "", "error: fact id=1 is not active (rejected)\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "4", "--fact-id", "1", "--reason", "wrong source", "--dry-run"], "answer": [2, "", "error: fact id=1 is not active (rejected)\n"], "unchanged": true}
+      ]
+    },
+    {
+      "id": "retire refuses",
+      "steps": [
+        {"argv": ["memory", "retire", "--fact-id", "1", "--reason", " \t"], "answer": [2, "", "error: --reason must be nonempty and --fact-id must be positive\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", "0", "--reason", "wrong source"], "answer": [2, "", "error: --reason must be nonempty and --fact-id must be positive\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "-1", "--reason", "wrong source"], "answer": [2, "", "error: --reason must be nonempty and --fact-id must be positive\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", "1", "--reason", "wrong source"], "answer": [2, "", "error: duplicate --fact-id\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", " 0_1 ", "--reason", "wrong source"], "answer": [2, "", "error: duplicate --fact-id\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "1", "--fact-id", "99999999999999999999", "--reason", "wrong source"], "answer": [2, "", "error: fact id=99999999999999999999 is unknown\n"], "unchanged": true}
+      ]
+    },
+    {
+      "id": "inspect",
+      "steps": [
+        {"argv": ["memory", "inspect", "--fact-id", "1"], "answer": [0, "{\"id\":1,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"red\",\"object_literal\":\"red\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":1,\"source\":{\"kind\":\"file\",\"path\":\"docs/fruit.md\",\"text_hash\":\"c0ffee\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "2"], "answer": [0, "{\"id\":2,\"status\":\"superseded\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"green\",\"object_literal\":\"green\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":0.5,\"valid_from\":\"2025-01-01T00:00:00+00:00\",\"valid_to\":\"2026-01-01\",\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":null,\"source\":{\"kind\":\"manual\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "3"], "answer": [0, "{\"id\":3,\"status\":\"active\",\"subject\":\"basket\",\"subject_entity_id\":2,\"predicate\":\"implemented_in\",\"object\":\"src/basket.rs\",\"object_literal\":null,\"object_entity_id\":3,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"project\",\"project_path\":\"/project\",\"vec_indexed_at\":null,\"created_from\":1,\"source\":{\"kind\":\"file\",\"path\":\"docs/fruit.md\",\"text_hash\":\"c0ffee\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "4"], "answer": [0, "{\"id\":4,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"taste\",\"object\":\"sweet\",\"object_literal\":\"sweet\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":2,\"source\":{\"kind\":\"malformed\",\"metadata_json\":\"{\\\"path\\\":\",\"text_hash\":\"c0ffee\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "5"], "answer": [0, "{\"id\":5,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"size\",\"object\":\"big\",\"object_literal\":\"big\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":3,\"source\":{\"kind\":\"malformed\",\"metadata_json\":\"{\\\"path\\\":7}\",\"text_hash\":null}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "6"], "answer": [0, "{\"id\":6,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"shape\",\"object\":\"round\",\"object_literal\":\"round\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":4,\"source\":{\"kind\":\"malformed\",\"metadata_json\":null,\"text_hash\":\"c0ffee\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "7"], "answer": [0, "{\"id\":7,\"status\":null,\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"season\",\"object\":\"autumn\",\"object_literal\":\"autumn\",\"object_entity_id\":null,\"polarity\":null,\"confidence\":null,\"valid_from\":null,\"valid_to\":null,\"scope\":null,\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":null,\"source\":{\"kind\":\"manual\"}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "8"], "answer": [1, "", "error: fact id=8 is unknown\n"], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "-1"], "answer": [1, "", "error: fact id=-1 is unknown\n"], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "99999999999999999999"], "answer": [1, "", "error: fact id=99999999999999999999 is unknown\n"], "unchanged": true}
+      ]
+    },
+    {
+      "id": "inspect, odd source rows",
+      "sql": "PRAGMA foreign_keys=OFF; UPDATE facts SET created_from=9 WHERE id=1; UPDATE content_items SET metadata_json=x'ff7b' WHERE id=2;",
+      "steps": [
+        {"argv": ["memory", "inspect", "--fact-id", "1"], "answer": [0, "{\"id\":1,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"red\",\"object_literal\":\"red\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":9,\"source\":{\"kind\":\"malformed\",\"metadata_json\":null,\"text_hash\":null}}\n", ""], "unchanged": true},
+        {"argv": ["memory", "inspect", "--fact-id", "4"], "answer": [0, "{\"id\":4,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"taste\",\"object\":\"sweet\",\"object_literal\":\"sweet\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":2,\"source\":{\"kind\":\"malformed\",\"metadata_json\":\"\\ufffd{\",\"text_hash\":\"c0ffee\"}}\n", ""], "unchanged": true}
+      ]
+    },
+    {
+      "id": "replace",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "red"], "answer": [0, "fact id=1 unchanged\n", ""], "unchanged": true},
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "yellow"], "answer": [0, "fact id=8 superseded=1\n", ""], "facts": "1 superseded red until @NOW@, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active yellow", "audit": "memory.replace {\"fact_id\":8,\"predicate\":\"color\",\"subject_slug\":\"fruit\",\"superseded\":[1]}"},
+        {"argv": ["memory", "query", "red"], "answer": [0, "no matches for 'red'\n", ""]},
+        {"argv": ["memory", "query", "red", "--history"], "answer": [0, "  #1  [superseded]  color  red\n", ""]},
+        {"argv": ["memory", "query", "yellow"], "answer": [0, "  #8  color  yellow\n", ""]},
+        {"argv": ["memory", "query", "yellow", "--history"], "answer": [0, "  #8  [active]  color  yellow\n", ""]},
+        {"argv": ["memory", "inspect", "--fact-id", "8"], "answer": [0, "{\"id\":8,\"status\":\"active\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"yellow\",\"object_literal\":\"yellow\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"@NOW@\",\"valid_to\":null,\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":null,\"source\":{\"kind\":\"manual\"}}\n", ""]},
+        {"argv": ["memory", "inspect", "--fact-id", "1"], "answer": [0, "{\"id\":1,\"status\":\"superseded\",\"subject\":\"fruit\",\"subject_entity_id\":1,\"predicate\":\"color\",\"object\":\"red\",\"object_literal\":\"red\",\"object_entity_id\":null,\"polarity\":\"asserted\",\"confidence\":1.0,\"valid_from\":\"2026-01-01T00:00:00+00:00\",\"valid_to\":\"@NOW@\",\"scope\":\"global\",\"project_path\":null,\"vec_indexed_at\":null,\"created_from\":1,\"source\":{\"kind\":\"file\",\"path\":\"docs/fruit.md\",\"text_hash\":\"c0ffee\"}}\n", ""]},
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "yellow"], "answer": [0, "fact id=8 unchanged\n", ""], "unchanged": true}
+      ]
+    },
+    {
+      "id": "replace, first value and a relation of the same pair",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "basket", "--predicate", "implemented_in", "--object", "straw"], "answer": [0, "fact id=8 superseded=0\n", ""], "facts": "1 active red, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active straw"},
+        {"argv": ["memory", "replace", "--subject", "kiwi", "--predicate", "color", "--object", "green"], "answer": [0, "fact id=9 superseded=0\n", ""], "facts": "1 active red, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active straw, 9 active green"}
+      ]
+    },
+    {
+      "id": "replace, redacted text",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "a <private>b</private>"], "answer": [0, "fact id=8 superseded=1\n", ""], "facts": "1 superseded red until @NOW@, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active a [REDACTED]"},
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "a <private>c</private>"], "answer": [0, "fact id=8 unchanged\n", ""], "unchanged": true},
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "a <private>b</private>", "--consent", "persistent"], "answer": [0, "fact id=9 superseded=1\n", ""], "facts": "1 superseded red until @NOW@, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 superseded a [REDACTED] until @NOW@, 9 active a <private>b</private>"}
+      ]
+    },
+    {
+      "id": "replace, two parallel values",
+      "sql": "UPDATE facts SET status='active', valid_to=NULL WHERE id=2;",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "red"], "answer": [0, "fact id=1 superseded=1\n", ""], "facts": "1 active red, 2 superseded green until @NOW@, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn", "audit": "memory.replace {\"fact_id\":1,\"predicate\":\"color\",\"subject_slug\":\"fruit\",\"superseded\":[2]}"}
+      ]
+    },
+    {
+      "id": "replace, the same value twice",
+      "sql": "UPDATE facts SET status='active', valid_to=NULL, object_literal='red' WHERE id=2;",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "red"], "answer": [0, "fact id=2 unchanged\n", ""], "unchanged": true}
+      ]
+    },
+    {
+      "id": "replace, the same value with an end",
+      "sql": "UPDATE facts SET valid_to='2999-01-01' WHERE id=1;",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "red"], "answer": [0, "fact id=8 superseded=1\n", ""], "facts": "1 superseded red until @NOW@, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active red"}
+      ]
+    },
+    {
+      "id": "replace, a value from a fast clock",
+      "sql": "UPDATE facts SET valid_from='2999-01-01T00:00:00+00:00' WHERE id=1;",
+      "steps": [
+        {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "yellow"], "answer": [0, "fact id=8 superseded=1\n", ""], "facts": "1 superseded red until @NOW@, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 active yellow"}
+      ]
+    },
+    {
+      "id": "a subject that only insert takes",
+      "steps": [
+        {"argv": ["memory", "insert", "--subject", "Kiwi Fruit", "--predicate", "uses", "--object", "sun"], "answer": [0, "fact id=8\n", ""]},
+        {"argv": ["memory", "replace", "--subject", "Kiwi Fruit", "--predicate", "use", "--object", "rain"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: not canonical: 'Kiwi Fruit' (a-z, 0-9 and -_.:/, first a letter or digit)\n"], "unchanged": true},
+        {"argv": ["memory", "retire", "--fact-id", "8", "--reason", "wrong source"], "answer": [0, "retired=1\n", ""], "facts": "1 active red, 2 superseded green until 2026-01-01, 3 active -, 4 active sweet, 5 active big, 6 active round, 7 - autumn, 8 rejected sun until @NOW@"}
+      ]
+    }
+  ],
+  "arguments": [
+    {"argv": ["memory", "inspect"], "answer": [2, "", "usage: mir memory inspect [-h] --fact-id FACT_ID [--db DB]\nmir memory inspect: error: the following arguments are required: --fact-id\n"]},
+    {"argv": ["memory", "inspect", "--help"], "answer": [0, "usage: mir memory inspect [-h] --fact-id FACT_ID [--db DB]\n\noptions:\n  -h, --help         show this help message and exit\n  --fact-id FACT_ID\n  --db DB\n", ""]},
+    {"argv": ["memory", "replace", "-h"], "answer": [0, "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\n\noptions:\n  -h, --help            show this help message and exit\n  --subject SUBJECT\n  --predicate PREDICATE\n  --object OBJ\n  --consent {ephemeral,persistent}\n  --db DB\n", ""]},
+    {"argv": ["memory", "replace", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: the following arguments are required: --subject, --predicate\n"]},
+    {"argv": ["memory", "replace", "--subject", "", "--predicate", "color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: not canonical: '' (a-z, 0-9 and -_.:/, first a letter or digit)\n"]},
+    {"argv": ["memory", "replace", "--subject", " fruit", "--predicate", "color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: not canonical: ' fruit' (a-z, 0-9 and -_.:/, first a letter or digit)\n"]},
+    {"argv": ["memory", "replace", "--subject", "-.fruit", "--predicate", "color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: expected one argument\n"]},
+    {"argv": ["memory", "replace", "--subject", "/fruit", "--predicate", "color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: not canonical: '/fruit' (a-z, 0-9 and -_.:/, first a letter or digit)\n"]},
+    {"argv": ["memory", "replace", "--subject", "fr\u00fcit", "--predicate", "color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --subject: not canonical: 'fr\u00fcit' (a-z, 0-9 and -_.:/, first a letter or digit)\n"]},
+    {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "Color", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --predicate: not canonical: 'Color' (a-z, 0-9 and -_.:/, first a letter or digit)\n"]},
+    {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "uses", "--object", "x"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --predicate: not canonical: 'uses' (use 'use')\n"]},
+    {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", " \n"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --object: must not be blank\n"]},
+    {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "x", "--consent", "none"], "answer": [2, "", "usage: mir memory replace [-h] --subject SUBJECT --predicate PREDICATE\n                          --object OBJ [--consent {ephemeral,persistent}]\n                          [--db DB]\nmir memory replace: error: argument --consent: invalid choice: 'none' (choose from ephemeral, persistent)\n"]},
+    {"argv": ["memory", "retire", "-h"], "reference": true, "answer": [0, "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\n\noptions:\n  -h, --help          show this help message and exit\n  --fact-id FACT_IDS\n  --reason REASON\n  --dry-run\n  --db DB\n", ""]},
+    {"argv": ["memory", "retire", "--help=1"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: argument -h/--help: ignored explicit argument '1'\n"]},
+    {"argv": ["memory", "retire"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: the following arguments are required: --fact-id, --reason\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: the following arguments are required: --reason\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "x", "--reason", "r"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: argument --fact-id: invalid int value: 'x'\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: argument --reason: expected one argument\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "--dry-run"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: argument --reason: expected one argument\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source", "--d"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: ambiguous option: --d could match --dry-run, --db\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source", "--dry-run=1"], "reference": true, "answer": [2, "", "usage: mir memory retire [-h] --fact-id FACT_IDS --reason REASON [--dry-run]\n                         [--db DB]\nmir memory retire: error: argument --dry-run: ignored explicit argument '1'\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source", "extra", "--unknown"], "answer": [2, "", "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: extra --unknown\n"]},
+    {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source", "--", "x"], "answer": [2, "", "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: -- x\n"]}
+  ],
+  "sizes": [
+    ["a", 65536, null],
+    ["a", 65537, 65537],
+    ["\u20ac", 21845, null],
+    ["\u20ac", 21846, 65538]
+  ],
+  "readers": {"retire": {"argv": ["memory", "retire", "--fact-id", "1", "--reason", "wrong source"]}, "replace": {"argv": ["memory", "replace", "--subject", "fruit", "--predicate", "color", "--object", "yellow"]}},
+  "refusals": {"locked": {"line": [1, "", "OperationalError: database is locked\n"]}, "unverified": {"retire": [2, "memory retire refused: unverified memory.db schema\n", ""], "replace": [2, "memory replace refused: unverified memory.db schema\n", ""]}, "absent": {"line": [2, "no memory.db at @PROJECT@/.mir/memory.db \u2014 run `mir migrate up` first\n", ""]}}
+}

@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use handoff_packet::{
     plugin_declaration::PluginDeclaration,
-    plugin_pre_tool_entry::{read_harness_object, stream_extract, tool_documents_and_name},
+    plugin_pre_tool_entry::{read_harness_object, secret, stream_extract, tool_documents_and_name},
     posix_ere,
 };
 use serde_json::Value;
@@ -230,12 +230,6 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
         Ok(result)
     }
     inner(path, 0)
-}
-fn secret(name: &str) -> bool {
-    matches!(name, ".env" | "credentials" | "id_rsa" | "id_ed25519")
-        || name.starts_with(".env.")
-        || name.starts_with("credentials.")
-        || [".pem", ".key", ".p12"].iter().any(|s| name.ends_with(s))
 }
 fn root_reason(root: &Path, path: &str) -> Result<Option<&'static str>, ()> {
     let root = resolve(root).map_err(|_| ())?;

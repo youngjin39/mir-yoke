@@ -1,7 +1,15 @@
 //! Library-only policy resolution. Unknown external fields are retained like Python.
+use crate::delegation_policy::{Delegation, account_document, account_file_in, delegation};
 use crate::executor_local::{Error, LocalConfig};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// The route category of an agent whose criteria name none.
+pub(crate) const DEFAULT_CATEGORY: &str = "implementation";
 
 fn object(value: &Value) -> Value {
     if value.is_object() {
@@ -88,6 +96,20 @@ impl Policy {
             warning,
         }
     }
+    /// Everything but the mode comes from `data`; `delegation_policy::delegation` decided the mode.
+    pub(crate) fn with_mode(data: &Value, mode: &str) -> Self {
+        let mut data = object(data);
+        data["delegation"] = object(&data["delegation"]);
+        data["delegation"]["mode"] = json!(mode);
+        let mut policy = Self::resolve(&data);
+        if !policy.data["unresolved_mode"].is_null() {
+            // Only a malformed `per_project` is left to refuse a decided mode; it alone is lost.
+            policy.data["mode"] = json!(mode);
+            policy.data["unresolved_mode"] = Value::Null;
+            policy.warning = "[mir policy] per_project must be a JSON object; ignored\n".into();
+        }
+        policy
+    }
     pub fn snapshot(&self) -> Value {
         let mut value = self.data.clone();
         value["warning"] = json!(self.warning);
@@ -114,6 +136,19 @@ impl Policy {
                 .map(str::to_owned)
         };
         json!({"model":field("model", "default_model"), "reasoning_effort":field("reasoning_effort", "default_reasoning_effort")})
+    }
+    /// The built-in review takes the category `final_review` where the settings hold one. Without
+    /// it, and for the other built-in operations, the route names nothing and the default applies.
+    pub(crate) fn review_route(&self, mut route: Value) -> Value {
+        let held = &self.data["routing"]["by_category"]["final_review"];
+        if route["definition_path"] == "builtin:operation.review"
+            && held.as_object().is_some_and(|held| !held.is_empty())
+        {
+            let review = self.category("final_review");
+            route["model"] = review["model"].clone();
+            route["reasoning_effort"] = review["reasoning_effort"].clone();
+        }
+        route
     }
     pub fn backend(
         &self,
@@ -233,8 +268,8 @@ fn read(path: &Path) -> Result<Value, String> {
 /// or fail before calling this library if that account identity cannot be established.
 pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, String>) -> Policy {
     let mut warning = String::new();
-    let result = load_data(root, account_home, environment, &mut warning, read, |s| {
-        Ok(if s == "~" || s.starts_with("~/") {
+    let named = named_policy(environment).map(|s| {
+        if s == "~" || s.starts_with("~/") {
             Path::new(
                 environment
                     .get("HOME")
@@ -244,86 +279,122 @@ pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, Str
             .join(s.trim_start_matches('~').trim_start_matches('/'))
         } else {
             s.into()
-        })
-    })
-    .map(|data| Policy::resolve(&data));
-    match result {
-        Ok(mut policy) => {
-            warning.push_str(&policy.warning);
-            policy.warning = warning;
-            policy
         }
-        Err(error) => {
-            let mut policy = Policy::resolve(&json!({}));
-            warning.push_str(&format!(
-                "[mir policy] unreadable sub-agent policy ({error}); using select defaults\n"
-            ));
-            policy.warning = warning;
-            policy
+    });
+    let account = account_policy_file(account_home, named, &mut warning);
+    resolve_layers(root, &account, false, warning).policy
+}
+
+/// Where the routes of a project come from, as `mir settings` prints it.
+pub(crate) const PROJECT: &str = "project";
+pub(crate) const ACCOUNT: &str = "account";
+pub(crate) const LOCK: &str = "lock";
+
+/// The policy of one project, with what decided its mode and its routes.
+pub(crate) struct Resolved {
+    pub(crate) policy: Policy,
+    pub(crate) delegation: Delegation,
+    pub(crate) routing_layer: &'static str,
+}
+
+/// `account` is the file in the account file's place; `warning` holds the lines about its choice.
+pub(crate) fn resolve_layers(
+    root: &Path,
+    account: &Path,
+    launcher: bool,
+    mut warning: String,
+) -> Resolved {
+    let delegation = delegation(root, Some(account), launcher);
+    warning.push_str(&delegation_warning(&delegation));
+    let loaded = load_data(root, account, read, &mut warning);
+    let (data, routing_layer) = loaded.unwrap_or_else(|error| {
+        warning.push_str(&format!(
+            "[mir policy] unreadable sub-agent policy ({error}); using default routes\n"
+        ));
+        (json!({}), PROJECT)
+    });
+    let mut policy = Policy::with_mode(&data, delegation.mode);
+    policy.warning.insert_str(0, &warning);
+    Resolved {
+        policy,
+        delegation,
+        routing_layer,
+    }
+}
+
+/// The executor's line for each skipped layer of the mode.
+pub(crate) fn delegation_warning(decided: &Delegation) -> String {
+    let lines = decided.warnings.iter();
+    lines.map(|line| format!("[mir policy] {line}\n")).collect()
+}
+
+pub(crate) fn named_policy(environment: &BTreeMap<String, String>) -> Option<&str> {
+    let named = environment.get("MIR_SUB_AGENT_POLICY")?;
+    (!named.is_empty()).then_some(named)
+}
+
+/// The file in the account file's place: the one the environment names while it exists.
+pub(crate) fn account_policy_file(
+    account_home: &Path,
+    named: Option<PathBuf>,
+    warning: &mut String,
+) -> PathBuf {
+    match named {
+        Some(path) if path.exists() => return path,
+        Some(path) => warning.push_str(&format!("[mir policy] MIR_SUB_AGENT_POLICY names a missing file: {}; falling back to the rendered policy\n", path.display())),
+        None => {}
+    }
+    account_file_in(account_home)
+}
+
+/// The shared values of a valid account file. An invalid one supplies nothing: it is named in a
+/// line and the next layer decides.
+pub(crate) fn account_values(account: &Path, warning: &mut String) -> Option<Value> {
+    match account_document(account) {
+        Ok(document) => document.map(Value::Object),
+        Err(reason) => {
+            let file = account.display();
+            warning.push_str(&format!("[mir policy] {file} (routing): {reason}\n"));
+            None
         }
     }
 }
 
-/// One precedence/merge implementation; query admission supplies stricter readers
-/// and path expansion without changing mutation-library diagnostics.
+/// One precedence/merge implementation for the routes; query admission supplies a stricter
+/// reader without changing mutation-library diagnostics. A valid account file supplies every
+/// shared value, and the `policy` copy in the project's lock counts only without one. The
+/// project's local file lies below both. The mode in these files decides nothing. The second
+/// value names the layer of the routes.
 pub(crate) fn load_data(
     root: &Path,
-    account_home: &Path,
-    environment: &BTreeMap<String, String>,
-    warning: &mut String,
+    account: &Path,
     read: impl Fn(&Path) -> Result<Value, String>,
-    expand: impl Fn(&str) -> Result<std::path::PathBuf, String>,
-) -> Result<Value, String> {
+    warning: &mut String,
+) -> Result<(Value, &'static str), String> {
     let lock_path = root.join("config").join("model-routing.lock.json");
     let local_path = root.join("config").join("sub-agent-policy.json");
-    let has_lock = lock_path.is_file();
-    let early_local = if !has_lock {
-        Some(if local_path.is_file() {
-            read(&local_path)?
-        } else {
-            json!({})
-        })
-    } else {
-        None
-    };
-    let overlay = if has_lock {
-        let lock = read(&lock_path)?;
-        if !lock["policy"].is_object() {
-            return Err("model-routing lock `policy` must be a JSON object".into());
-        }
-        Some(lock["policy"].clone())
-    } else {
-        let global = account_home
-            .join(".mir")
-            .join("model-routing")
-            .join("sub-agent-policy.json");
-        let named = environment
-            .get("MIR_SUB_AGENT_POLICY")
-            .filter(|s| !s.is_empty())
-            .map(|s| expand(s))
-            .transpose()?;
-        let path = match named {
-            Some(path) if path.exists() => path,
-            Some(path) => {
-                warning.push_str(&format!("[mir policy] MIR_SUB_AGENT_POLICY names a missing file: {}; falling back to the rendered policy\n", path.display()));
-                global
+    let shared = match account_values(account, warning) {
+        Some(values) => Some((values, ACCOUNT)),
+        None if lock_path.is_file() => {
+            let policy = read(&lock_path)?["policy"].take();
+            if !policy.is_object() {
+                return Err("model-routing lock `policy` must be a JSON object".into());
             }
-            None => global,
-        };
-        if path.exists() {
-            Some(read(&path)?)
-        } else {
-            None
+            Some((policy, LOCK))
         }
+        None => None,
     };
-    let local = if let Some(local) = early_local {
-        local
-    } else if local_path.is_file() {
+    let local = if local_path.is_file() {
         read(&local_path)?
     } else {
         json!({})
     };
-    Ok(overlay.map(|o| merge(&local, &o)).unwrap_or(local))
+    Ok(match shared {
+        // `routing` comes whole from the uppermost layer that has it.
+        Some((values, layer)) if values.get("routing").is_some() => (merge(&local, &values), layer),
+        Some((values, _)) => (merge(&local, &values), PROJECT),
+        None => (local, PROJECT),
+    })
 }
 
 pub(crate) fn validate_agent_name(name: &str) -> Result<Option<Operation>, String> {
@@ -569,7 +640,8 @@ pub(crate) fn require_agent_definition_with_reader(
     Ok(())
 }
 
-/// Local routes win, while repository read-only constraints still apply.
+/// Local routes win, while repository read-only constraints still apply. A built-in operation comes
+/// back without model and effort: the caller passes it to `Policy::review_route`.
 pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
     narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
         .map_err(AgentReadError::legacy_message)
@@ -623,14 +695,14 @@ pub(crate) fn agent_route_with_reader(
 ) -> Result<(Option<Value>, String), AgentReadError> {
     let operation = validate_agent_name(name)?;
     if let Some(op) = operation.filter(|op| name == op.target()) {
-        return Ok((Some(op.builtin(name)), String::new()));
+        return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
     }
     let mut definition = std::path::PathBuf::from(".claude")
         .join("agents")
         .join(format!("{name}.md"));
     let Some((mut text, mut raw_hash)) = reader.text(&root.join(&definition))? else {
         if let Some(op) = operation {
-            return Ok((Some(op.builtin(name)), String::new()));
+            return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
         }
         return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };
@@ -729,7 +801,7 @@ pub(crate) fn agent_route_with_reader(
             .as_ref()
             .and_then(|entry| entry.get("category"))
             .and_then(Value::as_str)
-            .unwrap_or("implementation");
+            .unwrap_or(DEFAULT_CATEGORY);
         let route = policy.category(category);
         model = route["model"].as_str().map(str::to_owned);
         effort = effort.or_else(|| route["reasoning_effort"].as_str().map(str::to_owned));

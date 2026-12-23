@@ -2,9 +2,12 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/account_home.rs"]
+mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
 
+use account_home::{AccountHome, STALE_LOCK};
 use handoff_packet::plugin_declaration::PluginDeclaration;
 use serde::Deserialize;
 use std::{
@@ -736,10 +739,10 @@ const ROUTING_LOCK: &str = "config/model-routing.lock.json";
 const LOCAL_POLICY: &str = "config/sub-agent-policy.json";
 const LAUNCH_EVENT: &[u8] =
     br#"{"tool_name":"Agent","tool_input":{"subagent_type":"codex:codex-rescue"}}"#;
-const ALLOWED_LOCK: &str =
-    r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#;
-const FORBIDDEN_LOCK: &str =
-    r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}}"#;
+const ALLOWED: &str =
+    r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#;
+const FORBIDDEN: &str =
+    r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}"#;
 const LAUNCHER_DENIAL: &str = "[mir BLOCKED] delegation.claude_sub_agent_codex_launch=forbidden: Codex work is never started through a Claude sub-agent (agent codex:codex-rescue, command /codex:rescue). Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...\n";
 
 fn delegation_ready_project() -> Replay {
@@ -749,6 +752,7 @@ fn delegation_ready_project() -> Replay {
         .unwrap();
     let run = Replay::new(&case);
     write(&run.project.join(DECLARATION), ALL);
+    write(&run.project.join(ROUTING_LOCK), STALE_LOCK);
     run
 }
 
@@ -759,6 +763,17 @@ fn standalone_delegation(project: &Path) -> Command {
         .env_clear()
         .env("HOME", project);
     command
+}
+
+/// One line for an account file that was skipped, as the client shows it on a pass.
+fn assert_passes_with_line(output: &Output, line: &str, case: &str) {
+    assert_eq!(output.status.code(), Some(0), "{case}: {output:?}");
+    assert!(output.stderr.is_empty(), "{case}: {output:?}");
+    let expected = format!(
+        "{{\"continue\": true, \"systemMessage\": {}}}\n",
+        serde_json::Value::from(line)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{case}");
 }
 
 fn assert_launcher_denial(output: &Output, case: &str) {
@@ -780,10 +795,10 @@ fn plugin_delegation_matches_the_shared_decision() {
     let (table, _) = table.split_once("\"###;").unwrap();
     let vectors: serde_json::Value = serde_json::from_str(table).unwrap();
     let run = delegation_ready_project();
-    let lock_path = run.project.join(ROUTING_LOCK);
+    let account = AccountHome::new();
     let runtime = run.project.join(".mir/runtime");
     for case in vectors["cases"].as_array().unwrap() {
-        let (name, payload, lock, escape, code, stderr): (
+        let (name, payload, policy, escape, code, stderr): (
             String,
             String,
             Option<String>,
@@ -791,12 +806,9 @@ fn plugin_delegation_matches_the_shared_decision() {
             i32,
             usize,
         ) = serde_json::from_value(case.clone()).unwrap();
-        if let Some(lock) = lock {
-            write(&lock_path, lock);
-        } else if lock_path.exists() {
-            fs::remove_file(&lock_path).unwrap();
-        }
+        account.set(policy.as_deref());
         let expected = vectors["stderr"][stderr].as_str().unwrap();
+        let expected = expected.replace("{ACCOUNT}", account.file().to_str().unwrap());
         // The slice 2a guard writes telemetry when reached on a ready project.
         // Prevent telemetry writes for vectors that deliberately reach the guard.
         // Denial cases leave the telemetry path writable to detect any guard run.
@@ -809,13 +821,14 @@ fn plugin_delegation_matches_the_shared_decision() {
         if escape {
             child.env("MIR_R3_FALLBACK", "1");
         }
-        let output = invoke(&mut child, &run.scratch, payload.as_bytes());
+        let output = invoke(account.apply(&mut child), &run.scratch, payload.as_bytes());
         assert_eq!(output.status.code(), Some(code), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
         assert_eq!(output.stderr, expected.as_bytes(), "{name}");
         assert_eq!(
             output.stderr.iter().filter(|&&byte| byte == b'\n').count(),
-            usize::from(!expected.is_empty()),
+            // A denial is one line; the skipped account file adds its own before it.
+            usize::from(!expected.is_empty()) + usize::from(name.contains("/malformed/")),
             "{name}"
         );
         assert_eq!(snapshot(&run.project), before, "{name}");
@@ -827,61 +840,99 @@ fn plugin_delegation_matches_the_shared_decision() {
 
 #[test]
 fn plugin_delegation_ignores_local_grants() {
-    const LOCAL_ALLOW: &str =
-        r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#;
     for source in ["local", "overlay"] {
         let run = delegation_ready_project();
         let project = &run.project;
+        let account = AccountHome::new();
         let overlay = run.scratch.join("overlay.json");
         if source == "local" {
-            write(&project.join(LOCAL_POLICY), LOCAL_ALLOW);
+            write(&project.join(LOCAL_POLICY), ALLOWED);
         } else {
             write(&project.join(LOCAL_POLICY), r#"{"mode":"force_codex"}"#);
-            write(&overlay, LOCAL_ALLOW);
+            write(&overlay, ALLOWED);
         }
         let direct = || {
             let mut child = standalone_delegation(project);
-            child.env("MIR_SUB_AGENT_POLICY", &overlay);
+            account.apply(child.env("MIR_SUB_AGENT_POLICY", &overlay));
             invoke(&mut child, &run.scratch, LAUNCH_EVENT)
         };
         let plugin = || {
             let mut child = command(project, Some(project), true);
-            child.env("MIR_SUB_AGENT_POLICY", &overlay);
+            account.apply(child.env("MIR_SUB_AGENT_POLICY", &overlay));
             invoke(&mut child, &run.scratch, LAUNCH_EVENT)
         };
-        let before = snapshot(&run.scratch);
-        assert_silent(&direct(), source);
-        assert_launcher_denial(&plugin(), source);
-        assert_eq!(snapshot(&run.scratch), before, "{source}");
+        // The direct gate takes the named file in the account file's place, the plugin does not,
+        // and neither reads the project's own file.
+        for account_text in [None, Some(FORBIDDEN)] {
+            account.set(account_text);
+            let before = snapshot(&run.scratch);
+            if source == "local" {
+                assert_launcher_denial(&direct(), source);
+            } else {
+                assert_silent(&direct(), source);
+            }
+            assert_launcher_denial(&plugin(), source);
+            assert_eq!(snapshot(&run.scratch), before, "{source}");
+        }
 
-        write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
-        let before = snapshot(&run.scratch);
-        assert_launcher_denial(&direct(), source);
-        assert_launcher_denial(&plugin(), source);
-        assert_eq!(snapshot(&run.scratch), before, "{source}");
-
-        write(&project.join(ROUTING_LOCK), ALLOWED_LOCK);
+        account.set(Some(ALLOWED));
         write(&project.join(LOCAL_POLICY), r#"{"mode":"force_codex"}"#);
         write(&overlay, r#"{"mode":"force_codex"}"#);
-        assert_silent(&direct(), source);
+        assert_launcher_denial(&direct(), source);
         assert_silent(&plugin(), source);
         assert!(project.join(INVOCATION).is_file(), "{source}");
     }
 }
 
+const ORDINARY_EVENT: &[u8] = br#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#;
+
+// Agent sessions run with another HOME, so a file below it must never decide.
 #[test]
-fn plugin_delegation_refuses_bad_locks() {
+fn home_in_the_environment_changes_nothing() {
     let run = delegation_ready_project();
-    let lock = run.project.join(ROUTING_LOCK);
-    const ORDINARY_EVENT: &[u8] =
-        br#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#;
-    const FORCE_CODEX_DENIAL: &str = "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n";
+    let project = &run.project;
+    let (account, decoy) = (AccountHome::new(), AccountHome::new());
+    let blocks = r#"{"delegation":{"mode":"force_codex"}}"#;
+    for (real, other, launch, ordinary) in [
+        (ALLOWED, blocks, Some(0), Some(0)),
+        (blocks, ALLOWED, Some(2), Some(2)),
+        (FORBIDDEN, ALLOWED, Some(2), Some(0)),
+    ] {
+        account.set(Some(real));
+        decoy.set(Some(other));
+        for (event, expected) in [(LAUNCH_EVENT, launch), (ORDINARY_EVENT, ordinary)] {
+            for mut child in [
+                standalone_delegation(project),
+                command(project, Some(project), true),
+            ] {
+                account.apply(child.env("HOME", decoy.path()));
+                let output = invoke(&mut child, &run.scratch, event);
+                assert_eq!(output.status.code(), expected, "{real}: {output:?}");
+                if expected == Some(2) && event == ORDINARY_EVENT {
+                    let stderr = String::from_utf8(output.stderr).unwrap();
+                    assert!(
+                        stderr.contains(account.file().to_str().unwrap()),
+                        "{stderr}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn plugin_delegation_skips_bad_account_files() {
+    let run = delegation_ready_project();
+    let account = AccountHome::new();
+    account.set(None);
+    let file = account.file();
 
     let plugin = |case: &str, event: &[u8], escape| {
         let mut command = command(&run.project, Some(&run.project), true);
         if escape {
             command.env("MIR_R3_FALLBACK", "1");
         }
+        account.apply(&mut command);
         let mut input = tempfile::NamedTempFile::new_in(&run.scratch).unwrap();
         input.write_all(event).unwrap();
         let mut child = command
@@ -895,153 +946,160 @@ fn plugin_delegation_refuses_bad_locks() {
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 child.wait().unwrap();
-                panic!("{case}: plugin blocked while reading the lock");
+                panic!("{case}: plugin blocked while reading the account file");
             }
             thread::sleep(Duration::from_millis(10));
         }
         child.wait_with_output().unwrap()
     };
-    let check_structural_denials = |case| {
-        assert_launcher_denial(&plugin(case, LAUNCH_EVENT, true), case);
-        let output = plugin(case, ORDINARY_EVENT, false);
-        assert_eq!(output.status.code(), Some(2), "{case}: {output:?}");
-        assert!(output.stdout.is_empty(), "{case}: {output:?}");
-        assert_eq!(output.stderr, FORCE_CODEX_DENIAL.as_bytes(), "{case}");
+    // The launcher stays forbidden, an ordinary agent passes, and each answer names the file.
+    let check = |case: &str, reason: Option<&str>| {
+        let line = reason.map(|reason| format!("{} (delegation): {reason}", file.display()));
+        let before = snapshot(&run.project);
+        let denied = plugin(case, LAUNCH_EVENT, true);
+        let expected = line.as_deref().map(|line| format!("{line}\n"));
+        let expected = expected.unwrap_or_default() + LAUNCHER_DENIAL;
+        assert_eq!(denied.status.code(), Some(2), "{case}: {denied:?}");
+        assert!(denied.stdout.is_empty(), "{case}: {denied:?}");
+        assert_eq!(String::from_utf8_lossy(&denied.stderr), expected, "{case}");
+        // A denial never reaches the guard, which would write its telemetry.
+        assert_eq!(snapshot(&run.project), before, "{case}");
+        let passed = plugin(case, ORDINARY_EVENT, false);
+        match &line {
+            Some(line) => assert_passes_with_line(&passed, line, case),
+            None => assert_silent(&passed, case),
+        }
     };
-    let check = |case| {
-        let before = snapshot(&run.scratch);
-        check_structural_denials(case);
-        assert_eq!(snapshot(&run.scratch), before, "{case}");
-    };
-    check("absent");
-    for (case, payload) in [
+    check("absent", None);
+    for (case, payload, reason) in [
         (
             "duplicate permission",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden","claude_sub_agent_codex_launch":"allowed"}}}"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden","claude_sub_agent_codex_launch":"allowed"}}"#,
+            Some("duplicate key"),
         ),
         (
             "duplicate table",
-            r#"{"policy":{"delegation":{},"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+            r#"{"delegation":{},"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+            Some("duplicate key"),
         ),
         (
             "duplicate policy",
-            r#"{"policy":{},"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+            r#"{"policy":{},"policy":{},"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+            Some("duplicate key"),
         ),
         (
             "duplicate unrelated key",
-            r#"{"extra":[{"x":1,"x":2}],"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}"#,
+            r#"{"extra":[{"x":1,"x":2}],"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+            Some("duplicate key"),
         ),
         (
             "escaped duplicate permission",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed","claude_sub_agent_codex_la\u0075nch":"allowed"}}}"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed","claude_sub_agent_codex_la\u0075nch":"allowed"}}"#,
+            Some("duplicate key"),
         ),
         (
             "missing table",
-            r#"{"policy":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+            r#"{"mode":"select","claude_sub_agent_codex_launch":"allowed"}"#,
+            None,
         ),
         (
-            "flat delegation",
-            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}"#,
+            "lock-shaped document",
+            r#"{"policy":{"delegation":{"mode":"force_codex","claude_sub_agent_codex_launch":"allowed"}}}"#,
+            None,
         ),
         (
             "malformed",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}{"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}{"#,
+            Some("invalid JSON object"),
         ),
         (
             "multiple documents",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}}{}"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allowed"}}{}"#,
+            Some("invalid JSON object"),
         ),
-    ] {
-        write(&lock, payload);
-        check(case);
-    }
-
-    // A structurally valid policy may still supply an ordinary agent's mode.
-    for (case, payload) in [
-        (
-            "missing key",
-            r#"{"policy":{"delegation":{"mode":"select"}}}"#,
-        ),
+        // A structurally valid file still supplies an ordinary agent's mode.
+        ("missing key", r#"{"delegation":{"mode":"select"}}"#, None),
         (
             "non-string",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":true}}}"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":true}}"#,
+            None,
         ),
         (
             "unknown value",
-            r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allow"}}}"#,
+            r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"allow"}}"#,
+            None,
         ),
     ] {
-        write(&lock, payload);
-        let before = snapshot(&run.scratch);
-        assert_launcher_denial(&plugin(case, LAUNCH_EVENT, true), case);
-        assert_eq!(snapshot(&run.scratch), before, "{case}");
+        account.set(Some(payload));
+        check(case, reason);
     }
 
-    let mut padded = ALLOWED_LOCK.as_bytes().to_vec();
-    padded.resize(65_536, b' ');
-    write(&lock, &padded);
+    let padded = format!("{ALLOWED}{}", " ".repeat(65_536 - ALLOWED.len()));
+    account.set(Some(&padded));
     assert_silent(
         &plugin("exactly 65,536 bytes", LAUNCH_EVENT, true),
         "exactly 65,536 bytes",
     );
-    padded.push(b' ');
-    write(&lock, &padded);
-    check("65,537 bytes");
+    account.set(Some(&format!("{padded} ")));
+    check("65,537 bytes", Some("file exceeds 65536 bytes"));
 
-    write(&lock, ALLOWED_LOCK);
-    mode(&lock, 0o000);
+    account.set(Some(ALLOWED));
+    mode(&file, 0o000);
     assert_eq!(
-        File::open(&lock).unwrap_err().kind(),
+        File::open(&file).unwrap_err().kind(),
         io::ErrorKind::PermissionDenied
     );
-    check("unreadable");
-    mode(&lock, 0o600);
-    fs::remove_file(&lock).unwrap();
-    fs::create_dir(&lock).unwrap();
-    check("directory");
-    fs::remove_dir(&lock).unwrap();
+    check("unreadable", Some("cannot open file"));
+    mode(&file, 0o600);
+    let special = Some("file is not a regular file");
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    check("directory", special);
+    fs::remove_dir(&file).unwrap();
 
-    let before = snapshot(&run.scratch);
     assert!(
         Command::new("mkfifo")
-            .arg(&lock)
+            .arg(&file)
             .status()
             .unwrap()
             .success()
     );
-    check_structural_denials("FIFO");
-    assert!(fs::symlink_metadata(&lock).unwrap().file_type().is_fifo());
-    fs::remove_file(&lock).unwrap();
-    assert_eq!(snapshot(&run.scratch), before, "FIFO");
+    check("FIFO", special);
+    assert!(fs::symlink_metadata(&file).unwrap().file_type().is_fifo());
+    fs::remove_file(&file).unwrap();
 
-    let target = run.scratch.join("other/config/model-routing.lock.json");
-    write(&target, ALLOWED_LOCK);
-    symlink(&target, &lock).unwrap();
-    check("linked lock");
-    fs::remove_file(&lock).unwrap();
-    fs::remove_dir_all(run.project.join("config")).unwrap();
-    symlink(target.parent().unwrap(), run.project.join("config")).unwrap();
-    check("linked config directory");
+    let target = run.scratch.join("other/sub-agent-policy.json");
+    write(&target, ALLOWED);
+    symlink(&target, &file).unwrap();
+    check("linked account file", special);
+    fs::remove_file(&file).unwrap();
+    // Only the file itself must not be a link: an account may keep its folders elsewhere.
+    fs::remove_dir(file.parent().unwrap()).unwrap();
+    symlink(target.parent().unwrap(), file.parent().unwrap()).unwrap();
+    assert_silent(
+        &plugin("linked account directory", LAUNCH_EVENT, true),
+        "linked account directory",
+    );
 }
 
 #[test]
 fn plugin_delegation_precedes_bootstrap() {
     let run = delegation_ready_project();
     let project = &run.project;
+    let account = AccountHome::new();
     fs::remove_file(project.join(".mir/bootstrap-receipt.json")).unwrap();
     let invoke_job = |plugin, escape| {
         let mut child = command(project, Some(project), plugin);
         if escape {
             child.env("MIR_R3_FALLBACK", "1");
         }
-        invoke(&mut child, &run.scratch, LAUNCH_EVENT)
+        invoke(account.apply(&mut child), &run.scratch, LAUNCH_EVENT)
     };
     let direct = invoke_job(false, false);
     assert_eq!(direct.status.code(), Some(2));
     assert!(direct.stderr.starts_with(b"[BootstrapGate BLOCK]"));
 
-    let lock = project.join(ROUTING_LOCK);
-    write(&lock, FORBIDDEN_LOCK);
+    account.set(Some(FORBIDDEN));
     let before = snapshot(project);
     assert_launcher_denial(&invoke_job(true, true), "missing receipt");
     assert_eq!(snapshot(project), before);
@@ -1050,7 +1108,7 @@ fn plugin_delegation_precedes_bootstrap() {
     framed.insert(2, 0);
     assert_launcher_denial(
         &invoke(
-            &mut command(project, Some(project), true),
+            account.apply(&mut command(project, Some(project), true)),
             &run.scratch,
             &framed,
         ),
@@ -1058,7 +1116,7 @@ fn plugin_delegation_precedes_bootstrap() {
     );
     assert_eq!(snapshot(project), before);
 
-    write(&lock, ALLOWED_LOCK);
+    account.set(Some(ALLOWED));
     let before = snapshot(project);
     let allowed = invoke_job(true, false);
     assert_eq!(allowed.status, direct.status);
@@ -1066,7 +1124,7 @@ fn plugin_delegation_precedes_bootstrap() {
     assert_eq!(allowed.stderr, direct.stderr);
     assert_eq!(snapshot(project), before);
 
-    write(&lock, ALLOWED_LOCK.replace("select", "force_codex"));
+    account.set(Some(&ALLOWED.replace("select", "force_codex")));
     let before = snapshot(project);
     let advisory = invoke_job(true, true);
     assert_eq!(advisory.status, direct.status);
@@ -1086,19 +1144,20 @@ fn plugin_delegation_precedes_bootstrap() {
 fn plugin_delegation_is_silent_without_admission() {
     let run = delegation_ready_project();
     let project = &run.project;
-    write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
+    let account = AccountHome::new();
+    account.set(Some(FORBIDDEN));
     fs::remove_file(project.join(DECLARATION)).unwrap();
     let before = snapshot(project);
     assert_launcher_denial(
         &invoke(
-            &mut standalone_delegation(project),
+            account.apply(&mut standalone_delegation(project)),
             &run.scratch,
             LAUNCH_EVENT,
         ),
         "standalone would block",
     );
     let output = invoke(
-        &mut command(project, Some(project), true),
+        account.apply(&mut command(project, Some(project), true)),
         &run.scratch,
         LAUNCH_EVENT,
     );
@@ -1113,10 +1172,11 @@ fn plugin_delegation_refuses_ambiguous_streams() {
 
     let run = delegation_ready_project();
     let project = &run.project;
-    write(&project.join(ROUTING_LOCK), FORBIDDEN_LOCK);
+    let account = AccountHome::new();
+    account.set(Some(FORBIDDEN));
     let invoke_job = |plugin, input: &[u8]| {
         invoke(
-            &mut command(project, Some(project), plugin),
+            account.apply(&mut command(project, Some(project), plugin)),
             &run.scratch,
             input,
         )

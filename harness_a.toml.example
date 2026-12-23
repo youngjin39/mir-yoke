@@ -10,6 +10,7 @@
 enabled = true
 required = true
 backend = "sqlite_fts5"
+# May be a link to a file outside the project if Git does not track the link.
 db_path = ".mir/memory.db"
 vector_mode = "off"
 plugin_mode = "disabled"
@@ -21,7 +22,8 @@ required = false
 # OPTIONAL vector-search backend. Without it the engine runs FTS5 keyword-only
 # (fully functional). Chunks indexed without vectors are NOT auto-backfilled.
 # After explicitly enabling this backend, use
-# `mir context sync --reindex-missing-vectors` to fill missing vectors only.
+# `mir context backfill-vectors` (archives) and `mir memory backfill-vec` (facts)
+# to fill missing vectors only; both have `--dry-run`.
 # The agent must ASK before installing any server or model (BOOTSTRAP.md Step 2 f).
 # Any OpenAI-compatible /v1/embeddings server works ("omlx_http" is historical).
 # The model below is a recommendation. The current public vector table accepts
@@ -43,6 +45,12 @@ required = false
 # model = "bge-m3"
 # dim = 1024
 # timeout_sec = 10
+#
+# The key: the console sends the value of the variable `api_key_env` (OMLX_API_KEY). If that
+# is empty, it can read the key from the settings file of a service on this machine:
+# JSON with the key at auth.api_key, an absolute path or one after ~/ (the home of the
+# account). Only with base_url http://127.0.0.1:<port>/... and auth_scheme "Bearer".
+# api_key_settings_path = "~/service/settings.json"
 
 # External archives are indexed doc trees that `mir context sync` will scan and
 # make available to `mir context pull`. Add one block per archive.

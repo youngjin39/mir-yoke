@@ -5,6 +5,10 @@ target, a repository with content, or a repository that already carries a Mir Yo
 It writes nothing, starts no process and opens no network connection. The target repository owns
 every decision that follows.
 
+`mir-init` belongs to Mir Central: Mir Harness is the control plane, Mir Yoke the supply (`mir-init`,
+the plugins, MCP), [one account file](#global-settings) holds the global settings, and
+[`harness/project-policy.json`](#a-projects-own-values) holds a project's own values.
+
 Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
 every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
 in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
@@ -371,7 +375,8 @@ default behavior byte for byte, and a key that is absent keeps its default.
   counts as no policy.
 - With an invalid policy the job writes nothing and prints one line of hook output,
   `{"continue": true, "systemMessage": "harness/project-policy.json (<family>): <reason>"}`.
-  It declines visibly instead of running with defaults that would undo a restriction.
+  It declines visibly instead of running with defaults that would undo a restriction. Family
+  `delegation` is the exception: the line is printed and the account-wide mode applies.
 
 `mir-init` writes no policy file; add a key only once the installed plugin reads it. When the
 file exists, `plan` prints `policy: <family> valid`, `invalid` or `unknown` per family, in table
@@ -437,6 +442,10 @@ including its plugin form.
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `scope` | `native`, `adr_markdown` | `native` | With `adr_markdown`, sync runs only for otherwise eligible Markdown paths whose resolved project-relative spelling starts with `docs/decisions/adr-`, including nested paths under that prefix. |
+| `fact_scope` | `off`, `adr_markdown`, `decisions_markdown` | `off` | An edited record also becomes facts, through `memory ingest-md` before the sync: with `adr_markdown` a path as in `scope`, with `decisions_markdown` any Markdown file under `docs/decisions/`. `scope` never implies it. |
+
+One edit stores at most 16 records and shares 25 seconds with the sync. What is not stored is
+named on standard error with the command that repeats it, and the job exits 1.
 
 Family `merge_gate` is read by `project-hooks pre-merge-gate`; its plugin form runs only when the
 declaration serves the `pre-merge-gate` side job. When `harness/project-hooks.json` exists but
@@ -451,6 +460,84 @@ exits 0.
 | `mode` | `off`, `pr_gate` | `off` | With `pr_gate` the job checks merge commands run through Bash. With `off` it reads no input and allows every call. |
 | `missing_sanitize_list` | `warn`, `silent` | `warn` | With `silent`, the job does not warn when no restricted-string list is configured. |
 
+Family `delegation` is read by the delegation check of the plugin's `PreToolUse` hook, by the
+direct `delegation-gate` and by the executor.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | the account-wide mode | This repository's own delegation mode. Only `force_codex` blocks Claude sub-agents. |
+
+The account-wide mode is `delegation.mode` in `.mir/model-routing/sub-agent-policy.json` under the
+home of the account (never `HOME`). One change there reaches every project that sets no mode of its
+own, without a new file in any of them. When neither file sets a mode, it is `unrestricted`.
+`config/model-routing.lock.json` and `config/sub-agent-policy.json` do not decide it.
+
+The family cannot let a Claude sub-agent start Codex. Only the account file can, with
+`"claude_sub_agent_codex_launch": "allowed"` in its `delegation`; without a readable account file
+that says so, the launch is refused. An invalid account file is named in one line, like an invalid
+family, and the default mode applies.
+
+Family `memory_write` is read by `mir memory insert` in the project of the current directory. It is
+no job: an invalid policy file makes `insert` refuse with exit 2, because a file that cannot be read
+does not say whether it asks for the check.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `arguments` | `strict` | none | With `strict`, `mir memory insert` refuses what `mir memory replace` refuses: a subject or predicate that is not canonical, a blank object or one above 65,536 bytes. |
+
+Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the current directory. It is no
+job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
+could hold finished or old work.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `section` | `first`, `first_open`, `active` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, or with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
+
+### Global settings
+
+The values that are the same in every project stand in one file,
+`.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
+delegation mode, the model tiers, the default route and the category routes with their efforts, and
+the spawn limits. A project can set its own mode; every other value comes from this file for all
+projects. The hook and the executor read it, and a change counts from the next call on.
+
+| Layer | Place | Who changes it |
+|---|---|---|
+| project | `harness/project-policy.json` | the project |
+| account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
+| release | inside the installed plugin | a new release |
+
+With a valid account file the `policy` in a project's `config/model-routing.lock.json` decides
+nothing: it is a copy for a machine without that file, and it fills no gap of the file. The lock
+still decides what is the project's own: `routes`, `claude` and `agent_criteria`.
+
+A release carries defaults for the whole file. The `SessionStart` job looks after the file, in each
+project whose declaration serves `session-start`. It prints one line at most, which starts with
+`[mir] global settings:`, and it never stops a session.
+
+| The file | What the job does | What it prints |
+|---|---|---|
+| does not exist | It writes the defaults, with mode 0644, and creates the folders. Sessions that start together leave one whole file. | which release wrote which file |
+| was written by a release, nobody edited it, and the installed release has other defaults | It replaces the file. | which release, and the top-level values that changed |
+| was written by a release and then edited or made read-only, and the installed release has other defaults | It leaves the file as it is. | that the release has other defaults, and how to compare them |
+| was written by a later release than the installed one | It leaves the file as it is. | nothing |
+| has no member `release` | It leaves the file as it is: the control plane or a person wrote it. | nothing |
+| is a link, is no regular file, or cannot be read as one JSON object without a repeated key | It leaves the file as it is. | the reason |
+| cannot be written | Nothing changes. | the error |
+
+The member `release` holds the version of the release and the SHA-256 of the other values, so spacing
+does not count as an edit. To take the file over, remove that member: from then on no release
+touches the file. To get the defaults back, delete the file; the next session writes it again.
+
+`mir settings` shows, for the project around the current folder, the mode, the permission to start
+Codex through a Claude sub-agent, the default route and each category route, every one with the layer
+it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
+route from `project` stands in the project's `config/sub-agent-policy.json`, which counts only where
+no shared layer has routes.
+`mir settings --diff-release` lists each value in which the account file differs from the defaults of
+the installed release. The command only reads. To change a value, edit the account file, or let the
+control plane render it.
+
 ### Asking for a setting from inside a repository
 
 The runtime-continuity skill of the account plugin ships `references/settings-catalog.json` and
@@ -459,11 +546,12 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 27 rows: 9 `apply`, 16 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 31 rows: 12 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
-`pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`) and
-`merge_gate.missing_sanitize_list` (`silent`). So `pre_compact.handoff = preserve` needs
+`pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
+`merge_gate.missing_sanitize_list` (`silent`) and `delegation.mode` (every mode but
+`force_codex`). So `pre_compact.handoff = preserve` needs
 confirmation, while `session_end.handoff` is `apply`. A `never` request, or one the catalogue does not cover, becomes one line in
 `harness/requests.jsonl` for the control plane to answer. Plugin switches are not catalogue
 rows; they follow the [repository kind](#repository-kinds).
@@ -577,16 +665,127 @@ Set `MIR_CONSOLE` to its absolute path.
 printf '%s\n' '{"v":1,"kind":"inspect","source":{"working":true,"add":[]}}' | "$MIR_CONSOLE" test inspect
 ```
 
-Exit 0 returns a view of declarations. Each row shows the check, its resolved argv
-when known, effective admission and reason. File metadata distinguishes a missing
-local tool (`tool-missing`) from a file without execute bits (`tool-not-executable`
-on Unix). An available local file still yields `backend-unavailable` or `disabled`.
-Bare tool names yield `tool-unpinned` because inspect never searches PATH. The contract
-digest covers the exact declaration and any referenced Kit bytes. The source is a
-request only. This version returns null for input, policy and backend and blocks
-execution even for `auto`. A view proves no test outcome. Exit 2 reports invalid
-input, 3 a blocked request (including a missing declaration), and 4 an error.
-`test run` and `test show` return a blocked refusal with `not-built-in-this-version`.
+Exit 0 returns a view of declarations and runs nothing. Each row shows the check, its
+resolved argv when known, and what `test run` would do with it: `runnable`, the
+`refusal` reason if it would not start, and `tool`, the file that would run. A bare tool
+name is looked up once in the caller's PATH. File metadata distinguishes a missing local
+tool (`tool-missing`) from a file without execute bits (`tool-not-executable` on Unix).
+`effective` is `auto` for a runnable check and `blocked` for any other. `reason` names
+what a runnable check still lacks: `tool-unpinned` for a bare name and
+`backend-unavailable` for a local file, because this version has no isolated backend. The
+contract digest covers the exact declaration and any referenced Kit bytes. Input, policy
+and backend are null, because there is no snapshot, no host policy and no isolation. A
+view proves no test outcome.
+
+### Run one declared check
+
+```sh
+printf '%s\n' '{"v":1,"kind":"run","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null}' | "$MIR_CONSOLE" test run
+printf '%s\n' '{"v":1,"kind":"show","run":null}' | "$MIR_CONSOLE" test show
+```
+
+`run` starts one check as an ordinary child process of this host in the project's own
+working tree. Nothing isolates it, so it can do what the same command does in your shell.
+Only the declared argv runs, without a shell. An empty `ids` selects the whole level, and a
+selection of more than one check is refused. `test` may name one test: a pytest node ID
+with `::`, a cargo test path or a dotted unittest name. It is refused with `no-exact-test`
+when the declaration already selects tests or hides the framework behind a wrapper.
+`auto` runs. `approval` and `off` are refused, and the request cannot override them. The
+adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
+`run`, `show` or `prove` yet.
+
+The child gets a closed stdin, its own process group, the declared deadline and the
+caller's environment without variables whose names look like credentials; `env_removed`
+names them. At the deadline, or when the console gets SIGINT or SIGTERM, the whole group
+gets TERM, and KILL as soon as the started process has ended or after two seconds. What
+the check leaves running in its group is ended too. A process that opened its own session
+is outside of the group and stays.
+
+The status comes from the exit code and the framework's own report together:
+
+| Status | Exit | Meaning |
+| --- | --- | --- |
+| `passed` | 0 | Exit 0, a complete report, at least one executed test and no failed or errored one. |
+| `failed` | 1 | The report names a failure or an error and the exit code agrees. |
+| `exit-hides-failure` | 1 | The report names a failure, but the command ended with 0. |
+| `exit-without-failure` | 1 | The report is green, but the command did not end with 0. |
+| `no-tests` | 4 | No test was executed. Skipped tests do not count, expected failures do. |
+| `no-summary` | 4 | The framework's final summary is missing. |
+| `output-cut` | 4 | A stream with the report passed 4 MiB, so the rest was not read. |
+| `unclear-report` | 4 | Several summaries from a framework that prints one, or an unknown outcome. |
+| `timeout`, `cancelled`, `signaled` | 4 | The deadline, a signal to the console or a signal to the child ended it. |
+| `not-reaped`, `not-recorded` | 4 | The group could not be confirmed empty, or the record could not be saved. |
+
+A `validator` declares that its exit code is its meaning. Exit 0 passes, `observed` says
+`exit-code` and nothing more was seen. `counts` holds null for a number that the framework
+does not print. Up to 20 failures carry the name, the phase and the last 2048 characters
+of the message, with credentials redacted.
+
+Each run leaves `result.json`, `stdout.log` and `stderr.log` under
+`<temp dir>/mir-test-runs/<project>/<run>/`, readable by the owner only. The logs are not
+redacted. The newest 20 runs of a project stay. `run` writes nothing into the project or the
+account. `show` reads one run by its ID, or the newest of this checkout with null, compares
+the logs with the digests of the record, reports `contract_changed`, and never runs
+anything. The record is a local note, not proof against someone who can edit it.
+
+### Ask whether a check notices a defect
+
+```sh
+printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | "$MIR_CONSOLE" test prove
+```
+
+`prove` takes the request of `run` with exactly one ID and a `break`, one of
+
+- `{"revert":[<path>,...],"base":null}`: the files get the bytes that a checkout of `HEAD`,
+  or of the commit in `base`, would write. A file that the commit does not have is absent.
+- `{"patch":"<unified diff>"}`: a diff with `a/` and `b/` paths from the project root, as
+  `git diff --relative` prints it. It applies at its stated lines, without offset or fuzz.
+  This needs the `git` program but no repository.
+
+It runs the check, which has to pass, breaks the files in the working tree itself, runs the
+same check again and puts the files back. The deadline counts for each of the two runs. The
+answer has the fields of a `run`, taken from the broken tree, and besides them `first` (the
+status and counts of the first run), `broken` (the status of the second run, or why it did
+not start), `break` (with the full commit ID or the digest of the patch) and `files`.
+
+| Status | Exit | Meaning |
+| --- | --- | --- |
+| `caught` | 0 | A test ran in the broken tree and failed. |
+| `not-caught` | 1 | The check still passed. |
+| `already-red` | 4 | The check did not pass before the break. Nothing was touched. |
+| `not-a-test-failure` | 4 | A compile, import, collection or fixture error, no tests, a deadline, a signal or a cut report. A broken build proves nothing. |
+| `changed-meanwhile` | 4 | Somebody else changed a file. The newer bytes stay, and `saved` names a copy of the earlier ones. |
+| `not-restored` | 4 | A file could not be written back. The next call tries again. |
+
+Read the failure before you rely on `caught`: a test that imports the product in its own body
+also fails on a syntax error. For a `validator` a non-zero exit is all that can be seen, and
+`gaps` holds `exit-code-only`.
+
+The saved bytes and modes are in the record before the first write. After SIGINT and SIGTERM
+the files are put back before the exit. When the console is killed in another way, the next
+`mir test` call in the same checkout and with the same temporary directory puts them back,
+whatever it asks for except `--help`, and its answer lists them in `restored`. `mir` does not
+remove a record that still holds the only copy of a file, but the system may empty its
+temporary directory after a restart. Restored files are new files with the old bytes and mode
+and a later modification time, so build tools take them for changed. Extended attributes and
+access lists are not kept.
+
+A `prove` works alone in its checkout: it is refused with `check-running` while another check
+runs there, and `run` is refused with `prove-running` while it works. Other worktrees of the
+project are not affected. On a volume without file locks it is refused with
+`lock-unavailable`. When a running service or another session uses the working tree, do this
+in a separate worktree.
+
+Refused before anything is touched, with the path in `field`: `unsafe-path` (outside of the
+project, a link, a directory, a file with a second hard link, a missing directory),
+`protected-path` (Git's own files, credentials by name or by the profile's
+`boundaries.secrets`, the declaration, the Kit record), `empty-break` (the bytes of a named
+file would not change), `repeated-path`, `too-large` (over 1 MiB), `too-many-files` (over
+20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`.
+
+For all four verbs, exit 2 reports invalid input, 3 a refused request (including a
+missing declaration) and 4 an error. `show` ends with 0 for any record that it can read,
+whatever its status.
 
 ## Repository kinds
 

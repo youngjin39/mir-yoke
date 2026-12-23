@@ -5,19 +5,21 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import stat
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 POLICY_ENV_VAR = "MIR_SUB_AGENT_POLICY"
 POLICY_RELPATH = pathlib.Path("config") / "sub-agent-policy.json"
-# Mir Harness ADR-88 amendment: the deployed repository lock; its `policy` drives routing first.
+# The project's own mode, family `delegation`; without it the account file sets the mode.
+PROJECT_POLICY_FILE = "harness/project-policy.json"
+MAX_POLICY_BYTES = 65_536
+# The deployed repository lock; its `policy` is a copy that counts only without an account file.
 LOCK_RELPATH = pathlib.Path("config") / "model-routing.lock.json"
-# Mir Harness ADR-88: rendered by `mir fleet model-routing`. Fallback when the repository
-# has no deployed lock and the environment does not name a policy, so such a session still
-# routes by category instead of silently resolving every route to null. Resolved from the
-# account's passwd home, not $HOME, because agent sessions run with a HOME other
-# than the account home.
+# The account file: the shared values of every project, written by a release or by
+# `mir fleet model-routing`. Resolved from the account's passwd home, not $HOME, because agent
+# sessions run with a HOME other than the account home.
 if os.name == "nt":
     _ACCOUNT_HOME = pathlib.Path.home()
 else:
@@ -47,6 +49,7 @@ PolicyMode = Literal[
 
 # Legacy input spelling; resolved policy uses the central vocabulary.
 MODE_ALIASES: dict[str, PolicyMode] = {"obey_user": "user_command_priority"}
+DEFAULT_MODE: PolicyMode = "unrestricted"
 
 
 @dataclass(frozen=True)
@@ -206,8 +209,104 @@ def _string_list(value: Any) -> list[str]:
     return strings
 
 
-def _default_policy() -> SubAgentPolicy:
-    return SubAgentPolicy(mode="select", per_project={}, routing={}, monitoring={})
+def _read_mode_file(
+    path: pathlib.Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    """Read one layer of the mode as strictly as the native hook; a ValueError is its reason.
+
+    Return the object with every object in it that repeats a key, or None for an absent file.
+    """
+    repeated: list[dict[str, Any]] = []
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        fields = dict(items)
+        if len(fields) != len(items):
+            repeated.append(fields)
+        return fields
+
+    def reject(constant: str) -> None:
+        raise ValueError(constant)
+
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("file is not a regular file")
+        with path.open("rb") as file:
+            raw = file.read(MAX_POLICY_BYTES + 1)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise ValueError("cannot read file") from exc
+    if len(raw) > MAX_POLICY_BYTES:
+        raise ValueError("file exceeds 65536 bytes")
+    if not raw.lstrip().startswith(b"{"):
+        raise ValueError("first non-space byte must be '{'")
+    try:
+        return json.loads(raw.decode(), object_pairs_hook=pairs, parse_constant=reject), repeated
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("invalid JSON object") from exc
+
+
+def _known_mode(fields: dict[str, Any]) -> PolicyMode | None:
+    if "mode" not in fields:
+        return None
+    if not isinstance(fields["mode"], str) or fields["mode"] not in SUB_AGENT_POLICY_MODES:
+        raise ValueError("invalid mode")
+    return cast(PolicyMode, fields["mode"])
+
+
+def _project_mode(repo_root: pathlib.Path) -> PolicyMode | None:
+    path = repo_root / PROJECT_POLICY_FILE
+    document = _read_mode_file(path)
+    if document is None:
+        return None
+    if path.parent.is_symlink():
+        raise ValueError("harness is not a real directory")
+    data, repeated = document
+    version = data.pop("schema_version", None)
+    fields = data.get("delegation", {})
+    if any(item is data or item is fields for item in repeated):
+        raise ValueError("duplicate key")
+    if type(version) is not int or version != 1:
+        raise ValueError("schema_version must be integer 1")
+    if not all(isinstance(family, dict) for family in data.values()):
+        raise ValueError("family values must be objects")
+    if fields.keys() - {"mode"}:
+        raise ValueError("unknown key")
+    return _known_mode(fields)
+
+
+def _account_mode(path: pathlib.Path) -> PolicyMode | None:
+    document = _read_mode_file(path)
+    if document is None:
+        return None
+    data, repeated = document
+    if repeated:
+        raise ValueError("duplicate key")
+    delegation = data.get("delegation", {})
+    if not isinstance(delegation, dict):
+        raise ValueError("delegation must be an object")
+    fields = delegation if "mode" in delegation else data
+    return MODE_ALIASES["obey_user"] if fields.get("mode") == "obey_user" else _known_mode(fields)
+
+
+def _decided_mode(repo_root: pathlib.Path, account: pathlib.Path) -> PolicyMode:
+    """The native hook's rule: the project's family, then the account file, then the default.
+
+    An invalid layer blocks nothing: it is named in a warning and the next one decides.
+    """
+    layers = (
+        (PROJECT_POLICY_FILE, _project_mode, repo_root),
+        (str(account), _account_mode, account),
+    )
+    for name, read, source in layers:
+        try:
+            mode = read(source)
+        except ValueError as exc:
+            print(f"[mir policy] {name} (delegation): {exc}", file=sys.stderr)
+            continue
+        if mode is not None:
+            return mode
+    return DEFAULT_MODE
 
 
 def _read_json_object(path: pathlib.Path) -> dict[str, Any]:
@@ -320,27 +419,47 @@ def _deployed_lock_policy(repo_root: pathlib.Path) -> dict[str, Any] | None:
     return policy
 
 
-def load_sub_agent_policy(repo_root: pathlib.Path) -> SubAgentPolicy:
-    """Load sub-agent preferences, falling back to selectable routing.
-
-    The deployed lock `policy` is read first; the env overlay and the rendered host
-    policy are used only when the repository has no lock.
-    """
+def _account_values(account: pathlib.Path) -> dict[str, Any] | None:
+    """The shared values of a valid account file. An invalid one is named, the next one decides."""
     try:
-        lock_policy = _deployed_lock_policy(repo_root)
-        if lock_policy is not None:
-            local_path = repo_root / POLICY_RELPATH
-            local = _read_json_object(local_path) if local_path.is_file() else {}
-            return _resolve_policy(_merge_policy(local, lock_policy))
-        local_path = repo_root / POLICY_RELPATH
-        data = _read_json_object(local_path) if local_path.is_file() else {}
-        overlay_path = _overlay_policy_path()
-        if overlay_path.exists():
-            data = _merge_policy(data, _read_json_object(overlay_path))
-        return _resolve_policy(data)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        document = _read_mode_file(account)
+        if document is not None and document[1]:
+            raise ValueError("duplicate key")
+    except ValueError as exc:
+        print(f"[mir policy] {account} (routing): {exc}", file=sys.stderr)
+        return None
+    return None if document is None else document[0]
+
+
+def _route_data(repo_root: pathlib.Path, account: pathlib.Path) -> dict[str, Any]:
+    """Everything but the mode: the account file, else the lock's `policy`, above the local file."""
+    shared = _account_values(account)
+    if shared is None:
+        shared = _deployed_lock_policy(repo_root)
+    local_path = repo_root / POLICY_RELPATH
+    local = _read_json_object(local_path) if local_path.is_file() else {}
+    return local if shared is None else _merge_policy(local, shared)
+
+
+def load_sub_agent_policy(repo_root: pathlib.Path) -> SubAgentPolicy:
+    """Load sub-agent preferences, falling back to default routes.
+
+    The mode comes from the project's own family or the account file. Every other shared value
+    comes from the account file, or the file the environment names in its place; the `policy`
+    of the deployed lock supplies them only without a valid one.
+    """
+    account = _overlay_policy_path()
+    mode = _decided_mode(repo_root, account)
+    try:
+        data = _route_data(repo_root, account)
+    except (OSError, ValueError) as exc:
         print(
-            f"[mir policy] unreadable sub-agent policy ({exc}); using select defaults",
+            f"[mir policy] unreadable sub-agent policy ({exc}); using default routes",
             file=sys.stderr,
         )
-        return _default_policy()
+        data = {}
+    delegation = _dict_value(data.get("delegation"))
+    if not isinstance(data.get("per_project", delegation.get("per_project", {})), dict):
+        print("[mir policy] per_project must be a JSON object; ignored", file=sys.stderr)
+        data = {**data, "per_project": {}}
+    return _resolve_policy({**data, "delegation": {**delegation, "mode": mode}})

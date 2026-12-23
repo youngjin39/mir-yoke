@@ -1,10 +1,10 @@
 //! Standalone native delegation gate entrypoint.
 #![forbid(unsafe_code)]
-use handoff_packet::delegation_policy::{MALFORMED, PermissionSource, decide};
+use handoff_packet::delegation_policy::{MALFORMED, account_file, decide};
 use std::{
     env,
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 fn main() {
@@ -19,15 +19,22 @@ fn main() {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| ".".into());
     let mut input = Vec::new();
-    let (code, message) = if io::stdin().read_to_end(&mut input).is_ok() {
-        decide(&input, Path::new(&project), PermissionSource::Direct).unwrap_or(MALFORMED)
-    } else {
-        MALFORMED
+    // The variable names another file in the account file's place; the plugin hook ignores it.
+    let account = || {
+        env::var_os("MIR_SUB_AGENT_POLICY")
+            .map(PathBuf::from)
+            .filter(|named| named.is_file())
+            .or_else(account_file)
     };
-    let code = if io::stderr().write_all(message.as_bytes()).is_err() {
-        2
+    let answer = if io::stdin().read_to_end(&mut input).is_ok() {
+        decide(&input, Path::new(&project), account)
     } else {
-        code
-    };
+        None
+    }
+    .unwrap_or_else(|| MALFORMED.into());
+    let written = io::stdout()
+        .write_all(answer.stdout.as_bytes())
+        .and_then(|()| io::stderr().write_all(answer.stderr.as_bytes()));
+    let code = if written.is_err() { 2 } else { answer.status };
     std::process::exit(i32::from(code));
 }

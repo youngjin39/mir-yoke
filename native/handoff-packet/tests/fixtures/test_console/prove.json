@@ -1,0 +1,77 @@
+{
+  "sources": [
+    "the reports of run.json",
+    "Git 2.54"
+  ],
+  "proofs": [
+    {"name": "pytest assertion", "adapter": "pytest", "stdout": ["@pytest-deep"], "stderr": [], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [["tests/test_deep.py::test_deep", "call", "AssertionError: total was 3"]]},
+    {"name": "pytest failure without a name", "adapter": "pytest", "stdout": ["1 failed in 0.01s\n"], "stderr": [], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [[null, "command", "1 failed"]]},
+    {"name": "a failure that the exit code hides", "adapter": "pytest", "stdout": ["=== short test summary info ===\nFAILED tests/test_a.py::test_price - assert 3 == 4\n1 failed in 0.01s\n"], "stderr": [], "end": "exit 0", "status": "caught", "broken": "exit-hides-failure", "code": 0, "failures": [["tests/test_a.py::test_price", "call", "assert 3 == 4"]]},
+    {"name": "pytest still green", "adapter": "pytest", "stdout": ["@pytest-good"], "stderr": [], "end": "exit 0", "status": "not-caught", "broken": "passed", "code": 1, "failures": []},
+    {"name": "pytest collection error", "adapter": "pytest", "stdout": ["@pytest-collect"], "stderr": [], "end": "exit 2", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["tests/test_broken.py", "collect", "missing_module_for_demo"]]},
+    {"name": "a failure beside a collection error", "adapter": "pytest", "stdout": ["=== short test summary info ===\nERROR tests/test_b.py\nFAILED tests/test_a.py::test_price - assert 3 == 4\n1 failed, 1 error in 0.01s\n"], "stderr": [], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["tests/test_b.py", "collect", ""], ["tests/test_a.py::test_price", "call", "assert 3 == 4"]]},
+    {"name": "pytest setup error", "adapter": "pytest", "stdout": ["=== ERRORS ===\n___ ERROR at setup of test_needs ___\nE   RuntimeError: fixture broke\n=== 1 error in 0.01s ===\n"], "stderr": [], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["test_needs", "setup", "fixture broke"]]},
+    {"name": "a green report with exit 1", "adapter": "pytest", "stdout": ["@pytest-good"], "stderr": ["coverage is below the limit\n"], "end": "exit 1", "status": "not-a-test-failure", "broken": "exit-without-failure", "code": 4, "failures": [[null, "command", "coverage"]]},
+    {"name": "no tests", "adapter": "pytest", "stdout": ["@pytest-empty"], "stderr": [], "end": "exit 5", "status": "not-a-test-failure", "broken": "no-tests", "code": 4, "failures": []},
+    {"name": "a report without its end", "adapter": "pytest", "stdout": ["@pytest-good<=== 2 passed"], "stderr": [], "end": "exit 1", "status": "not-a-test-failure", "broken": "no-summary", "code": 4, "failures": [[null, "command", "collected 2 items"]]},
+    {"name": "a cut report", "adapter": "pytest", "stdout": ["=== short test summary info ===\nFAILED tests/test_a.py::test_price - assert 3 == 4\n1 failed in 0.01s\n"], "stderr": [], "end": "/usr/bin/yes | /usr/bin/head -c 5000000; exit 1", "status": "not-a-test-failure", "broken": "output-cut", "code": 4, "failures": [["tests/test_a.py::test_price", "call", "assert 3 == 4"]]},
+    {"name": "a killed child", "adapter": "pytest", "stdout": ["=== short test summary info ===\nFAILED tests/test_a.py::test_price - assert 3 == 4\n1 failed in 0.01s\n"], "stderr": [], "end": "kill -KILL $$", "status": "not-a-test-failure", "broken": "signaled", "code": 4, "failures": [["tests/test_a.py::test_price", "call", "assert 3 == 4"]]},
+    {"name": "cargo assertion", "adapter": "cargo", "stdout": ["@cargo-mixed"], "stderr": [], "end": "exit 101", "status": "caught", "broken": "failed", "code": 0, "failures": [["cart::panics", "call", "did not panic"], ["cart::price", "call", "wrong price"]]},
+    {"name": "cargo compile error", "adapter": "cargo", "stdout": [], "stderr": ["error[E0425]: cannot find value `total` in this scope\n"], "end": "exit 101", "status": "not-a-test-failure", "broken": "no-summary", "code": 4, "failures": [[null, "command", "error[E0425]"]]},
+    {"name": "unittest error inside a test", "adapter": "unittest", "stdout": [], "stderr": ["@unittest-mixed"], "end": "exit 1", "status": "caught", "broken": "failed", "code": 0, "failures": [], "more": true},
+    {"name": "unittest import error", "adapter": "unittest", "stdout": [], "stderr": ["@unittest-import"], "end": "exit 1", "status": "not-a-test-failure", "broken": "failed", "code": 4, "failures": [["test_nope", "collect", "No module named"]]},
+    {"name": "validator exit 3", "adapter": "validator", "stdout": ["schema.json: missing key\n"], "stderr": [], "end": "exit 3", "status": "caught", "broken": "failed", "code": 0, "failures": [[null, "command", "missing key"]]},
+    {"name": "validator exit 0", "adapter": "validator", "stdout": [], "stderr": [], "end": "exit 0", "status": "not-caught", "broken": "passed", "code": 1, "failures": []}
+  ],
+  "patches": [
+    ["a hunk", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+owt\n three\n", "one\nowt\nthree\n"],
+    ["the output of git diff", "diff --git a/src/price.txt b/src/price.txt\nindex 1111111..2222222 100644\n--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,4 @@ context\n one\n two\n three\n+four  \n", "one\ntwo\nthree\nfour  \n"],
+    ["a last line without its newline", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -2,2 +2,2 @@\n two\n-three\n+3\n\\ No newline at end of file\n", "one\ntwo\n3"],
+    ["a patch without its last newline", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,2 @@\n one\n-two\n three", "one\nthree\n"],
+    ["a deletion", "--- a/src/price.txt\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-one\n-two\n-three\n", null]
+  ],
+  "bad_patches": [
+    ["another line", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -2,3 +2,3 @@\n one\n-two\n+owt\n three\n", 3, "patch-mismatch", null],
+    ["another context", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,3 @@\n one\n-tow\n+owt\n three\n", 3, "patch-mismatch", null],
+    ["a file that is there", "--- /dev/null\n+++ b/src/price.txt\n@@ -0,0 +1 @@\n+one\n", 3, "patch-mismatch", null],
+    ["lines behind the counts", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+owt\n three\n+four\n", 2, "invalid-patch", null],
+    ["no patch", "two -> owt\n", 2, "invalid-patch", null],
+    ["a rename", "diff --git a/src/price.txt b/src/cost.txt\nsimilarity index 100%\nrename from src/price.txt\nrename to src/cost.txt\n", 2, "invalid-patch", null],
+    ["a mode", "diff --git a/src/price.txt b/src/price.txt\nold mode 100644\nnew mode 100755\n", 2, "invalid-patch", null],
+    ["a binary patch", "diff --git a/src/a.png b/src/a.png\nindex 1111111..2222222 100644\nBinary files a/src/a.png and b/src/a.png differ\n", 3, "binary-patch", null],
+    ["a new link", "diff --git a/src/new b/src/new\nnew file mode 120000\nindex 0000000..1111111\n--- /dev/null\n+++ b/src/new\n@@ -0,0 +1 @@\n+price.txt\n\\ No newline at end of file\n", 3, "unsafe-path", "src/new"],
+    ["no change", "--- a/src/price.txt\n+++ b/src/price.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+two\n three\n", 3, "empty-break", "src/price.txt"],
+    ["a credential", "--- a/.env\n+++ b/.env\n@@ -1 +1 @@\n-A=1\n+A=2\n", 3, "protected-path", ".env"]
+  ],
+  "paths": [
+    ["outside", ["../out"], "unsafe-path"],
+    ["absolute", ["/etc/hosts"], "unsafe-path"],
+    ["below a link", ["linked/price.txt"], "unsafe-path"],
+    ["a link", ["src/link.txt"], "unsafe-path"],
+    ["a second name of a file", ["src/twin.txt"], "unsafe-path"],
+    ["a directory", ["src"], "unsafe-path"],
+    ["a directory that is not there", ["absent/a.txt"], "unsafe-path"],
+    ["another spelling", ["src/Price.txt"], "unsafe-path"],
+    ["Git's own files", [".git/config"], "protected-path"],
+    ["an environment file", [".env"], "protected-path"],
+    ["a key", ["src/server.pem"], "protected-path"],
+    ["a secret of the profile", ["vault/a.txt"], "protected-path"],
+    ["the declaration", ["harness/project-tests.json"], "protected-path"],
+    ["the Kit record", ["harness/project-agent-kit.json"], "protected-path"],
+    ["a file as committed", ["src/price.txt", "src/same.txt"], "empty-break"],
+    ["a file that is nowhere", ["src/typo.txt"], "empty-break"],
+    ["the same file twice", ["src/price.txt", "src/price.txt"], "repeated-path"]
+  ],
+  "requests": [
+    ["no path", {"break": {"revert": [], "base": null}}, 3, "empty-break"],
+    ["too many files", {"break": {"revert": ["src/0.txt", "src/1.txt", "src/2.txt", "src/3.txt", "src/4.txt", "src/5.txt", "src/6.txt", "src/7.txt", "src/8.txt", "src/9.txt", "src/10.txt", "src/11.txt", "src/12.txt", "src/13.txt", "src/14.txt", "src/15.txt", "src/16.txt", "src/17.txt", "src/18.txt", "src/19.txt", "src/20.txt"], "base": null}}, 3, "too-many-files"],
+    ["an unknown commit", {"break": {"revert": ["src/price.txt"], "base": "0000000000000000000000000000000000000000"}}, 3, "unknown-base"],
+    ["a flag as the commit", {"break": {"revert": ["src/price.txt"], "base": "--all"}}, 3, "unknown-base"],
+    ["no base", {"break": {"revert": ["src/price.txt"]}}, 2, "invalid-request"],
+    ["two breaks", {"break": {"revert": ["src/price.txt"], "base": null, "patch": ""}}, 2, "invalid-request"],
+    ["no break", {"break": null}, 2, "invalid-request"],
+    ["a whole level", {"break": {"revert": ["src/price.txt"], "base": null}, "ids": []}, 3, "one-check-per-run"],
+    ["two checks", {"break": {"revert": ["src/price.txt"], "base": null}, "ids": ["demo.unit", "demo.second"]}, 3, "one-check-per-run"],
+    ["another contract", {"break": {"revert": ["src/price.txt"], "base": null}, "contract": "0000000000000000000000000000000000000000000000000000000000000000"}, 3, "contract-changed"]
+  ]
+}

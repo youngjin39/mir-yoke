@@ -390,14 +390,19 @@ is performed.
   definitions. Remove Python admission hooks when adopting this section;
   unrelated hooks continue through the bridge.
 - Policy: Harness-deployed `config/model-routing.lock.json` and repository-owned
-  `config/sub-agent-policy.json`. Sync writes neither. The lock is read first;
-  missing local policy is valid. Local delegation keys, per-project and monitoring
-  values merge beneath the lock. `policy.model_routing_lock_path` is a standalone
+  `config/sub-agent-policy.json`. Sync writes neither. The shared values come from
+  the account file ([Global settings](mir-init.md#global-settings)); the `policy` of
+  the lock is a copy that counts only without a valid account file. Missing local
+  policy is valid. Local delegation keys, per-project and monitoring values merge
+  beneath the shared ones. Neither file sets the delegation mode.
+  `policy.model_routing_lock_path` is a standalone
   seam; policy remains self-contained for partial wheel consumers.
 
-The canonical mode is `user_command_priority`. `obey_user` is an input alias only.
-`delegation.mode` wins over top-level `mode`. Unknown modes retain `unresolved_mode`
-and emit a warning. Codex dispatch defaults to `workspace-write` in its isolated
+The executor and the gate decide the delegation mode by one rule:
+[Where the delegation mode is set](#where-the-delegation-mode-is-set). An invalid layer
+prints `[mir policy] <file> (delegation): <reason>` and the next one decides; an invalid account
+file also prints one line with `(routing)`, for the other shared values. A `per_project`
+map that is not an object is named and ignored; the mode stays. Codex dispatch defaults to `workspace-write` in its isolated
 worktree. Optional reviewers use `read-only`, are off by default, and must approve
 when local `require_review` is true. Local configuration can override the dispatch
 sandbox default.
@@ -459,8 +464,8 @@ $env:MIR_R3_FALLBACK = '0'
 if ($LASTEXITCODE -ne 2) { throw 'Expected force_codex denial (exit 2)' }
 ```
 
-Run the gate check with an exported lock whose `policy.delegation.mode` is
-`force_codex`; use a disposable PowerShell session for the environment settings.
+Run the gate check while the mode is `force_codex`, set in the consumer's
+`harness/project-policy.json` or in the account file; use a disposable PowerShell session for the environment settings.
 The query should return routed model/effort JSON with exit 0; exit 64 means
 native decline. These checks do not verify Windows dispatch or Claude hook
 registration; validate both in a target Claude session before claiming delivery
@@ -890,24 +895,38 @@ installed Claude Code version before enabling this optional registration.
 The native gate owns the delegation policy algorithm;
 `.claude/hooks/sub-agent-policy-gate.sh` is a thin launcher. It needs neither jq nor
 Python. Only `Agent` and `Task` are gated; `spawn_agent` and `MIR_CODEX_MAIN` have no special handling.
-The G6 fixture captures legacy decisions and the ADR-85 diagnostics. Malformed hook
+The G6 fixture holds legacy decisions, brought to the rule below. Malformed hook
 JSON blocks with exit 2.
 
-Policy resolution uses `CLAUDE_PROJECT_DIR` (or the current directory). A regular
-`config/model-routing.lock.json` exclusively supplies the mode; local policy and
-`MIR_SUB_AGENT_POLICY` cannot override it, even when the lock is invalid. Otherwise,
-`config/sub-agent-policy.json` supplies the base, and an existing regular file
-named by `MIR_SUB_AGENT_POLICY` overrides a readable base. Both files use the
-selection rule `((.policy // .).delegation.mode // .mode // empty)` and require a string.
-Missing, unreadable, invalid, and unknown modes resolve to `force_codex` (fail closed).
-`force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority`, and
-`obey_user` allow ordinary sub-agent calls without a diagnostic.
+### Where the delegation mode is set
+
+The project is `CLAUDE_PROJECT_DIR` (or the current directory). The first of these that sets a
+mode decides it:
+
+1. `mode` of the family `delegation` in the project's `harness/project-policy.json`
+   ([A project's own values](mir-init.md#a-projects-own-values)).
+2. `delegation.mode`, else the older top-level `mode`, in the account file:
+   `.mir/model-routing/sub-agent-policy.json` under the home of the account, not `HOME`.
+3. The default, `unrestricted`.
+
+`config/model-routing.lock.json` and `config/sub-agent-policy.json` decide neither the mode nor
+the permission below. The lock keeps `routes`, `claude` and `agent_criteria`; its `policy` supplies
+models, efforts and routes only without a valid account file. An existing file named by
+`MIR_SUB_AGENT_POLICY` stands in the account file's place for the direct gate and the executor.
+The plugin hook ignores that variable.
+
+The account file is a regular file, not a link, of at most 65,536 bytes that holds one JSON object
+without a repeated key. The hook reads it only for an `Agent` or `Task` call. The older spelling
+`obey_user` of `user_command_priority` is accepted there and not in the project family. An invalid
+layer blocks nothing: one line `<file> (delegation): <reason>` names it (as `systemMessage` of the
+hook output, or on stderr before a refusal), and the next layer decides. Only `force_codex` blocks;
+its message names the file that set the mode.
 
 The gate blocks the Codex launcher agent before mode handling and the escape. It
 matches `codex-rescue` and names ending in `:codex-rescue` after trimming and ASCII
 lowercasing. Only the exact string `allowed` at
-`delegation.claude_sub_agent_codex_launch` in the selected policy document lifts
-this denial. A lock nests the key under `policy`. Claude Main starts Codex directly
+`delegation.claude_sub_agent_codex_launch` in the account file lifts this denial. An absent or
+invalid account file leaves it in force, and no project file can lift it. Claude Main starts Codex directly
 from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`.
 
 Under `force_codex`, remaining Agent/Task spawns exit 2 unless
@@ -968,5 +987,8 @@ with `mir-project-hooks-plugin-v2`. Do not register the same job locally and thr
 
 Mir Yoke delivers no common role definitions. Use `operation.review` for built-in read-only
 review dispatch. The legacy `codex-final-reviewer` alias still maps to that operation without
-a role file. Other retired names have no built-in restriction: define an explicit project-local
+a role file. Such a review takes model and effort from the category `final_review` in the layer
+that supplies the project's routes ([Global settings](mir-init.md#global-settings)); without that
+category it is routed like any other dispatch. `--model` and `--reasoning-effort` win, each alone.
+Other retired names have no built-in restriction: define an explicit project-local
 role before using one as a dispatch target; a name without a definition is refused.

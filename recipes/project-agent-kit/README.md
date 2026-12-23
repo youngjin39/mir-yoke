@@ -79,7 +79,8 @@ reuse `intent.context_probe`, which exists only to prove bootstrap retrieval. It
 one line that sub-agent model and effort come from a Mir Harness-deployed
 `config/model-routing.lock.json` when present (never edit it; `policy` is shared, `routes`,
 `agent_criteria` and `claude` are the repository's own, changed in Harness
-`config/model-routing/repos/<id>.toml`); `scripts/mir.sh policy resolve` reads that lock first.
+`config/model-routing/repos/<id>.toml`); `scripts/mir.sh policy resolve` reads the account file
+([Global settings](../../docs/operations/mir-init.md#global-settings)) first, then that lock.
 
 The target must never copy `src/mir/`, `tools/`, or `plugins/`. `scripts/mir.sh` invokes the exact
 external provider revision and confines its home, caches, tools, Python installs, and temporary

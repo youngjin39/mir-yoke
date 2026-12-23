@@ -131,6 +131,17 @@ fn subset(names: &[String], allowed: &[&str]) -> bool {
         && names.iter().all(|name| allowed.contains(&name.as_str()))
 }
 
+/// The version of the installed release: the one its marketplace file gives the required plugin.
+pub(crate) fn plugin_version() -> String {
+    let value: Value = serde_json::from_str(MARKETPLACE).unwrap_or_default();
+    let mut plugins = value["plugins"].as_array().into_iter().flatten();
+    let plugin = plugins.find(|plugin| plugin["name"] == REQUIRED_PLUGIN);
+    plugin
+        .and_then(|plugin| plugin["version"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
 fn marketplace_plugins() -> Vec<String> {
     let value: Value = serde_json::from_str(MARKETPLACE).unwrap_or_default();
     value["plugins"]

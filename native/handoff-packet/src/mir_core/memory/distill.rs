@@ -351,13 +351,16 @@ impl std::error::Error for SearchError {
         }
     }
 }
+/// Id, predicate and text. A relation fact has no text, and the schema allows a fact
+/// without a predicate.
+pub type FoundFact = (i64, Option<String>, Option<String>);
 /// Frozen query semantics: active status only; terminal subjects remain visible.
 pub fn fts_search(
     conn: &rusqlite::Connection,
     query: &str,
     limit: i64,
     include_history: bool,
-) -> std::result::Result<Vec<(i64, String, String)>, SearchError> {
+) -> std::result::Result<Vec<FoundFact>, SearchError> {
     let safe_query = sanitize_fts_query(query).map_err(SearchError::Sanitize)?;
     let status_clause = if include_history {
         ""

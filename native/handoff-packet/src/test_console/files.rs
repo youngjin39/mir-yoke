@@ -6,6 +6,8 @@ use std::{
 };
 
 pub(crate) const FILE: &str = "harness/project-tests.json";
+/// The longest file that is read, except for the declaration.
+pub(crate) const LIMIT: u64 = 1024 * 1024;
 pub(crate) const KIT: &str = "harness/project-agent-kit.json";
 
 pub(crate) fn entry(root: &Path, relative: &str) -> io::Result<Parent> {
@@ -39,11 +41,7 @@ pub(crate) fn entry(root: &Path, relative: &str) -> io::Result<Parent> {
 }
 
 pub(crate) fn read(root: &Path, relative: &str) -> Result<Option<Vec<u8>>, &'static str> {
-    let limit = if relative == FILE {
-        256 * 1024
-    } else {
-        1024 * 1024
-    };
+    let limit = if relative == FILE { 256 * 1024 } else { LIMIT };
     let pinned = match entry(root, relative).and_then(|p| Ok((p.identity()?, p))) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Ok((Some(_), p)) => p,

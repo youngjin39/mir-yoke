@@ -832,11 +832,14 @@ fn replay(root: &Path, name: &str, former: &mut Former) -> Value {
         )
     };
     let args = case_args(root, &mode, as_json, scenario);
+    observe(root, &mode, scenario, &args, former)
+}
+fn observe(root: &Path, mode: &str, scenario: &str, args: &[String], former: &mut Former) -> Value {
     let mut host = Observer {
-        boundary: BoundaryHost::new(root, &mode, Some(scenario)),
+        boundary: BoundaryHost::new(root, mode, Some(scenario)),
         helpers: vec![],
     };
-    match m::main(&mut host, &args) {
+    match m::main(&mut host, args) {
         Ok(output) => {
             let mut written = BTreeMap::new();
             files(root, root, &mut written);
@@ -852,6 +855,52 @@ fn replay(root: &Path, name: &str, former: &mut Former) -> Value {
         }
         Err(error) => {
             json!({"error":[error.class,error.message.replace(root.to_str().unwrap(),"<tmp>")]})
+        }
+    }
+}
+
+/// The harness of the frozen records in Python, with another capability source.
+#[cfg(unix)]
+const PYTHON_ROUTE: &str = r#"
+import json, sys
+from pathlib import Path
+import test_w2_b30_bootstrap_main_frozen as frozen
+root, sources = sys.argv[1:]
+put = frozen.put
+frozen.put = lambda tmp, name, body: put(
+    tmp, name, sources if name == 'config/capability-sources.json' else body)
+print(json.dumps(frozen.observe(
+    lambda tmp: frozen.main(tmp, 'synthetic_e2e', False), Path(root))))
+"#;
+/// Among the frozen records only `synthetic_e2e` runs the real loader, and there it accepts.
+#[test]
+fn main_preflight_reports_the_refusal_of_the_real_loader() {
+    let file: Value =
+        serde_json::from_str(include_str!("fixtures/w2/b30-bootstrap-main-loader.json")).unwrap();
+    for (name, case) in file["cases"].as_object().unwrap() {
+        let sources = case["sources"].as_str().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let args = case_args(&root, "synthetic_e2e", false, "");
+        put(&root, "config/capability-sources.json", sources);
+        let native = observe(&root, "synthetic_e2e", "", &args, &mut Former::default());
+        assert_eq!(native, case["record"], "native: {name}");
+        #[cfg(unix)]
+        {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let temp = tempfile::tempdir().unwrap();
+            let modules = std::env::join_paths([repo.join("src"), repo.join("tests")]).unwrap();
+            let out = std::process::Command::new(repo.join(".venv/bin/python"))
+                .env("PYTHONPATH", modules)
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .args(["-c", PYTHON_ROUTE])
+                .arg(temp.path().canonicalize().unwrap())
+                .arg(sources)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let python: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(python, case["record"], "python: {name}");
         }
     }
 }
@@ -1051,6 +1100,7 @@ fn bootstrap_after_daily_adoption_reports_both_files() {
     bootstrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_mir"))
         .env_clear()
+        .env("TMPDIR", std::env::temp_dir())
         .current_dir(&root)
         .args(["context", "sync"])
         .output()
@@ -1068,4 +1118,49 @@ fn bootstrap_after_daily_adoption_reports_both_files() {
         json!([".mir/bootstrap-receipt.json", ".mir/memory.db"])
     );
     assert_eq!(identity(), json!([["family:sample", "sample"]]));
+}
+
+/// The store of a project may lie behind a link, and bootstrap publishes a new file.
+#[cfg(unix)]
+#[test]
+fn bootstrap_keeps_the_link_to_a_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (root, target) = (base.join("project"), base.join("store/notes.db"));
+    for folder in [root.join(".mir"), base.join("store")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let args = case_args(&root, "synthetic_e2e", true, "");
+    put(
+        &root,
+        "harness_a.toml",
+        "[memory]\nenabled=true\nrequired=true\nbackend='sqlite_fts5'\ndb_path='.mir/memory.db'\nvector_mode='off'\n[[memory.external_archives]]\nslug='notes'\nroot='archive'\n",
+    );
+    put(&root, "archive/a.md", "Sentinel.");
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status();
+    assert!(git.unwrap().success());
+    let link = root.join(".mir/memory.db");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let bootstrap = || {
+        let mut host = BoundaryHost::new(&root, "synthetic_e2e", None);
+        m::main(&mut host, &args).unwrap()
+    };
+    // No file behind the link: bootstrap refuses and makes none.
+    let out = bootstrap();
+    assert_ne!(out.exit, 0);
+    assert!(out.stdout.as_str().unwrap().contains("memory.db is a link"));
+    assert!(link.is_symlink() && !target.exists());
+    let c = Connection::open(&target).unwrap();
+    handoff_packet::mir_core::memory::store::apply_migrations(&c).unwrap();
+    drop(c);
+    let out = bootstrap();
+    assert_eq!(out.exit, 0, "{:?}", out.stdout.as_str());
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    let documents =
+        "SELECT slug FROM external_archives a JOIN external_documents d ON a.id=d.archive_id";
+    let c = Connection::open(&target).unwrap();
+    assert_eq!(query(&c, documents), json!([["notes"]]));
 }

@@ -1,5 +1,6 @@
 //! Native-owned policy query. Unsupported inputs fail before routing output.
-use crate::executor_policy::{Policy, load_data};
+use crate::delegation_policy::DEFAULT_MODE;
+use crate::executor_policy::{Policy, account_policy_file, load_data, named_policy};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -73,19 +74,17 @@ fn named_path(value: &str, account: &Path, _env: &BTreeMap<String, String>) -> O
 
 fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<Policy> {
     let mut warning = String::new();
-    let data = load_data(
-        root,
-        account,
-        env,
-        &mut warning,
-        |path| read(path).ok_or_else(|| "query JSON admission".into()),
-        |value| {
-            let path = named_path(value, account, env).ok_or("query path admission")?;
-            path.to_str().ok_or("query path encoding")?;
-            Ok(path)
-        },
-    )
-    .ok()?;
+    let named = match named_policy(env) {
+        Some(value) => {
+            let path = named_path(value, account, env)?;
+            path.to_str()?;
+            Some(path)
+        }
+        None => None,
+    };
+    let account = account_policy_file(account, named, &mut warning);
+    let read = |path: &Path| read(path).ok_or_else(|| "query JSON admission".into());
+    let (data, _) = load_data(root, &account, read, &mut warning).ok()?;
     let declared = data
         .get("delegation")
         .and_then(|d| d.get("mode"))
@@ -94,8 +93,8 @@ fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<P
     if declared.is_some_and(|v| v.is_array() || v.is_object()) || uncertain(&data) {
         return None;
     }
-    let mut policy = Policy::resolve(&data);
-    warning.push_str(&policy.warning);
+    // The query prints routes only, so the mode and its diagnostics stay out of it.
+    let mut policy = Policy::with_mode(&data, DEFAULT_MODE);
     policy.warning = warning;
     Some(policy)
 }

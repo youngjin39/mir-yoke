@@ -1,0 +1,78 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/memory.rs:790-820,1092-1145",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context_sync.rs:311-372"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b6.",
+  "recipe": "Build the project and the state as in b3.json. An answered state runs the writers one after another in the order of the file, a refused one all of them at the same time. setup changes the lock directory or the place of the database before that; lease holds the named lease.",
+  "baseline": "The answers and the corrupt line are the released console's, with its project path as @PROJECT@. It took no lease, wrote through a hard link and wrote facts under any ledger. On an empty file each command named the first table that it missed.",
+  "effects": "A refused writer changes no database, sidecar, mode or directory entry; when the WAL holds data, SQLite's reader may create or mark its SHM. An answered one leaves no sidecar unless another connection is open.",
+  "files": {
+    "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\nmode = \"indexed\"\n",
+    "notes/apple.md": "# Apple\n\napple note\n",
+    "docs/decisions/adr-1.md": "---\ntitle: Pear\n---\npear\n"
+  },
+  "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'); INSERT INTO content_items(id,source,metadata_json) VALUES (1,'self_ingest_md','{\"path\":\"gone.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from,valid_to) VALUES (1,'lesson','apple','active',1,NULL),(1,'lesson','old apple','active',NULL,'2001-01-01');",
+  "writers": {
+    "insert": {"argv": ["memory", "insert", "--subject", "kiwi", "--predicate", "note", "--object", "green"], "answer": [0, "fact id=3\n", ""]},
+    "ingest-md": {"argv": ["memory", "ingest-md", "docs/decisions/adr-1.md"], "answer": [0, "ingested: facts+=1 superseded=0 links+=0 hash=574d04a1d235…\n", ""]},
+    "reconcile-missing": {"argv": ["memory", "reconcile-missing"], "answer": [0, "expired=1\n", ""]},
+    "gc": {"argv": ["memory", "gc", "--apply"], "answer": [0, "expired=1 kept_active=2\n", ""]},
+    "sync": {"argv": ["context", "sync"], "answer": [0, "notes: inserted=1 reindexed=0 unchanged=0 deleted=0\n", ""]}
+  },
+  "order": ["insert", "ingest-md", "reconcile-missing", "gc", "sync"],
+  "effect": {
+    "sql": "SELECT group_concat(object_literal || ' ' || status, ', ') || ', chunks ' || (SELECT count(*) FROM external_chunks_fts) FROM (SELECT * FROM facts ORDER BY id)",
+    "answer": "apple expired, old apple expired, green active, Pear active, chunks 1",
+    "facts only": "apple expired, old apple expired, green active, Pear active, chunks 0"
+  },
+  "refusals": {
+    "locked": {"line": [1, "", "OperationalError: database is locked\n"]},
+    "corrupt": {"line": [1, "", "DatabaseError: file is not a database\n"]},
+    "empty": {"line": [1, "", "OperationalError: no such table: external_archives\n"]},
+    "untrusted": {"line": [1, "", "OSError: the database or its lock is not a plain trusted file, or it changed\n"]},
+    "absent": {
+      "line": [2, "no memory.db at @PROJECT@/.mir/memory.db — run `mir migrate up` first\n", ""],
+      "sync": [2, "no memory.db at @PROJECT@/.mir/memory.db — run 'mir migrate up' first\n", ""]
+    },
+    "unverified": {
+      "insert": [2, "memory insert refused: unverified memory.db schema\n", ""],
+      "ingest-md": [2, "memory ingest-md refused: unverified memory.db schema\n", ""],
+      "reconcile-missing": [2, "memory reconcile-missing refused: unverified memory.db schema\n", ""],
+      "gc": [2, "memory gc refused: unverified memory.db schema\n", ""],
+      "sync": [2, "archive sync refused: unverified memory.db schema\n", ""]
+    },
+    "ledger changed": {
+      "insert": [2, "memory insert refused: unverified memory.db schema\n", ""],
+      "ingest-md": [2, "memory ingest-md refused: unverified memory.db schema\n", ""],
+      "reconcile-missing": [2, "memory reconcile-missing refused: unverified memory.db schema\n", ""],
+      "gc": [2, "memory gc refused: unverified memory.db schema\n", ""],
+      "sync": [1, "", "ReadOnlySnapshotUnavailable: unverified memory.db schema\n"]
+    }
+  },
+  "older": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""],
+  "states": [
+    {"id": "closed", "want": "answer"},
+    {"id": "closed WAL", "wal": "closed", "want": "answer"},
+    {"id": "live WAL", "wal": "live", "want": "answer"},
+    {"id": "leftover WAL", "wal": "leftover", "want": "answer"},
+    {"id": "hot journal", "files": {"-journal": "x"}, "want": "answer"},
+    {"id": "017", "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'", "want": "answer", "sync": "older"},
+    {"id": "no lock directory", "setup": "absent", "want": "answer"},
+    {"id": "lock directory not writable", "setup": "0500", "want": "answer"},
+    {"id": "lock directory open to others", "setup": "0777", "want": "answer"},
+    {"id": "database directory open to the group", "setup": "group", "want": "answer"},
+    {"id": "linked database", "setup": "linked", "want": "answer"},
+    {"id": "hard-linked database", "setup": "hard-linked", "want": "untrusted"},
+    {"id": "absent database", "setup": "no database", "want": "absent"},
+    {"id": "shared lease", "lease": "read", "want": "locked"},
+    {"id": "exclusive lease", "lease": "write", "want": "locked"},
+    {"id": "SQLite writer", "sql": "BEGIN EXCLUSIVE; INSERT INTO facts(status) VALUES ('active')", "keep": true, "want": "locked"},
+    {"id": "hole", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified"},
+    {"id": "hole, leftover WAL", "wal": "leftover", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified"},
+    {"id": "hole, closed WAL", "wal": "closed", "sql": "DELETE FROM schema_migrations WHERE version='014'", "want": "unverified", "without": "sync"},
+    {"id": "unknown version", "sql": "INSERT INTO schema_migrations VALUES('019','019_future.sql','fixed')", "want": "unverified"},
+    {"id": "empty file", "files": {"": ""}, "want": "empty"},
+    {"id": "corrupt", "files": {"": "not a database"}, "want": "corrupt"}
+  ]
+}

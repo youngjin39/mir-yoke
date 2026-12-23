@@ -1,0 +1,1943 @@
+{
+ "sources": [
+  "The first_open cases of the first six plans hold the answers of the plan cursor that a project brought with it, observed on 2026-12-23.",
+  "The cases of the group active were compared with the cursor of another project on the same day; copy names its answer where it is another one.",
+  "All other values are written by hand from the rules of the slice."
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_lp.",
+ "recipe": "group names the test. Write plan to tasks/plan.md and policy, if there is one, to harness/project-policy.json. Run each command with mir loop, one after another. plan of a run is the whole file after it; null means that the file was not written.",
+ "differs": "copy of a run is the brought cursor's own answer where this console gives another one: mark there took the first line of the file with the number, here it takes the step that next names.",
+ "effects": "mark changes one line, or nothing.",
+ "cases": [
+  {
+   "group": "matrix",
+   "id": "first: text first, first section",
+   "policy": null,
+   "plan": "# P\n\n## A\nStep 1: do it | TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"do it\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## A\nStep 1: do it | IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: text first, first section",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## A\nStep 1: do it | TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"do it\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## A\nStep 1: do it | IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first: status first, first section",
+   "policy": null,
+   "plan": "# P\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## A\nStep 1: IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: status first, first section",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## A\nStep 1: IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first: status first, second section, prose before",
+   "policy": null,
+   "plan": "# P\n\n## Current Cursor\n- idle\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_machine_steps\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_machine_steps\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Current Cursor\n- idle\n\n## A\nStep 1: IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: status first, second section, prose before",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## Current Cursor\n- idle\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Current Cursor\n- idle\n\n## A\nStep 1: IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first: status first, first section closed, second open",
+   "policy": null,
+   "plan": "# P\n\n## Old\nStep 1: DONE\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "COMPLETE step_id=None\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] IN_PROGRESS compare-and-set requires current status TODO (got DONE)\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: status first, first section closed, second open",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## Old\nStep 1: DONE\n\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Old\nStep 1: DONE\n\n## A\nStep 1: IN_PROGRESS | brief=b.md | tdd=c1#architecture\n",
+     "copy": [
+      1,
+      "",
+      "[mir loop] IN_PROGRESS compare-and-set requires current status TODO (got DONE)\n"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first: no step at all",
+   "policy": null,
+   "plan": "# P\n\n## Current Cursor\n- idle\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_machine_steps\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_machine_steps\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: no step at all",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## Current Cursor\n- idle\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_active_section\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first: text first, first section closed, second open",
+   "policy": null,
+   "plan": "# P\n\n## Old\nStep 7: parse it | DONE\n\n## A\nStep 7: write it | DONE\nStep 8: read it | TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "COMPLETE step_id=None\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Old\nStep 7: parse it | DONE\n\n## A\nStep 7: write it | DONE\nStep 8: read it | IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "matrix",
+   "id": "first_open: text first, first section closed, second open",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "# P\n\n## Old\nStep 7: parse it | DONE\n\n## A\nStep 7: write it | DONE\nStep 8: read it | TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 8, \"step_summary\": \"read it\", \"task_heading\": \"A\", \"tdd_category\": \"architecture\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=8 b.md\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Old\nStep 7: parse it | DONE\n\n## A\nStep 7: write it | DONE\nStep 8: read it | IN_PROGRESS | brief=b.md | tdd=c1#architecture\n"
+    }
+   ]
+  },
+  {
+   "group": "line",
+   "id": "text first: only the status and the fields change",
+   "policy": null,
+   "plan": "# P\r\n\r\n## A\r\nStep 8: read | and mark | TODO | brief=b.md | tdd=c1#unit\r\nprose\rStep 9: later | TODO",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 8, \"step_summary\": \"read\", \"task_heading\": \"A\", \"tdd_category\": \"unit\", \"tdd_change_id\": \"c1\"}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "FAILED",
+      "--reason",
+      "why"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"FAILED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": "# P\r\n\r\n## A\r\nStep 8: read | and mark | FAILED | brief=b.md | tdd=c1#unit | attempts=1 | reason=why\r\nprose\rStep 9: later | TODO"
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "FAILED step_id=8 why\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] IN_PROGRESS compare-and-set requires current status TODO (got FAILED)\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"TODO\", \"previous_status\": \"FAILED\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": "# P\r\n\r\n## A\r\nStep 8: read | and mark | TODO | brief=b.md | tdd=c1#unit | attempts=1 | reason=why\r\nprose\rStep 9: later | TODO"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": "# P\r\n\r\n## A\r\nStep 8: read | and mark | DONE | brief=b.md | tdd=c1#unit | attempts=1 | reason=why\r\nprose\rStep 9: later | TODO"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": false, \"new_status\": \"DONE\", \"previous_status\": \"DONE\", \"status\": \"OK\", \"step_id\": 8}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "8",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 8\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=9\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "line",
+   "id": "text first: the first part that is exactly a status",
+   "reason": "Nobody sees the blank behind the status of step 4. Until 2026-12-23 the step was passed over, so next could answer COMPLETE while work was open.",
+   "policy": null,
+   "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | TODO \nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 4, \"step_summary\": \"d\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 2\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "4",
+      "--status",
+      "FAILED",
+      "--reason",
+      "why"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"FAILED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | FAILED  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n"
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "FAILED step_id=4 why\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "4",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"FAILED\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | DONE  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"circuit breaker state=open\", \"status\": \"BLOCKED\", \"step_id\": 5, \"step_summary\": \"the TODO list\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "5",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"TODO\", \"previous_status\": \"BLOCKED\", \"status\": \"OK\", \"step_id\": 5}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | DONE  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | TODO | TODO\n"
+    }
+   ]
+  },
+  {
+   "group": "line",
+   "id": "text first: mark leaves the blanks around the status",
+   "policy": null,
+   "plan": "## A\nStep 1: a | DONE \nStep 2: b |   TODO  | brief=b.md\nStep 3: c | TODO\t\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"b\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a | DONE \nStep 2: b |   DONE  | brief=b.md\nStep 3: c | TODO\t\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 3, \"step_summary\": \"c\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a | DONE \nStep 2: b |   DONE  | brief=b.md\nStep 3: c | DONE\t\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "line",
+   "id": "a line with the status first is read as before",
+   "policy": null,
+   "plan": "## A\nStep 1: DONE with the parser | TODO\nStep 2: old | CLOSED\nStep 3: FAILED | TODO | reason=why\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"why\", \"status\": \"FAILED\", \"step_id\": 3, \"step_summary\": \"FAILED\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 2\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "BLOCKED"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"BLOCKED\", \"previous_status\": \"FAILED\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: DONE with the parser | TODO\nStep 2: old | CLOSED\nStep 3: BLOCKED | TODO | reason=why\n"
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "the default section: no family",
+   "policy": "{\"schema_version\":1,\"stop_audit\":{\"review\":\"no\"}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "the default section: no key",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "the default section: first",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first\"}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "a refused policy: {\"schema_version\":1,\"plan_cursor\":{\"section\":\"last\"}}",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"last\"}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "99999999999999999999",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "a refused policy: {\"schema_version\":1,\"plan_cursor\":{\"section\":true}}",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":true}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "99999999999999999999",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "a refused policy: {\"schema_version\":1,\"plan_cursor\":{\"section\":\"first\",\"later\":1}}",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first\",\"later\":1}}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): unknown key\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): unknown key\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): unknown key\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "99999999999999999999",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): unknown key\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "a refused policy: {\"schema_version\":2}",
+   "policy": "{\"schema_version\":2}",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): schema_version must be integer 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): schema_version must be integer 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): schema_version must be integer 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "99999999999999999999",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): schema_version must be integer 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "a refused policy: {",
+   "policy": "{",
+   "plan": "## Old\nStep 1: DONE\n## A\nStep 1: TODO | brief=b.md | tdd=c1#architecture\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid JSON object\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid JSON object\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid JSON object\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "99999999999999999999",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] harness/project-policy.json (plan_cursor): invalid JSON object\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "first_open: mark follows next from section to section",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Idle\r\nprose\r\n## Old\r\nStep 1: DONE\r\nStep 3: DONE\r\n## A\r\nStep 2: DONE\r\nStep 1: x | TODO\r\n## Later\r\nStep 1: TODO\r\nStep 4: TODO\r\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"x\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 3\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Idle\r\nprose\r\n## Old\r\nStep 1: DONE\r\nStep 3: DONE\r\n## A\r\nStep 2: DONE\r\nStep 1: x | DONE\r\n## Later\r\nStep 1: TODO\r\nStep 4: TODO\r\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"Later\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Idle\r\nprose\r\n## Old\r\nStep 1: DONE\r\nStep 3: DONE\r\n## A\r\nStep 2: DONE\r\nStep 1: x | DONE\r\n## Later\r\nStep 1: DONE\r\nStep 4: TODO\r\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 4, \"step_summary\": \"TODO\", \"task_heading\": \"Later\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "4",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Idle\r\nprose\r\n## Old\r\nStep 1: DONE\r\nStep 3: DONE\r\n## A\r\nStep 2: DONE\r\nStep 1: x | DONE\r\n## Later\r\nStep 1: DONE\r\nStep 4: DONE\r\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "first_open: the pinned section is not read",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## A\nStep 2: DONE\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "first_open: a heading does not complete a plan without a step",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "## Work COMPLETE\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "section",
+   "id": "first: a heading completes a plan without a step",
+   "policy": null,
+   "plan": "## Work COMPLETE\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: a waiting section before it is not read and not written",
+   "reason": "The first section, or the first open one, is Waiting here: mark would set the waiting step to DONE.",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "# P\n\n## Waiting \u2014 old\n\nStep 1: TODO | brief=old\nStep 2: TODO\n\n## Active \u2014 current\n\nStep 1: TODO | brief=current\n\n## Active\nStep 3: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"current\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"Active \\u2014 current\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1 current\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Waiting \u2014 old\n\nStep 1: TODO | brief=old\nStep 2: TODO\n\n## Active \u2014 current\n\nStep 1: IN_PROGRESS | brief=current\n\n## Active\nStep 3: TODO\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": false, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Waiting \u2014 old\n\nStep 1: TODO | brief=old\nStep 2: TODO\n\n## Active \u2014 current\n\nStep 1: DONE | brief=current\n\n## Active\nStep 3: TODO\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 2\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 3\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: a plan without the section",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "# P\n\n## Waiting \u2014 old\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_active_section\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] active plan section not found\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: headings that are not it",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "## active\nStep 1: TODO\n## ACTIVE\nStep 1: TODO\n## Actively\nStep 1: TODO\n## Active: a\nStep 1: TODO\n## Active - a\nStep 1: TODO\n## Active \u2013 a\nStep 1: TODO\n## Active\u2014a\nStep 1: TODO\n## Active (a)\nStep 1: TODO\n## Not Active\nStep 1: TODO\n### Active\nStep 1: TODO\n##Active\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] active plan section not found\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: blanks around the heading do not count",
+   "reason": "Nobody sees a blank at the end of the heading. The brought cursor counted it in next and not in mark.",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "## Waiting\r\nStep 1: TODO\r\n##  Active \r\nStep 1: TODO\r\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \" Active \", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null,
+     "copy": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Waiting\r\nStep 1: TODO\r\n##  Active \r\nStep 1: DONE\r\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null,
+     "copy": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_active_section\", \"status\": \"BLOCKED\", \"step_id\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: a section without a step is not complete",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "## Active \u2014 a COMPLETE\nprose\n## Later\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"no_machine_steps\", \"status\": \"BLOCKED\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_machine_steps\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "active",
+   "id": "active: a blocked and a failed step",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"active\"}}",
+   "plan": "## Active\nStep 1: DONE\nStep 2: BLOCKED | reason=a | brief=b.md\nStep 3: FAILED | attempts=1 | reason=why\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=2 circuit breaker state=open\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"BLOCKED\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "## Active\nStep 1: DONE\nStep 2: DONE | reason=a | brief=b.md\nStep 3: FAILED | attempts=1 | reason=why\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"why\", \"status\": \"FAILED\", \"step_id\": 3, \"step_summary\": \"FAILED\", \"task_heading\": \"Active\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 1\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "fields",
+   "id": "the fields of a blocked and a failed step",
+   "policy": null,
+   "plan": "## Caf\u00e9 \"A\"\nStep 01: x | y | BLOCKED\nStep 2: z  |  FAILED | FAILED\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"circuit breaker state=open\", \"status\": \"BLOCKED\", \"step_id\": 1, \"step_summary\": \"Step 01: x\", \"task_heading\": \"Caf\\u00e9 \\\"A\\\"\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=1 circuit breaker state=open\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"BLOCKED\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Caf\u00e9 \"A\"\nStep 01: x | y | DONE\nStep 2: z  |  FAILED | FAILED\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"operator_decision_required\", \"status\": \"FAILED\", \"step_id\": 2, \"step_summary\": \"z\", \"task_heading\": \"Caf\\u00e9 \\\"A\\\"\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  }
+ ]
+}

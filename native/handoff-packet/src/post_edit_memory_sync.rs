@@ -1,5 +1,10 @@
-//! PostToolUse durable-memory adapter. The receipt-bound external CLI owns DB writes.
+//! PostToolUse durable-memory adapter. The receipt-bound external CLI owns DB writes: the
+//! facts of an edited decision record, where the project asks for them, and the archive sync.
 use crate::{
+    mir_core::memory::{
+        external_store::chunks::BARE,
+        store::{self, ledger},
+    },
     project_policy::{Family, read_family},
     python_json::{self, Value},
 };
@@ -11,36 +16,54 @@ use std::{
     time::{Duration, Instant},
 };
 
-const POLICY_KEYS: &[&str] = &["scope"];
+const POLICY_KEYS: &[&str] = &["scope", "fact_scope"];
+const ADR: &str = "docs/decisions/adr-";
+/// The time of one edit, inside the 30 seconds of the hook.
+const TIMEOUT: Duration = Duration::from_secs(25);
+const MAX_RECORDS: usize = 16;
 
 #[derive(Clone, Copy)]
-pub enum Scope {
+enum Scope {
     Native,
     AdrMarkdown,
 }
 
-pub fn policy(bytes: Result<Option<Vec<u8>>, &'static str>) -> Result<Scope, &'static str> {
+#[derive(Clone, Copy)]
+pub struct Policy {
+    scope: Scope,
+    /// Where an edited record also becomes facts. `scope` never implies it.
+    facts: Option<&'static str>,
+}
+
+pub fn policy(bytes: Result<Option<Vec<u8>>, &'static str>) -> Result<Policy, &'static str> {
     let family = match bytes {
         Ok(bytes) => read_family(
             bytes.as_deref(),
             "post_edit_memory_sync",
             POLICY_KEYS,
             |fields| {
-                let Some(value) = fields.get("scope") else {
-                    return Ok(Scope::Native);
+                let scope = match fields.get("scope").map(|value| value.as_str()) {
+                    None | Some(Some("native")) => Scope::Native,
+                    Some(Some("adr_markdown")) => Scope::AdrMarkdown,
+                    _ => return Err("invalid scope"),
                 };
-                match value.as_str() {
-                    Some("native") => Ok(Scope::Native),
-                    Some("adr_markdown") => Ok(Scope::AdrMarkdown),
-                    _ => Err("invalid scope"),
-                }
+                let facts = match fields.get("fact_scope").map(|value| value.as_str()) {
+                    None | Some(Some("off")) => None,
+                    Some(Some("adr_markdown")) => Some(ADR),
+                    Some(Some("decisions_markdown")) => Some("docs/decisions/"),
+                    _ => return Err("invalid fact_scope"),
+                };
+                Ok(Policy { scope, facts })
             },
         ),
         Err(reason) => Family::Invalid(reason),
     };
     match family {
-        Family::Absent => Ok(Scope::Native),
-        Family::Valid(scope) => Ok(scope),
+        Family::Absent => Ok(Policy {
+            scope: Scope::Native,
+            facts: None,
+        }),
+        Family::Valid(policy) => Ok(policy),
         Family::Invalid(reason) => Err(reason),
     }
 }
@@ -76,11 +99,11 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
 }
 // Account lookup exists only on Unix; elsewhere only HOME can answer.
 #[cfg(unix)]
-fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     crate::runtime_account_home(user)
 }
 #[cfg(not(unix))]
-fn account_home(_user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn account_home(_user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     None
 }
 fn expanded(path: &Path) -> io::Result<PathBuf> {
@@ -139,61 +162,70 @@ fn resolved(path: &Path, depth: usize) -> io::Result<PathBuf> {
     }
     Ok(result)
 }
-fn relevant(raw: &Value, root: &Path, scope: Scope) -> io::Result<bool> {
-    let Some(raw) = raw.as_str() else {
-        return Ok(false);
-    };
+/// The project-relative path of an edited Markdown file, unless the project generates it.
+fn durable(raw: &str, root: &Path) -> io::Result<Option<String>> {
     let raw = raw.trim_matches(whitespace);
     if raw.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let path = resolved(&root.join(raw), 0)?;
-    let Ok(relative) = path.strip_prefix(root) else {
-        return Ok(false);
-    };
-    let Some(relative) = relative.to_str() else {
-        return Ok(false);
-    };
-    Ok(relative.ends_with(".md")
-        && !matches!(relative, "docs/memory-map.md" | "tasks/lessons.md")
-        && ["docs/", "tasks/", ".ai-harness/"]
-            .iter()
-            .any(|prefix| relative.starts_with(prefix))
+    let relative = path.strip_prefix(root).ok().and_then(Path::to_str);
+    Ok(relative
+        .filter(|path| {
+            path.ends_with(".md") && !matches!(*path, "docs/memory-map.md" | "tasks/lessons.md")
+        })
+        .map(str::to_owned))
+}
+fn relevant(relative: &str, scope: Scope) -> bool {
+    ["docs/", "tasks/", ".ai-harness/"]
+        .iter()
+        .any(|prefix| relative.starts_with(prefix))
         && match scope {
             Scope::Native => true,
-            Scope::AdrMarkdown => relative.starts_with("docs/decisions/adr-"),
-        })
+            Scope::AdrMarkdown => relative.starts_with(ADR),
+        }
 }
-fn has_relevant(payload: &Value, root: &Path, scope: Scope) -> io::Result<bool> {
+/// A path as an event writes it.
+struct Edited<'a> {
+    path: &'a str,
+    /// The sync asks for it, as it always did: not for the new path of a moved file.
+    indexed: bool,
+    /// The edit wrote this file, so it can be a record.
+    written: bool,
+}
+/// The paths of one event in their order.
+fn edited(payload: &Value) -> Vec<Edited<'_>> {
     let Some(input) = payload.get("tool_input").and_then(Value::as_object) else {
-        return Ok(false);
+        return Vec::new();
     };
-    let mut found = false;
-    for field in ["file_path", "path"] {
-        found |= relevant(
-            &input.get(field).cloned().unwrap_or(Value::Null),
-            root,
-            scope,
-        )?;
-    }
+    let text = |field: &str| input.get(field).and_then(Value::as_str);
+    let mut paths = Vec::new();
+    let mut add = |path, indexed, written| {
+        paths.push(Edited {
+            path,
+            indexed,
+            written,
+        });
+    };
+    let named: Vec<_> = ["file_path", "path"].into_iter().filter_map(text).collect();
+    named.iter().for_each(|path| add(path, true, true));
     for field in ["command", "patch", "input", "content"] {
-        if let Some(body) = input.get(field).and_then(Value::as_str) {
-            for line in body.split('\n') {
-                for prefix in ["*** Add File: ", "*** Update File: ", "*** Delete File: "] {
-                    if let Some(raw) = line.strip_prefix(prefix).filter(|s| !s.is_empty()) {
-                        found |= relevant(
-                            &Value::String(python_json::Text::new(
-                                raw.chars().map(u32::from).collect(),
-                            )),
-                            root,
-                            scope,
-                        )?;
-                    }
+        // The content of a named file can quote a patch, which then edited nothing.
+        let patch = field != "content" || named.is_empty();
+        for line in text(field).unwrap_or_default().split('\n') {
+            for (prefix, indexed, written) in [
+                ("*** Add File: ", true, patch),
+                ("*** Update File: ", true, patch),
+                ("*** Delete File: ", true, false),
+                ("*** Move to: ", false, patch),
+            ] {
+                if let Some(path) = line.strip_prefix(prefix) {
+                    add(path, indexed, written);
                 }
             }
         }
     }
-    Ok(found)
+    paths
 }
 fn checked_command(
     cli: &Path,
@@ -271,8 +303,12 @@ fn executable(path: &Path) -> bool {
         path.is_file()
     }
 }
-fn sync(root: &Path, timeout: Duration) -> Result<(), String> {
-    if !root.join("harness_a.toml").is_file() || !root.join(".mir/memory.db").is_file() {
+fn database(root: &Path) -> PathBuf {
+    root.join(".mir/memory.db")
+}
+/// The admitted program of this project, checked once for all children of an edit.
+fn admit(root: &Path, left: impl Fn() -> Duration) -> Result<PathBuf, String> {
+    if !root.join("harness_a.toml").is_file() || !database(root).is_file() {
         return Err(diagnostic("bootstrap memory is not ready"));
     }
     let unavailable = || diagnostic("external Mir CLI is unavailable");
@@ -361,40 +397,136 @@ fn sync(root: &Path, timeout: Duration) -> Result<(), String> {
             args.push(flag.into());
             args.push(cli.get(field).map(Value::py_str).unwrap_or_default().into());
         }
-        let output = checked_command(&cli_path, &args, root, timeout).map_err(|_| changed())?;
+        let output = checked_command(&cli_path, &args, root, left()).map_err(|_| changed())?;
         if !output.status.success() {
             return Err(changed());
         }
     }
+    Ok(cli_path)
+}
+/// What a failed child says: its standard error, else its standard output.
+fn detail(output: &Output) -> String {
+    [&output.stderr, &output.stdout]
+        .map(|bytes| {
+            let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+            text.replace('\r', "\n").trim_matches(whitespace).to_owned()
+        })
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .unwrap_or_else(|| "unknown failure".into())
+}
+/// Gives the line about documents that the sync stored without vectors, or an empty text.
+fn sync(cli: &Path, root: &Path, timeout: Duration) -> Result<String, String> {
+    let failed = |detail| format!("[mir-memory] durable edit sync failed: {detail}\n");
+    if timeout.is_zero() {
+        return Err(failed(format!("not started, {TIME_OVER}")));
+    }
     let output = checked_command(
-        &cli_path,
+        cli,
         &[
             "context".into(),
             "sync".into(),
             "--db".into(),
-            root.join(".mir/memory.db").into_os_string(),
+            database(root).into_os_string(),
         ],
         root,
         timeout,
     )
-    .map_err(|e| format!("[mir-memory] durable edit sync failed: {e}\n"))?;
+    .map_err(|e| failed(e.to_string()))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let bare = text
+        .split_inclusive('\n')
+        .find(|line| line.starts_with(BARE));
+    let bare = bare.unwrap_or_default();
     if !output.status.success() {
-        let stderr = std::str::from_utf8(&output.stderr).map_err(|_| {
-            "[mir-memory] durable edit sync failed: invalid UTF-8 output\n".to_owned()
-        })?;
-        let stdout = std::str::from_utf8(&output.stdout).map_err(|_| {
-            "[mir-memory] durable edit sync failed: invalid UTF-8 output\n".to_owned()
-        })?;
-        let stderr = stderr.replace("\r\n", "\n").replace('\r', "\n");
-        let stdout = stdout.replace("\r\n", "\n").replace('\r', "\n");
-        let detail = [stderr.as_str(), stdout.as_str()]
-            .iter()
-            .map(|s| s.trim_matches(whitespace))
-            .find(|s| !s.is_empty())
-            .unwrap_or("unknown failure");
-        return Err(format!("[mir-memory] durable edit sync failed: {detail}\n"));
+        let said = failed(detail(&output));
+        return Err(if said.contains(bare) {
+            said
+        } else {
+            said + bare
+        });
     }
-    Ok(())
+    Ok(bare.replacen("[degraded]", "[mir-memory]", 1))
+}
+const TIME_OVER: &str = "the 25 seconds of this edit are over";
+/// The sync refuses these databases, `memory ingest-md` alone would write to them.
+fn refusal(root: &Path, timeout: Duration) -> Option<String> {
+    let db = database(root);
+    if !db.is_symlink() && !resolved(&db, 0).is_ok_and(|path| path == db) {
+        return Some("memory.db is reached through a link".into());
+    }
+    match ledger::is_current(&db, &store::lock_root(), timeout.as_secs_f64().min(5.0)) {
+        Ok(true) => None,
+        Ok(false) => Some("memory.db schema 017 is older than this Mir (018)".into()),
+        Err(e) => Some(e.to_string()),
+    }
+}
+fn ingest(cli: &Path, root: &Path, record: &str, timeout: Duration) -> Result<(), String> {
+    let output = checked_command(
+        cli,
+        &[
+            "memory".into(),
+            "ingest-md".into(),
+            record.into(),
+            "--db".into(),
+            database(root).into_os_string(),
+        ],
+        root,
+        timeout,
+    )
+    .map_err(|e| e.to_string())?;
+    // The command also exits 0 when it refuses the path, so its answer decides.
+    let answers = ["ingested: ", "no_op[unchanged]", "no_op[empty_frontmatter]"];
+    if output.status.success()
+        && answers
+            .iter()
+            .any(|a| output.stdout.starts_with(a.as_bytes()))
+    {
+        return Ok(());
+    }
+    // The last line of a usage error or of a traceback names the reason.
+    Err(detail(&output)
+        .lines()
+        .next_back()
+        .unwrap_or_default()
+        .into())
+}
+/// Stores each record as facts. Returns one line for each failure and one for the records
+/// that were not started, with the command that repeats it.
+fn facts(cli: &Path, root: &Path, records: &[String], left: impl Fn() -> Duration) -> String {
+    let mut lines = String::new();
+    let mut line = |what: &str, how: &str| {
+        let text = format!(
+            "[mir-memory] durable edit facts {what}; repeat the edit or run scripts/mir.sh memory ingest-md {how}"
+        );
+        lines.push_str(&text.replace(char::is_control, " "));
+        lines.push('\n');
+    };
+    // A shell reads the name as one word, whatever is in it.
+    let quoted = |record: &String| format!("'{}'", record.replace('\'', "'\\''"));
+    let over = || left().is_zero().then(|| TIME_OVER.to_owned());
+    let (now, later) = records.split_at(records.len().min(MAX_RECORDS));
+    let mut waiting = now.iter();
+    let mut stop = refusal(root, left()).or_else(over);
+    while stop.is_none()
+        && let Some(record) = waiting.next()
+    {
+        if let Err(reason) = ingest(cli, root, record, left()) {
+            line(&format!("failed: {reason}"), &quoted(record));
+        }
+        stop = over();
+    }
+    let waiting: Vec<_> = waiting.map(quoted).collect();
+    if let Some(reason) = stop.filter(|_| !waiting.is_empty()) {
+        let how = format!("for each of {}", waiting.join(", "));
+        line(&format!("not stored: {reason}"), &how);
+    }
+    if let Some(first) = later.first() {
+        let (count, all) = (later.len(), records.len());
+        let what = format!("not stored: {count} of {all} records, the limit is {MAX_RECORDS}");
+        line(&what, &format!("for each one from {} on", quoted(first)));
+    }
+    lines
 }
 /// Resolve the project root for both policy lookup and path admission.
 pub fn project_root(project: &Path) -> Result<PathBuf, String> {
@@ -405,7 +537,8 @@ pub fn project_root(project: &Path) -> Result<PathBuf, String> {
     .map_err(|e| diagnostic(&e.to_string()))
 }
 
-pub fn run(root: &Path, input: &[u8], scope: Scope) -> Result<(), String> {
+/// Gives what a sync that went well has to say, or an empty text.
+pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<String, String> {
     // External hook payloads intentionally allow unknown fields and malformed JSON is quiet.
     if input.len() > MAX_PAYLOAD_BYTES {
         return Err(diagnostic(
@@ -413,10 +546,52 @@ pub fn run(root: &Path, input: &[u8], scope: Scope) -> Result<(), String> {
         ));
     }
     let Ok(payload) = python_json::parse_stdin_with_limit(input, MAX_PAYLOAD_BYTES) else {
-        return Ok(());
+        return Ok(String::new());
     };
-    if !has_relevant(&payload, root, scope).map_err(|e| diagnostic(&e.to_string()))? {
-        return Ok(());
+    let (mut indexed, mut records) = (Ok(false), Vec::new());
+    for edit in edited(&payload) {
+        let path = match durable(edit.path, root) {
+            Ok(Some(path)) => path,
+            Err(e) if edit.indexed => {
+                indexed = indexed.and(Err(diagnostic(&e.to_string())));
+                continue;
+            }
+            _ => continue,
+        };
+        if edit.indexed && relevant(&path, policy.scope) {
+            indexed = indexed.map(|_| true);
+        }
+        if edit.written
+            && policy.facts.is_some_and(|facts| path.starts_with(facts))
+            && !records.contains(&path)
+            && root.join(&path).is_file()
+        {
+            records.push(path);
+        }
     }
-    sync(root, Duration::from_secs(25))
+    // Without a record the sync is alone, and each child has the whole time.
+    let (alone, started) = (records.is_empty(), Instant::now());
+    if alone && !indexed.clone()? {
+        return Ok(String::new());
+    }
+    let left = || {
+        if alone {
+            TIMEOUT
+        } else {
+            TIMEOUT.saturating_sub(started.elapsed())
+        }
+    };
+    let cli = admit(root, left)?;
+    let mut lines = String::new();
+    if !alone {
+        lines = facts(&cli, root, &records, left);
+    }
+    let synced = match indexed {
+        Ok(true) => sync(&cli, root, left()),
+        other => other.map(|_| String::new()),
+    };
+    match synced {
+        Ok(bare) if lines.is_empty() => Ok(bare),
+        Ok(text) | Err(text) => Err(lines + &text),
+    }
 }

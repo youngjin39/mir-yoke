@@ -900,9 +900,9 @@ mod unix {
                     None => record_resolved(resolve, &failure, start, budget, start_writer),
                 }
                 if let Some(refusal) = delegation_decision(&input, &project, extract_tool_name)
-                    .filter(|(status, _)| *status != 0)
+                    .filter(|answer| answer.status != 0)
                 {
-                    return Err(entry_verdict(refusal));
+                    return Err(entry_verdict((refusal.status, &refusal.stderr)));
                 }
                 Ok(Outcome::SupplyFailure(failure))
             }

@@ -652,15 +652,21 @@ fn account_executor_cross_root_requires_invoking_authorization() {
     assert!(!success(output, "target-output").contains("invoking-output"));
     fs::create_dir(target.join("config")).unwrap();
     fs::write(
-        target.join("config/model-routing.lock.json"),
-        r#"{"policy":{"routing":{"default":{"model":"target-model"}}}}"#,
+        target.join("config/sub-agent-policy.json"),
+        r#"{"routing":{"default":{"model":"target-model"}}}"#,
     )
     .unwrap();
     success(
         fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
         "target-model",
     );
+    // The copy in the target's lock does not count beside a file in the account file's place.
     fs::write(target.join("config/model-routing.lock.json"), "{").unwrap();
+    success(
+        fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
+        "target-model",
+    );
+    fs::write(target.join("config/sub-agent-policy.json"), "{").unwrap();
     refusal(
         fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
         2,
@@ -4099,7 +4105,10 @@ mod dispatch_gate {
             // The legacy native route's plain brief path accepts this v2 file
             // and feeds the stripped goal to both rendering and transport.
             let routing = fixture.root.join("routing.json");
-            let policy_warning = "[mir policy] unresolved mode: sample-parity-policy; using select";
+            let policy_warning = format!(
+                "[mir policy] {} (delegation): invalid mode",
+                routing.display()
+            );
             fs::write(&routing, r#"{"mode":"sample-parity-policy"}"#).unwrap();
             assert_eq!(routing.canonicalize().unwrap(), routing);
             assert!(fs::symlink_metadata(&routing).unwrap().is_file());

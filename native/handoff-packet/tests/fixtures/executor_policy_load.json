@@ -4,11 +4,13 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
       "warning": ""
@@ -23,7 +25,9 @@
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "force_claude"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
       "warning": ""
@@ -34,14 +38,16 @@
     "lock": "{\"policy\":{\"mode\":\"force_codex\"}}",
     "overlay": "bad",
     "expected": {
-      "mode": "force_codex",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": ""
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n"
     }
   },
   {
@@ -49,14 +55,16 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
-      "unresolved_mode": "unknown",
-      "warning": "[mir policy] unresolved mode: unknown; using select\n"
+      "unresolved_mode": null,
+      "warning": ""
     }
   },
   {
@@ -64,12 +72,12 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "user_command_priority",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
       "delegation": {
-        "mode": "obey_user"
+        "mode": "unrestricted"
       },
       "default_backend": "codex",
       "unresolved_mode": null,
@@ -81,14 +89,16 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using default routes\n"
     }
   },
   {
@@ -96,14 +106,16 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (Expecting property name enclosed in double quotes: line 1 column 2 (char 1)); using default routes\n"
     }
   },
   {
@@ -111,14 +123,16 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (Expecting value: line 1 column 9 (char 8)); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (Expecting value: line 1 column 9 (char 8)); using default routes\n"
     }
   },
   {
@@ -126,14 +140,16 @@
     "lock": null,
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (Expecting value: line 1 column 10 (char 9)); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (Expecting value: line 1 column 10 (char 9)); using default routes\n"
     }
   },
   {
@@ -141,14 +157,16 @@
     "lock": "{\"policy\":null}",
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using default routes\n"
     }
   },
   {
@@ -156,14 +174,16 @@
     "lock": "[]",
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using select defaults\n"
+      "warning": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using default routes\n"
     }
   },
   {
@@ -171,14 +191,16 @@
     "lock": null,
     "overlay": "[]",
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {},
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using select defaults\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n"
     }
   },
   {
@@ -186,17 +208,629 @@
     "lock": "{\"policy\":{\"monitoring\":{\"b\":2}}}",
     "overlay": null,
     "expected": {
-      "mode": "select",
+      "mode": "unrestricted",
       "per_project": {},
       "routing": {},
       "monitoring": {
         "a": 1,
         "b": 2
       },
-      "delegation": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
       "default_backend": "codex",
       "unresolved_mode": null,
       "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"mode\":\"force_claude\",\"delegation\":{\"default_backend\":\"codex\"}}",
+    "expected": {
+      "mode": "force_claude",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "default_backend": "codex",
+        "mode": "force_claude"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"obey_user\"}}",
+    "expected": {
+      "mode": "user_command_priority",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "user_command_priority"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"typo\"}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid mode\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":null}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid mode\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":[]}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): delegation must be an object\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\",\"mode\":\"select\"}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"monitoring\":{\"a\":1,\"a\":2},\"mode\":\"select\"}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"mode\":\"select\",\"routing\":NaN}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"mode\":\"select\"} {}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+    }
+  },
+  {
+    "local": "{\"per_project\":[]}",
+    "lock": null,
+    "overlay": null,
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] per_project must be a JSON object; ignored\n"
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": null,
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "local-model"
+        }
+      },
+      "monitoring": {
+        "a": 1
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{\"default\":{\"model\":\"account-model\"}},\"monitoring\":{\"b\":3}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "account-model"
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 3
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{\"by_category\":{\"edge\":{\"model\":\"account-model\"}}}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "edge": {
+            "model": "account-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{},\"routing\":{}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+    }
+  },
+  {
+    "local": "{}",
+    "lock": "[]",
+    "overlay": "{\"routing\":{\"default\":{\"model\":\"account-model\"}}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "account-model"
+        }
+      },
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{}",
+    "lock": "{\"policy\":null}",
+    "overlay": "[]",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using default routes\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "force_claude",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "force_claude"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"later\":{\"x\":1,\"x\":2},\"delegation\":{\"mode\":\"per_project\"}}",
+    "expected": {
+      "mode": "per_project",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "per_project"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"mode\":\"obey_user\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): invalid mode\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"mode\":[\"select\"]}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): invalid mode\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"mode\":\"force_claude\",\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): duplicate key\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"claude_sub_agent_codex_launch\":\"allowed\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): unknown key\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1.0,\"delegation\":{\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): schema_version must be integer 1\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"later\":[],\"delegation\":{\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): family values must be objects\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"schema_version\":1,\"delegation\":{\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): duplicate key\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"delegation\":{\"mode\":\"force_claude\"}}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): schema_version must be integer 1\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "{\"schema_version\":1,\"delegation\":{\"mode\":\"force_claude\"}",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): invalid JSON object\n"
+    }
+  },
+  {
+    "local": null,
+    "lock": "{\"policy\":{\"delegation\":{\"mode\":\"force_codex\"}}}",
+    "overlay": "{\"delegation\":{\"mode\":\"select\"}}",
+    "project": "[]",
+    "expected": {
+      "mode": "select",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "select"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] harness/project-policy.json (delegation): first non-space byte must be '{'\n"
     }
   }
 ]

@@ -22,12 +22,38 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Bootstrap refuses before its first write when a selected role file is missing
   or unsafe, when a pack alias is not a string, or when two selected entries are
   one physical file.
+- The delegation mode is a global setting. `delegation.mode` in the account file
+  `.mir/model-routing/sub-agent-policy.json` reaches every project at once, and the
+  new family `delegation` of `harness/project-policy.json` sets a project's own. The
+  mode in `config/model-routing.lock.json` and `config/sub-agent-policy.json` decides
+  nothing any more, for the hook and the executor. Only the account file can allow a
+  Claude sub-agent to start Codex. When nothing sets a mode it is `unrestricted`; it
+  was `force_codex` for the hook and `select` for the executor before. An invalid file
+  is named in one line and the next layer decides.
+- The executor takes models, efforts, routes and limits from the same account file. The
+  `policy` in `config/model-routing.lock.json` is a copy that counts only without a valid
+  account file, and it fills no gap of one. The lock keeps `routes`, `claude` and
+  `agent_criteria`. `mir policy resolve` follows the same rule; an invalid file is named in
+  a line with `(routing)` and no longer refused.
 
 ### Added
 
 - `mir memory` runs in the native console without a Python interpreter.
 - `mir test inspect` shows the checks a project declares in
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file.
+- `mir test run` runs one declared check in the working tree and answers with a verdict
+  from the exit code and the framework's own report (pytest, cargo, unittest, or a
+  validator's exit code). `mir test show` reads that record again. Not on Windows yet.
+- `mir test prove` answers whether a declared check notices a defect. It reverts files or
+  applies a patch in the working tree, runs the check again and puts the files back. A
+  compile or collection error does not count as caught. The next `mir test` call repairs
+  what a killed `prove` left.
+- An install brings the global settings. The first session of a project that serves
+  `session-start` writes the defaults of the release to the account file
+  `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews
+  what a release wrote and nobody edited. A file that a person or the control plane wrote
+  stays as it is. `mir settings` shows each shared value of a project with the layer it
+  comes from, and `mir settings --diff-release` compares the file with the defaults.
 - `mir context sync --scan-approval FILE` applies a reviewed archive plan. The
   review may name one previous project name. A store that holds vectors with no
   recorded encoder needs the review to name it. A refusal names its check and
@@ -37,6 +63,33 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The executor takes `operation.review`, `operation.implement`,
   `operation.plan` and `operation.test` as dispatch targets. A review is always
   read-only.
+- `mir memory render --exclude-path PREFIX` leaves every document whose recorded
+  path starts with the prefix out of the memory map. The option can be repeated.
+- `mir memory backfill-vec` stores a vector for every current fact, and
+  `mir memory query --semantic` / `--hybrid` search with them. The vectors of an unknown
+  or another encoder are never used; the next backfill replaces them.
+- `mir context backfill-vectors [--dry-run] [--limit N] [--batch-size N]` counts the
+  document chunks without a vector or embeds their documents again in parts, and
+  `mir context sync --embed-batch-size N` limits the texts of one request.
+- `mir memory inspect`, `replace` and `retire` show one fact, put a new value in the place
+  of an active one, and end facts with a reason. `retire --dry-run` changes nothing.
+- `memory_write.arguments: strict` in `harness/project-policy.json` makes
+  `mir memory insert` refuse a subject or predicate that is not canonical, and a blank or
+  very large object. A policy file that cannot be read refuses the insert as well.
+- `post_edit_memory_sync.fact_scope` in `harness/project-policy.json` turns an edited
+  decision record into facts, through `mir memory ingest-md` before the sync. It is `off`
+  by default. What is not stored is named with the command that repeats it.
+- `mir loop` reads step lines with the status behind the text (`Step 8: read it | TODO |
+  brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
+  first section with an open step instead of the first one; `active` reads only the first
+  section whose heading is `Active` or starts with `Active —`, and `mark` refuses a step of
+  another section. `mir loop next --json` also prints `task_heading` and `step_summary`.
+- The help and the usage of `mir memory`, `mir memory query`, `mir context` and
+  `mir context sync` name every command and option they have. `mir test --help` lists the
+  commands of `mir test`.
+- `[memory.embedding] api_key_settings_path` names the settings file of a local embedding
+  service. The console takes the key from `auth.api_key` there when the variable of
+  `api_key_env` is empty, and only for `http://127.0.0.1:<port>` with `Bearer`.
 
 ### Changed
 
@@ -49,10 +102,24 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   record yet, while nothing else differs.
 - Project sync and the account installers keep an edited retired file, name it
   once and go on.
+- A review without a role file takes model and effort from the category `final_review`
+  of the settings. `--model` and `--reasoning-effort` still win.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was
   in the category `archive`, where the classifier itself sets it.
+- `mir context sync`, `mir context backfill-vectors` and the edit hook send at most 32
+  texts in one request to the embedding service. A request held a whole document before.
+  `--embed-batch-size` and `--batch-size` still set another number.
+- `.mir/memory.db` may be a link to a file in another folder. `mir memory`, `mir migrate`,
+  `mir context`, `mir bootstrap` and the edit hook follow it by one rule: it lies in the
+  real `.mir` of its project, leads to a regular file of the same owner, and the project's
+  Git repository does not track it. All of them refuse any other link in `.mir`. So a link
+  that Git tracks, or one in a project without a Git repository or without `git` on the
+  `PATH`, is refused now: `mir memory query`, `mir memory insert` and `mir migrate` followed
+  it before wherever it led, the others when it led to a file in `.mir`. `mir migrate up` no
+  longer makes the missing file of a link. A link outside `.mir` that `--db` names is
+  treated as before.
 
 ### Fixed
 
@@ -66,6 +133,23 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   removal, so late or hidden work is kept.
 - Memory commands resolve the folders above a supplied directory, so a project
   behind a linked folder keeps one registration.
+- `mir loop mark` changes the step that `mir loop next` names and keeps every other
+  byte of the plan, line ends included. It refuses a number that the active section
+  does not have and that several other places have.
+- `mir context pull` ends with exit 1 and the database error when the text index is
+  damaged. It gave an empty result before. A damaged vector index has its own notice,
+  and a file that now lies outside its archive is skipped as stale.
+- `mir memory query` answers again when a matching fact has no text, such as a declared
+  relation; it prints `None` there, as before.
+- `mir memory doctor` no longer says that sqlite-vec is unavailable when it is there.
+- `mir memory doctor` asks the embedding service and checks the stored vectors, as the Python
+  command did. It reports documents and facts without a vector.
+- An error of `mir memory render --apply` no longer names its temporary file.
+- `mir context pull` without `--path` searches every archive. It searched only the
+  references that the Profile always selects before.
+- A sync says in one line which changed documents it stored without vectors, how many
+  vectors went with the old text, and that `mir context backfill-vectors` makes them again.
+  The edit hook passes the line on. Exit codes stay.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

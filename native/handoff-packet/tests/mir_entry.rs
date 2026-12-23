@@ -3,6 +3,8 @@
 mod executable;
 #[path = "test_console/help.rs"]
 mod help;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -83,6 +85,7 @@ fn unbound_families_are_explicit() {
                 | "migrate"
                 | "executor"
                 | "memory"
+                | "settings"
                 | "test"
         ) {
             continue;
@@ -315,13 +318,15 @@ fn memory_help_matches_real_pinned_python() {
         "#!/bin/sh\nexec \"$F04Y_PINNED_PYTHON\" \"$@\"\n",
         0o755,
     );
-    let expected = caller(root, &pinned)
+    let mut expected = caller(root, &pinned)
         .env("PYTHONIOENCODING", "utf-8-sig")
         .args(["-m", "mir.cli", "memory", "--help"])
         .output()
         .unwrap();
     assert!(expected.status.success(), "{expected:?}");
     assert!(expected.stdout.starts_with(b"\xef\xbb\xbfusage:"));
+    let later = parent_help::text(&String::from_utf8(expected.stdout).unwrap());
+    expected.stdout = later.into_bytes();
     let actual = caller(root, &mir)
         .env("F04Y_PINNED_PYTHON", &pinned)
         .env("PYTHONIOENCODING", "utf-8-sig")
@@ -332,7 +337,7 @@ fn memory_help_matches_real_pinned_python() {
     // console prints the wrapped form, which `memory-console.json` pins byte for byte.
     let unwrapped = |mut out: std::process::Output| {
         let text = String::from_utf8(out.stdout).unwrap();
-        let text = text.replacen("gc}\n                  ...\n", "gc} ...\n", 1);
+        let text = text.replacen("vec}\n                  ...\n", "vec} ...\n", 1);
         out.stdout = text.into_bytes();
         out
     };

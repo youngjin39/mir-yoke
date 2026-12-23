@@ -315,7 +315,7 @@ pub(crate) fn account_agent_route_with_lock(
             .map_err(AgentReadError::account_error)?
     {
         return executor_policy::narrow_agent_route_with_reader(root, name, route, reader)
-            .map(|route| (Some(route), String::new()))
+            .map(|route| (Some(policy.review_route(route)), String::new()))
             .map_err(AgentReadError::account_error);
     }
     let (agent, warning) = executor_policy::agent_route_with_reader(root, name, policy, reader)

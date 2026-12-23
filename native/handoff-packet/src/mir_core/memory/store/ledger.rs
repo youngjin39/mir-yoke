@@ -1,7 +1,6 @@
 //! Existing database admission. MAX(version) cannot prove the migration sequence.
-use super::{
-    ConnectOptions, Connection, Error, OpenFlags, Path, Sqlite, VecLoading, configure, migrations,
-};
+use super::{Connection, Error, OpenFlags, Path, Sqlite, VecLoading, Writer, migrations};
+use rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE as KEEP_WAL;
 
 pub enum Schema<'a> {
     Legacy017,
@@ -11,22 +10,16 @@ pub enum Schema<'a> {
 pub struct VerifiedDatabase<'a>(std::borrow::Cow<'a, Path>);
 
 impl VerifiedDatabase<'_> {
-    pub fn connect_sync(self) -> Result<Connection, Error> {
-        let mut conn = Sqlite::open_with_flags(
-            self.0,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        // The path may now name a different database. Recheck before changing journal mode.
-        if !check(&mut conn)? {
-            return Err(INVALID);
-        }
-        configure(
-            conn,
-            ConnectOptions {
-                timeout: None,
-                vec_loading: VecLoading::Bundled,
-            },
-        )
+    /// The writer of a sync. This call holds one exclusive lease, and each later write
+    /// takes its own through `Connection::write_lease`: a scan can be longer than a
+    /// reader waits.
+    pub fn connect_sync(self, lock_root: &Path) -> Result<Connection, Error> {
+        let writer = Writer::new(&self.0, lock_root, None)?;
+        let lease = writer.lease()?;
+        // The path may now name a different database: an exact 018 is checked again.
+        let mut conn = writer.open(lease.as_ref(), VecLoading::Bundled, false)?;
+        conn.writer = Some(writer);
+        Ok(conn)
     }
 }
 
@@ -41,7 +34,33 @@ pub fn inspect(path: &Path) -> Result<Schema<'_>, Error> {
     })
 }
 
+/// True at exactly 018, false at exactly 017: asked as an ordinary read, which leaves no
+/// sidecar beside a closed database. `timeout` bounds the wait for a writer.
+pub fn is_current(path: &Path, lock_root: &Path, timeout: f64) -> Result<bool, Error> {
+    super::read(path, lock_root, Some(timeout), |c| check_schema(&c.conn))
+}
+
 const INVALID: Error = Error::Snapshot("unverified memory.db schema");
+
+/// Opens an existing database for writing and checks its ledger on that connection,
+/// before anything can change it. `legacy` admits an exact 017 too.
+pub(super) fn open(
+    path: &Path,
+    timeout: std::time::Duration,
+    legacy: bool,
+) -> Result<Sqlite, Error> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let mut conn = Sqlite::open_with_flags(path, flags)?;
+    conn.busy_timeout(timeout)?;
+    // The close after a refusal must not fold a WAL that others left into the database.
+    let wal = super::suffixed_state(path, "-wal")?;
+    conn.set_db_config(KEEP_WAL, wal.is_some_and(|wal| wal.size > 0))?;
+    if !check(&mut conn)? && !legacy {
+        return Err(INVALID);
+    }
+    conn.set_db_config(KEEP_WAL, false)?;
+    Ok(conn)
+}
 
 fn check(conn: &mut Sqlite) -> Result<bool, Error> {
     let tx = conn.transaction()?;
@@ -50,7 +69,7 @@ fn check(conn: &mut Sqlite) -> Result<bool, Error> {
     Ok(current)
 }
 
-fn check_schema(conn: &Sqlite) -> Result<bool, Error> {
+pub(crate) fn check_schema(conn: &Sqlite) -> Result<bool, Error> {
     // Preserve SQLite's empty-file diagnostic without creating vector tables.
     conn.prepare("SELECT 1 FROM external_archives LIMIT 0")?;
     let tables: i64 = conn.query_row(

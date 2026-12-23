@@ -21,7 +21,7 @@ type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 7] = [
+const FAMILIES: [(&str, &[&str], Rules); 10] = [
     (
         "stop_audit",
         &[
@@ -37,8 +37,15 @@ const FAMILIES: [(&str, &[&str], Rules); 7] = [
     ("pre_compact", &["handoff", "recovery_file"], pre_compact),
     ("session_end", &["handoff"], session_end),
     ("post_edit_check", &["credential_detail"], post_edit_check),
-    ("post_edit_memory_sync", &["scope"], post_edit_memory_sync),
+    (
+        "post_edit_memory_sync",
+        &["scope", "fact_scope"],
+        post_edit_memory_sync,
+    ),
     ("merge_gate", &["mode", "missing_sanitize_list"], merge_gate),
+    ("delegation", &["mode"], delegation),
+    ("memory_write", &["arguments"], memory_write),
+    ("plan_cursor", &["section"], plan_cursor),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -164,6 +171,12 @@ fn post_edit_memory_sync(fields: &Map<String, Value>) -> Result<(), &'static str
         "scope",
         &["native", "adr_markdown"],
         "invalid scope",
+    )?;
+    one_of(
+        fields,
+        "fact_scope",
+        &["off", "adr_markdown", "decisions_markdown"],
+        "invalid fact_scope",
     )
 }
 
@@ -176,6 +189,21 @@ fn merge_gate(fields: &Map<String, Value>) -> Result<(), &'static str> {
         &lists,
         "invalid missing_sanitize_list",
     )
+}
+
+fn delegation(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    crate::delegation_policy::family_mode(fields).map(|_| ())
+}
+
+/// Not a job: `memory insert` reads it.
+fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    one_of(fields, "arguments", &["strict"], "invalid arguments")
+}
+
+/// Not a job: `mir loop` reads it.
+fn plan_cursor(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    let sections = ["first", "first_open", "active"];
+    one_of(fields, "section", &sections, "invalid section")
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

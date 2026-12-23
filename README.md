@@ -10,6 +10,11 @@ authority over a repository that reads or adopts its material. Consumers retain 
 local policy, adapters, and execution; the active AI agent writes only under the user's
 target-specific authorization.
 
+The whole system is called **Mir Central**. Mir Harness is its control plane and Mir Yoke its supply:
+`mir-init`, the plugins and MCP. One file in the account's home holds the global settings, and
+`project-policy.json` in a project's `harness` folder holds its own values
+(section "Global settings" of [mir-init](docs/operations/mir-init.md)).
+
 ## Project documents
 
 - [Architecture](ARCHITECTURE.md) describes the current supported flows and source layout.

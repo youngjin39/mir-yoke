@@ -126,6 +126,11 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     if argv[0] == "run-python" {
         python::console(argv.to_vec());
     }
+    if argv[0] == "settings" {
+        let args: Vec<_> = argv[1..].iter().map(|arg| arg.to_string_lossy()).collect();
+        let refs: Vec<_> = args.iter().map(AsRef::as_ref).collect();
+        return mir_cli::settings::main(&refs, handoff_packet::delegation_policy::account_file);
+    }
     if argv[0] == "policy" || argv[0] == "migrate" {
         if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") {
             let cwd = match std::env::current_dir() {
@@ -147,13 +152,14 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         } else {
             use handoff_packet::mir_core::memory::store;
             let parent = std::cell::RefCell::new(std::path::PathBuf::new());
-            mir_cli::migrate::main_with_cwd(
+            mir_cli::migrate::console(
                 &refs,
                 || std::env::current_dir().map_err(store::Error::Io),
                 |path| {
                     let path = scalar_path(path, &replacements);
                     let path = path.as_path();
                     *parent.borrow_mut() = path.parent().unwrap_or(path).to_owned();
+                    store::admit(path)?;
                     store::connect(
                         path,
                         store::ConnectOptions {
@@ -161,6 +167,15 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                             vec_loading: store::VecLoading::Bundled,
                         },
                     )
+                },
+                &|path, lock_root| {
+                    store::admit_existing(
+                        &scalar_path(path, &replacements),
+                        &scalar_path(lock_root, &replacements),
+                    )
+                },
+                &|path, report| {
+                    mir_cli::migrate::read_status(&scalar_path(path, &replacements), report)
                 },
                 |error| {
                     failure = match error {

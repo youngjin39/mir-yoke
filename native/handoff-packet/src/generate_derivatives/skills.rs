@@ -1,10 +1,12 @@
 //! Composition-owned skill delivery and conservative stale-member ownership.
 use super::{
     Manifest,
-    composition::{Composition, Delivery, Profiles, Skills},
-    paths::{Failure, Inputs, Tree, failure},
+    composition::{Composition, Delivery, Profiles},
+    paths::{Failure, Inputs, Tree},
     staging::Entry,
 };
+#[cfg(unix)]
+use super::{composition::Skills, paths::failure};
 use std::path::{Path, PathBuf};
 
 const LIVE: &str = ".agents/skills";

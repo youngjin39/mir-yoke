@@ -1,10 +1,19 @@
 //! Connection and migration parity with memory/store.py (explicit bundled vec loading).
+//! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
+//! lib/claude_memory/store/sqlite_store.rb#SqliteStore (MIT).
 use rusqlite::{Connection as Sqlite, OpenFlags};
-use std::{ffi::CString, fmt, path::Path, time::Duration};
+use std::{
+    ffi::CString,
+    fmt,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 mod access;
 pub mod ledger;
+mod link;
 pub use access::{MemoryLease, MemoryLock, MemoryMode};
+pub use link::admit;
 
 #[derive(Debug)]
 pub enum Error {
@@ -85,8 +94,18 @@ pub struct Connection {
     pub vec_available: bool,
     pub vec_reason: &'static str,
     vec_error: Option<String>,
+    writer: Option<Writer>,
 }
 impl Connection {
+    /// The lease of the next write, for a connection from `connect_sync`. Take it before
+    /// the transaction and keep it until after the commit. Other connections need none.
+    pub(crate) fn write_lease(&self) -> Result<Option<MemoryLease>, Error> {
+        self.writer.as_ref().map_or(Ok(None), Writer::lease)
+    }
+    /// True after `write_lease` failed: a later write would wait and fail as well.
+    pub(crate) fn lease_refused(&self) -> bool {
+        self.writer.as_ref().is_some_and(|w| w.refused.get())
+    }
     /// Optional Python-compatible reason; the legacy field remains caller-compatible.
     pub fn vec_reason(&self) -> Option<&str> {
         if self.vec_available {
@@ -170,12 +189,18 @@ fn configure(conn: Sqlite, options: ConnectOptions) -> Result<Connection, Error>
         timeout,
         vec_loading,
     } = options;
-    conn.busy_timeout(Duration::from_millis(
-        (timeout.unwrap_or(5.0).max(0.0) * 1000.0) as u64,
-    ))?;
+    conn.busy_timeout(wait(timeout))?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;",
     )?;
+    Ok(with_vectors(conn, vec_loading))
+}
+
+fn wait(timeout: Option<f64>) -> Duration {
+    Duration::from_millis((timeout.unwrap_or(5.0).max(0.0) * 1000.0) as u64)
+}
+
+fn with_vectors(conn: Sqlite, vec_loading: VecLoading) -> Connection {
     let (vec_available, vec_reason, vec_error) = match vec_loading {
         VecLoading::Disabled => (false, "vec loading disabled by caller", None),
         VecLoading::Unavailable(reason) => (false, reason, None),
@@ -188,12 +213,13 @@ fn configure(conn: Sqlite, options: ConnectOptions) -> Result<Connection, Error>
             ),
         },
     };
-    Ok(Connection {
+    Connection {
         conn,
         vec_available,
         vec_reason,
         vec_error,
-    })
+        writer: None,
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MigrationEntry {
@@ -309,6 +335,72 @@ pub fn apply_entries(conn: &Sqlite, entries: &[MigrationEntry]) -> Result<Vec<St
 pub fn apply_migrations(conn: &Sqlite) -> Result<Vec<String>, Error> {
     apply_entries(conn, &migrations())
 }
+
+/// One existing database at exactly 017 or 018, held under the exclusive memory lease.
+pub struct ExistingDatabase {
+    lease: MemoryLease,
+    admitted: SnapshotState,
+    /// No sidecar holds data, so an immutable reader sees the whole database.
+    quiet: bool,
+    current: bool,
+}
+
+/// Admits the controlled upgrade. It creates no database, changes none, and refuses
+/// every ledger that `ledger::inspect` does not know, whatever its highest version is.
+pub fn admit_existing(path: &Path, lock_root: &Path) -> Result<ExistingDatabase, Error> {
+    let target = admit(path)?;
+    let path = target.as_deref().unwrap_or(path);
+    let lease = MemoryLock::open(path, lock_root, MemoryMode::Write)?.acquire(wait(None))?;
+    let path = lease.database();
+    let admitted = immutable_snapshot_state(path)?;
+    let quiet = check_snapshot(&admitted, &admitted).is_ok();
+    // An ordinary reader leaves new sidecars beside a closed WAL database. The bundled
+    // SQLite reads this URI under any open flags; another build would refuse the name.
+    let target = if quiet {
+        immutable_uri(path).into()
+    } else {
+        path.to_owned()
+    };
+    let current = matches!(ledger::inspect(&target)?, ledger::Schema::Current018(_));
+    Ok(ExistingDatabase {
+        lease,
+        admitted,
+        quiet,
+        current,
+    })
+}
+
+impl ExistingDatabase {
+    /// Opens the admitted file, never a new or another one. An exact 018 opens read-only,
+    /// so that `apply_migrations` on it cannot write. Drop the connection before `self`.
+    pub fn connect(&self, vec_loading: VecLoading) -> Result<Connection, Error> {
+        let path = self.lease.database();
+        let open = |mode| Sqlite::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX);
+        let conn = match (self.current, self.quiet) {
+            (false, _) => open(OpenFlags::SQLITE_OPEN_READ_WRITE)?,
+            (true, true) => open_immutable(path)?,
+            (true, false) => open(OpenFlags::SQLITE_OPEN_READ_ONLY)?,
+        };
+        // SQLite has the file but has read nothing. `configure` can change its journal mode.
+        let same = immutable_snapshot_state(path).is_ok_and(|now| now == self.admitted);
+        if !same || self.lease.verify().is_err() {
+            return Err(Error::Snapshot(
+                "memory.db changed between admission and open",
+            ));
+        }
+        if self.current {
+            return Ok(with_vectors(conn, vec_loading));
+        }
+        configure(
+            conn,
+            ConnectOptions {
+                timeout: None,
+                vec_loading,
+            },
+        )
+    }
+}
+
 pub fn schema_version(conn: &Sqlite) -> Result<Option<String>, Error> {
     Ok(
         conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
@@ -433,14 +525,23 @@ pub type SnapshotState = std::collections::BTreeMap<&'static str, Option<Snapsho
 pub fn immutable_snapshot_state(path: &Path) -> Result<SnapshotState, Error> {
     let mut state = SnapshotState::new();
     for (key, suffix) in [("database", ""), ("wal", "-wal"), ("journal", "-journal")] {
-        let mut name = path.as_os_str().to_os_string();
-        name.push(suffix);
-        state.insert(key, snapshot_file_state(Path::new(&name))?);
+        state.insert(key, suffixed_state(path, suffix)?);
     }
     Ok(state)
 }
+fn suffixed_state(path: &Path, suffix: &str) -> Result<Option<SnapshotFileState>, Error> {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    snapshot_file_state(Path::new(&name))
+}
 pub fn assert_immutable_snapshot_state(path: &Path, expected: &SnapshotState) -> Result<(), Error> {
-    let current = immutable_snapshot_state(path)?;
+    check_snapshot(&immutable_snapshot_state(path)?, expected)
+}
+const CHANGED: Error = Error::Snapshot(concat!(
+    "immutable read refused because SQLite database or journal files changed ",
+    "during the snapshot interval"
+));
+fn check_snapshot(current: &SnapshotState, expected: &SnapshotState) -> Result<(), Error> {
     for (key, message) in [
         (
             "wal",
@@ -455,15 +556,12 @@ pub fn assert_immutable_snapshot_state(path: &Path, expected: &SnapshotState) ->
             return Err(Error::Snapshot(message));
         }
     }
-    if current != *expected {
-        return Err(Error::Snapshot(concat!(
-            "immutable read refused because SQLite database or journal files changed ",
-            "during the snapshot interval"
-        )));
+    if current != expected {
+        return Err(CHANGED);
     }
     Ok(())
 }
-fn resolved(path: &Path) -> Result<std::path::PathBuf, Error> {
+fn resolved(path: &Path) -> Result<PathBuf, Error> {
     match path.canonicalize() {
         Ok(path) => Ok(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(std::path::absolute(path)?),
@@ -484,23 +582,257 @@ pub fn immutable_snapshot_guard<T>(
 }
 pub fn connect_read_only(path: &Path) -> Result<Connection, Error> {
     let path = resolved(path)?;
-    let conn = immutable_snapshot_guard(&path, || {
-        let uri = file_uri(path.as_os_str().as_encoded_bytes(), cfg!(windows));
-        let raw = Sqlite::open_with_flags(
-            format!("{uri}?mode=ro&immutable=1"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_URI
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        raw.execute_batch("PRAGMA query_only=ON")?;
-        Ok(raw)
-    })?;
+    let conn = immutable_snapshot_guard(&path, || open_immutable(&path))?;
     Ok(Connection {
         conn,
         vec_available: false,
         vec_reason: "vec loading disabled by immutable reader",
         vec_error: None,
+        writer: None,
     })
+}
+
+fn immutable_uri(path: &Path) -> String {
+    let uri = file_uri(path.as_os_str().as_encoded_bytes(), cfg!(windows));
+    format!("{uri}?mode=ro&immutable=1")
+}
+fn open_immutable(path: &Path) -> Result<Sqlite, Error> {
+    let raw = Sqlite::open_with_flags(
+        immutable_uri(path),
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    raw.execute_batch("PRAGMA query_only=ON")?;
+    Ok(raw)
+}
+
+/// Runs a complete read under one shared lease. `lock_root` is the approved lock
+/// directory; nothing here looks for one. `timeout` bounds the wait for the lease.
+/// Do all reading and rendering in `body`: its value is returned only if no file changed.
+pub fn guarded_read<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let options = options.into();
+    let lease =
+        MemoryLock::open(path, lock_root, MemoryMode::Read)?.acquire(wait(options.timeout))?;
+    read_under_lease(&lease, options.vec_loading, body)
+}
+
+/// The read of `guarded_read` for a caller that already holds a lease of either kind.
+/// A late change wins over the value and over the error of `body`.
+pub fn read_under_lease<T>(
+    lease: &MemoryLease,
+    vec_loading: VecLoading,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    read_unchanged(lease.database(), Some(lease), vec_loading, body)
+}
+
+fn read_unchanged<T>(
+    path: &Path,
+    lease: Option<&MemoryLease>,
+    vec_loading: VecLoading,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let before = guarded_state(path)?;
+    check_snapshot(&before, &before)?;
+    let result = open_immutable(path).and_then(|conn| body(&with_vectors(conn, vec_loading)));
+    let after = guarded_state(path).map_err(|_| CHANGED)?;
+    check_snapshot(&after, &before)?;
+    if let Some(lease) = lease {
+        lease.verify().map_err(|_| CHANGED)?;
+    }
+    result
+}
+
+/// The lock directory of an ordinary command: the temp directory of its process, where
+/// the Hub engine puts the same lock. `std::env::temp_dir` has another rule on macOS.
+pub fn lock_root() -> PathBuf {
+    let root = std::env::var_os("TMPDIR").filter(|root| !root.is_empty());
+    let root = PathBuf::from(root.unwrap_or_else(|| "/tmp".into()));
+    root.canonicalize().unwrap_or(root)
+}
+
+/// The lease of an ordinary command on a resolved path. A lock directory that gives no
+/// trusted lease returns `None`, and the command goes on without one. A lease that others
+/// hold for the whole wait refuses, and so does a file that is not the plain one.
+fn ordinary_lease(
+    path: &Path,
+    lock_root: &Path,
+    mode: MemoryMode,
+    timeout: Option<f64>,
+) -> Result<Option<MemoryLease>, Error> {
+    use std::io::ErrorKind::{InvalidData, TimedOut};
+    let lock = MemoryLock::open(path, lock_root, mode);
+    match lock.and_then(|lock| lock.acquire(wait(timeout))) {
+        Ok(lease) => Ok(Some(lease)),
+        Err(e) if access::directory_is_unusable(&e) => Ok(None),
+        Err(e) if e.kind() == TimedOut => {
+            let busy = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+            let text = Some("database is locked".into());
+            Err(rusqlite::Error::SqliteFailure(busy, text).into())
+        }
+        Err(e) if e.kind() == InvalidData => Err(untrusted()),
+        Err(e) => Err(e.into()),
+    }
+}
+fn untrusted() -> Error {
+    let text = "the database or its lock is not a plain trusted file, or it changed";
+    std::io::Error::new(std::io::ErrorKind::InvalidData, text).into()
+}
+
+/// An ordinary writer of one existing database. A short command holds one exclusive lease
+/// for all its work. A sync takes one for each write, always for the file it admitted.
+struct Writer {
+    path: PathBuf,
+    lock_root: PathBuf,
+    timeout: Option<f64>,
+    /// Device and inode under the first lease.
+    file: std::cell::Cell<Option<(u64, u64)>>,
+    refused: std::cell::Cell<bool>,
+}
+impl Writer {
+    fn new(path: &Path, lock_root: &Path, timeout: Option<f64>) -> Result<Self, Error> {
+        admit(path)?;
+        Ok(Self {
+            path: resolved(path)?,
+            lock_root: lock_root.to_owned(),
+            timeout,
+            file: Default::default(),
+            refused: Default::default(),
+        })
+    }
+    /// Comes before SQLite's own write lock. In the other order two writers could each
+    /// hold what the other one waits for.
+    fn lease(&self) -> Result<Option<MemoryLease>, Error> {
+        self.refused.set(true);
+        let lease = ordinary_lease(&self.path, &self.lock_root, MemoryMode::Write, self.timeout)?;
+        self.same_file()?;
+        self.refused.set(false);
+        Ok(lease)
+    }
+    fn same_file(&self) -> Result<(), Error> {
+        let now = snapshot_file_state(&self.path)?.map(|s| (s.device, s.inode));
+        let admitted = self.file.get().or(now);
+        self.file.set(admitted);
+        if now.is_none() || now != admitted {
+            return Err(untrusted());
+        }
+        Ok(())
+    }
+    /// Never creates a database. Its ledger is checked on the writing connection, before
+    /// the journal mode can change; `legacy` says whether an exact 017 will do.
+    fn open(
+        &self,
+        lease: Option<&MemoryLease>,
+        vec_loading: VecLoading,
+        legacy: bool,
+    ) -> Result<Connection, Error> {
+        let path = crate::supply::plain(self.path.clone());
+        let opened = ledger::open(&path, wait(self.timeout), legacy);
+        // An exchanged file explains every other error.
+        self.same_file()?;
+        if lease.is_some_and(|lease| lease.verify().is_err()) {
+            return Err(untrusted());
+        }
+        let options = ConnectOptions {
+            timeout: self.timeout,
+            vec_loading,
+        };
+        configure(opened?, options)
+    }
+}
+
+/// The write of an ordinary command on an existing database at exactly 017 or 018: facts
+/// are the same in both. `body` runs once, after the lease, the file and the ledger are
+/// admitted, and the lease ends after the connection has closed.
+pub fn write<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let ConnectOptions {
+        timeout,
+        vec_loading,
+    } = options.into();
+    let writer = Writer::new(path, lock_root, timeout)?;
+    let lease = writer.lease()?;
+    let conn = writer.open(lease.as_ref(), vec_loading, true)?;
+    let result = body(&conn);
+    // The close folds the WAL into the database, still under the lease.
+    drop(conn);
+    result
+}
+
+/// The read of an ordinary command. A quiet database is read as `guarded_read` does. One
+/// with data in its WAL or journal, or one that changed meanwhile, is read by SQLite's own
+/// reader instead: `body` then runs a second time, so it must only return its result.
+///
+/// An exclusive lease held for the whole wait refuses. A lock directory that cannot be
+/// used does not: the same read goes on without a lease.
+pub fn read<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl Fn(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let ConnectOptions {
+        timeout,
+        vec_loading,
+    } = options.into();
+    admit(path)?;
+    let path = resolved(path)?;
+    let lease = ordinary_lease(&path, lock_root, MemoryMode::Read, timeout)?;
+    // Every reader reports an unreadable file here, before its own work.
+    let body = |c: &Connection| {
+        c.conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        body(c)
+    };
+    match read_unchanged(&path, lease.as_ref(), vec_loading, body) {
+        Err(Error::Snapshot(_)) => {
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+            let conn = Sqlite::open_with_flags(crate::supply::plain(path), flags)?;
+            conn.busy_timeout(wait(timeout))?;
+            let conn = with_vectors(conn, vec_loading);
+            // One transaction: other connections can commit between two statements.
+            conn.conn.execute_batch("PRAGMA query_only=ON; BEGIN")?;
+            body(&conn)
+        }
+        result => result,
+    }
+}
+
+/// True for the database, a sidecar or another name of one of them. An absent sidecar
+/// counts by its name: a file created there would become part of the database.
+pub fn is_database_file(database: &Path, other: &Path) -> bool {
+    let database = resolved(database).unwrap_or_else(|_| database.to_owned());
+    let identity = |path: &Path| {
+        let state = snapshot_file_state(path).ok().flatten()?;
+        Some((state.device, state.inode))
+    };
+    let (file, directory) = (identity(other), other.parent().map(resolved));
+    let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);
+    ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
+        let mut member = database.clone().into_os_string();
+        member.push(suffix);
+        let member = Path::new(&member);
+        let same_name = name(member) == name(other)
+            && matches!(&directory, Some(Ok(dir)) if Some(dir.as_path()) == member.parent());
+        same_name || (file.is_some() && identity(member) == file)
+    })
+}
+
+/// Released callers compare the three keys of `immutable_snapshot_state`. A guarded
+/// read also watches the WAL index: another connection can come or go in it alone.
+fn guarded_state(path: &Path) -> Result<SnapshotState, Error> {
+    let mut state = immutable_snapshot_state(path)?;
+    state.insert("shm", suffixed_state(path, "-shm")?);
+    Ok(state)
 }
 
 // Resolved native paths; the platform argument makes both URI grammars testable.

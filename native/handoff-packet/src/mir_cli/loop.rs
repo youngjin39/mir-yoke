@@ -1,11 +1,13 @@
 //! File-backed continuation cursor CLI, library only.
 use crate::mir_core::conductor::dispatch_brief::{Error, atomic_write};
+use crate::plugin_pre_tool_entry::read_harness_object;
+use crate::project_policy::{Family, read_family};
 use crate::tools::{
     autonomous_loop::r#loop::trigger_circuit_breaker,
     plan_archive::archiver::{self, STEP_STATUS_VOCAB, Section},
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 pub const PLAN_PATH: &str = "tasks/plan.md";
 pub const MARK_STATUSES: [&str; 5] = STEP_STATUS_VOCAB;
 pub const DONE_STATUSES: [&str; 2] = ["DONE", "CLOSED"];
@@ -25,6 +27,12 @@ impl PlanStep {
     }
     pub fn brief(&self) -> Option<&str> {
         self.fields.get("brief").map(String::as_str)
+    }
+    /// The text behind the number, up to the first `|`.
+    pub fn summary(&self) -> &str {
+        let text = self.line.strip_prefix(&format!("Step {}: ", self.step_id));
+        let text = text.unwrap_or(&self.line);
+        text.split_once('|').map_or(text, |(text, _)| text).trim()
     }
     pub fn tdd_change_id(&self) -> Option<&str> {
         self.fields
@@ -46,6 +54,8 @@ pub struct NextResult {
     pub status: &'static str,
     pub step_id: Option<u64>,
     pub brief: Option<String>,
+    pub task_heading: Option<String>,
+    pub step_summary: Option<String>,
     pub tdd_change_id: Option<String>,
     pub tdd_category: Option<String>,
     pub reason: Option<String>,
@@ -53,6 +63,7 @@ pub struct NextResult {
 impl NextResult {
     pub fn as_dict(&self) -> Value {
         json!({"status":self.status, "step_id":self.step_id, "brief":self.brief,
+            "task_heading":self.task_heading, "step_summary":self.step_summary,
             "tdd_change_id":self.tdd_change_id, "tdd_category":self.tdd_category,
             "reason":self.reason})
     }
@@ -62,15 +73,76 @@ fn result(status: &'static str, step: Option<&PlanStep>, reason: Option<&str>) -
         status,
         step_id: step.map(|s| s.step_id),
         brief: step.and_then(PlanStep::brief).map(str::to_owned),
+        task_heading: None,
+        step_summary: step.map(|s| s.summary().to_owned()),
         tdd_change_id: step.and_then(PlanStep::tdd_change_id).map(str::to_owned),
         tdd_category: step.and_then(PlanStep::tdd_category).map(str::to_owned),
         reason: reason.map(str::to_owned),
     }
 }
-pub fn active_task_section(text: &str) -> Option<Section> {
-    archiver::parse_sections(text)
-        .into_iter()
-        .find(|s| !s.heading.is_empty() && !s.heading.contains("Pinned Tracker Policies"))
+/// `plan_cursor.section` of the project policy.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Choice {
+    First,
+    FirstOpen,
+    Active,
+}
+/// The section that the cursor reads, with its place among the task sections: the first one. With
+/// `FirstOpen` the first one that has an open step, else the first one that has a step.
+pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, Section)>, Error> {
+    let mut finished = None;
+    let sections = archiver::parse_sections(text).into_iter();
+    let sections = sections.filter(|s| is_task_heading(&s.heading, choice));
+    for active in sections.enumerate() {
+        if choice != Choice::FirstOpen {
+            return Ok(Some(active));
+        }
+        let steps = section_steps(&active.1)?;
+        if steps
+            .iter()
+            .any(|step| !DONE_STATUSES.contains(&step.status.as_str()))
+        {
+            return Ok(Some(active));
+        }
+        if finished.is_none() && !steps.is_empty() {
+            finished = Some(active);
+        }
+    }
+    Ok(finished)
+}
+/// What the project in `root` chose. A policy that cannot be read refuses the command: the other
+/// section would be the wrong work.
+fn section_choice(root: &Path) -> Result<Choice, Error> {
+    let policy = read_harness_object(root, "project-policy.json");
+    let family = policy.map_or_else(Family::Invalid, |bytes| {
+        read_family(
+            bytes.as_deref(),
+            "plan_cursor",
+            &["section"],
+            |fields| match fields.get("section").map(Value::as_str) {
+                None | Some(Some("first")) => Ok(Choice::First),
+                Some(Some("first_open")) => Ok(Choice::FirstOpen),
+                Some(Some("active")) => Ok(Choice::Active),
+                _ => Err("invalid section"),
+            },
+        )
+    });
+    match family {
+        Family::Absent => Ok(Choice::First),
+        Family::Valid(choice) => Ok(choice),
+        Family::Invalid(reason) => Err(Error::named(
+            "LoopError",
+            format!("harness/project-policy.json (plan_cursor): {reason}"),
+        )),
+    }
+}
+/// With `Active` only the heading `Active`, alone or with a blank and an em dash behind it.
+fn is_task_heading(heading: &str, choice: Choice) -> bool {
+    if choice == Choice::Active {
+        let heading = heading.trim();
+        return heading == "Active" || heading.starts_with("Active \u{2014}");
+    }
+    !heading.is_empty() && !heading.contains("Pinned Tracker Policies")
 }
 pub fn parse_fields(line: &str) -> BTreeMap<String, String> {
     line.trim_end_matches(['\r', '\n'])
@@ -103,8 +175,14 @@ pub fn section_steps(section: &Section) -> Result<Vec<PlanStep>, Error> {
     Ok(steps)
 }
 fn read_plan(path: &Path) -> Result<String, Error> {
+    Ok(with_lf(&read_raw(path)?))
+}
+fn with_lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+fn read_raw(path: &Path) -> Result<String, Error> {
     match fs::read_to_string(path) {
-        Ok(s) => Ok(s.replace("\r\n", "\n").replace('\r', "\n")),
+        Ok(s) => Ok(s),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::named(
             "FileNotFoundError",
             "[Errno 2] No such file or directory: 'tasks/plan.md'",
@@ -112,13 +190,14 @@ fn read_plan(path: &Path) -> Result<String, Error> {
         Err(e) => Err(e.into()),
     }
 }
-pub fn next_step(path: &Path) -> Result<NextResult, Error> {
-    let Some(section) = active_task_section(&read_plan(path)?) else {
+pub fn next_step(path: &Path, choice: Choice) -> Result<NextResult, Error> {
+    let Some((_, section)) = active_task_section(&read_plan(path)?, choice)? else {
         return Ok(result("BLOCKED", None, Some("no_active_section")));
     };
     let steps = section_steps(&section)?;
     if steps.is_empty() {
-        return Ok(if archiver::heading_complete(&section.heading)? {
+        let complete = choice != Choice::Active && archiver::heading_complete(&section.heading)?;
+        return Ok(if complete {
             result("COMPLETE", None, None)
         } else {
             result("BLOCKED", None, Some("no_machine_steps"))
@@ -128,7 +207,7 @@ pub fn next_step(path: &Path) -> Result<NextResult, Error> {
         if DONE_STATUSES.contains(&step.status.as_str()) {
             continue;
         }
-        return Ok(match step.status.as_str() {
+        let named = match step.status.as_str() {
             "BLOCKED" => result(
                 "BLOCKED",
                 Some(step),
@@ -149,6 +228,10 @@ pub fn next_step(path: &Path) -> Result<NextResult, Error> {
                 ),
             ),
             _ => result("STEP", Some(step), None),
+        };
+        return Ok(NextResult {
+            task_heading: Some(section.heading),
+            ..named
         });
     }
     Ok(result("COMPLETE", None, None))
@@ -215,8 +298,57 @@ pub fn rewrite_step_line(
     let changed = updated != line;
     Ok((updated, changed))
 }
-pub fn mark_step(id: u64, status: &str, reason: Option<&str>, path: &Path) -> Result<Value, Error> {
-    mark_step_with(id, status, reason, path, |path, text| {
+/// The place of step `id` in the file, without its line end. In the section that
+/// `next_step` reads it is the line that `next_step` names; elsewhere the only one, but with
+/// `Active` none.
+fn step_place(text: &str, id: u64, choice: Choice) -> Result<Option<Range<usize>>, Error> {
+    let wanted = active_task_section(&with_lf(text), choice)?.map(|(place, _)| place);
+    if choice == Choice::Active && wanted.is_none() {
+        return Err(Error::named("LoopError", "active plan section not found"));
+    }
+    let (mut seen, mut active) = (0, false);
+    let (mut open, mut done, mut others) = (None, None, Vec::new());
+    // The two halves of a CRLF end two lines here. The second is empty: no heading, no step.
+    for whole in text.split_inclusive(['\r', '\n']) {
+        if let Some(heading) = whole.strip_prefix("## ") {
+            let task = is_task_heading(heading.trim_end_matches(['\r', '\n']), choice);
+            active = task && wanted == Some(seen);
+            seen += usize::from(task);
+            continue;
+        }
+        for line in crate::lines(whole) {
+            let Some(step) = parse_step_line(line)?.filter(|step| step.step_id == id) else {
+                continue;
+            };
+            let start = line.as_ptr() as usize - text.as_ptr() as usize;
+            let place = start..start + line.len();
+            if !active {
+                others.push(place);
+            } else if DONE_STATUSES.contains(&step.status.as_str()) {
+                done.get_or_insert(place);
+            } else {
+                open.get_or_insert(place);
+            }
+        }
+    }
+    let place = open.or(done);
+    if place.is_some() || choice == Choice::Active {
+        return Ok(place);
+    }
+    if others.len() > 1 {
+        let message = format!("step {id} is in more than one section");
+        return Err(Error::named("LoopError", message));
+    }
+    Ok(others.pop())
+}
+pub fn mark_step(
+    id: u64,
+    status: &str,
+    reason: Option<&str>,
+    path: &Path,
+    choice: Choice,
+) -> Result<Value, Error> {
+    mark_step_with(id, status, reason, path, choice, |path, text| {
         atomic_write(path, text, |_, _| Ok(()))
     })
 }
@@ -225,6 +357,7 @@ fn mark_step_with(
     status: &str,
     reason: Option<&str>,
     path: &Path,
+    choice: Choice,
     write: impl FnOnce(&Path, &str) -> Result<(), Error>,
 ) -> Result<Value, Error> {
     if !MARK_STATUSES.contains(&status) {
@@ -233,26 +366,21 @@ fn mark_step_with(
             format!("unsupported status: {status}"),
         ));
     }
-    let text = read_plan(path)?;
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
-    for index in 0..lines.len() {
-        let Some(step) = parse_step_line(&lines[index])? else {
-            continue;
-        };
-        if step.step_id != id {
-            continue;
-        }
-        let (updated, changed) = rewrite_step_line(&lines[index], status, reason)?;
-        if changed {
-            lines[index] = updated;
-            write(path, &lines.concat())?;
-        }
-        return Ok(
-            json!({"status":"OK", "step_id":id, "previous_status":step.status,
-            "new_status":status, "changed":changed}),
-        );
+    let text = read_raw(path)?;
+    let Some(place) = step_place(&text, id, choice)? else {
+        return Err(Error::named("LoopError", format!("step not found: {id}")));
+    };
+    let line = &text[place.clone()];
+    let previous = parse_step_line(line)?.map(|step| step.status);
+    let (updated, changed) = rewrite_step_line(line, status, reason)?;
+    if changed {
+        let (before, after) = (&text[..place.start], &text[place.end..]);
+        write(path, &[before, &updated, after].concat())?;
     }
-    Err(Error::named("LoopError", format!("step not found: {id}")))
+    Ok(
+        json!({"status":"OK", "step_id":id, "previous_status":previous,
+        "new_status":status, "changed":changed}),
+    )
 }
 pub fn json_text(value: &Value) -> String {
     // Python json.dumps(sort_keys=True), with default comma/colon spacing.
@@ -525,17 +653,17 @@ pub fn main_with_write(
         ));
     }
     let path = cwd.join(PLAN_PATH);
-    let output = if mark {
-        if let Some(id) = unmatched_id {
-            read_plan(&path)
-                .and_then(|_| Err(Error::named("LoopError", format!("step not found: {id}"))))
-        } else {
-            mark_step_with(id.unwrap_or(0), status.unwrap_or(""), reason, &path, write)
-                .map(|v| json_text(&v) + "\n")
+    let output = section_choice(cwd).and_then(|choice| {
+        if !mark {
+            return next_step(&path, choice).map(|r| print_next(&r, as_json));
         }
-    } else {
-        next_step(&path).map(|r| print_next(&r, as_json))
-    };
+        if let Some(id) = unmatched_id {
+            read_plan(&path)?;
+            return Err(Error::named("LoopError", format!("step not found: {id}")));
+        }
+        let (id, status) = (id.unwrap_or(0), status.unwrap_or(""));
+        mark_step_with(id, status, reason, &path, choice, write).map(|v| json_text(&v) + "\n")
+    });
     match output {
         Ok(stdout) => Ok(CliResult {
             status: json!(0),

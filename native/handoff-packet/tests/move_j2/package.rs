@@ -141,7 +141,7 @@ impl Package {
         let db = setup["db"].as_str().map(|p| root.join(p));
         let effects = &case["effects"];
         // Only writes may replace DB bytes. DELETE previews and empty.db stay identical (D-014).
-        let write = effects.get("facts").is_some() || name == "render-write.delete";
+        let write = effects.get("facts").is_some();
         let mut files = inventory(&root);
         let mut state = Value::Null;
         if write {

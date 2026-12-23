@@ -38,10 +38,11 @@ pub fn parse_sections(text: &str) -> Vec<Section> {
 pub fn heading_complete(heading: &str) -> Result<bool, crate::Error> {
     crate::has(r"\bCOMPLETE\b", heading, false)
 }
-/// Status byte range, preserving Python's word-boundary semantics.
+/// Status byte range: the word behind the number, with Python's word-boundary semantics, else the
+/// first ` | ` part that is exactly a status, with or without more blanks around it.
 pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate::Error> {
     let Some(m) = crate::captures(
-        r"^Step (\d+): (TODO|IN_PROGRESS|DONE|FAILED|BLOCKED|CLOSED)\b",
+        r"^Step (\d+): (?:(?:TODO|IN_PROGRESS|DONE|FAILED|BLOCKED|CLOSED)\b)?",
         line,
         false,
     )?
@@ -49,11 +50,22 @@ pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate
     .next() else {
         return Ok(None);
     };
+    let head = line.find(": ").ok_or(crate::Error::Shape)? + 2;
+    let (start, end) = if m.end > head {
+        (head, m.end)
+    } else {
+        let mut parts = line.split(" | ").skip(1).map(str::trim);
+        let status = parts.find(|part| STEP_STATUS_VOCAB.contains(part) || *part == "CLOSED");
+        let Some(status) = status else {
+            return Ok(None);
+        };
+        let start = status.as_ptr() as usize - line.as_ptr() as usize;
+        (start, start + status.len())
+    };
     let id = m.groups[1]
         .as_deref()
         .unwrap_or("")
         .parse()
         .map_err(|_| crate::Error::Shape)?;
-    let status_start = line.find(": ").ok_or(crate::Error::Shape)? + 2;
-    Ok(Some((id, &line[status_start..m.end], status_start, m.end)))
+    Ok(Some((id, &line[start..end], start, end)))
 }

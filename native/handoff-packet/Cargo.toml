@@ -38,6 +38,10 @@ rusqlite = { version = "=0.40.2", features = ["backup", "bundled", "trace", "fun
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem", "Wdk_Storage_FileSystem", "Wdk_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_IO", "Win32_System_Diagnostics_Debug", "Win32_System_SystemServices"] }
 
+# The tests hash whole programs; without optimisation one hash takes seconds.
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 lto = true
 codegen-units = 1

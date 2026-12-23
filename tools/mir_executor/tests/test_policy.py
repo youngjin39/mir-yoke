@@ -27,9 +27,18 @@ def _write_policy(repo_root: pathlib.Path, data: object) -> pathlib.Path:
     return policy_path
 
 
+def _write_mode(repo_root: pathlib.Path, mode: str) -> None:
+    """Set the project's own mode; the local policy and the lock carry routes only."""
+    path = repo_root / "harness" / "project-policy.json"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({"schema_version": 1, "delegation": {"mode": mode}}), encoding="utf-8")
+
+
 def test_force_codex_default(tmp_path: pathlib.Path, monkeypatch) -> None:
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
     _write_policy(tmp_path, {"mode": "force_codex", "per_project": {}})
+    _write_mode(tmp_path, "force_codex")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -45,6 +54,7 @@ def test_force_claude_policy_mode_is_accepted(
 ) -> None:
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
     _write_policy(tmp_path, {"mode": "force_claude", "per_project": {}})
+    _write_mode(tmp_path, "force_claude")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -81,6 +91,7 @@ def test_loader_parses_routing_and_monitoring(
             "monitoring": monitoring,
         },
     )
+    _write_mode(tmp_path, "user_command_priority")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -320,6 +331,7 @@ def test_missing_routing_and_monitoring_sections_default_empty(
 ) -> None:
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
     _write_policy(tmp_path, {"mode": "select", "per_project": {}})
+    _write_mode(tmp_path, "select")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -349,6 +361,7 @@ def test_invalid_routing_and_monitoring_values_default_empty(
             "monitoring": "invalid",
         },
     )
+    _write_mode(tmp_path, "force_claude")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -357,7 +370,7 @@ def test_invalid_routing_and_monitoring_values_default_empty(
     assert policy.monitoring == {}
 
 
-def test_missing_config_file_resolves_to_select(
+def test_missing_config_file_resolves_to_unrestricted(
     tmp_path: pathlib.Path,
     monkeypatch,
 ) -> None:
@@ -365,7 +378,7 @@ def test_missing_config_file_resolves_to_select(
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "select"
+    assert policy.mode == "unrestricted"
     assert policy.per_project == {}
     assert policy.routing == {}
     assert policy.monitoring == {}
@@ -376,7 +389,7 @@ def test_missing_config_file_resolves_to_select(
     ) == "claude"
 
 
-def test_malformed_json_resolves_to_select(
+def test_malformed_json_resolves_to_unrestricted(
     tmp_path: pathlib.Path,
     monkeypatch,
 ) -> None:
@@ -387,7 +400,7 @@ def test_malformed_json_resolves_to_select(
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "select"
+    assert policy.mode == "unrestricted"
     assert policy.per_project == {}
     assert policy.routing == {}
     assert policy.monitoring == {}
@@ -398,7 +411,7 @@ def test_malformed_json_resolves_to_select(
     ) == "claude"
 
 
-def test_unknown_mode_value_resolves_to_select(
+def test_unknown_mode_value_resolves_to_unrestricted(
     tmp_path: pathlib.Path,
     monkeypatch,
 ) -> None:
@@ -407,32 +420,29 @@ def test_unknown_mode_value_resolves_to_select(
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "select"
-    assert policy.per_project == {}
+    assert policy.mode == "unrestricted"
+    assert policy.per_project == {"mir": "select"}
     assert policy.routing == {}
     assert policy.monitoring == {}
 
 
 @pytest.mark.parametrize(
-    "mode_data,unresolved,warning",
+    "mode_data,warning",
     [
-        ({}, None, ""),
+        ({}, ""),
+        ({"mode": "unknown"}, ""),
         (
-            {"mode": "unknown"}, "unknown",
-            "[mir policy] unresolved mode: unknown; using select\n",
-        ),
-        (
-            {"mode": "per_project", "per_project": []}, "per_project",
-            "[mir policy] unresolved mode: per_project; using select\n",
+            {"mode": "per_project", "per_project": []},
+            "[mir policy] per_project must be a JSON object; ignored\n",
         ),
     ],
+    ids=["absent", "unknown", "per-project-list"],
 )
 def test_should_return_routing_and_monitoring_when_mode_falls_back(
     tmp_path: pathlib.Path,
     monkeypatch,
     capsys,
     mode_data: dict,
-    unresolved: str | None,
     warning: str,
 ) -> None:
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
@@ -442,8 +452,8 @@ def test_should_return_routing_and_monitoring_when_mode_falls_back(
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "select"
-    assert policy.unresolved_mode == unresolved
+    assert policy.mode == "unrestricted"
+    assert policy.unresolved_mode is None
     assert policy.per_project == {}
     assert capsys.readouterr().err == warning
     assert policy.routing == routing
@@ -460,6 +470,7 @@ def test_per_project_mode_returns_per_project_map(
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
     per_project = {"mir-harness": "force_codex", "example": "select"}
     _write_policy(tmp_path, {"mode": "per_project", "per_project": per_project})
+    _write_mode(tmp_path, "per_project")
 
     policy = load_sub_agent_policy(tmp_path)
 
@@ -492,10 +503,17 @@ def test_obey_user_and_unrestricted_resolve_requested_backend(
     monkeypatch,
     mode: str,
 ) -> None:
+    from tools.mir_executor import policy as policy_module
+
     monkeypatch.delenv(POLICY_ENV_VAR, raising=False)
     _write_policy(tmp_path, {"mode": mode, "per_project": {}})
+    # Only the account file still accepts the older spelling `obey_user`.
+    account = tmp_path / "account.json"
+    account.write_text(json.dumps({"mode": mode}), encoding="utf-8")
+    monkeypatch.setattr(policy_module, "default_global_policy_path", lambda: account)
     policy = load_sub_agent_policy(tmp_path)
 
+    assert policy.mode == {"obey_user": "user_command_priority"}.get(mode, mode)
     assert (
         cli._resolve_dispatch_backend(
             policy,
@@ -844,16 +862,11 @@ def test_adr88_missing_env_policy_file_falls_back_to_the_rendered_policy(
 def test_owner_decision_1a_repository_policy_follows_the_central_delegation_mode(
     tmp_path: pathlib.Path, monkeypatch
 ) -> None:
-    """Without a deployed repository lock, the host policy's `delegation.mode` is the fallback.
-
-    A deployed lock wins over the host policy. This test omits that lock to verify
-    the fallback reads `delegation.mode` rather than only the top-level `mode`.
-    """
+    """The host policy's `delegation.mode` decides, rather than only the top-level `mode`."""
     from tools.mir_executor import policy as policy_module
 
     local = json.loads((REPO_ROOT / "config" / "sub-agent-policy.json").read_text(encoding="utf-8"))
     assert "mode" not in local
-    # Without a deployed lock (ADR-88), the rendered host policy is the fallback.
     repo_root = tmp_path / "repo"
     _write_policy(repo_root, local)
     central = tmp_path / "central.json"
@@ -876,10 +889,10 @@ def _write_lock(repo_root: pathlib.Path, policy: object) -> None:
     lock_path.write_text(json.dumps({"policy": policy, "routes": {}}), encoding="utf-8")
 
 
-def test_adr88_deployed_lock_policy_drives_routing_before_env_and_host_policy(
+def test_adr88_global_file_routes_before_the_deployed_lock_copy(
     tmp_path: pathlib.Path, monkeypatch
 ) -> None:
-    """ADR-88 amendment: the Harness-deployed lock `policy` wins; env/host JSON are fallbacks."""
+    """The named file, else the account file, supplies the routes; the lock only without both."""
     from tools.mir_executor import policy as policy_module
 
     _write_policy(tmp_path, {"per_project": {}, "monitoring": {"stall_timeout_seconds": 9}})
@@ -889,7 +902,7 @@ def test_adr88_deployed_lock_policy_drives_routing_before_env_and_host_policy(
         {"delegation": {"mode": "force_codex"}, "routing": {"by_category": {"narrow": lock_route}}},
     )
     other = {
-        "delegation": {"mode": "unrestricted"},
+        "delegation": {"mode": "select"},
         "routing": {"by_category": {"narrow": {"model": "host-model", "reasoning_effort": "low"}}},
     }
     env_policy = tmp_path / "env.json"
@@ -901,8 +914,11 @@ def test_adr88_deployed_lock_policy_drives_routing_before_env_and_host_policy(
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "force_codex"
-    assert policy.resolve_category("narrow") == lock_route
+    assert policy.mode == "select"
+    assert policy.resolve_category("narrow") == {
+        "model": "host-model",
+        "reasoning_effort": "low",
+    }
     assert policy.monitoring_stall_timeout_seconds() == 9.0
 
 
@@ -918,7 +934,7 @@ def test_adr88_deployed_lock_alone_is_enough_for_a_new_repository(tmp_path: path
 
     policy = load_sub_agent_policy(tmp_path)
 
-    assert policy.mode == "user_command_priority"
+    assert policy.mode == "unrestricted"
     assert policy.resolve_category("unit") == {
         "model": "lock-model",
         "reasoning_effort": "medium",
@@ -936,4 +952,5 @@ def test_adr88_this_repository_routes_from_its_deployed_lock() -> None:
             "model": expected["model"],
             "reasoning_effort": expected["reasoning_effort"],
         }
-    assert policy.mode == lock["policy"]["delegation"]["mode"]
+    # Neither the lock nor this repository's local policy sets the mode.
+    assert policy.mode == "unrestricted"

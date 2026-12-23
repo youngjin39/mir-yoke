@@ -1,6 +1,8 @@
 //! Exact B14 oracle replay; all databases and projects are synthetic.
 #[path = "../src/digest.rs"]
 mod digest;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use handoff_packet::{mir_cli::memory as cli, mir_core::memory::store};
 use rusqlite::{Connection, types::ValueRef};
 use serde_json::{Value, json};
@@ -443,6 +445,7 @@ fn frozen_records() {
         let actual = observe_paths(name, normalize(actual, &root));
         // Apply the same existing field observation to the selected platform oracle.
         let expected = observe_paths(name, platform_expected(name, expected, cfg!(windows)));
+        let expected = parent_help::current(&expected);
         if actual != expected {
             failures.push(format!(
                 "record {name}: actual={actual}, expected={expected}"

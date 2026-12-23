@@ -1,9 +1,12 @@
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use serde_json::Value;
 use std::{fs, process::Command};
 
 #[test]
 fn frozen_context_parser_and_removed_cwd() {
-    let mut records: Vec<Value> = serde_json::from_str(include_str!("fixtures/y-e9.json")).unwrap();
+    let captured: Vec<Value> = serde_json::from_str(include_str!("fixtures/y-e9.json")).unwrap();
+    let mut records: Vec<Value> = captured.iter().map(parent_help::current).collect();
     records
         .extend(serde_json::from_str::<Vec<Value>>(include_str!("fixtures/y-e10.json")).unwrap());
     records.extend(
@@ -31,7 +34,8 @@ fn frozen_context_parser_and_removed_cwd() {
             capture["reference_pin"],
             "5f8f69f94e09b64c5e4d07d329ed17797c35e6cb"
         );
-        records = capture["records"].as_array().unwrap().clone();
+        let captured = capture["records"].as_array().unwrap();
+        records = captured.iter().map(parent_help::current).collect();
         assert_eq!(records.len(), 213);
     }
     let mut failures = Vec::new();
@@ -87,6 +91,7 @@ fn frozen_context_parser_and_removed_cwd() {
             }))
             .env_clear()
             .env("HOME", &root)
+            .env("TMPDIR", &root)
             .current_dir(&root);
         if cfg!(windows) {
             command.env("USERPROFILE", &root);
@@ -134,4 +139,38 @@ fn frozen_context_parser_and_removed_cwd() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The Windows capture runs only there, so its exemption is compared here: each of its usages
+/// is that of the same call in the other files, with the line ends of Windows.
+#[test]
+fn the_windows_usages_name_the_same_commands() {
+    let read = |text| serde_json::from_str::<Value>(text).unwrap();
+    let windows = read(include_str!("fixtures/y-e9-console-windows.json"));
+    let unix = [
+        parent_help::current(&read(include_str!("fixtures/y-e9.json"))),
+        read(include_str!("fixtures/y-e10.json")),
+        read(include_str!("fixtures/y-e11.json")),
+        read(include_str!("fixtures/y-e12a-parser.json")),
+    ];
+    let unix: Vec<_> = unix
+        .iter()
+        .flat_map(|file| file.as_array().unwrap())
+        .collect();
+    let mut compared = 0;
+    for r in windows["records"].as_array().unwrap() {
+        let r = parent_help::current(r);
+        for stream in ["stdout", "stderr"] {
+            let text = r[stream].as_str().unwrap();
+            if text.starts_with("usage: mir context [")
+                || text.starts_with("usage: mir context sync")
+            {
+                let same = |u: &&&Value| u["argv"] == r["argv"];
+                let same = unix.iter().find(same).unwrap()[stream].as_str().unwrap();
+                assert_eq!(text, same.replace('\n', "\r\n"), "{}", r["argv"]);
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, 45);
 }

@@ -110,3 +110,16 @@ Claude Main starts Codex directly from the shell tool with
 The native gate denies the Claude launcher agent before modes and the escape. Only
 the exact string `allowed` at `delegation.claude_sub_agent_codex_launch` in the
 selected policy document makes the call follow the ordinary mode and escape rules.
+
+## Amendment (2026-12-23): The mode is a global setting
+
+The deployed `config/model-routing.lock.json` and `config/sub-agent-policy.json` no longer set the
+delegation mode or the launch permission. The mode comes from the family `delegation` of the
+project's `harness/project-policy.json`, else from the account file, else it is `unrestricted`.
+Only the account file can hold `allowed` for the launcher agent. The rule is in
+[Where the delegation mode is set](../operations/mir-executor-sync.md#where-the-delegation-mode-is-set).
+
+The same file supplies every other shared value: models, efforts, routes and limits. The `policy` of
+the lock is a copy that counts only without a valid account file; `routes`, `claude` and
+`agent_criteria` of the lock stay the project's own. A release carries the defaults, and the first
+session after an install writes them: [Global settings](../operations/mir-init.md#global-settings).

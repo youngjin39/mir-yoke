@@ -1,0 +1,143 @@
+[
+  {
+    "name": "no file at all",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": ""
+  },
+  {
+    "name": "the account file above the lock and the local file",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}",
+      "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
+    },
+    "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stderr": ""
+  },
+  {
+    "name": "the lock fills no gap of an account file",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}"
+    },
+    "account": "{\"delegation\":{\"mode\":\"select\"}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": ""
+  },
+  {
+    "name": "a route without a value of its own takes the default route",
+    "account": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"low\"}, \"by_category\": {\"edge\": {\"reasoning_effort\": \"high\"}, \"unit\": {}}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model low (account)\nrouting.by_category.edge: account-model high (account)\nrouting.by_category.unit: account-model low (account)\n",
+    "stderr": ""
+  },
+  {
+    "name": "a route with a model alone",
+    "account": "{\"routing\":{\"default\":{\"model\":\"account-model\"}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: account-model - (account)\n",
+    "stderr": ""
+  },
+  {
+    "name": "the project's own mode, from a folder below its root",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"delegation\":{\"mode\":\"force_claude\"}}"
+    },
+    "folder": "src/deep",
+    "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: force_claude (project)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stderr": ""
+  },
+  {
+    "name": "the lock's copy without an account file",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}",
+      "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\n",
+    "stderr": ""
+  },
+  {
+    "name": "an invalid account file is named and the lock's copy counts",
+    "project": {
+      "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}"
+    },
+    "account": "{",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: lock-model medium (lock)\nrouting.by_category.edge: lock-edge high (lock)\n",
+    "stderr": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+  },
+  {
+    "name": "an unreadable lock leaves no route",
+    "project": {
+      "config/model-routing.lock.json": "[]"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": "[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using default routes\n"
+  },
+  {
+    "name": "the project's local file below both",
+    "project": {
+      "config/sub-agent-policy.json": "{\"mode\": \"force_codex\", \"routing\": {\"default\": {\"model\": \"local-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"local-edge\", \"reasoning_effort\": \"high\"}}}}"
+    },
+    "account": "{\"delegation\":{\"claude_sub_agent_codex_launch\":\"forbidden\"}}",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (account)\nrouting.default: local-model medium (project)\nrouting.by_category.edge: local-edge high (project)\n",
+    "stderr": ""
+  },
+  {
+    "name": "the variable of the executor is named and not followed",
+    "account": "{\"delegation\": {\"mode\": \"select\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"account-edge\", \"reasoning_effort\": \"high\"}}}}",
+    "env": {
+      "MIR_SUB_AGENT_POLICY": "elsewhere.json"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: select (account)\ndelegation.claude_sub_agent_codex_launch: allowed (account)\nrouting.default: account-model medium (account)\nrouting.by_category.edge: account-edge high (account)\n",
+    "stderr": "[mir settings] MIR_SUB_AGENT_POLICY is set: the executor reads the file it names in place of the account file\n"
+  },
+  {
+    "name": "compare: no account file",
+    "args": [
+      "--diff-release"
+    ],
+    "stdout": "${ACCOUNT_FILE} does not exist; release ${VERSION} writes its defaults there in the next session of a project that opted in\n",
+    "stderr": ""
+  },
+  {
+    "name": "compare: the file of an older release with the same defaults",
+    "args": [
+      "--diff-release"
+    ],
+    "account": {},
+    "stdout": "${ACCOUNT_FILE} (written by release 0.9.0) and the defaults of release ${VERSION}:\nno difference\n",
+    "stderr": ""
+  },
+  {
+    "name": "compare: an edited file",
+    "args": [
+      "--diff-release"
+    ],
+    "account": {
+      "/routing/default/model": "my-model",
+      "/mine": true,
+      "/delegation/mode": "select"
+    },
+    "stdout": "${ACCOUNT_FILE} (written by release 0.9.0) and the defaults of release ${VERSION}:\ndelegation.mode: account \"select\", release ${RELEASE:/delegation/mode}\nmine: account true, release not set\nrouting.default.model: account \"my-model\", release ${RELEASE:/routing/default/model}\n",
+    "stderr": ""
+  },
+  {
+    "name": "compare: an unusable file",
+    "args": [
+      "--diff-release"
+    ],
+    "account": "{\"a\":1,\"a\":1}",
+    "code": 1,
+    "stderr": "[mir settings] ${ACCOUNT_FILE}: duplicate key\n",
+    "stdout": ""
+  },
+  {
+    "name": "no value is set by this command",
+    "args": [
+      "set",
+      "delegation.mode",
+      "select"
+    ],
+    "code": 2,
+    "stderr": "usage: mir settings [--diff-release]\n",
+    "stdout": ""
+  }
+]

@@ -65,6 +65,8 @@ pub mod executor_hooks;
 pub mod executor_text;
 #[forbid(unsafe_code)]
 pub mod generate_derivatives;
+#[forbid(unsafe_code)]
+pub mod global_settings;
 pub mod guard_launcher;
 #[cfg(unix)]
 #[forbid(unsafe_code)]

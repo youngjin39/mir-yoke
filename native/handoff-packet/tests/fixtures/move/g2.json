@@ -1,0 +1,448 @@
+{
+ "sources": [
+  "H@private native/mir-hooks/src/mir_core/memory/vec_backfill.rs:265-326 (the merge, its order for ties, k = 60)",
+  "H@private native/mir-hooks/src/mir_cli/memory_vector.rs:310-318 (ten vectors for every limit)",
+  "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/memory.rs:611-660 (the lines of a plain query)"
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_g2.",
+ "recipe": "Build the project as in b3.json and write config with the address of a synthetic service and its encoder. heads gives the first numbers of the vector of each text; the rest is zero and the length is one. Every fact with a text gets its vector, retired ones too; after runs last.",
+ "expected": "The rows of --hybrid come from the text ranks of SQLite's FTS5, the distances of heads and a second writing of the reference's merge. The reference drops the last -N rows for a limit of -N; here a negative limit is none, as in the plain query. It has no --semantic, shows retired facts of the vector side with --history, and reads an error of the database as a missing vector side. Both usages name what the console has now, --semantic and --hybrid too.",
+ "files": {},
+ "config": "[memory]\nvector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='@ENCODER@'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\n",
+ "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'plant'); INSERT INTO facts(id,subject_entity_id,predicate,object_literal,object_entity_id,polarity,status,valid_to) VALUES (1,1,'lesson','apple pie',NULL,'asserted','active',NULL),(2,1,'lesson','old apple',NULL,'asserted','superseded',NULL),(3,1,'lesson','fruit salad',NULL,'asserted','active',NULL),(4,1,'lesson','an apple tree in the garden',NULL,'asserted','active',NULL),(5,1,'apple_of',NULL,2,'asserted','active',NULL),(6,1,'lesson','pear',NULL,'asserted','active',NULL),(7,1,'lesson','rejected apple',NULL,'asserted','rejected',NULL),(8,1,'lesson','expired apple',NULL,'asserted','expired','2001-01-01'),(9,1,'lesson','a past apple of the year',NULL,'asserted','active','2001-01-01');",
+ "heads": {
+  "apple": [
+   1,
+   0
+  ],
+  "zebra": [
+   0,
+   1
+  ],
+  "apple pie": [
+   3,
+   4
+  ],
+  "old apple": [
+   1,
+   0
+  ],
+  "fruit salad": [
+   24,
+   7
+  ],
+  "an apple tree in the garden": [
+   0,
+   1
+  ],
+  "pear": [
+   24,
+   7
+  ],
+  "rejected apple": [
+   1,
+   0
+  ],
+  "expired apple": [
+   1,
+   0
+  ],
+  "a past apple of the year": [
+   -1,
+   0
+  ],
+  "isn't": [
+   1
+  ]
+ },
+ "states": [
+  {
+   "id": "closed"
+  },
+  {
+   "id": "017",
+   "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'"
+  },
+  {
+   "id": "live WAL",
+   "wal": "live"
+  }
+ ],
+ "rows": [
+  {
+   "argv": [
+    "apple"
+   ],
+   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+   "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--limit",
+    "1"
+   ],
+   "semantic": "  #3  lesson  fruit salad\n",
+   "hybrid": "  #5  apple_of  None\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--limit",
+    "2"
+   ],
+   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n",
+   "hybrid": "  #1  lesson  apple pie\n  #5  apple_of  None\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--limit",
+    "0"
+   ],
+   "semantic": "no matches for 'apple'\n",
+   "hybrid": "no matches for 'apple'\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--limit",
+    "-1"
+   ],
+   "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+   "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--history"
+   ],
+   "semantic": "  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #1  [active]  lesson  apple pie\n  #4  [active]  lesson  an apple tree in the garden\n  #9  [active]  lesson  a past apple of the year\n",
+   "hybrid": "  #1  [active]  lesson  apple pie\n  #4  [active]  lesson  an apple tree in the garden\n  #9  [active]  lesson  a past apple of the year\n  #5  [active]  apple_of  None\n  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #2  [superseded]  lesson  old apple\n  #7  [rejected]  lesson  rejected apple\n  #8  [expired]  lesson  expired apple\n"
+  },
+  {
+   "argv": [
+    "apple",
+    "--limit",
+    "3",
+    "--history"
+   ],
+   "semantic": "  #3  [active]  lesson  fruit salad\n  #6  [active]  lesson  pear\n  #1  [active]  lesson  apple pie\n",
+   "hybrid": "  #1  [active]  lesson  apple pie\n  #5  [active]  apple_of  None\n  #3  [active]  lesson  fruit salad\n"
+  },
+  {
+   "argv": [
+    "zebra"
+   ],
+   "semantic": "  #4  lesson  an apple tree in the garden\n  #1  lesson  apple pie\n  #3  lesson  fruit salad\n  #6  lesson  pear\n  #9  lesson  a past apple of the year\n",
+   "hybrid": "  #4  lesson  an apple tree in the garden\n  #1  lesson  apple pie\n  #3  lesson  fruit salad\n  #6  lesson  pear\n  #9  lesson  a past apple of the year\n"
+  }
+ ],
+ "retired": {
+  "sql": "WITH RECURSIVE n(i) AS (SELECT 101 UNION ALL SELECT i+1 FROM n WHERE i<112) INSERT INTO facts(id,subject_entity_id,predicate,object_literal,polarity,status) SELECT i,1,'lesson','old apple','asserted','superseded' FROM n",
+  "rows": [
+   {
+    "argv": [
+     "apple",
+     "--limit",
+     "1"
+    ],
+    "semantic": "  #3  lesson  fruit salad\n",
+    "hybrid": "  #5  apple_of  None\n"
+   },
+   {
+    "argv": [
+     "apple"
+    ],
+    "semantic": "  #3  lesson  fruit salad\n  #6  lesson  pear\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+    "hybrid": "  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n  #5  apple_of  None\n  #3  lesson  fruit salad\n  #6  lesson  pear\n"
+   }
+  ]
+ },
+ "text": "  #5  apple_of  None\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+ "notices": [
+  {
+   "id": "no enabled service",
+   "config": "[memory]\n",
+   "reason": "memory.embedding.enabled is not true",
+   "requests": 0
+  },
+  {
+   "id": "no vector table",
+   "after": "DROP TABLE facts_vec",
+   "reason": "no fact has a vector, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "an empty table",
+   "after": "DELETE FROM facts_vec",
+   "reason": "no fact has a vector, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "vectors of retired facts only",
+   "after": "DELETE FROM facts_vec WHERE rowid IN (1,3,4,6,9)",
+   "reason": "no fact has a vector, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "an unknown encoder",
+   "encoder": null,
+   "reason": "the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "only the chunks have an encoder",
+   "encoder": null,
+   "after": "INSERT INTO external_store_meta(key,value) VALUES ('external_embedding_fingerprint','synthetic-v1')",
+   "reason": "the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "another encoder",
+   "encoder": "synthetic-v0",
+   "reason": "the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'",
+   "requests": 0
+  },
+  {
+   "id": "the service is down",
+   "fault": "down",
+   "reason": "Server error '500 Down' for url '@URL@embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500",
+   "requests": 1
+  },
+  {
+   "id": "a number that is none",
+   "fault": "nan",
+   "reason": "embedding[0] is not finite: nan",
+   "requests": 1
+  },
+  {
+   "id": "no vector in the answer",
+   "fault": "count",
+   "reason": "the service returned 0 vectors for 1 texts",
+   "requests": 1
+  },
+  {
+   "id": "a short vector",
+   "fault": "size",
+   "reason": "row 0: dim=3 != 1024",
+   "requests": 1
+  },
+  {
+   "id": "a wrong address",
+   "config": "[memory]\nvector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='synthetic-v1'\nbase_url='http://127.0.0.1:x/'\n",
+   "reason": "Invalid port: 'x'",
+   "requests": 0
+  }
+ ],
+ "plain": {
+  "sql": "DELETE FROM facts WHERE id=5",
+  "queries": [
+   [
+    "apple"
+   ],
+   [
+    "apple",
+    "--history"
+   ],
+   [
+    "apple",
+    "--limit",
+    "1"
+   ],
+   [
+    "apple",
+    "--limit",
+    "0"
+   ],
+   [
+    "apple",
+    "--limit",
+    "-1"
+   ],
+   [
+    "zebra"
+   ],
+   [
+    "isn't"
+   ]
+  ]
+ },
+ "errors": [
+  {
+   "id": "a broken vector table",
+   "after": "DROP TABLE facts_vec_rowids",
+   "error": "OperationalError: "
+  },
+  {
+   "id": "no record of encoders",
+   "after": "DROP TABLE external_store_meta",
+   "error": "OperationalError: no such table: external_store_meta"
+  },
+  {
+   "id": "a writer works",
+   "lease": "write",
+   "error": "OperationalError: database is locked\n"
+  }
+ ],
+ "meanwhile": [
+  {
+   "id": "another encoder",
+   "argv": [
+    "apple"
+   ],
+   "sql": "UPDATE external_store_meta SET value='synthetic-v2' WHERE key='facts_embedding_fingerprint'",
+   "semantic": [
+    1,
+    "",
+    "vector search unavailable: the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'\n"
+   ],
+   "hybrid": [
+    0,
+    "  #5  apple_of  None\n  #1  lesson  apple pie\n  #4  lesson  an apple tree in the garden\n  #9  lesson  a past apple of the year\n",
+    "vector search unavailable: the vectors are from an unknown or another encoder, run 'mir memory backfill-vec'\n"
+   ]
+  },
+  {
+   "id": "a retired fact",
+   "argv": [
+    "apple",
+    "--limit",
+    "1"
+   ],
+   "sql": "UPDATE facts SET status='superseded' WHERE id=3",
+   "semantic": [
+    0,
+    "  #6  lesson  pear\n",
+    ""
+   ],
+   "hybrid": [
+    0,
+    "  #5  apple_of  None\n",
+    ""
+   ]
+  }
+ ],
+ "refusals": [
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--semantic",
+    "--hybrid"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]\n                        [--semantic | --hybrid]\n                        keyword\nmir memory query: error: argument --hybrid: not allowed with argument --semantic\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--hybrid",
+    "--semantic"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]\n                        [--semantic | --hybrid]\n                        keyword\nmir memory query: error: argument --semantic: not allowed with argument --hybrid\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--sem"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --sem\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--hybrid=yes"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --hybrid=yes\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--semantic",
+    "--reset"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --reset\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "--semantic"
+   ],
+   "out": [
+    2,
+    "",
+    "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]\n                        [--semantic | --hybrid]\n                        keyword\nmir memory query: error: the following arguments are required: keyword\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--semantic",
+    "--limit",
+    "9223372036854775808"
+   ],
+   "out": [
+    1,
+    "",
+    "OverflowError: Python int too large to convert to SQLite INTEGER\n"
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--hybrid",
+    "--db",
+    "other.db"
+   ],
+   "out": [
+    2,
+    "no memory.db at other.db — run `mir migrate up` first\n",
+    ""
+   ]
+  },
+  {
+   "argv": [
+    "memory",
+    "query",
+    "apple",
+    "--hybrid"
+   ],
+   "config": "[memory.embedding]\nenabled = true\n",
+   "out": "context sync"
+  }
+ ]
+}

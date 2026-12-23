@@ -1,0 +1,125 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:219,266",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context_sync.rs:122",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/external_store.rs:659"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_g6.",
+  "recipe": "Each case starts from the files after one sync without a service (synced), then gets the service of the test. A step edits files (write; null removes), runs sql, names the word on which the service fails (down), and runs `mir context` with argv. requests is the number of texts of each request that the service saw. A dry run and a refusal must leave the database, its sidecars and the project's files as they were, unless may_write is set.",
+  "baseline": "The lines of a repair, of a changed file, of a disabled service and of an older schema are the released ones. backfill-vectors, --embed-batch-size and the lines of the dry run are new: their values were written by hand. The usage of sync names its later options.",
+  "vectors": "SELECT group_concat(line, ', ') FROM (SELECT relative_path || ' ' || count(v.rowid) || '/' || count(f.rowid) || '/' || count(c.id) line FROM external_documents d JOIN external_chunks c ON c.document_id=d.id LEFT JOIN external_chunks_vec v ON v.rowid=c.id LEFT JOIN (SELECT rowid FROM external_chunks_fts WHERE external_chunks_fts MATCH 'note OR plan') f ON f.rowid=c.id GROUP BY d.id ORDER BY archive_id, relative_path)",
+  "files": {
+    "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\nchunk_size = 50\nchunk_overlap = 0\n[[memory.external_archives]]\nslug = \"plans\"\nroot = \"plans\"\nchunk_size = 50\nchunk_overlap = 0\n",
+    "notes/apple.md": "# Apple\n\napple note\n",
+    "notes/long.md": "First part of the long note.\n\nSecond part of the long note.\n\nThird part of the long note.\n",
+    "notes/pear.md": "# Pear\n\npear note\n",
+    "plans/plum.md": "# Plum\n\nplum plan\n"
+  },
+  "cases": {
+    "plan": [
+      {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=3 chunks=5 changed=0\nplans: documents=1 chunks=1 changed=0\n", ""]},
+      {"argv": ["backfill-vectors", "--limit", "1", "--dry-run", "--batch-size=2"], "out": [0, "notes: documents=3 chunks=5 changed=0\nplans: documents=1 chunks=1 changed=0\n", ""]},
+      {"write": {"notes/apple.md": null, "notes/pear.md": "# Pear\n\nnew note!\n"},
+       "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=1 chunks=3 changed=2\n  [changed] apple.md: run 'mir context sync' first\n  [changed] pear.md: run 'mir context sync' first\nplans: documents=1 chunks=1 changed=0\n", ""],
+       "vectors": "apple.md 0/1/1, long.md 0/3/3, pear.md 0/1/1, plum.md 0/1/1"}
+    ],
+    "nothing to do": [
+      {"argv": ["backfill-vectors"], "requests": [1, 3, 1, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"},
+      {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=0 chunks=0 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""]},
+      {"argv": ["backfill-vectors", "--limit", "1"], "out": [0, "notes: vector_coverage=5/5 reindexed=0 unchanged=3\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""]},
+      {"write": {"notes/pear.md": "# Pear\n\nnew note!\n"},
+       "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=0 chunks=0 changed=1\n  [changed] pear.md: run 'mir context sync' first\nplans: documents=0 chunks=0 changed=0\n", ""]}
+    ],
+    "holes": [
+      {"argv": ["backfill-vectors"], "requests": [1, 3, 1, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""]},
+      {"sql": "DELETE FROM external_chunks_vec WHERE rowid=(SELECT c.id FROM external_chunks c JOIN external_documents d ON d.id=document_id WHERE relative_path='long.md' AND chunk_index=1)",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=1 chunks=1 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 2/3/3, pear.md 1/1/1, plum.md 1/1/1"},
+      {"argv": ["backfill-vectors"], "requests": [3], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"},
+      {"sql": "UPDATE external_documents SET vec_indexed_at=NULL WHERE relative_path='pear.md'",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=1 chunks=0 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""]},
+      {"argv": ["backfill-vectors"], "requests": [1], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""]}
+    ],
+    "limit": [
+      {"write": {"notes/apple.md": "# Apple\n\nnew note!!\n"},
+       "argv": ["backfill-vectors", "--limit", "1"], "requests": [3], "out": [1, "notes: vector_coverage=3/5 reindexed=1 unchanged=0\n  [failed] apple.md: source changed; run 'mir context sync' before vector backfill\nplans: vector_coverage=0/1 reindexed=0 unchanged=0\n", ""],
+       "vectors": "apple.md 0/1/1, long.md 3/3/3, pear.md 0/1/1, plum.md 0/1/1"},
+      {"argv": ["backfill-vectors", "--limit", "1"], "requests": [1], "out": [1, "notes: vector_coverage=4/5 reindexed=1 unchanged=1\n  [failed] apple.md: source changed; run 'mir context sync' before vector backfill\nplans: vector_coverage=0/1 reindexed=0 unchanged=0\n", ""],
+       "vectors": "apple.md 0/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 0/1/1"},
+      {"write": {"notes/apple.md": null},
+       "argv": ["backfill-vectors", "--limit", "1"], "requests": [1], "out": [1, "notes: vector_coverage=4/5 reindexed=0 unchanged=2\n  [failed] apple.md: [Errno 2] No such file or directory: '@PROJECT@/notes/apple.md'\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""],
+       "vectors": "apple.md 0/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"},
+      {"argv": ["sync"], "out": [0, "notes: inserted=0 reindexed=0 unchanged=2 deleted=1\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n", ""],
+       "vectors": "long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"}
+    ],
+    "one limit for all archives": [
+      {"argv": ["backfill-vectors", "--limit=3"], "requests": [1, 3, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=0/1 reindexed=0 unchanged=0\n", ""]}
+    ],
+    "the service fails": [
+      {"argv": ["backfill-vectors"], "requests": [1, 3, 1, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""]},
+      {"sql": "DELETE FROM external_chunks_vec WHERE rowid<>(SELECT c.id FROM external_chunks c JOIN external_documents d ON d.id=document_id WHERE relative_path='long.md' AND chunk_index=0)",
+       "down": "Third part",
+       "argv": ["backfill-vectors", "--batch-size", "2"], "requests": [1, 2, 1, 1, 1], "out": [1, "notes: vector_coverage=3/5 reindexed=2 unchanged=0\n  [failed] long.md: Server error '500 Down' for url '@URL@/v1/embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 1/3/3, pear.md 1/1/1, plum.md 1/1/1"},
+      {"argv": ["backfill-vectors", "--batch-size", "2"], "requests": [2, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=1 unchanged=2\nplans: vector_coverage=1/1 reindexed=0 unchanged=1\n", ""],
+       "vectors": "apple.md 1/1/1, long.md 3/3/3, pear.md 1/1/1, plum.md 1/1/1"}
+    ],
+    "a failed document counts for the limit": [
+      {"down": "apple",
+       "argv": ["backfill-vectors", "--limit", "1"], "requests": [1], "out": [1, "notes: vector_coverage=0/5 reindexed=0 unchanged=0\n  [failed] apple.md: Server error '500 Down' for url '@URL@/v1/embeddings'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500\nplans: vector_coverage=0/1 reindexed=0 unchanged=0\n", ""],
+       "vectors": "apple.md 0/1/1, long.md 0/3/3, pear.md 0/1/1, plum.md 0/1/1"}
+    ],
+    "no service": [
+      {"argv": ["backfill-vectors", "--dry-run"], "out": [2, "missing-vector reindex requires memory.embedding.enabled=true\n", ""]},
+      {"argv": ["backfill-vectors"], "out": [2, "missing-vector reindex requires memory.embedding.enabled=true\n", ""]},
+      {"argv": ["sync", "--embed-batch-size", "4"], "out": [2, "missing-vector reindex requires memory.embedding.enabled=true\n", ""]},
+      {"argv": ["sync", "--reindex-missing-vectors"], "may_write": true, "out": [2, "missing-vector reindex requires memory.embedding.enabled=true\n", ""]},
+      {"argv": ["sync"], "out": [0, "notes: inserted=0 reindexed=0 unchanged=3 deleted=0\nplans: inserted=0 reindexed=0 unchanged=1 deleted=0\n", ""]}
+    ],
+    "never synced": [
+      {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=0 chunks=0 changed=0\nplans: documents=0 chunks=0 changed=0\n", ""]}
+    ],
+    "no vector table": [
+      {"sql": "DROP TABLE external_chunks_vec",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [0, "notes: documents=3 chunks=5 changed=0\nplans: documents=1 chunks=1 changed=0\n", ""]},
+      {"argv": ["backfill-vectors"], "requests": [1, 3, 1, 1], "out": [0, "notes: vector_coverage=5/5 reindexed=3 unchanged=0\nplans: vector_coverage=1/1 reindexed=1 unchanged=0\n", ""]}
+    ],
+    "no archives": [
+      {"argv": ["backfill-vectors", "--dry-run"], "out": [0, "no archives configured\n", ""]}
+    ],
+    "017": [
+      {"sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]},
+      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""]}
+    ],
+    "a hole in the ledger": [
+      {"sql": "DELETE FROM schema_migrations WHERE version='014'",
+       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "archive sync refused: unverified memory.db schema\n", ""]},
+      {"argv": ["backfill-vectors"], "may_write": true, "out": [2, "archive sync refused: unverified memory.db schema\n", ""]}
+    ],
+    "the root of an archive is gone": [
+      {"write": {"plans/plum.md": null, "plans": null},
+       "argv": ["backfill-vectors", "--dry-run"], "out": [2, "archive sync refused: archive plan mismatch\ncheck=root archive=plans\n", ""]},
+      {"argv": ["backfill-vectors"], "out": [2, "archive sync refused: archive plan mismatch\ncheck=root archive=plans\n", ""]}
+    ]
+  },
+  "without": {"never synced": "synced", "no service": "service", "no archives": "archives"},
+  "help": "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: 32)\n  --db DB\n",
+  "usage": [
+    [["backfill-vectors", "--limit", "0"], "argument --limit: '0' is not a whole number of at least 1"],
+    [["backfill-vectors", "--dry-run", "--limit=-1"], "argument --limit: '-1' is not a whole number of at least 1"],
+    [["backfill-vectors", "--limit"], "argument --limit: '' is not a whole number of at least 1"],
+    [["backfill-vectors", "--batch-size", "0"], "argument --batch-size: '0' is not a whole number of at least 1"],
+    [["backfill-vectors", "--batch-size", "1.5"], "argument --batch-size: '1.5' is not a whole number of at least 1"],
+    [["backfill-vectors", "--batch-size", "--dry-run"], "argument --batch-size: '--dry-run' is not a whole number of at least 1"],
+    [["backfill-vectors", "--dry-run=1"], "unrecognized arguments: --dry-run=1"],
+    [["backfill-vectors", "--dry-run", "notes"], "unrecognized arguments: notes"],
+    [["sync", "--embed-batch-size", "0"], "argument --embed-batch-size: '0' is not a whole number of at least 1"],
+    [["sync", "--embed-batch-size", "-1"], "argument --embed-batch-size: '-1' is not a whole number of at least 1"],
+    [["sync", "--embed-batch-size=many"], "argument --embed-batch-size: 'many' is not a whole number of at least 1"],
+    [["sync", "--embed-batch-size"], "argument --embed-batch-size: expected one argument"]
+  ],
+  "sync usage": "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT] [--embed-batch-size N]\n                        [--scan-approval FILE]\n"
+}

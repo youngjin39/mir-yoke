@@ -41,7 +41,7 @@ fn linux_records_preserve_exact_bytes_and_raw_path() {
     let original = expected_records(false);
     let mut linux = expected_records(true);
     for i in [1, 2] {
-        assert_eq!(linux[i]["raw_db"], true);
+        assert_eq!(linux[i]["raw_db"], false);
         assert_eq!(
             bytes(&linux[i]["stderr"]),
             b"OperationalError: no such table: schema_migrations\n"

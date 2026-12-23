@@ -13,6 +13,8 @@ def dispatch_model_options(tmp_path, monkeypatch):
     """Resolve real policy/agent definitions without starting a backend process."""
     config = tmp_path / "config"
     config.mkdir()
+    harness = tmp_path / "harness"
+    harness.mkdir()
     agents = tmp_path / ".claude/agents"
     agents.mkdir(parents=True)
     (agents / "reviewer.md").write_text(
@@ -31,8 +33,9 @@ def dispatch_model_options(tmp_path, monkeypatch):
     ))
 
     def execute(mode, routing, flags=(), *, agent=True):
-        (config / "sub-agent-policy.json").write_text(json.dumps({
-            "delegation": {"mode": mode}, "routing": routing,
+        (config / "sub-agent-policy.json").write_text(json.dumps({"routing": routing}))
+        (harness / "project-policy.json").write_text(json.dumps({
+            "schema_version": 1, "delegation": {"mode": mode},
         }))
         brief.write_text(json.dumps({
             "expanded_goal": "Review", **({"target_agent": "reviewer"} if agent else {}),

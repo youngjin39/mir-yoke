@@ -1632,6 +1632,9 @@ fn pre_execute_brief_swap_routes_defined_agent() {
     enable_legacy_validation(&case);
     let f = &case.fixture;
     case.seed_edit();
+    // The finalize step commits; a CI runner has no Git identity of its own.
+    f.sweep_git(&["config", "user.name", "Sample"]);
+    f.sweep_git(&["config", "user.email", "sample@example.invalid"]);
     // The legacy oracle's base_v1 validator predates the bound controls; feed
     // them as flags, as account_dispatch_matches_pin does.
     case.configure(json!({}));

@@ -20,6 +20,13 @@ pub fn decline(reason: &str) -> i32 {
     64
 }
 
+/// The fixed refusal of a request that only the project's Python executor serves.
+pub(crate) fn compatibility_text(action: &str) -> String {
+    format!(
+        "mir executor: {action} requires Python compatibility; use the existing project executor\n"
+    )
+}
+
 /// Call before hook imports, output, registry writes, or provider launch.
 /// A failed receipt write must decline before any effects. Direct invocations
 /// without a receipt path retain their existing behavior.

@@ -1,0 +1,61 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/store.rs:115,424-495",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory/external_store.rs:175-183"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b2.",
+  "recipe": "Seed a one-row items table, run sql, close, then write files by database suffix. Each race runs its change inside the body after one row was read, once with a value and once with a body error.",
+  "baseline": "connect_read_only validates before the caller reads, takes no lease and does not observe SHM, so every race returned the value or the body error. ExternalStore::new needs DDL when sqlite-vec is loaded.",
+  "effects": "A read changes no database, sidecar, permission or directory entry. The lock directory gains one empty lock file, and nothing for an absent database.",
+  "wait_ms": 50,
+  "expected": {
+    "value": {"value": "before"},
+    "wal": {"error": ["ReadOnlySnapshotUnavailable", "immutable read refused because a non-empty SQLite WAL is present"]},
+    "journal": {"error": ["ReadOnlySnapshotUnavailable", "immutable read refused because a non-empty SQLite rollback journal is present"]},
+    "changed": {"error": ["ReadOnlySnapshotUnavailable", "immutable read refused because SQLite database or journal files changed during the snapshot interval"]},
+    "invalid": {"error": ["DatabaseError", "file is not a database"]},
+    "missing": {"error": ["OSError", "NotFound"]},
+    "refused": {"error": ["OSError", "InvalidData"]},
+    "busy": {"error": ["OSError", "TimedOut"]}
+  },
+  "states": [
+    {"id": "clean", "want": "value"},
+    {"id": "closed-wal", "sql": "PRAGMA journal_mode=WAL; INSERT INTO items VALUES ('second')", "want": "value"},
+    {"id": "empty-wal", "files": {"-wal": ""}, "want": "value"},
+    {"id": "empty-shm", "files": {"-shm": ""}, "want": "value"},
+    {"id": "empty-journal", "files": {"-journal": ""}, "want": "value"},
+    {"id": "filled-shm", "files": {"-shm": "x"}, "want": "value"},
+    {"id": "filled-wal", "files": {"-wal": "x"}, "want": "wal"},
+    {"id": "filled-journal", "files": {"-journal": "x"}, "want": "journal"},
+    {"id": "read-only", "read_only": true, "want": "value"},
+    {"id": "invalid", "files": {"": "not a database"}, "want": "invalid"},
+    {"id": "absent", "remove": true, "want": "missing"},
+    {"id": "linked", "link": true, "want": "refused"}
+  ],
+  "races": [
+    {"id": "shm-appears", "write": ["-shm", "x"], "want": "changed"},
+    {"id": "empty-shm-appears", "write": ["-shm", ""], "want": "changed"},
+    {"id": "shm-removed", "files": {"-shm": "x"}, "remove": "-shm", "want": "changed"},
+    {"id": "shm-swapped", "files": {"-shm": "x"}, "swap": ["-shm", "y"], "want": "changed"},
+    {"id": "wal-appears", "write": ["-wal", "x"], "want": "wal"},
+    {"id": "empty-wal-appears", "write": ["-wal", ""], "want": "changed"},
+    {"id": "wal-removed", "files": {"-wal": ""}, "remove": "-wal", "want": "changed"},
+    {"id": "wal-swapped", "files": {"-wal": ""}, "swap": ["-wal", ""], "want": "changed"},
+    {"id": "journal-appears", "write": ["-journal", "x"], "want": "journal"},
+    {"id": "empty-journal-appears", "write": ["-journal", ""], "want": "changed"},
+    {"id": "journal-removed", "files": {"-journal": ""}, "remove": "-journal", "want": "changed"},
+    {"id": "database-grows", "append": "", "want": "changed"},
+    {"id": "database-removed", "remove": "", "want": "changed"},
+    {"id": "database-swapped", "swap": ["", null], "want": "changed"},
+    {"id": "parent-swapped", "directory": "copy", "want": "changed"},
+    {"id": "parent-linked", "directory": "link", "want": "changed"},
+    {"id": "parent-file", "directory": "file", "want": "changed"},
+    {"id": "lock-swapped", "lock": true, "want": "changed"}
+  ],
+  "vectors": [
+    {"id": "present", "table": "vec0", "load": true, "absence": null, "coverage": [1, 1], "encoded": 1, "hits": [["docs/a.md", "0.033333"]]},
+    {"id": "missing", "table": null, "load": true, "absence": "no external_chunks_vec virtual table", "coverage": [0, 1], "encoded": 0, "hits": [["docs/a.md", "0.016667"]]},
+    {"id": "ordinary", "table": "plain", "load": true, "absence": "no external_chunks_vec virtual table", "coverage": [0, 1], "encoded": 0, "hits": [["docs/a.md", "0.016667"]]},
+    {"id": "not-loaded", "table": "vec0", "load": false, "absence": "vec loading disabled by caller", "coverage": [0, 1], "encoded": 0, "hits": [["docs/a.md", "0.016667"]]}
+  ]
+}

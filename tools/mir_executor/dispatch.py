@@ -173,10 +173,21 @@ def _operation(target: str) -> str | None:
     return target
 
 
-def _builtin_route(target: str, operation: str, *, read_only: bool) -> AgentRoute:
+def _builtin_route(
+    main_repo_root: pathlib.Path, target: str, operation: str, *, read_only: bool,
+) -> AgentRoute:
     instructions = _OPERATION_INSTRUCTIONS[operation]
+    route: dict[str, str | None] = {}
+    if operation == "operation.review":
+        from tools.mir_executor.policy import load_sub_agent_policy
+
+        # Without this category in the settings the route names nothing and the default applies.
+        policy = load_sub_agent_policy(main_repo_root)
+        if policy.routing_for_category("final_review"):
+            route = policy.resolve_category("final_review")
     return AgentRoute(
-        target, "codex", None, None, f"builtin:{operation}",
+        target, "codex", route.get("model"), route.get("reasoning_effort"),
+        f"builtin:{operation}",
         hashlib.sha256(instructions.encode()).hexdigest(), instructions,
         "read-only" if read_only else "workspace-write",
     )
@@ -211,7 +222,7 @@ def resolve_agent_route(
             raise ValueError(f"invalid route for target agent: {target_agent!r}")
     if operation == target_agent:
         return _builtin_route(
-            target_agent, operation,
+            main_repo_root, target_agent, operation,
             read_only=read_only or bool(route and route.sandbox == "read-only"),
         )
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", target_agent):
@@ -229,7 +240,7 @@ def resolve_agent_route(
         return route
     if not definition.is_file():
         if operation is not None:
-            return _builtin_route(target_agent, operation, read_only=read_only)
+            return _builtin_route(main_repo_root, target_agent, operation, read_only=read_only)
         raise ValueError(f"no definition for target agent {target_agent!r}")
     text = definition.read_text(encoding="utf-8")
     fields, instructions = _agent_definition_fields(text)

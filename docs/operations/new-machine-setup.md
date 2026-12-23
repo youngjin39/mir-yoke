@@ -148,13 +148,15 @@ activation ([ADR-89 §2.1](../decisions/adr-89-dual-runtime-capability-managemen
 | Claude `enabledPlugins`, `extraKnownMarketplaces`; Codex `[marketplaces]`, `[plugins]` | Let the user-scope installation own these records. Do not redeclare them in a settings template, project/local settings or generated global settings merge. Preserve installer-owned state. |
 | Codex `[features] hooks = true` | Yoke's current generator enables hooks. If needed by the selected runtime, merge this one key into the existing table; also review/trust the exact plugin hook in a fresh session. Enablement alone is not execution evidence. |
 | Claude `hooks`; Codex hook files | Do not duplicate the plugin hook. Keep target enforcement and other stateful hooks in the target's canonical generation path. Choose one delivery route per project job. |
+| `~/.mir/model-routing/sub-agent-policy.json` | Install nothing by hand. The first session of a project that opted in to the lifecycle plugin writes the defaults of the release here when the file does not exist; name this file in the plan of §2. A file that a person or the control plane wrote stays as it is ([Global settings](mir-init.md#global-settings)). |
 | MCP bindings | Optional owner-selected entries only; see §5. No server is required by Yoke. |
 | Model, reasoning effort, approvals, permissions/sandbox, collaboration limits, language, UI and storage preferences | Operator policy or personal choice; leave to the user. Do not transplant Yoke maintainer defaults or weaken policy to pass setup. |
 
 The global baselines are optional and project instructions remain self-sufficient
 ([global-rules](../../global-rules/README.md)). Global policy ownership follows
 [ADR-85](../decisions/adr-85-global-policy-inheritance-and-agent-contracts.md).
-There is no universal global settings file supplied by Yoke.
+Apart from the shared delegation and routing values in the table, Yoke supplies no universal
+global settings file.
 
 ## 5. Optional global MCP and Memory Keeper
 

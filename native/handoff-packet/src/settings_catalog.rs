@@ -27,8 +27,8 @@ const JOBS: [&str; 12] = [
 ];
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
-/// `path` or a comma list; a `loosens` value switches a check off.
-const POLICY: [&str; 13] = [
+/// `path` or a comma list; each value in `loosens`, also a comma list, switches a check off.
+const POLICY: [&str; 17] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -41,8 +41,12 @@ const POLICY: [&str; 13] = [
     "session_end|handoff|refresh,preserve|refresh||With preserve, SessionEnd never changes the handoff.",
     "post_edit_check|credential_detail|first_three,presence|first_three||With presence, the credential advisory omits line numbers.",
     "post_edit_memory_sync|scope|native,adr_markdown|native||With adr_markdown, only docs/decisions/adr- Markdown is synced.",
+    "post_edit_memory_sync|fact_scope|off,adr_markdown,decisions_markdown|off||Edited decision records that also become facts: docs/decisions/adr- Markdown or all of docs/decisions/.",
     "merge_gate|mode|off,pr_gate|off|off|With pr_gate the merge gate runs; off switches it off.",
     "merge_gate|missing_sanitize_list|warn,silent|warn|silent|With silent, a missing restricted-string list is not reported.",
+    "delegation|mode|force_codex,force_claude,select,per_project,unrestricted,user_command_priority||force_claude,select,per_project,unrestricted,user_command_priority|This repository's own delegation mode; without it the account-wide one applies. Only force_codex blocks Claude sub-agents.",
+    "memory_write|arguments|strict|||With strict, memory insert refuses what memory replace refuses: a subject or predicate that is not canonical, a blank object or one above 65536 bytes.",
+    "plan_cursor|section|first,first_open,active|first||The section of tasks/plan.md that mir loop reads: the first one, with first_open the first one with an open step, or with active the first one whose heading is Active, alone or with a blank and an em dash behind it.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.
@@ -108,7 +112,10 @@ pub fn render() -> Vec<u8> {
         };
         let (loosens, agent) = match loosens {
             "" => (Value::Null, "apply"),
-            value => (Value::from(vec![value]), "confirm"),
+            values => (
+                Value::from(values.split(',').collect::<Vec<_>>()),
+                "confirm",
+            ),
         };
         rows.push(row(&[
             ("id", format!("policy:{family}.{key}").into()),
@@ -175,7 +182,7 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 13);
+        assert_eq!(rows.len(), 17);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();

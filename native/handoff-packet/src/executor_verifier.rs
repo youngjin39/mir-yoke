@@ -274,7 +274,7 @@ fn path_allowed(path: &str, allowlist: &[String]) -> Result<bool> {
     }
     Ok(false)
 }
-fn secret_patterns(repo: &Path) -> Result<Vec<String>> {
+pub(crate) fn secret_patterns(repo: &Path) -> Result<Vec<String>> {
     // Missing, unreadable and malformed profiles are all explicitly ignored by
     // the Python profile-secret helper; unrelated errors elsewhere propagate.
     let Ok(bytes) = fs::read(repo.join(".mir/repo-profile.toml")) else {
@@ -296,7 +296,7 @@ pub(crate) fn parse_secret_patterns(text: &str) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
-fn is_secret(path: &str, patterns: &[String]) -> Result<bool> {
+pub(crate) fn is_secret(path: &str, patterns: &[String]) -> Result<bool> {
     for pattern in patterns {
         if pattern.contains('/') {
             if matches(pattern, path)? {
@@ -1424,6 +1424,8 @@ pub(crate) mod account_verifier_tests {
             ] {
                 fs::create_dir_all(path).unwrap();
             }
+            // Also the account home, so that no test reads the real account's files.
+            crate::account_home::FIXTURE_HOME.set(Some(home.clone()));
             Self {
                 tree,
                 home,

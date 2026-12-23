@@ -1,3 +1,4 @@
+use handoff_packet::delegation_policy::decide;
 use handoff_packet::init_plan::plan_for_host;
 use serde_json::{Value, json};
 use std::fs;
@@ -29,7 +30,7 @@ const EMPTY_JSON: &str = concat!(
     "\n",
 );
 const EXISTING: &str = "case: existing\nroute: restructure\ngit: root\n";
-const FAMILIES: [&str; 7] = [
+const FAMILIES: [&str; 10] = [
     "stop_audit",
     "prompt_submit",
     "pre_compact",
@@ -37,6 +38,9 @@ const FAMILIES: [&str; 7] = [
     "post_edit_check",
     "post_edit_memory_sync",
     "merge_gate",
+    "delegation",
+    "memory_write",
+    "plan_cursor",
 ];
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -145,8 +149,11 @@ fn absent_policy_keeps_plan_bytes() {
 fn valid_families_in_fixed_order() {
     // Written in reverse order with every value other than its default.
     let (tree, target) = with_policy(concat!(
-        r#"{"merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,
-        r#""post_edit_memory_sync":{"scope":"adr_markdown"},"#,
+        r#"{"plan_cursor":{"section":"active"},"#,
+        r#""memory_write":{"arguments":"strict"},"#,
+        r#""delegation":{"mode":"force_codex"},"#,
+        r#""merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,
+        r#""post_edit_memory_sync":{"scope":"adr_markdown","fact_scope":"decisions_markdown"},"#,
         r#""post_edit_check":{"credential_detail":"presence"},"#,
         r#""session_end":{"handoff":"preserve"},"#,
         r#""pre_compact":{"handoff":"preserve","recovery_file":"tasks/recovery.md"},"#,
@@ -181,7 +188,7 @@ fn valid_families_in_fixed_order() {
         "{json}"
     );
     assert!(
-        json.contains(r#"{"family":"merge_gate","state":"valid"}],"attention":[]"#),
+        json.contains(r#"{"family":"plan_cursor","state":"valid"}],"attention":[]"#),
         "{json}"
     );
     assert!(target.join(POLICY).is_file());
@@ -366,6 +373,20 @@ fn job_reason(root: &Path, job: &str, family: &str) -> String {
     rest[..rest.find(['"', '\n']).unwrap()].to_owned()
 }
 
+// The PreToolUse hook's line for the delegation family. In process with an absent account file,
+// because the hook itself would go on to the account file of the machine.
+fn hook_reason(root: &Path) -> String {
+    let event = br#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#;
+    let answer = decide(event, root, || Some(root.join("no-account-file.json"))).unwrap();
+    assert_eq!((answer.status, answer.stderr.as_str()), (0, ""));
+    let line: Value = serde_json::from_str(&answer.stdout).unwrap();
+    let message = line["systemMessage"].as_str().unwrap();
+    message
+        .strip_prefix(&format!("{POLICY} (delegation): "))
+        .unwrap_or_else(|| panic!("{message}"))
+        .to_owned()
+}
+
 #[test]
 fn plan_reasons_match_job_declines() {
     let long = "a".repeat(256);
@@ -376,6 +397,7 @@ fn plan_reasons_match_job_declines() {
     let check: &[&str] = &["post-edit-check"];
     let sync: &[&str] = &["post-edit-memory-sync"];
     let gate: &[&str] = &["pre-merge-gate"];
+    let hook: &[&str] = &[];
     let rows: Vec<(&str, &[&str], String, &str)> =
         vec![
         ("stop_audit", stop, r#"{"stop_directory":""}"#.into(), "invalid stop_directory"),
@@ -479,6 +501,12 @@ fn plan_reasons_match_job_declines() {
             r#"{"scope":"all"}"#.into(),
             "invalid scope",
         ),
+        (
+            "post_edit_memory_sync",
+            sync,
+            r#"{"fact_scope":"native"}"#.into(),
+            "invalid fact_scope",
+        ),
         ("merge_gate", gate, r#"{"mode":"on"}"#.into(), "invalid mode"),
         (
             "merge_gate",
@@ -492,6 +520,22 @@ fn plan_reasons_match_job_declines() {
             r#"{"missing_sanitize_list":"loud","mode":"on"}"#.into(),
             "invalid mode",
         ),
+        ("delegation", hook, r#"{"mode":"on"}"#.into(), "invalid mode"),
+        ("delegation", hook, r#"{"mode":null}"#.into(), "invalid mode"),
+        // The older spelling belongs to the account file only.
+        ("delegation", hook, r#"{"mode":"obey_user"}"#.into(), "invalid mode"),
+        (
+            "delegation",
+            hook,
+            r#"{"mode":"select","claude_sub_agent_codex_launch":"allowed"}"#.into(),
+            "unknown key",
+        ),
+        // No job reads this family: `memory insert` does.
+        ("memory_write", &[], r#"{"arguments":"loose"}"#.into(), "invalid arguments"),
+        ("memory_write", &[], r#"{"later_key":1}"#.into(), "unknown key"),
+        // Nor this one: `mir loop` does, with the same reasons (tests/fixtures/move/lp.json).
+        ("plan_cursor", &[], r#"{"section":"last"}"#.into(), "invalid section"),
+        ("plan_cursor", &[], r#"{"section":"first","later":1}"#.into(), "unknown key"),
     ];
     for (family, jobs, value, reason) in rows {
         let (_tree, target) = with_policy(&format!(r#"{{"schema_version":1,"{family}":{value}}}"#));
@@ -502,6 +546,9 @@ fn plan_reasons_match_job_declines() {
         );
         for job in jobs {
             assert_eq!(job_reason(&target, job, family), reason, "{job} {value}");
+        }
+        if family == "delegation" {
+            assert_eq!(hook_reason(&target), reason, "{value}");
         }
     }
     // Envelope reasons carry no family in the plan; a job names its own family.
@@ -529,6 +576,7 @@ fn plan_reasons_match_job_declines() {
         ] {
             assert_eq!(job_reason(&target, job, family), reason, "{job} {text}");
         }
+        assert_eq!(hook_reason(&target), reason, "{text}");
     }
 }
 

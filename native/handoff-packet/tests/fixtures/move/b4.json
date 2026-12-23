@@ -1,0 +1,59 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context.rs:896-956",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/migrate.rs:67-82,176-211",
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_core/memory_relations.rs:810-824"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_b4.",
+  "recipe": "Write files, apply the embedded migrations, ingest the ADR, scan the notes without sqlite-vec, run seed, then build the state as in b3.json. no_locks removes the lock directory, lease holds the named lease.",
+  "baseline": "The answers and every refusal but recovery are the released console's, with its project path as @PROJECT@. It took no lease. status created an absent database and pull a vector table; both opened a writer, which switched the journal mode, removed a leftover WAL, played a hot journal back and refused a read-only file. relations refused a WAL with data.",
+  "effects": "A reader changes no database, sidecar, mode or directory entry; when the WAL holds data, SQLite's reader may create or mark its SHM.",
+  "files": {
+    "harness_a.toml": "[memory]\n",
+    "notes/apple.md": "# Apple\n\napple note\n",
+    "docs/decisions/adr-1.md": "---\nstatus: active\nmemory_relations:\n  - [A, depends_on, B]\n  - [A, implemented_in, harness_a.toml]\n---\n# apple\n\napple relation\n"
+  },
+  "seed": "INSERT INTO entities(id,slug) VALUES (91,'fruit'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status) VALUES (91,'lesson','apple café','active'),(91,'lesson','apple old','expired');",
+  "readers": {
+    "pull": {"argv": ["context", "pull", "apple"],
+      "answer": [0, "[fact] #4 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-20 score=0.016667\n  # Apple\n  \n  apple note\n", ""]},
+    "pull json": {"argv": ["context", "pull", "apple", "--json", "--history"],
+      "answer": [0, "{\"degraded\": false, \"notices\": [], \"repository_context\": null, \"facts\": [{\"id\": 4, \"status\": \"active\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple café\", \"source_content_ids\": []}, {\"id\": 5, \"status\": \"expired\", \"subject\": \"fruit\", \"predicate\": \"lesson\", \"object\": \"apple old\", \"source_content_ids\": []}], \"chunks\": [{\"archive_slug\": \"notes\", \"relative_path\": \"apple.md\", \"byte_start\": 0, \"byte_end\": 20, \"score\": 0.016666666666666666, \"status\": \"active\", \"snippet\": \"# Apple\\n\\napple note\\n\"}]}\n", ""]},
+    "status": {"argv": ["migrate", "status"],
+      "answer": [0, "schema_version: 018\n", ""]},
+    "query": {"argv": ["relations", "query", "A", "--purpose", "dependencies", "--memory", "--json"],
+      "answer": [0, "{\"anchor\":\"A\",\"edges\":[{\"provenance\":{\"content_item_id\":1,\"database\":\".mir/memory.db\",\"fact_id\":1,\"source_hash\":\"b6cc696b9f20cf6f2e6d1fd8cd218c8b05be14575fbaefb8139c945b9623266f\",\"source_path\":\"docs/decisions/adr-1.md\",\"sources\":[{\"content_item_id\":1,\"database\":\".mir/memory.db\",\"fact_id\":1,\"reason\":\"No authored rationale was supplied.\",\"reason_basis\":\"no authored rationale\",\"source_hash\":\"b6cc696b9f20cf6f2e6d1fd8cd218c8b05be14575fbaefb8139c945b9623266f\",\"source_line\":4,\"source_path\":\"docs/decisions/adr-1.md\",\"summary\":\"Declared depends on relationship.\",\"summary_basis\":\"deterministic predicate description\"}]},\"relation\":\"depends_on\",\"source\":\"A\",\"target\":\"B\"}],\"notices\":[],\"purpose\":\"dependencies\",\"resolved_anchors\":[\"A\"],\"scope\":\"declared_memory_relations_only\",\"source\":{\"memory_db\":\".mir/memory.db\",\"mode\":\"immutable_read_only\"},\"truncated\":false}\n", ""]},
+    "bundle": {"argv": ["relations", "bundle", "A", "--purpose", "dependencies", "--purpose", "implementation", "--memory"],
+      "answer": [0, "route=memory\nanchor=A resolved_anchor=A\npurposes=dependencies,implementation\nsource=.mir/memory.db mode=immutable_read_only\nfacet=dependencies edges=1 coverage=bounded\nfacet=implementation edges=1 coverage=bounded\nA depends_on B (database=.mir/memory.db, evidence=[path=\"docs/decisions/adr-1.md\":4,fact_id=1,content_item_id=1,sha256=b6cc696b9f20cf6f2e6d1fd8cd218c8b05be14575fbaefb8139c945b9623266f,summary=\"Declared depends on relationship.\",summary_basis=deterministic predicate description,reason=\"No authored rationale was supplied.\",reason_basis=no authored rationale])\nA implemented_in harness_a.toml (database=.mir/memory.db, evidence=[path=\"docs/decisions/adr-1.md\":5,fact_id=2,content_item_id=1,sha256=b6cc696b9f20cf6f2e6d1fd8cd218c8b05be14575fbaefb8139c945b9623266f,summary=\"Declared implemented in relationship.\",summary_basis=deterministic predicate description,reason=\"No authored rationale was supplied.\",reason_basis=no authored rationale])\n", ""]}
+  },
+  "vector": [0, "[fact] #4 [active] fruit lesson [sources:unknown] apple café\n[chunk] [active] notes:apple.md@0-20 score=0.033333\n  # Apple\n  \n  apple note\n", ""],
+  "refusals": {
+    "absent": {"line": [2, "no memory.db at @PROJECT@/.mir/memory.db — run 'mir migrate up' first\n", ""],
+      "status": [1, "", "OperationalError: no such table: schema_migrations\n"],
+      "query": [2, "", "relations: memory database is unavailable\n"],
+      "bundle": [0, "route=search\nreason=memory unavailable\nscope=declared_memory_relations_only\nnotice: memory database is unavailable\n", ""]},
+    "locked": {"line": [1, "", "OperationalError: database is locked\n"],
+      "query": [2, "", "relations: memory database cannot be read safely\n"],
+      "bundle": [0, "route=search\nreason=memory unavailable\nscope=declared_memory_relations_only\nnotice: memory database cannot be read safely\n", ""]},
+    "corrupt": {"line": [1, "", "DatabaseError: file is not a database\n"],
+      "query": [2, "", "relations: memory database cannot be read safely\n"],
+      "bundle": [0, "route=search\nreason=memory unavailable\nscope=declared_memory_relations_only\nnotice: memory database cannot be read safely\n", ""]},
+    "recovery": {"line": [1, "", "OperationalError: attempt to write a readonly database\n"],
+      "query": [2, "", "relations: memory database cannot be read safely\n"],
+      "bundle": [0, "route=search\nreason=memory unavailable\nscope=declared_memory_relations_only\nnotice: memory database cannot be read safely\n", ""]}
+  },
+  "states": [
+    {"id": "closed", "want": "answer"},
+    {"id": "closed-wal", "wal": "closed", "want": "answer"},
+    {"id": "live-wal", "wal": "live", "want": "answer"},
+    {"id": "leftover-wal", "wal": "leftover", "want": "answer"},
+    {"id": "cold-journal", "files": {"-journal": "\u0000entinel"}, "want": "answer"},
+    {"id": "read-only", "read_only": true, "want": "answer"},
+    {"id": "no-lock-directory", "no_locks": true, "want": "answer"},
+    {"id": "shared-lease", "lease": "read", "want": "answer"},
+    {"id": "exclusive-lease", "lease": "write", "want": "locked"},
+    {"id": "sqlite-writer", "sql": "BEGIN EXCLUSIVE; INSERT INTO facts(status) VALUES ('active')", "keep": true, "want": "locked"},
+    {"id": "hot-journal", "files": {"-journal": "x"}, "want": "recovery"},
+    {"id": "corrupt", "files": {"": "not a database"}, "want": "corrupt"}
+  ]
+}

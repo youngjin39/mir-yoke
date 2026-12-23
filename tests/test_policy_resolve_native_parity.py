@@ -95,7 +95,7 @@ def account_binary():
     """POSIX has no CLI override for getpwuid; use the public query account seam.
 
     This crate example replaces only account discovery, not query parsing/resolution.
-    Ordinary explicit-overlay/lock cases still execute the production CLI binary.
+    Cases that name an existing file still execute the production CLI binary.
     """
     crate = ROOT / 'native/handoff-packet'
     command = ['cargo', 'build', '--release', '--locked', '--example', 'g6_policy_account']
@@ -138,9 +138,13 @@ def invoke(home, argv, *, binary=None, frozen=False, environment=None, cwd=None,
     env = dict(os.environ, PYTHONUTF8='1', PYTHONDONTWRITEBYTECODE='1',
                PYTHONPATH=os.pathsep.join((str(home / 'src'), str(home))),
                MIR_NATIVE_HOOKS='1', MIR_EXECUTOR_IMPL='native',
-               MIR_EXECUTOR_QUERY_IMPL='native',
-               MIR_SUB_AGENT_POLICY=str(home / 'empty.json'))
+               MIR_EXECUTOR_QUERY_IMPL='native', MIR_SUB_AGENT_POLICY='')
     env.update(environment or {})
+    # A case that names no file runs in an account that has none: any valid file, even an
+    # empty one, would stand above the lock.
+    account = 'account-home' if 'MIR_SUB_AGENT_POLICY' in environment else 'no-account'
+    if os.name == 'nt' and account == 'no-account':
+        env['USERPROFILE'] = str(home / account)
     env.update(child_environment or {})
     # A missing/empty overlay can reach passwd-home even with a synthetic HOME.
     # Only these POSIX calls use the public account seam; never consult the host file.
@@ -150,7 +154,7 @@ def invoke(home, argv, *, binary=None, frozen=False, environment=None, cwd=None,
         named = (cwd or home) / named
     isolated = os.name != 'nt' and (not overlay or not named.exists())
     if isolated:
-        env['G6_POLICY_ACCOUNT_HOME'] = str(home / 'account-home')
+        env['G6_POLICY_ACCOUNT_HOME'] = str(home / account)
         driver = _ORACLE['request'].getfixturevalue('account_binary')
     command = ([str(driver if isolated else binary), '--home-root', str(home),
                 'policy-resolve', *argv]
@@ -209,6 +213,7 @@ def test_pin_routes_before_importing_python_policy(binary, home, root):
 @pytest.mark.parametrize('kind', ['missing', 'old'])
 def test_missing_and_older_pin_fall_back(binary, home, kind):
     argv = ['--category', 'unit']
+    named = {'MIR_SUB_AGENT_POLICY': str(home / 'empty.json')}  # Keep the pinned file itself.
     invoke(home, argv, frozen=True)  # Consume the immutable historical fallback record.
     if kind == 'missing':
         (home / '.mir/bin/executor-query.json').unlink()
@@ -225,8 +230,8 @@ def test_missing_and_older_pin_fall_back(binary, home, kind):
             shutil.copy2(old, legacy)
         shutil.rmtree(home / '.mir/bin')
         install_pin(legacy, home)
-        assert invoke(home, argv, binary=legacy) == (b'', b'', 64)
-    assert invoke(home, argv) == UNAVAILABLE
+        assert invoke(home, argv, binary=legacy, child_environment=named) == (b'', b'', 64)
+    assert invoke(home, argv, child_environment=named) == UNAVAILABLE
 
 
 CATEGORIES = list(json.loads((ROOT / 'config/model-routing.lock.json').read_text())[
@@ -266,6 +271,21 @@ def test_malformed_and_unusual_config(binary, home, payload, location):
     path.write_text(payload, encoding='utf-8')
     env = {'MIR_SUB_AGENT_POLICY': str(path)} if location == 'overlay' else {}
     compare(binary, home, ['--category', 'unit'], environment=env)
+
+
+@pytest.mark.parametrize('account,model', [('valid', 'account-model'), ('gap', None),
+                                           ('invalid', 'lock-model')])
+def test_account_file_above_the_lock(binary, home, account, model):
+    config = home / 'config'
+    config.mkdir()
+    (config / 'model-routing.lock.json').write_text(
+        '{"policy": {"routing": {"default": {"model": "lock-model"}}}}')
+    (home / 'overlay.json').write_text({
+        'valid': '{"routing": {"default": {"model": "account-model"}}}',
+        'gap': '{"delegation": {"mode": "select"}}', 'invalid': '{"a": 1, "a": 1}'}[account])
+    stdout, _, code = compare(binary, home, ['--category', 'unit'], environment={
+        'MIR_SUB_AGENT_POLICY': str(home / 'overlay.json')})
+    assert (json.loads(stdout)['model'], code) == (model, 0)
 
 
 @pytest.mark.parametrize('argv', [[], ['--category'], ['--category', 'unit', '--format', 'bad'],
@@ -350,8 +370,8 @@ def replay_policy_loader(request, monkeypatch):
 
     def checked(root):
         result = original(root)
-        environment = {'MIR_SUB_AGENT_POLICY': os.environ.get(
-            'MIR_SUB_AGENT_POLICY', str(home / 'empty.json'))}
+        environment = {name: os.environ[name] for name in ('MIR_SUB_AGENT_POLICY',)
+                       if name in os.environ}
         for category in ('unit', 'architecture', 'missing'):
             for format in ('json', 'text'):
                 compare(binary, home, ['--category', category, '--format', format,
@@ -390,9 +410,7 @@ def test_windows_empty_profile_declines_to_python(binary, home):
 
 @pytest.mark.parametrize('encoding', ['cp1252', 'ascii'])
 def test_non_utf8_policy_streams_refuse_explicitly(binary, home, encoding):
-    assert invoke(home, ['--category', 'unit'], environment={
-        'PYTHONIOENCODING': encoding,
-    }) == UNAVAILABLE
-    assert invoke(home, ['--category', 'unit'], binary=binary, environment={
-        'PYTHONIOENCODING': encoding,
-    }) == REFUSAL
+    environment = {  # The named file keeps the production binary, which checks the streams.
+        'PYTHONIOENCODING': encoding, 'MIR_SUB_AGENT_POLICY': str(home / 'empty.json')}
+    assert invoke(home, ['--category', 'unit'], environment=environment) == UNAVAILABLE
+    assert invoke(home, ['--category', 'unit'], binary=binary, environment=environment) == REFUSAL

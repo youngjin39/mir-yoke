@@ -1,18 +1,28 @@
-//! Read-only project test discovery. No host admission or runner is installed here.
+//! Project tests: what is declared, one bounded run of a declared check, its record, and
+//! whether the check notices a defect.
 #![forbid(unsafe_code)]
 pub(crate) mod contract;
 pub(crate) mod files;
+#[cfg(unix)]
+mod prove;
+#[cfg(unix)]
+mod record;
 pub(crate) mod resolver;
+#[cfg(unix)]
+mod run;
+#[cfg(unix)]
+mod verdict;
 
+use crate::mir_cli::argparse::{names, parent_help};
 use crate::{adoption_fs, digest::Sha256};
-use contract::{Contract, KEYS};
+use contract::{Check, Contract, KEYS};
 use files::{FILE, KIT, read};
 use resolver::{Kit, resolve};
 use serde_json::{Value, json};
 use std::{
     ffi::OsString,
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub(crate) fn digest(fields: &[&[u8]]) -> String {
@@ -25,11 +35,30 @@ pub(crate) fn digest(fields: &[&[u8]]) -> String {
 }
 
 type Reply = (i32, Value);
+type Verb = fn(&[u8]) -> Result<Reply, &'static str>;
+/// Every command with its line in the help, and in the same order what answers it.
+const COMMANDS: [(&str, &str); 4] = [
+    ("inspect", "show the declared checks"),
+    ("run", "run one declared check in the working tree"),
+    ("show", "read the record of a run again"),
+    ("prove", "say whether a check notices a defect"),
+];
+#[cfg(unix)]
+const VERBS: [Verb; COMMANDS.len()] = [inspect, run::run, record::show, prove::prove];
+#[cfg(not(unix))]
+const VERBS: [Verb; COMMANDS.len()] = {
+    const NOT_BUILT: Verb = |_| Err("platform-not-built");
+    [inspect, NOT_BUILT, NOT_BUILT, NOT_BUILT]
+};
+const ABOUT: &str = "Reads one JSON request from standard input and answers with one line of JSON.";
+const GAPS: [&str; 3] = ["no-snapshot", "no-host-policy", "backend-unavailable"];
 
 fn refusal(op: &str, reason: &str, gaps: Vec<String>) -> Reply {
     let (code, status) = match reason {
-        "invalid-request" | "invalid-contract" | "invalid-kit" | "too-large" => (2, "invalid"),
-        "unreadable" | "output-limit" => (4, "error"),
+        "invalid-request" | "invalid-test" | "invalid-contract" | "invalid-kit" | "too-large"
+        | "invalid-patch" => (2, "invalid"),
+        "unreadable" | "output-limit" | "spawn-failed" | "record-unavailable"
+        | "unfinished-run" | "unreadable-record" | "log-changed" => (4, "error"),
         _ => (3, "blocked"),
     };
     (
@@ -61,7 +90,7 @@ pub(crate) fn suggestions(root: &Path, kit: Option<&Kit>) -> Vec<String> {
     ids
 }
 
-fn inspect() -> Result<Reply, &'static str> {
+fn input() -> Result<Vec<u8>, &'static str> {
     let mut input = Vec::new();
     io::stdin()
         .take(65537)
@@ -70,7 +99,18 @@ fn inspect() -> Result<Reply, &'static str> {
     if input.len() > 65536 {
         return Err("too-large");
     }
-    let source = contract::source(&input).ok_or("invalid-request")?;
+    Ok(input)
+}
+
+/// The declaration in the current directory and the digest that binds it.
+struct Project {
+    root: PathBuf,
+    contract: Option<Contract>,
+    kit: Option<Kit>,
+    hash: String,
+}
+
+fn project() -> Result<Project, &'static str> {
     let root = std::env::current_dir().map_err(|_| "unreadable")?;
     let bytes = read(&root, FILE)?;
     let contract = bytes
@@ -86,19 +126,51 @@ fn inspect() -> Result<Reply, &'static str> {
         .as_deref()
         .map(|b| Kit::parse(b).ok_or("invalid-kit"))
         .transpose()?;
-    let Some(contract) = contract else {
-        return Ok(refusal(
-            "inspect",
-            "missing-contract",
-            suggestions(&root, kit.as_ref()),
-        ));
-    };
     let hash = digest(&[
         b"contract-v1",
         bytes.as_deref().unwrap_or_default(),
         kit_bytes.as_deref().unwrap_or_default(),
     ]);
-    let mut gaps = vec!["no-snapshot", "no-host-policy", "backend-unavailable"];
+    Ok(Project {
+        root,
+        contract,
+        kit,
+        hash,
+    })
+}
+
+impl Project {
+    /// What `run` starts for a check, or why it refuses. The request has no override.
+    fn admit(&self, check: &Check) -> Result<(Vec<String>, PathBuf), &'static str> {
+        if cfg!(not(unix)) {
+            return Err("platform-not-built");
+        }
+        match check.admission.as_str() {
+            "auto" => {}
+            "off" => return Err("disabled"),
+            _ => return Err("approval-required"),
+        }
+        if matches!(check.adapter.as_str(), "flutter" | "steps") {
+            return Err("adapter-not-built");
+        }
+        let contract = self.contract.as_ref().ok_or("missing-contract")?;
+        let argv = resolve(&contract.project, check, self.kit.as_ref())?;
+        let tool = resolver::tool(&self.root, check, &argv[0])?;
+        Ok((argv, tool))
+    }
+}
+
+fn inspect(input: &[u8]) -> Result<Reply, &'static str> {
+    let source = contract::source(input).ok_or("invalid-request")?;
+    let project = project()?;
+    let Some(contract) = &project.contract else {
+        return Ok(refusal(
+            "inspect",
+            "missing-contract",
+            suggestions(&project.root, project.kit.as_ref()),
+        ));
+    };
+    let mut gaps = GAPS.to_vec();
     if contract.checks.is_empty() {
         gaps.push("no-checks");
     }
@@ -106,32 +178,51 @@ fn inspect() -> Result<Reply, &'static str> {
         .checks
         .iter()
         .map(|check| {
-            let (resolved, reason) = match resolve(&contract.project, check, kit.as_ref()) {
+            let (resolved, reason) = match resolve(&contract.project, check, project.kit.as_ref()) {
                 Ok(argv) => {
-                    let reason = resolver::reason(&root, check, &argv[0]);
+                    let reason = resolver::reason(&project.root, check, &argv[0]);
                     (Some(argv), reason)
                 }
                 Err(reason) => (None, reason),
             };
-            json!({"check":check,"resolved":resolved,"effective":"blocked","reason":reason})
+            let admitted = contract::working(&source).and_then(|()| project.admit(check));
+            let refusal = admitted.as_ref().err();
+            let tool = admitted
+                .as_ref()
+                .ok()
+                .map(|(_, tool)| tool.to_string_lossy());
+            let effective = if tool.is_some() { "auto" } else { "blocked" };
+            json!({"check":check,"resolved":resolved,"effective":effective,"reason":reason,
+                "runnable":refusal.is_none(),"refusal":refusal,"tool":tool})
         })
         .collect();
     Ok((
         0,
-        json!({"v":1,"kind":"view","project":contract.project,"source":source,"contract":hash,
+        json!({"v":1,"kind":"view","project":contract.project,"source":source,"contract":project.hash,
         "input":null,"policy":null,"backend":null,"checks":rows,"gaps":gaps}),
     ))
 }
 
 pub fn console(args: &[OsString]) -> i32 {
     let op = args.first().and_then(|a| a.to_str()).unwrap_or("");
-    let (code, reply) = match op {
-        "inspect" if args.len() == 1 => {
-            inspect().unwrap_or_else(|reason| refusal(op, reason, vec![]))
-        }
-        "run" | "show" => refusal(op, "not-built-in-this-version", vec![]),
-        _ => refusal("inspect", "invalid-request", vec![]),
-    };
+    if ["-h", "--help"].contains(&op) {
+        let (names, commands) = (names(&COMMANDS, ","), parent_help(&COMMANDS));
+        let text = format!("usage: mir test [-h] {{{names}}} ...\n\n{ABOUT}\n{commands}");
+        let written = io::stdout().write_all(text.as_bytes());
+        return if written.is_err() { 4 } else { 0 };
+    }
+    let verb = COMMANDS.iter().position(|command| command.0 == op);
+    let (op, verb) = verb.map_or(("inspect", None), |i| (op, Some(VERBS[i])));
+    let verb = verb.filter(|_| args.len() == 1).ok_or("invalid-request");
+    #[cfg(unix)]
+    let restored = prove::recover();
+    let reply = verb.and_then(|verb| verb(&input()?));
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let (code, mut reply) = reply.unwrap_or_else(|reason| refusal(op, reason, vec![]));
+    #[cfg(unix)]
+    if let Some(restored) = restored {
+        reply["restored"] = restored;
+    }
     let body = reply.to_string();
     let (code, body) = if body.len() >= 2 * 1024 * 1024 {
         let (code, error) = refusal("inspect", "output-limit", vec![]);

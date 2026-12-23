@@ -32,10 +32,19 @@ fn query_bytes_precedence_nulls_and_safe_refusal() {
     );
     fs::write(root.join("config/model-routing.lock.json"),
               r#"{"policy":{"routing":{"by_category":{"unit":{"prefer":[{}, {"model":" m ","reasoning_effort":" high "}]}}}}}"#).unwrap();
-    fs::write(&overlay, "malformed ignored overlay").unwrap();
+    let text = ["policy-resolve", "--category=unit", "--format=text"];
+    // A valid file in the account file's place shadows the lock, even where it sets no route.
+    let unset = ("model=\nreasoning_effort=\n".into(), String::new(), 0);
+    assert_eq!(invoke(&text), Some(unset));
+    // An invalid one is named, and the copy in the lock counts.
+    fs::write(&overlay, "malformed overlay").unwrap();
+    let line = format!(
+        "[mir policy] {} (routing): first non-space byte must be '{{'\n",
+        overlay.display()
+    );
     assert_eq!(
-        invoke(&["policy-resolve", "--category=unit", "--format=text"]),
-        Some(("model=m\nreasoning_effort=high\n".into(), String::new(), 0))
+        invoke(&text),
+        Some(("model=m\nreasoning_effort=high\n".into(), line, 0))
     );
     fs::write(root.join("config/model-routing.lock.json"), "{").unwrap();
     assert_eq!(

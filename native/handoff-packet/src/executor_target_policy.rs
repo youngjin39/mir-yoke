@@ -1079,9 +1079,10 @@ pub(crate) fn inspect_account_dispatch(
     profile: Option<&toml::Value>,
 ) -> Result<AccountDispatchForm, DispatchGateError> {
     use crate::{
+        delegation_policy::{account_file, delegation},
         executor_dispatch_cli::project_from_profile,
         executor_dispatch_provider::account_agent_route_with_lock,
-        executor_policy::{Policy, StagedAgentCriteria, merge},
+        executor_policy::{Policy, StagedAgentCriteria, account_values, delegation_warning, merge},
     };
     let compatibility = DispatchGateError::Compatibility;
     let brief = prepare_account_brief(root, cwd, args, local)?;
@@ -1111,11 +1112,16 @@ pub(crate) fn inspect_account_dispatch(
     };
     let source = routing("config/sub-agent-policy.json")?.unwrap_or_else(|| json!({}));
     let lock = routing("config/model-routing.lock.json")?;
-    if !source.is_object()
-        || lock
-            .as_ref()
-            .is_some_and(|lock| !lock["policy"].is_object())
-    {
+    // A valid account file supplies the shared values; only without one the lock's copy counts.
+    let account = account_file();
+    let mut warning = String::new();
+    let values = account
+        .as_deref()
+        .and_then(|file| account_values(file, &mut warning));
+    let shared = values
+        .as_ref()
+        .or(lock.as_ref().map(|lock| &lock["policy"]));
+    if !source.is_object() || shared.is_some_and(|shared| !shared.is_object()) {
         return Err(DispatchGateError::Policy(
             "routing policy must be a JSON object".into(),
         ));
@@ -1142,11 +1148,13 @@ pub(crate) fn inspect_account_dispatch(
             })
         })
         .transpose()?;
-    let policy = Policy::resolve(
-        &lock
-            .as_ref()
-            .map_or(source.clone(), |lock| merge(&source, &lock["policy"])),
+    let decided = delegation(root, account.as_deref(), false);
+    let mut policy = Policy::with_mode(
+        &shared.map_or(source.clone(), |shared| merge(&source, shared)),
+        decided.mode,
     );
+    warning.insert_str(0, &delegation_warning(&decided));
+    policy.warning.insert_str(0, &warning);
     let snapshot = policy.snapshot();
     let spec = &snapshot["delegation"]["project_declaration"];
     if spec["path"]

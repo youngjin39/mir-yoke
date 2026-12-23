@@ -234,6 +234,11 @@ fn main() -> ExitCode {
         if let Some(line) = handoff_packet::guard_record_facts::session_notice(served) {
             let _ = writeln!(io::stdout(), "{line}");
         }
+        if parsed.serves_session_start()
+            && let Some(line) = handoff_packet::global_settings::session_start()
+        {
+            let _ = writeln!(io::stdout(), "{line}");
+        }
         // The central receipt is refreshed only where the declaration serves the guard and
         // this job; a refusal is one stderr line and never changes the status.
         if served && parsed.serves_session_start() {
@@ -341,7 +346,8 @@ fn main() -> ExitCode {
         let result =
             root.and_then(|root| handoff_packet::post_edit_memory_sync::run(&root, &input, scope));
         return match result {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(bare) if bare.is_empty() => ExitCode::SUCCESS,
+            Ok(bare) => write_compact_output(&compact_hook_json(bare.trim_end())),
             Err(error) => {
                 let _ = io::stderr().write_all(error.as_bytes());
                 ExitCode::FAILURE
