@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -68,7 +67,7 @@ def database(tmp_path_factory):
     return path
 
 
-def install_package(home, executable, *, compatibility=False):
+def install_package(home, executable):
     package = home / "tools/mir_executor"
     shutil.copytree(
         ROOT / "tools/mir_executor",
@@ -77,10 +76,9 @@ def install_package(home, executable, *, compatibility=False):
         dirs_exist_ok=True,
     )
     # A successful former-decline test must never import the retired handler.
-    if not compatibility:
-        (package / "cli.py").write_text(
-            'raise AssertionError("PYTHON_STATUS_FALLBACK")\n', encoding="ascii"
-        )
+    (package / "cli.py").write_text(
+        'raise AssertionError("PYTHON_STATUS_FALLBACK")\n', encoding="ascii"
+    )
     destination = home / ".mir/bin" / executable.name
     destination.parent.mkdir(parents=True)
     shutil.copy2(executable, destination)
@@ -93,39 +91,4 @@ def install_package(home, executable, *, compatibility=False):
             }
         ),
         encoding="ascii",
-    )
-
-
-def readable(result):
-    return {
-        key: bytes.fromhex(value).decode("utf-8", "backslashreplace")
-        if key.endswith("_hex")
-        else value
-        for key, value in result.items()
-    }
-
-
-def filesystem_reference(tmp_path, case, database, support, golden):
-    """Keep filesystem-dependent errno bytes tied to the exact Python pin.
-
-    The frozen macOS record observes errno 92; some execution boundaries return
-    errno 1 for the same chmod. Run the full pinned oracle without translating
-    either diagnostic, so native error classes, bytes and effects remain checked.
-    """
-    oracle = support.get("SUPPORT")
-    archive = support["archive_reference"] if oracle is None else oracle.archive_reference
-    reference = tmp_path / "pinned filesystem reference"
-    assert archive(reference) == golden["archive_sha256"]
-    home = (tmp_path / "pinned filesystem home").resolve()
-    support["seed"](home, case, database)
-    shutil.copytree(reference / "tools", home / "tools")
-    support["install_local_hook"](home, case)
-    return support["capture"](
-        home,
-        case,
-        [
-            sys.executable,
-            "-c",
-            "from tools.mir_executor.cli import main; main()",
-        ],
     )
