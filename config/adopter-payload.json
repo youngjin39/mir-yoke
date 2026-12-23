@@ -14165,7 +14165,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_installed_cli.py",
-      "sha256": "62a44a8d49daa38335bf5acc87041234d35e56d3478ac47a3af2c9a4e92c5732"
+      "sha256": "767f6036f59cf2753af6e1c1c6e6faf8dd5009bd324648b05a0342536c6c9b79"
     },
     {
       "classification": "template-maintainer-tool",
