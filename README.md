@@ -12,8 +12,8 @@ target-specific authorization.
 
 The whole system is called **Mir Central**. Mir Harness is its control plane and Mir Yoke its supply:
 `mir-init`, the plugins and MCP. One file in the account's home holds the global settings, and
-`harness/project-policy.json` holds a project's own values
-([Global settings](docs/operations/mir-init.md#global-settings)).
+`project-policy.json` in a project's `harness` folder holds its own values
+(section "Global settings" of [mir-init](docs/operations/mir-init.md)).
 
 ## Project documents
 
