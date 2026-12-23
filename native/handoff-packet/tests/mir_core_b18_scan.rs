@@ -333,7 +333,7 @@ fn replay(name: &str, tmp: &Path) -> Value {
 #[test]
 fn frozen_records() {
     let records: Value = serde_json::from_str(include_str!("fixtures/w2/b18-scan.json")).unwrap();
-    let (mut replayed, mut exempt) = (0, 0);
+    let (mut replayed, mut exempt, mut spared) = (0, 0, 0);
     for (name, expected) in records.as_object().unwrap() {
         if cfg!(windows) && name == "guard.symlink" {
             // Unprivileged Windows processes cannot create the reference's symbolic links.
@@ -341,11 +341,26 @@ fn frozen_records() {
             continue;
         }
         let tmp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
-        assert_eq!(&replay(name, tmp.path()), expected, "{name}");
+        // Exempt: the provider sends every text again, the console only the texts that are new
+        // to their document. The other chunk size cuts `hij` again, the other glob cuts nothing.
+        let mut expected = expected.clone();
+        let calls = expected.pointer_mut("/value/replay_calls");
+        if let Some(calls) = calls.and_then(Value::as_array_mut) {
+            let all = calls.len();
+            calls.retain(|texts| match name.as_str() {
+                "scan.content" => *texts != json!(["hij"]),
+                "scan.exclude" => false,
+                _ => true,
+            });
+            spared += all - calls.len();
+        }
+        assert_eq!(replay(name, tmp.path()), expected, "{name}");
         replayed += 1;
     }
     let expected = if cfg!(windows) { (27, 1) } else { (28, 0) };
     assert_eq!((replayed, exempt), expected);
+    // The requests of the provider that the console does not send: 6 and 12.
+    assert_eq!(spared, 18);
 }
 
 #[test]

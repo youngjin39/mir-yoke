@@ -49,8 +49,7 @@ options:
         "  {pull,sync,backfill-vectors}
     pull                ADR-53 D2: hybrid context retrieval
     sync                ADR-53 D2: scan all configured archives
-    backfill-vectors    embed every document again that has a chunk without a
-                        vector\n
+    backfill-vectors    embed the chunks that have no vector\n
 options:
   -h, --help            show this help message and exit\n",
     ),

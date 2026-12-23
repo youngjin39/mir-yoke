@@ -337,23 +337,36 @@ fn replay(name: &str, root: &Path) -> Value {
     }
     json!({"value":result})
 }
-/// Exempt: a pull of the provider that names no path in the repository searches only the
+/// Exempt: a pull of the provider that names no path searches only the
 /// references that the Profile always selects, and so hides every other archive. The console
 /// searches them all; `move_cp` has the whole answers. Here everything but the document
 /// chunks stays the provider's, and the console finds every chunk that the provider found.
-const WITHOUT_A_PATH: [&str; 11] = [
+const WITHOUT_A_PATH: [&str; 10] = [
     "pull.archive_only",
     "pull.deleted",
     "pull.embed_error",
     "pull.fake_embed",
     "pull.human",
-    "pull.invalid_target",
     "pull.json",
     "pull.no_config",
     "pull.range_inverted",
     "pull.range_past_end",
     "pull.stale",
 ];
+/// Exempt: the provider ranks the hits of a named path with those of the Profile's
+/// references. The console finds the same hits and gives those of the path first.
+const OWN_HITS_FIRST: [(&str, &str); 4] = [
+    ("pull.duplicates", "src/"),
+    ("pull.explicit_scope", "src/a.md"),
+    ("pull.history_scope", "src/a.md"),
+    (
+        "pull.protected",
+        "[chunk] [active] sample:private/hidden.md@0-24",
+    ),
+];
+/// Exempt: with a path outside the repository alone the provider searches the references of
+/// the Profile. The console says the same about the project and the path, and finds nothing.
+const OUTSIDE: &str = "pull.invalid_target";
 /// Takes the document chunks out of an answer: their paths, or their first lines.
 fn chunks(record: &mut Value) -> Vec<String> {
     let text = record["value"]["stdout"].as_str().unwrap().to_owned();
@@ -375,7 +388,7 @@ fn chunks(record: &mut Value) -> Vec<String> {
 fn frozen_records() {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b09-context-pull.json")).unwrap();
-    let (mut replayed, mut exempt) = (0, Vec::new());
+    let (mut replayed, mut exempt, mut own_first) = (0, Vec::new(), Vec::new());
     for (name, expected) in records.as_object().unwrap() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(tmp.path().starts_with(std::env::temp_dir()));
@@ -391,10 +404,38 @@ fn frozen_records() {
             exempt.push(name.as_str());
             continue;
         }
+        if let Some((_, own)) = OWN_HITS_FIRST.iter().find(|(id, _)| id == name) {
+            assert_ne!(actual, *expected, "{name}");
+            let mut expected = expected.clone();
+            let [mut found, mut before] = [&mut actual, &mut expected].map(chunks);
+            assert_eq!(actual, expected, "{name}");
+            let others = found.iter().skip_while(|hit| hit.starts_with(own));
+            assert!(found[0].starts_with(own), "{name}: {found:?}");
+            assert!(
+                !others.clone().any(|hit| hit.starts_with(own)),
+                "{name}: {found:?}"
+            );
+            found.sort();
+            before.sort();
+            assert_eq!(found, before, "{name}");
+            own_first.push(name.as_str());
+            continue;
+        }
+        if name == OUTSIDE {
+            let [found, before] = [&actual, expected].map(|r| r["value"]["stdout"].as_str());
+            let (head, facts) = before.unwrap().split_once("[unsafe-memory]").unwrap();
+            assert!(
+                facts.contains("[fact]") && facts.contains("[chunk]"),
+                "{name}"
+            );
+            assert_eq!(found.unwrap(), head, "{name}");
+            continue;
+        }
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, exempt), (26, WITHOUT_A_PATH.to_vec()));
+    assert_eq!((replayed, exempt), (22, WITHOUT_A_PATH.to_vec()));
+    assert_eq!(own_first, OWN_HITS_FIRST.map(|(id, _)| id));
 }
 
 fn rows(c: &Connection, sql: &str) -> Value {

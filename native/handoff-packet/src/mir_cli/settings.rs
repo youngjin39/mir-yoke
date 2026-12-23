@@ -3,6 +3,7 @@
 use crate::delegation_policy::{PROJECT_FILE, account_document};
 use crate::executor_policy::{ACCOUNT, PROJECT, resolve_layers};
 use crate::global_settings::{RELEASE, defaults};
+use crate::mir_cli::context::limits;
 use crate::plugin_pre_tool_entry::find_git_root;
 use crate::repo_kind::plugin_version;
 use serde_json::Value;
@@ -77,7 +78,19 @@ fn show(project: &Path, file: &Path) -> (i32, String, String) {
     for category in routing.as_object().into_iter().flat_map(|map| map.keys()) {
         out.push_str(&route(&format!("routing.by_category.{category}"), category));
     }
-    (0, out, policy.warning.clone())
+    let mut warning = policy.warning.clone();
+    // Only the project sets these, so without a value there is no line.
+    match limits::read(project) {
+        Ok((_, values)) => {
+            for key in limits::KEYS {
+                if let Some(value) = values.get(key).and_then(Value::as_str) {
+                    out.push_str(&format!("context_pull.{key}: {value} ({PROJECT})\n"));
+                }
+            }
+        }
+        Err(reason) => warning.push_str(&format!("[mir settings] {reason}\n")),
+    }
+    (0, out, warning)
 }
 
 fn diff(file: &Path) -> Result<String, &'static str> {

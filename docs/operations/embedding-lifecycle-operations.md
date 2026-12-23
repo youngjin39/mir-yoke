@@ -60,14 +60,14 @@ mir context sync --reindex-missing-vectors
 ```
 
 `mir context backfill-vectors` makes the same repair without a sync, in parts:
-`--dry-run` prints what is missing and asks no service, `--limit N` stops after
+it sends only the chunks that have no vector. `--dry-run` prints what is missing and asks no service, `--limit N` stops after
 N documents, `--batch-size N` splits the texts of a document into requests of
 at most N (default: 32, also for `mir context sync --embed-batch-size N`). Facts have their own index: `mir memory backfill-vec [--dry-run]
 [--limit LIMIT]` gives each active fact its vector.
 
 Neither repair falls back to FTS. The first reports
 `vector_coverage=indexed/eligible` per archive, leaves fully covered documents
-untouched, and replaces each missing document in its own SQLite transaction.
+untouched, and writes each document with a missing vector in its own SQLite transaction.
 If a later document fails, fix the backend and rerun the command; successful
 documents remain covered. The shared vector table persists the active encoder fingerprint and
 rejects a different fingerprint before another vector is written or used for hybrid retrieval.
@@ -75,18 +75,25 @@ Verify coverage reaches 100% of eligible chunks
 before trusting hybrid retrieval. Ordinary `mir context sync` does not
 backfill vectors.
 
-A changed document loses its vectors when the service does not answer in time or
-embeddings are switched off: its new text is stored for the text search alone. The sync
-then ends with one line, and the edit hook shows it:
+After an edit a chunk keeps its vector as long as its text stands, wherever it moved in the
+document. Only new chunks go to the service, and one encoder made all vectors of the table.
+When the service does not answer in time or embeddings are switched off, the new chunks are
+stored for the text search alone. The sync then ends with one line, and the edit hook shows
+it. It counts the vectors whose text is gone:
 
 ```text
-[degraded] documents without vectors: 1 (guide.md); stored vectors removed: 12; repair: mir context backfill-vectors
+[degraded] documents without vectors: 1 (guide.md); stored vectors removed: 2; repair: mir context backfill-vectors
 ```
+
+An older program may have stored the folder of an archive as a relative path. It is the same
+folder when the configuration names it: the next sync writes the full path and indexes only
+what changed.
 
 `mir memory doctor` asks the embedding service for one vector and reports what it found:
 `embedding` (`ready`, `unavailable` with the reason, or `disabled`), and with the mode
-`required` also `documents_missing_vectors` and `chunk_rows`. `facts_missing_vectors` and
-`fact_index` speak about the facts. The report shows no user name, password or query of an
+`required` also `documents_missing_vectors` and `chunk_rows`. With embeddings enabled
+`chunks_missing_vectors` counts the chunks without a vector in every mode, and
+`facts_missing_vectors` and `fact_index` speak about the facts. The report shows no user name, password or query of an
 address.
 
 ### R3 — Model or runtime change

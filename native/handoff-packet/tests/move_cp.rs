@@ -93,11 +93,14 @@ impl Project {
     fn write(&self, files: &Value) {
         for (path, text) in files.as_object().into_iter().flatten() {
             let path = self.case.project().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
             match text {
                 // A long text: this many paragraphs, each of them one piece.
-                Value::Number(n) => {
-                    let part = |i| format!("Paragraph {i:03} of a long and quite even document.");
-                    let parts: Vec<_> = (0..n.as_u64().unwrap()).map(part).collect();
+                Value::Number(_) | Value::Array(_) => {
+                    let word = text[0].as_str().unwrap_or("Paragraph");
+                    let count = text.as_u64().or(text[1].as_u64()).unwrap();
+                    let part = |i| format!("{word} {i:03} of a long and quite even document.");
+                    let parts: Vec<_> = (0..count).map(part).collect();
                     fs::write(path, parts.join("\n\n")).unwrap();
                 }
                 Value::Null => fs::remove_file(path).unwrap(),
@@ -154,20 +157,26 @@ impl Project {
                 self.configure(Some(settings.unwrap()));
             }
             self.write(&step["write"]);
+            if let Some(sql) = step["sql"].as_str() {
+                open(&self.case).conn.execute_batch(sql).unwrap();
+            }
             *self.fault.lock().unwrap() = step["fault"].as_str().unwrap_or("").into();
             let out = match step["hook"].as_str() {
                 Some(path) => self.hook(path),
-                None => self
-                    .case
-                    .mir(&step["argv"])
-                    .output()
-                    .map(|o| self.outcome(o))
-                    .unwrap(),
+                None => {
+                    let folder = step["cwd"].as_str().unwrap_or(".");
+                    let mut mir = self.case.mir(&step["argv"]);
+                    mir.current_dir(self.case.project().join(folder));
+                    self.outcome(mir.output().unwrap())
+                }
             };
             assert_eq!(out, step["out"], "{id}");
-            let requests = self.service.requests();
-            let requests = requests.as_array().unwrap().iter();
+            let sent = self.service.requests();
+            let requests = sent.as_array().unwrap().iter();
             let sizes: Vec<_> = requests.map(|r| r.as_array().unwrap().len()).collect();
+            if let Some(wanted) = step.get("sent") {
+                assert_eq!(sent, *wanted, "{id}: texts");
+            }
             if let Some(wanted) = step.get("requests") {
                 assert_eq!(json!(sizes), *wanted, "{id}: requests");
             }
@@ -203,6 +212,38 @@ fn a_sync_names_the_documents_that_lose_their_vectors() {
     ] {
         Project::new().play(name);
     }
+}
+
+#[test]
+fn a_piece_keeps_its_vector_until_its_text_changes() {
+    Project::new().play("vectors stay");
+}
+
+#[test]
+fn a_folder_stored_as_a_relative_path_is_the_same_folder() {
+    Project::new().play("relative folders");
+}
+
+#[test]
+fn the_hits_of_the_named_path_come_first() {
+    Project::new().play("own hits first");
+    Project::new().play("own vectors first");
+}
+
+#[test]
+fn a_pull_keeps_the_limits_of_its_project() {
+    Project::new().play("limits");
+    Project::new().play("answer size");
+}
+
+#[test]
+fn a_pull_says_that_every_hit_is_outdated() {
+    Project::new().play("only outdated hits");
+}
+
+#[test]
+fn a_path_outside_the_project_alone_finds_nothing() {
+    Project::new().play("a path outside");
 }
 
 #[test]

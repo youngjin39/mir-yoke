@@ -24,7 +24,7 @@ fn without_secrets(reason: &str) -> String {
     masked.unwrap_or_else(|e| e.to_string())
 }
 
-/// Fields and errors of the Python provider in its order, and two fields for the facts.
+/// Fields and errors of the Python provider in its order, and the fields for missing vectors.
 /// These add no error: that provider knows nothing of them.
 pub(super) fn check(
     store: &store::Connection,
@@ -91,6 +91,12 @@ pub(super) fn check(
         };
         vector["facts_missing_vectors"] = json!(missing);
         vector["fact_index"] = json!(index);
+        let bare = if c.table_exists(None, "external_chunks_vec")? {
+            "external_chunks WHERE id NOT IN (SELECT rowid FROM external_chunks_vec_rowids)"
+        } else {
+            "external_chunks"
+        };
+        vector["chunks_missing_vectors"] = json!(count(bare)?);
     }
     Ok(())
 }

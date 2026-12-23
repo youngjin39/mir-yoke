@@ -116,6 +116,11 @@ fn every_state_has_the_provider_s_answer_and_keeps_its_files() {
             if fields[1] != "ready" {
                 text += &format!("  facts: {}\n", fields[1].as_str().unwrap());
             }
+            want["vector"]["chunks_missing_vectors"] = fields[2].clone();
+            if fields[2] != 0 {
+                let line = "have no vector, run 'mir context backfill-vectors'";
+                text += &format!("  chunks: {} {line}\n", fields[2]);
+            }
         }
         let before = t.files();
         let answer = t.run(&doctor(&["--json"]));

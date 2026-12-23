@@ -1533,6 +1533,12 @@ fn doctor_main(
         {
             text.push_str(&format!("  facts: {index}\n"));
         }
+        let chunks = report["vector"]["chunks_missing_vectors"].as_i64();
+        if let Some(missing) = chunks.filter(|missing| *missing > 0) {
+            text.push_str(&format!(
+                "  chunks: {missing} have no vector, run 'mir context backfill-vectors'\n"
+            ));
+        }
         text
     };
     Ok((code, text.into_bytes(), warning.into_inner().into_bytes()))
@@ -1809,7 +1815,8 @@ fn doctor(
                     let relative: String = row.get(1)?;
                     let start = usize::try_from(row.get::<_, i64>(2)?)?;
                     let end = usize::try_from(row.get::<_, i64>(3)?)?;
-                    let file = Path::new(&path).join(relative);
+                    // An older program stored the folder as a path of the project.
+                    let file = root.join(&path).join(relative);
                     let bytes = std::fs::read(&file).map_err(|e| {
                         std::io::Error::other(
                             crate::executor_brief_profile::python_os_error_message(

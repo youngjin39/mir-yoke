@@ -46,6 +46,23 @@
     "stderr": ""
   },
   {
+    "name": "the limits of a pull that the project sets",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"fail_when_only_outdated\":\"true\",\"max_results\":\"20\",\"max_query_bytes\":\"2048\"}}"
+    },
+    "folder": "src/deep",
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\ncontext_pull.max_query_bytes: 2048 (project)\ncontext_pull.max_results: 20 (project)\ncontext_pull.fail_when_only_outdated: true (project)\n",
+    "stderr": ""
+  },
+  {
+    "name": "invalid limits of a pull are named",
+    "project": {
+      "harness/project-policy.json": "{\"schema_version\":1,\"context_pull\":{\"max_results\":20,\"max_query_bytes\":\"2048\"}}"
+    },
+    "stdout": "project: ${PROJECT}\naccount: ${ACCOUNT_FILE}\nrelease: ${VERSION}\ndelegation.mode: unrestricted (release)\ndelegation.claude_sub_agent_codex_launch: forbidden (release)\nrouting.default: not set\n",
+    "stderr": "[mir settings] harness/project-policy.json (context_pull): invalid max_results\n"
+  },
+  {
     "name": "the lock's copy without an account file",
     "project": {
       "config/model-routing.lock.json": "{\"policy\": {\"delegation\": {\"mode\": \"force_codex\", \"claude_sub_agent_codex_launch\": \"allowed\"}, \"routing\": {\"default\": {\"model\": \"lock-model\", \"reasoning_effort\": \"medium\"}, \"by_category\": {\"edge\": {\"model\": \"lock-edge\", \"reasoning_effort\": \"high\"}}}}}",

@@ -1,7 +1,8 @@
 //! FTS context pull/profile helpers and sync; sync admission lives in context_sync.
 #![forbid(unsafe_code)]
+pub(crate) mod limits;
 use crate::mir_core::context::profile_task_context::{
-    ProfileTaskContext, ordered_python_str, python_str, string_list,
+    ProfileTaskContext, normalise_repo_path, ordered_python_str, python_str, string_list,
 };
 use serde_json::Value;
 pub fn profile_context_lines(profile: &ProfileTaskContext) -> Vec<String> {
@@ -723,7 +724,7 @@ fn human_facts(facts: Vec<Value>) -> Vec<Value> {
     }
     out
 }
-fn json_facts(facts: &[Value]) -> String {
+fn json_facts(facts: &[Value]) -> Vec<Value> {
     let mut out = Vec::new();
     for f in facts {
         let mut next = out.clone();
@@ -754,7 +755,7 @@ fn json_facts(facts: &[Value]) -> String {
         }
         break;
     }
-    json_text(&json!(out))
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -845,6 +846,12 @@ struct Pull<'a> {
     history: bool,
     json_output: bool,
     scopes: Vec<String>,
+    /// The named paths, whose hits come first.
+    own: Vec<String>,
+    /// Every named path lies outside the project, so nothing is searched.
+    outside: bool,
+    root: std::path::PathBuf,
+    limits: limits::Limits,
     profile: ProfileTaskContext,
     cfg: Value,
     /// The embedding service is configured and its client was built.
@@ -861,7 +868,7 @@ fn main_inner(
     parent_unknown: &[&str],
 ) -> Result<Output> {
     let (mut query, mut history, mut json_output, mut k) = (None, false, false, 8i64);
-    let mut k_overflow = false;
+    let (mut k_overflow, mut asked) = (false, None);
     let (mut paths, mut risk, mut db, mut root) = (Vec::new(), "normal", None, None);
     let fail = |message: &str| {
         (
@@ -955,11 +962,12 @@ fn main_inner(
                 Action::History => history = true,
                 Action::Json => json_output = true,
                 Action::K => match python_k(value) {
-                    Some(Some(v)) => {
-                        k = v;
-                        k_overflow = false;
+                    Some(number) => {
+                        let negative = value.trim_start().starts_with('-');
+                        k_overflow = number.is_none();
+                        k = number.unwrap_or(if negative { i64::MIN } else { i64::MAX });
+                        asked = Some(value);
                     }
-                    Some(None) => k_overflow = true,
                     None => {
                         return Ok(fail(&format!(
                             "argument --k: invalid int value: {}",
@@ -1037,6 +1045,14 @@ fn main_inner(
         &crate::executor_text::os_text(cwd.join(root).as_os_str()),
         &home,
     )?;
+    let refused = |reason: String| {
+        let line = format!("context pull refused: {reason}\n");
+        (2, line.into_bytes(), Vec::new())
+    };
+    let (limits, k) = match limits::admit(&root, query, asked, k) {
+        Ok(admitted) => admitted,
+        Err(reason) => return Ok(refused(reason)),
+    };
     if !db.is_file() {
         return Ok((
             2,
@@ -1068,6 +1084,11 @@ fn main_inner(
     let profile = crate::mir_core::context::profile_task_context::build_profile_task_context(
         &root, query, &paths, risk,
     )?;
+    let own: Vec<_> = paths
+        .iter()
+        .filter_map(|p| normalise_repo_path(p))
+        .collect();
+    let outside = own.is_empty() && !paths.is_empty();
     // The references of the Profile go along with a target. Without one they would hide
     // every archive that the Profile does not name.
     let scopes = if history || string_list(&profile.value["task"]["target_paths"]).is_empty() {
@@ -1079,6 +1100,16 @@ fn main_inner(
     let mut notices = Vec::<String>::new();
     if degraded {
         notices.push("[degraded] embedding unavailable \u{2014} FTS-only results".into());
+    }
+    if outside {
+        // A Profile that can be read says it already.
+        let said = string_list(&profile.value["warnings"]);
+        let ignored = |path| format!("ignored non-repository target path: {path}");
+        let lines = paths
+            .iter()
+            .map(ignored)
+            .filter(|line| !said.contains(line));
+        notices.extend(lines.map(|line| format!("[context-advisory] {line}")));
     }
     let mut backend = if embedding.is_none() && cfg["memory"]["embedding"]["enabled"] == true {
         match super::context_sync::backend(&cfg["memory"]["embedding"]) {
@@ -1104,6 +1135,10 @@ fn main_inner(
         history,
         json_output,
         scopes,
+        own,
+        outside,
+        root,
+        limits,
         profile,
         cfg,
         enabled: backend.is_some(),
@@ -1111,7 +1146,7 @@ fn main_inner(
         degraded,
         notices,
     };
-    let read = |encoded: Option<&Encoded>| -> Result<Option<Output>> {
+    let read = |encoded: Option<&Encoded>| -> Result<Option<Answer>> {
         let options = store::ConnectOptions {
             timeout: None,
             vec_loading: if request.library {
@@ -1125,7 +1160,7 @@ fn main_inner(
         })?
     };
     if let Some(output) = read(None)? {
-        return Ok(output);
+        return Ok(output.unwrap_or_else(refused));
     }
     // The service can be slow, so it works between two reads and not inside one.
     let encoded = backend
@@ -1133,8 +1168,11 @@ fn main_inner(
         .ok_or("embedding provider unavailable")?
         .encode(&[query.into()])
         .map_err(|e| e.message);
-    Ok(read(Some(&encoded))?.ok_or("the query vector was not used")?)
+    let output = read(Some(&encoded))?.ok_or("the query vector was not used")?;
+    Ok(output.unwrap_or_else(refused))
 }
+/// The answer, or why the limits of the project allow none.
+type Answer = std::result::Result<Output, String>;
 /// The service's answer for the query, or its error message.
 type Encoded = std::result::Result<Vec<Vec<f64>>, String>;
 /// The notice for a search that failed in its vector half: the embedding service or its
@@ -1157,7 +1195,7 @@ fn answer(
     connection: &store::Connection,
     request: &Pull,
     encoded: Option<&Encoded>,
-) -> Result<Option<Output>> {
+) -> Result<Option<Answer>> {
     let Pull {
         query,
         k,
@@ -1165,7 +1203,10 @@ fn answer(
         history,
         json_output,
         enabled,
+        outside,
+        ref limits,
         ref scopes,
+        ref own,
         ref profile,
         ref cfg,
         ..
@@ -1187,13 +1228,17 @@ fn answer(
             })
     };
     if k_overflow {
-        return Ok(Some((
+        return Ok(Some(Ok((
             1,
             Vec::new(),
             b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-        )));
+        ))));
     }
-    let (facts, blocked) = search_fact_rows(c, query, k, history)?;
+    let (facts, blocked) = if outside {
+        Default::default()
+    } else {
+        search_fact_rows(c, query, k, history)?
+    };
     if !blocked.is_empty() {
         notices.push(format!(
             "[unsafe-memory] unsafe fact(s) omitted: {}",
@@ -1204,7 +1249,10 @@ fn answer(
                 .join(",")
         ));
     }
-    let facts = human_facts(facts);
+    let mut facts = human_facts(facts);
+    if json_output {
+        facts = json_facts(&facts);
+    }
     let archives: i64 = c.query_row("SELECT COUNT(*) FROM external_archives", [], |r| r.get(0))?;
     if archives == 0 {
         notices.push(
@@ -1215,14 +1263,18 @@ fn answer(
             .into(),
         );
     }
-    let hits = if archives == 0 {
+    let hits = if archives == 0 || outside {
         Vec::new()
     } else {
-        let mut found = es.search(
+        let question = external_store::Question {
             query,
             k,
             scopes,
+            own,
             history,
+        };
+        let mut found = es.search_for(
+            &question,
             enabled.then_some(&mut encode),
             if enabled {
                 cfg["memory"]["embedding"]["fingerprint"].as_str()
@@ -1237,7 +1289,7 @@ fn answer(
         if enabled && let Some(notice) = found.as_ref().err().and_then(|e| vector_failure(&**e)) {
             degraded = true;
             notices.push(notice.into());
-            found = es.search(query, k, scopes, history, None, None);
+            found = es.search_for(&question, None, None);
         }
         match found {
             Err(e) if e.is::<rusqlite::Error>() => return Err(e),
@@ -1246,12 +1298,17 @@ fn answer(
         }
     };
     let (mut chunks, mut seen) = (Vec::new(), Vec::new());
+    let mut outdated = false;
     for hit in hits {
-        let text = external_store::ExternalStore::read_inside(&hit.root, &hit.relative_path);
+        // An older program stored the folder as a path of the project.
+        let archive = request.root.join(&hit.root);
+        let archive = archive.to_str().unwrap_or(&hit.root);
+        let text = external_store::ExternalStore::read_inside(archive, &hit.relative_path);
         let data = match text {
             Ok((text, hash, _)) if hash == hit.file_hash => text.into_bytes(),
             _ => {
                 notices.push("[stale] index entry skipped \u{2014} run 'mir context sync'".into());
+                outdated = true;
                 continue;
             }
         };
@@ -1300,20 +1357,41 @@ fn answer(
         }
         bounded.push(chunk);
     }
-    let out = if json_output {
-        object(&[
-            ("degraded", json!(degraded).to_string()),
-            ("notices", json_text(&json!(notices))),
-            ("repository_context", json_text(&profile.value)),
-            ("facts", json_facts(&facts)),
-            ("chunks", json_text(&json!(bounded))),
-        ]) + "\n"
-    } else {
-        let mut lines = profile_context_lines(profile);
+    let only_outdated = outdated && bounded.is_empty() && facts.is_empty();
+    let total = facts.len() + bounded.len();
+    // The first `shown` hits; the facts are the first of them.
+    let render = |shown: usize| {
+        let left_out = total - shown;
+        let facts = &facts[..shown.min(facts.len())];
+        let bounded = &bounded[..shown - facts.len()];
+        if json_output {
+            let mut fields = vec![
+                ("degraded", json!(degraded).to_string()),
+                ("notices", json_text(&json!(notices))),
+                ("repository_context", json_text(&profile.value)),
+                ("facts", json_text(&json!(facts))),
+                ("chunks", json_text(&json!(bounded))),
+            ];
+            if only_outdated {
+                fields.push(("only_outdated", "true".into()));
+            }
+            if left_out > 0 {
+                fields.push(("left_out", left_out.to_string()));
+            }
+            return object(&fields) + "\n";
+        }
+        let mut lines = Vec::new();
+        if only_outdated {
+            lines.push(
+                "[stale] nothing current was found: every hit is outdated \u{2014} run 'mir context sync'"
+                    .to_owned(),
+            );
+        }
+        lines.extend(profile_context_lines(profile));
         if archives != 0 {
             lines.extend(notices.clone());
         }
-        for f in &facts {
+        for f in facts {
             lines.push(format!(
                 "{}{}",
                 fact_prefix(f),
@@ -1321,7 +1399,7 @@ fn answer(
             ));
         }
         if archives == 0 {
-            lines.extend(notices);
+            lines.extend(notices.clone());
         }
         for chunk in bounded {
             lines.push(format!(
@@ -1337,11 +1415,20 @@ fn answer(
                 lines.push(format!("  {line}"));
             }
         }
+        if let Some(most) = limits.answer_bytes.filter(|_| left_out > 0) {
+            lines.push(format!(
+                "[limit] hits left out: {left_out} (context_pull.max_answer_bytes allows {most})"
+            ));
+        }
         if lines.is_empty() {
             String::new()
         } else {
             lines.join("\n") + "\n"
         }
+    };
+    let out = match limits::fit(limits, total, render) {
+        Ok(out) => out,
+        Err(reason) => return Ok(Some(Err(reason))),
     };
     let stderr = if request.library {
         VEC_NOTICE.into()
@@ -1353,7 +1440,8 @@ fn answer(
             connection.vec_reason
         )
     };
-    Ok(Some((0, out.into_bytes(), stderr.into_bytes())))
+    let code = i32::from(only_outdated && limits.fail_when_only_outdated);
+    Ok(Some(Ok((code, out.into_bytes(), stderr.into_bytes()))))
 }
 fn splitlines(s: &str) -> Vec<&str> {
     let mut lines = Vec::new();

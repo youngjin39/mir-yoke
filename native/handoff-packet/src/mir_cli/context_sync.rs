@@ -21,10 +21,7 @@ const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
 const COMMANDS: &[(&str, &str)] = &[
     ("pull", "ADR-53 D2: hybrid context retrieval"),
     ("sync", "ADR-53 D2: scan all configured archives"),
-    (
-        chunks::COMMAND,
-        "embed every document again that has a chunk without a\nvector",
-    ),
+    (chunks::COMMAND, "embed the chunks that have no vector"),
 ];
 pub(super) fn usage() -> String {
     format!("usage: mir context [-h] {{{}}} ...\n", names(COMMANDS, ","))

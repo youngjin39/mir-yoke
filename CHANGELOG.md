@@ -69,7 +69,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `mir memory query --semantic` / `--hybrid` search with them. The vectors of an unknown
   or another encoder are never used; the next backfill replaces them.
 - `mir context backfill-vectors [--dry-run] [--limit N] [--batch-size N]` counts the
-  document chunks without a vector or embeds their documents again in parts, and
+  document chunks without a vector or embeds them in parts, and
   `mir context sync --embed-batch-size N` limits the texts of one request.
 - `mir memory inspect`, `replace` and `retire` show one fact, put a new value in the place
   of an active one, and end facts with a reason. `retire --dry-run` changes nothing.
@@ -84,6 +84,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   first section with an open step instead of the first one; `active` reads only the first
   section whose heading is `Active` or starts with `Active —`, and `mark` refuses a step of
   another section. `mir loop next --json` also prints `task_heading` and `step_summary`.
+- `context_pull` in `harness/project-policy.json` limits `mir context pull`:
+  `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
+  Without the family nothing is limited. `mir settings` shows the values that are set.
 - The help and the usage of `mir memory`, `mir memory query`, `mir context` and
   `mir context sync` name every command and option they have. `mir test --help` lists the
   commands of `mir test`.
@@ -147,6 +150,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - An error of `mir memory render --apply` no longer names its temporary file.
 - `mir context pull` without `--path` searches every archive. It searched only the
   references that the Profile always selects before.
+- `mir context pull --path` gives the hits in the named path first, and the references of
+  the Profile fill the rest. With a path outside the project alone it finds nothing. A pull
+  whose hits are all outdated says so in its first line.
+- A chunk whose text did not change keeps its vector through an edit, a sync without the
+  service and a repair. A store that names its folders by relative paths is not indexed
+  again. `mir memory doctor` counts the chunks without a vector.
 - A sync says in one line which changed documents it stored without vectors, how many
   vectors went with the old text, and that `mir context backfill-vectors` makes them again.
   The edit hook passes the line on. Exit codes stay.

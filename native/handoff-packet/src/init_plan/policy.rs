@@ -21,7 +21,7 @@ type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 10] = [
+const FAMILIES: [(&str, &[&str], Rules); 11] = [
     (
         "stop_audit",
         &[
@@ -46,6 +46,16 @@ const FAMILIES: [(&str, &[&str], Rules); 10] = [
     ("delegation", &["mode"], delegation),
     ("memory_write", &["arguments"], memory_write),
     ("plan_cursor", &["section"], plan_cursor),
+    (
+        "context_pull",
+        &[
+            "max_query_bytes",
+            "max_results",
+            "max_answer_bytes",
+            "fail_when_only_outdated",
+        ],
+        context_pull,
+    ),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -204,6 +214,11 @@ fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
 fn plan_cursor(fields: &Map<String, Value>) -> Result<(), &'static str> {
     let sections = ["first", "first_open", "active"];
     one_of(fields, "section", &sections, "invalid section")
+}
+
+/// Not a job: `mir context pull` reads it.
+fn context_pull(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    crate::mir_cli::context::limits::decode(fields).map(|_| ())
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

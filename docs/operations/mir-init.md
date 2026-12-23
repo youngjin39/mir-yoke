@@ -493,6 +493,17 @@ could hold finished or old work.
 |---|---|---|---|
 | `section` | `first`, `first_open`, `active` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, or with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
 
+Family `context_pull` is read by `mir context pull` in the project whose memory it searches. It is no
+job either: an invalid policy file makes the pull refuse with exit 2. A count is a whole number of at
+least 1, written as a string like every value: `"max_results": "20"`.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `max_query_bytes` | a count | no limit | A longer query is refused with exit 2 before any work. The line names the limit. |
+| `max_results` | a count | no limit | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
+| `max_answer_bytes` | a count | no limit | A longer answer ends after the last whole hit that fits and says how many hits it left out: in its last line, or in `left_out` with `--json`. |
+| `fail_when_only_outdated` | `false`, `true` | `false` | When every hit is outdated, the answer says so in its first line, or with `only_outdated` in the JSON. With `true` such a pull ends with exit 1, otherwise with 0. |
+
 ### Global settings
 
 The values that are the same in every project stand in one file,
@@ -533,7 +544,8 @@ touches the file. To get the defaults back, delete the file; the next session wr
 Codex through a Claude sub-agent, the default route and each category route, every one with the layer
 it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
 route from `project` stands in the project's `config/sub-agent-policy.json`, which counts only where
-no shared layer has routes.
+no shared layer has routes. The values that the project sets in its family `context_pull` follow at
+the end.
 `mir settings --diff-release` lists each value in which the account file differs from the defaults of
 the installed release. The command only reads. To change a value, edit the account file, or let the
 control plane render it.
@@ -546,7 +558,7 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 31 rows: 12 `apply`, 17 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 35 rows: 16 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),

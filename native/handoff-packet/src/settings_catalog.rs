@@ -27,8 +27,9 @@ const JOBS: [&str; 12] = [
 ];
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
-/// `path` or a comma list; each value in `loosens`, also a comma list, switches a check off.
-const POLICY: [&str; 17] = [
+/// `path`, `count` (a whole number of at least 1) or a comma list; each value in `loosens`,
+/// also a comma list, switches a check off.
+const POLICY: [&str; 21] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -47,6 +48,10 @@ const POLICY: [&str; 17] = [
     "delegation|mode|force_codex,force_claude,select,per_project,unrestricted,user_command_priority||force_claude,select,per_project,unrestricted,user_command_priority|This repository's own delegation mode; without it the account-wide one applies. Only force_codex blocks Claude sub-agents.",
     "memory_write|arguments|strict|||With strict, memory insert refuses what memory replace refuses: a subject or predicate that is not canonical, a blank object or one above 65536 bytes.",
     "plan_cursor|section|first,first_open,active|first||The section of tasks/plan.md that mir loop reads: the first one, with first_open the first one with an open step, or with active the first one whose heading is Active, alone or with a blank and an em dash behind it.",
+    "context_pull|max_query_bytes|count|||The longest query in bytes that context pull takes; it refuses a longer one. Without it there is no limit. A count is a string like every value.",
+    "context_pull|max_results|count|||The largest --k that context pull takes; it refuses a larger one, and without --k it gives no more than this. Without it there is no limit.",
+    "context_pull|max_answer_bytes|count|||The longest answer of context pull in bytes: it ends after the last whole hit that fits and says how many it left out. Without it there is no limit.",
+    "context_pull|fail_when_only_outdated|false,true|false||With true, context pull ends with exit 1 when every hit is outdated.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.
@@ -107,7 +112,7 @@ pub fn render() -> Vec<u8> {
     for line in POLICY {
         let [family, key, values, default, loosens, effect] = fields::<6>(line);
         let values = match values {
-            "path" => Value::from(values),
+            "path" | "count" => Value::from(values),
             _ => Value::from(values.split(',').collect::<Vec<_>>()),
         };
         let (loosens, agent) = match loosens {
@@ -182,13 +187,15 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 21);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();
             let path = row["values"] == "path";
             let mut accepted: Vec<&str> = if path {
                 vec!["audit/records"]
+            } else if row["values"] == "count" {
+                vec!["1", "2048"]
             } else {
                 let values = row["values"].as_array().unwrap();
                 values.iter().map(|value| value.as_str().unwrap()).collect()

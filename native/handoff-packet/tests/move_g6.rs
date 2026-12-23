@@ -304,12 +304,13 @@ fn a_request_holds_no_more_texts_than_asked() {
             json!(["sync", "--embed-batch-size", "16"]),
             vec![16, 4],
         ),
-        ("new.md", 21, json!(["sync"]), vec![21]),
+        // Its last piece ends in another way now, and the rest keeps its vectors.
+        ("new.md", 21, json!(["sync"]), vec![2]),
         (
             "next.md",
-            21,
+            37,
             json!(["sync", "--embed-batch-size", "16"]),
-            vec![16, 5],
+            vec![16, 2],
         ),
     ] {
         p.write(&format!("notes/{name}"), &json!(long(n)));

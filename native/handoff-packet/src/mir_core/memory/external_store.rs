@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 pub(crate) mod chunks;
+mod own;
 pub const DEFAULT_CHUNK_SIZE: i64 = 800;
 pub const DEFAULT_CHUNK_OVERLAP: i64 = 100;
 pub const DEFAULT_EMBED_DIM: usize = 1024;
@@ -209,7 +210,13 @@ impl ArchiveSet {
     fn stored_alias(&self, stored: &str) -> Option<String> {
         let path = Path::new(stored);
         if !path.is_absolute() {
-            return None;
+            if self.plan != ArchivePlan::Project {
+                return None;
+            }
+            // Older programs stored the folder as the configuration spells it.
+            let root = absolute_root(&self.project, stored).ok()?;
+            let root: PathBuf = Path::new(&root).components().collect();
+            return root.into_os_string().into_string().ok();
         }
         // Standalone plans have no project boundary, even when the database
         // shares its parent with the archive. Keep the archive leaf as spelled.
@@ -543,6 +550,21 @@ impl<'a> ExternalStore<'a> {
         embed: Option<&mut EmbedFn<'_>>,
         fingerprint: Option<&str>,
     ) -> std::result::Result<Vec<SearchHit>, Box<dyn std::error::Error>> {
+        let question = Question {
+            query,
+            k,
+            scopes,
+            own: &[],
+            history,
+        };
+        self.search_for(&question, embed, fingerprint)
+    }
+    pub(crate) fn search_for(
+        &self,
+        question: &Question<'_>,
+        embed: Option<&mut EmbedFn<'_>>,
+        fingerprint: Option<&str>,
+    ) -> std::result::Result<Vec<SearchHit>, Box<dyn std::error::Error>> {
         let embed = if self.vector_absence().is_none() {
             embed
         } else {
@@ -551,7 +573,7 @@ impl<'a> ExternalStore<'a> {
         if embed.is_some() {
             self.validate_encoder_fingerprint(fingerprint)?;
         }
-        search_ranked(&self.connection.conn, query, k, scopes, history, embed)
+        search_ranked(&self.connection.conn, question, embed)
     }
     pub fn new(
         connection: &'a super::store::Connection,
@@ -1047,7 +1069,7 @@ impl<'a> ExternalStore<'a> {
         )?;
         let values = self.document_metadata(a, rel, &text)?;
         let m = Self::metadata_params(&values);
-        let embeddings = self.embed(&chunks, embed_fn, batch_size)?;
+        let (vectors, complete) = self.vectors(None, &chunks, embed_fn, batch_size)?;
         let tx = self.begin(a.id)?;
         tx.execute(
             "INSERT INTO external_documents
@@ -1058,7 +1080,7 @@ impl<'a> ExternalStore<'a> {
                 rel,
                 hash,
                 len as i64,
-                embeddings.is_some().then(|| (self.clock)()),
+                complete.then(|| (self.clock)()),
                 m[0],
                 m[1],
                 m[2],
@@ -1068,47 +1090,61 @@ impl<'a> ExternalStore<'a> {
             ],
         )?;
         let id = tx.last_insert_rowid();
-        self.insert_chunks(id, &chunks, embeddings.as_deref())?;
+        self.insert_chunks(id, &chunks, &vectors)?;
         tx.commit()?;
         Ok(id)
     }
-    /// The vectors of `chunks`, or `None` without a service or without sqlite-vec. The
-    /// service can take seconds, so this comes before the lease and the transaction.
-    fn embed(
+    /// The packed vector of each chunk, and whether the document is complete with them. A
+    /// text that the stored document `doc` has already keeps its vector: one encoder made all
+    /// vectors of the table. Only the other texts go to the service, which can take seconds,
+    /// so this comes before the lease and the transaction.
+    fn vectors(
         &self,
+        doc: Option<i64>,
         chunks: &[Chunk],
         embed_fn: Option<&mut EmbedFn<'_>>,
         batch_size: Option<usize>,
-    ) -> Result<Option<Vec<Vec<f64>>>> {
-        let Some(encode) = embed_fn.filter(|_| self.connection.vec_available) else {
-            return Ok(None);
-        };
-        let texts: Vec<_> = chunks.iter().map(|ch| ch.text.clone()).collect();
-        let batch_size = batch_size.or(self.limits.and_then(chunks::Limits::send));
-        let size = batch_size.filter(|n| *n > 0).unwrap_or(chunks::REQUEST);
-        let mut embeddings = Vec::new();
-        // Without a chunk there is no request.
-        for batch in texts.chunks(size) {
-            embeddings.extend(encode(batch)?);
+    ) -> Result<(Vec<Option<Vec<u8>>>, bool)> {
+        if !self.connection.vec_available {
+            return Ok((vec![None; chunks.len()], false));
         }
-        if embeddings.len() != chunks.len() {
+        let stored = doc.map_or_else(|| Ok(BTreeMap::new()), |doc| self.stored_vectors(doc))?;
+        let kept = |ch: &Chunk| stored.get(&ch.text_hash).cloned();
+        let mut vectors: Vec<_> = chunks.iter().map(kept).collect();
+        let Some(encode) = embed_fn else {
+            let complete = !chunks.is_empty() && vectors.iter().all(Option::is_some);
+            return Ok((vectors, complete));
+        };
+        let new = chunks.iter().zip(&vectors).filter(|(_, v)| v.is_none());
+        let texts: Vec<_> = new.map(|(ch, _)| ch.text.clone()).collect();
+        let mut embeddings = Vec::new();
+        // Without a new text there is no request, and nothing counts for the limits.
+        if !texts.is_empty() {
+            let batch_size = batch_size.or(self.limits.and_then(chunks::Limits::send));
+            let size = batch_size.filter(|n| *n > 0).unwrap_or(chunks::REQUEST);
+            for batch in texts.chunks(size) {
+                embeddings.extend(encode(batch)?);
+            }
+        }
+        if embeddings.len() != texts.len() {
             return Err(store_error(format!(
                 "embed_fn returned {} vectors for {} chunks",
                 embeddings.len(),
-                chunks.len()
+                texts.len()
             )));
         }
-        Ok(Some(embeddings))
+        let holes = vectors.iter_mut().filter(|v| v.is_none());
+        for (hole, vector) in holes.zip(&embeddings) {
+            super::vector_index::validate_embedding(vector, DEFAULT_EMBED_DIM)
+                .map_err(vector_error)?;
+            *hole = Some(super::vector_index::pack_vector(vector));
+        }
+        Ok((vectors, true))
     }
-    fn insert_chunks(
-        &self,
-        doc: i64,
-        chunks: &[Chunk],
-        embeddings: Option<&[Vec<f64>]>,
-    ) -> Result<()> {
+    fn insert_chunks(&self, doc: i64, chunks: &[Chunk], vectors: &[Option<Vec<u8>>]) -> Result<()> {
         use rusqlite::params;
         let c = &self.connection.conn;
-        for (i, ch) in chunks.iter().enumerate() {
+        for (ch, vector) in chunks.iter().zip(vectors) {
             c.execute(
                 "INSERT INTO external_chunks
                 (document_id,chunk_index,byte_start,byte_end,text_hash) VALUES (?,?,?,?,?)",
@@ -1125,13 +1161,10 @@ impl<'a> ExternalStore<'a> {
                 "INSERT INTO external_chunks_fts(rowid,content) VALUES (?,?)",
                 params![id, ch.text],
             )?;
-            if let Some(embeddings) = embeddings {
-                let vector = &embeddings[i];
-                super::vector_index::validate_embedding(vector, DEFAULT_EMBED_DIM)
-                    .map_err(vector_error)?;
+            if let Some(vector) = vector {
                 c.execute(
                     "INSERT INTO external_chunks_vec(rowid,embedding) VALUES (?,?)",
-                    params![id, super::vector_index::pack_vector(vector)],
+                    params![id, vector],
                 )?;
             }
         }
@@ -1146,17 +1179,18 @@ impl<'a> ExternalStore<'a> {
         }
         Ok(c.execute("DELETE FROM external_chunks_vec WHERE rowid=?", [id])?)
     }
-    fn delete_document_chunks(&self, doc: i64) -> Result<usize> {
+    /// How many chunks and how many vectors the document had.
+    fn delete_document_chunks(&self, doc: i64) -> Result<(usize, usize)> {
         let c = &self.connection.conn;
         let ids = c
             .prepare("SELECT id FROM external_chunks WHERE document_id=?")?
             .query_map([doc], |r| r.get::<_, i64>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut vectors = 0;
+        let (chunks, mut vectors) = (ids.len(), 0);
         for id in ids {
             vectors += self.delete_chunk_rowid(id)?;
         }
-        Ok(vectors)
+        Ok((chunks, vectors))
     }
     pub fn cascade_delete_document(&self, archive: i64, rel: &str) -> Result<()> {
         use rusqlite::{OptionalExtension, params};
@@ -1232,7 +1266,7 @@ impl<'a> ExternalStore<'a> {
                 a.registration.chunk_overlap,
             )?
         };
-        let embeddings = self.embed(&chunks, embed_fn, batch_size)?;
+        let (vectors, complete) = self.vectors(Some(doc), &chunks, embed_fn, batch_size)?;
         let tx = self.begin(a.id)?;
         tx.execute(
             "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
@@ -1254,9 +1288,8 @@ impl<'a> ExternalStore<'a> {
             )?;
             written = rows > 0;
         } else {
-            let removed = self.delete_document_chunks(doc)?;
-            // A text without a piece needs no vector.
-            bare = (embeddings.is_none() && !chunks.is_empty()).then(|| (rel.into(), removed));
+            let had = self.delete_document_chunks(doc)?;
+            bare = chunks::Bare::of(rel, had, &vectors);
             tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
             tx.execute(
                 "UPDATE external_documents SET file_hash=?,byte_len=?,vec_indexed_at=?,
@@ -1265,7 +1298,7 @@ impl<'a> ExternalStore<'a> {
                 params![
                     hash,
                     len as i64,
-                    embeddings.is_some().then(|| (self.clock)()),
+                    complete.then(|| (self.clock)()),
                     m[1],
                     m[2],
                     m[3],
@@ -1274,7 +1307,7 @@ impl<'a> ExternalStore<'a> {
                     doc
                 ],
             )?;
-            self.insert_chunks(doc, &chunks, embeddings.as_deref())?;
+            self.insert_chunks(doc, &chunks, &vectors)?;
         }
         tx.commit()?;
         if let Some(limits) = self.limits {
@@ -1377,12 +1410,12 @@ impl<'a> ExternalStore<'a> {
             archive.registration.chunk_size,
             archive.registration.chunk_overlap,
         )?;
-        let embeddings = self.embed(&chunks, Some(embed_fn), None)?;
+        let (vectors, _) = self.vectors(Some(doc), &chunks, Some(embed_fn), None)?;
         let _lease = self.connection.write_lease()?;
         let tx = self.connection.conn.unchecked_transaction()?;
         self.delete_document_chunks(doc)?;
         tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
-        self.insert_chunks(doc, &chunks, embeddings.as_deref())?;
+        self.insert_chunks(doc, &chunks, &vectors)?;
         // Another sync may have stored a newer text meanwhile. Under its hash no later
         // sync would ever replace the chunks of this one.
         let rows = tx.execute(
@@ -2016,6 +2049,15 @@ pub struct SearchHit {
     pub root: String,
     pub file_hash: String,
 }
+/// What a search looks for. The hits in one of the `own` paths come first.
+pub(crate) struct Question<'a> {
+    pub(crate) query: &'a str,
+    pub(crate) k: i64,
+    /// Only documents in one of these paths, or all if there is none.
+    pub(crate) scopes: &'a [String],
+    pub(crate) own: &'a [String],
+    pub(crate) history: bool,
+}
 pub fn search_fts(
     conn: &rusqlite::Connection,
     query: &str,
@@ -2023,17 +2065,28 @@ pub fn search_fts(
     scopes: &[String],
     history: bool,
 ) -> std::result::Result<Vec<SearchHit>, Box<dyn std::error::Error>> {
-    search_ranked(conn, query, k, scopes, history, None)
+    let question = Question {
+        query,
+        k,
+        scopes,
+        own: &[],
+        history,
+    };
+    search_ranked(conn, &question, None)
 }
 fn search_ranked(
     conn: &rusqlite::Connection,
-    query: &str,
-    k: i64,
-    scopes: &[String],
-    history: bool,
+    question: &Question<'_>,
     embed: Option<&mut EmbedFn<'_>>,
 ) -> std::result::Result<Vec<SearchHit>, Box<dyn std::error::Error>> {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
+    let &Question {
+        query,
+        k,
+        scopes,
+        own: own_paths,
+        history,
+    } = question;
     if k <= 0 {
         return Ok(Vec::new());
     }
@@ -2059,7 +2112,7 @@ fn search_ranked(
             },
         ))
     })?;
-    let mut candidates = BTreeMap::new();
+    let (mut candidates, mut own) = (BTreeMap::new(), BTreeSet::new());
     for row in rows {
         let (id, hit) = row?;
         let logical = logical_metadata_path(&hit.root, &hit.relative_path);
@@ -2074,6 +2127,10 @@ fn search_ranked(
             if !allowed {
                 continue;
             }
+        }
+        let is_own = |path: &String| is_within_path_scope(&logical, path).unwrap_or(false);
+        if own_paths.iter().any(is_own) {
+            own.insert(id);
         }
         candidates.insert(id, (hit, 0));
     }
@@ -2114,6 +2171,11 @@ fn search_ranked(
             limit = total.min((limit + 1).max(limit * 2));
         }
         vectors.truncate(target);
+        if !own.is_empty() {
+            let nearest = own::nearest(conn, &encoded[0], &own, target)?;
+            let listed: BTreeSet<_> = vectors.iter().map(|(id, _)| *id).collect();
+            vectors.extend(nearest.into_iter().filter(|(id, _)| !listed.contains(id)));
+        }
         vectors.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
     }
     let safe = super::distill::sanitize_fts_query(query)
@@ -2127,9 +2189,8 @@ fn search_ranked(
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let fts = fts
         .into_iter()
-        .filter(|(id, _)| candidates.contains_key(id))
-        .take(target);
-    for ranked in [vectors, fts.collect()] {
+        .filter(|(id, _)| candidates.contains_key(id));
+    for ranked in [vectors, own::keep(fts, &own, target)] {
         let (mut previous, mut tie) = (None, 0);
         for (position, (id, rank)) in ranked.into_iter().enumerate() {
             if previous != Some(rank) {
@@ -2164,9 +2225,9 @@ fn search_ranked(
         *created = doc_created_value(fm);
     }
     candidates.sort_by(|a, b| {
-        b.1.0
-            .score
-            .total_cmp(&a.1.0.score)
+        own.contains(&b.0)
+            .cmp(&own.contains(&a.0))
+            .then(b.1.0.score.total_cmp(&a.1.0.score))
             .then(b.1.1.cmp(&a.1.1))
             .then(a.0.cmp(&b.0))
     });
