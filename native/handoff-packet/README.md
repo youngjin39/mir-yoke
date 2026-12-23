@@ -20,10 +20,11 @@ Literal parser-extension declarations decline before importing local code. Exten
 computed during import fail finally and require an explicit Python invocation, so
 import side effects cannot be repeated by an automatic fallback.
 
-`tests/executor_execute.rs` runs the program with an offline provider and compares its
-output, the complete ledger text, the job rows and the hook order with the recorded
-answers of the Python executor. It normalizes generated paths, IDs, timestamps,
-measured durations and platform line endings.
+`tests/executor_records.rs` runs the program with an offline provider and compares its
+output, the ledger, the job rows and the hook order with the recorded answers of the
+Python executor (`tests/fixtures/executor_direct.json`), with generated paths, IDs and
+times replaced. `tests/executor_execute.rs` holds what a record cannot: when the ID
+appears, what a signal leaves and what is refused before the first effect.
 Direct execution does not attach a dispatch brief, so it does not invoke
 `validate_brief`. Agent-specific read-only execution remains on the Python path.
 Ledger replacement uses `std::fs::rename` on every platform, including replacement

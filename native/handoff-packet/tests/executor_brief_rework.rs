@@ -39,14 +39,14 @@ fn project(case: &str) {
 import runpy,pathlib,sys,json,sqlite3,subprocess
 crate,root=map(pathlib.Path,sys.argv[1:3]); binary=sys.argv[3]; case=sys.argv[4]
 p=runpy.run_path(str(crate.parents[1]/'tests/fixtures/executor_brief_policy_support.py'))
-root=root/'repo'; _,env,args=p['seed'](root,False)
+root=root/'repo'; _,env,args=p['seed'](root)
 payload=p['brief_payload']()
 if case=='missing': payload.pop('version')
 if case.startswith('v1'):
  payload.update(version=1, verification_ids=[], verification_commands=['check'])
 (root/'brief.json').write_text(json.dumps(payload))
 if case in ('saved','v1-resume'):
- args=p['DISPATCH']['resume'](root,'current')
+ args=p['DISPATCH']['resume'](root)
  with sqlite3.connect(root/'tasks/jobs.db') as db:
   opts=json.loads(db.execute('SELECT dispatch_options_json FROM jobs').fetchone()[0]); opts['verify_cmds']=[] if case=='v1-resume' else ['python-tests']
   db.execute('UPDATE jobs SET codex_args=?, dispatch_options_json=?',(json.dumps(['exec','REPLACED RESUME PROMPT'] if case=='saved' else []),json.dumps(opts)))

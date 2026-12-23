@@ -281,7 +281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "ff6c875f7aca3ca895ac7b44722539f517acde7dfb8dcc8f1653beeb78a57172"
+      "sha256": "ae994247d35b016669fcc45fa32f10c0ed6521236ef95905165872b7bf9e758c"
     },
     {
       "classification": "reference",
@@ -503,7 +503,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/python-allowlist.json",
-      "sha256": "5a7669a8d11e4385573b9787a36061a2e775c839600befa8a032ed307563526d"
+      "sha256": "1a0eacfcc3b275c2c0810fdb69b3a073b9fa78e098d3bc950dbe72d904e9e2af"
     },
     {
       "classification": "reference",
@@ -2753,7 +2753,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/README.md",
-      "sha256": "b0a9ed4473645424509308e2898a18d55446a82a5080b68dcbdc8fde8dec6f17"
+      "sha256": "015fccaefe2c0f97f1035ad162c19dc3ac0349b629b729521c1e207de13926dc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4643,13 +4643,79 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/executor_brief_rework.rs",
-      "sha256": "32c479fd6781ae5c102ebd7bfbe41e613068fdfeaedd4f4381c213304ba27577"
+      "sha256": "29aadc9baee4ff95c3ca7b7b71a4ebdfe5ca7abab41b3dac296b0e32d2330511"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/executor_cancel.rs",
       "sha256": "034699f011281c07651a41ac4cf915f80834940fe473d9ceedea90bde1435f2d"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy.rs",
+      "sha256": "29b7126cea33b479194f0ae1bed94b8bc434ad0eae1c928b997862f3d67ec87f"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/admission.rs",
+      "sha256": "5f73761fe590dbff8a1e9fe1000fa295708a84dcd8f2530d98f9099113993f02"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/agent.rs",
+      "sha256": "72744e78b2ed97ba47a66226e93b32ee81a22634407796171fecc8e13f5a8c41"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/brief.rs",
+      "sha256": "e86259413c4f7398723112cf1256aea7613335aff024ccd9dba5a0319ce6f171"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/hooks.rs",
+      "sha256": "e385328b8c90480130d06406a553657cd783f2e8b402464103f2c794f505e331"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/ownership.rs",
+      "sha256": "6002d2de99c5780a6b459110d409e1f0f4ac4512fe609b031d688fd7ca0079f4"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/precedence.rs",
+      "sha256": "2ec8fa6c6728765f09d0a95c2a412364dbe69346ce1022ba19ddaa081d1826ab"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/resume.rs",
+      "sha256": "540157cebfa92b61e9d03cf4243bcfee9371e03174c932b790d23b13e4182c02"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/route.rs",
+      "sha256": "1cc2f4f728b82a78ca9e60eb8f1e22753d1832b0f2e20bad21d5ffee8c828e34"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_declared_policy/run.rs",
+      "sha256": "3d80c75bae0a16ce975d32e573c44f4f46dca6154fc9f544e6b9d74451eb5863"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "native/handoff-packet/tests/executor_development_packet.rs",
+      "sha256": "16045df2a498f45633c0a2683acc580df469275f894130f2482f867590ebc3f3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4667,7 +4733,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/executor_execute.rs",
-      "sha256": "66c9a67b350879fb0eb49fc4a334cda1281afcef128aa7a543f543786a8762ce"
+      "sha256": "df1d19c6de8c290e9a9a428b43c0d6b91922fa255d3075f5c7e028e256c2b4bd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7091,7 +7157,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/executor_development_packet.json",
-      "sha256": "16ccfd0991c753581c02d3b50eac5807162435db7a52d18c42b77eb6bcc969ee"
+      "sha256": "02be2d96aba0a7db5de2fff34e8f588b9145cd743295d5373e2ec4ec679147b8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7355,7 +7421,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/generate_executor_packet_profile.py",
-      "sha256": "fd45b99ad06866947a472f48a19067996b2209130b04afe81d09ec03f42d738d"
+      "sha256": "af2a114dcdb59ea481d55551021189235ba4a148c52cca6f9b37f864e241ce25"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10913,7 +10979,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/executor_home.rs",
-      "sha256": "6bfb07cb73891ba120c6437b7098ff0b3a8849f32a23738db9892fcc32dd1801"
+      "sha256": "5e4554255b7cfa5f85c6ff094f5b2850f2a30cfcf1a1dd6b12c8fe6421c2e2ba"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12143,7 +12209,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "scripts/ci_preflight.py",
-      "sha256": "927cd05afed773ff32709864aa5e7deaa0cd8f354fcbc7e8831aaa74817579ae"
+      "sha256": "03f2a4d7d2baab72d955706a980eac63608195e23c8a3866967fa364e8726518"
     },
     {
       "classification": "reference",
@@ -13132,14 +13198,8 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "tests/fixtures/executor_brief_policy_oracle.py",
-      "sha256": "7305aafb1e7f3507d568822973017a1728f6cfd5925205b3cb3a63e2a7eb63ec"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "tests/fixtures/executor_brief_policy_support.py",
-      "sha256": "d18da2eed224d0d118c8676bfaeb17ed860f2fe79e26b8caa0927fe55c24c0d4"
+      "sha256": "39cb1b9b4c0451155b129c2398f5d23e7acfeca861856e7815a33aab681bd947"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13169,19 +13229,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/executor_dispatch_cli_support.py",
-      "sha256": "2dd7faa7e0ca0f49a22d71f5af6e9a40d42d227b2c296c424b24540958d8b452"
+      "sha256": "6877d1d477484db41181df6dc63486871bbc003c089111bc82eae4b6be38c762"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/executor_dispatch_stage_d.json",
       "sha256": "39b4e20613ff1e5a6a0239131d596e86f8de0e5afdd94dbde51fcc39ed85ed29"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/fixtures/executor_execute.json",
-      "sha256": "9a9233629ea36f8b170982984da470fcf9b8eb6f562fc4fdbfc994aed4b5be05"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13193,7 +13247,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/executor_execute_support.py",
-      "sha256": "02e09e0fd1871e26e7f344d9a6922f13326e9fffe7a975394d68cc0cb7f5ca02"
+      "sha256": "cd727c21b832155d8358d1f1a670a098823ca837fff7b006b2900d74933b3eb0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13534,12 +13588,6 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "tests/support/executor_decline_trace.py",
-      "sha256": "7e7276191c3a2e3832224b692d384b84bc75f53c84f0de810b2159f530bd0005"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "tests/support_adoption.py",
       "sha256": "81eb4d7f749ace9f249e2935e5df1e503ca713c973fbc6525cb54bc690b8cba7"
     },
@@ -13583,7 +13631,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_executor_policy.py",
-      "sha256": "db38901aa9dd3b487dd7a035f965cfd1c46f2c8648ec1b998cce257d08787c96"
+      "sha256": "acad03c2cf49f568f244a266ff13adbc350ba1c47f35819fff6e2a6630067d44"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13936,24 +13984,6 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
-      "path": "tests/test_executor_agent_native_parity.py",
-      "sha256": "8f31906957add07c20059cd4a7247cf76b37a268f631f34472dfa5690b97d9e0"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_agent_route_policy_native_parity.py",
-      "sha256": "759df0a5b02359de574371184fa95892ff1ed58bd2fa77868607b541bbe589c4"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_brief_policy_native_parity.py",
-      "sha256": "11fda42b2244f479dde3eb3693f00bd138189cc8b2fb475d58274600da95719c"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
       "path": "tests/test_executor_direct_launcher.py",
       "sha256": "13f402ab48c506b356c21e793c803d6ed3a4a6f60da0ebf027d13cad5162462c"
     },
@@ -13967,19 +13997,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_home_native_parity.py",
-      "sha256": "74bae673803fd1133cde92b26e99ad1843f599f9559f6f60e2cee7849655a20b"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_hooks_config_native_parity.py",
-      "sha256": "26dcc0029cd271c4a762a8b09c4721e73b7f070ffdb833c5cf042df5f5210b7e"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_hooks_native_parity.py",
-      "sha256": "57acb06575048cf9cc0fc69cb740fc35094415a7e49b6b998c6b38fe0d291070"
+      "sha256": "0b89fe408f79af294864f28c9191b8bd106c1dff3e8f58b64980efd8c306e0df"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13991,7 +14009,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_hub_native_parity.py",
-      "sha256": "ec92b66baeeb76ef18a2549e879cf8388e2498c020ff9229e3315d7e4abd5aef"
+      "sha256": "dc15a855aa2fa325611858ed4b5c78462f8e38f2822a23666e6fb37dd32083cd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14004,12 +14022,6 @@
       "disposition": "remove",
       "path": "tests/test_executor_native_policy_fail_closed.py",
       "sha256": "1eb05b1160c669b5740c214c8ebee8ef07ee4a33be97d31a38d3e46f5d3d7e4b"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_packet_native_parity.py",
-      "sha256": "60e9965413a297cdc5b8ad8236963c8beb9dfaa87c393401c6885207682f40fc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14027,31 +14039,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_quiet_resume_native_parity.py",
-      "sha256": "80e2ef49e534e188a69e5a1a58b30dcae2990ff38d2f6a36c3328971ca91d8d8"
+      "sha256": "61ab403832ee4cd7d12364c892cc9eaf0ee92c0558b1007fa62a8501a848b61d"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_smd_native_parity.py",
-      "sha256": "2642c91a7a2123d9e9513422be847f6dc802ec6f25534f1a404d715cfd4b9ffd"
+      "sha256": "3600f2cb62f6f9129860a706d2860efaa679b722f3ea2cdd31c410a52579da5f"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_executor_sync.py",
       "sha256": "8d2ddd124a70341fa8b4809dd48e084c2e9a84ba36e1fbb4a304832b4149c333"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_target_policy_native_parity.py",
-      "sha256": "62c201ec6e8ca1c805d0e9714f665300cdf0c8403ba492bca107aa7e15b7fbf6"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_executor_verifier_policy_native_parity.py",
-      "sha256": "7f354ff8503d32c782ded4c42c2546c407d172ab5ce52d3c3ae196eac15439d2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14561,7 +14561,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_support_modules.py",
-      "sha256": "79f8e7d2ea0696b6cba7c976dfabaf99a095012d834f25b45c805d50229d61f2"
+      "sha256": "22c4dce5fdbcb37e2a6c18fb44c8e6fd02f46838df4f6324231094de3cfc91f9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15269,7 +15269,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "tools/mir_executor/tests/test_native_hooks_python.py",
-      "sha256": "8d1f1b6f87c8fcecc7c56fa0769eb352b084810b4ffb428ae465841ef8df83be"
+      "sha256": "0133a74781569f34e1e8a65359bb32a4896a0d4c5ddc279506bf89179a060ac9"
     },
     {
       "classification": "optional-consumer-tool",
@@ -15323,7 +15323,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "tools/mir_executor/tests/test_v3_cli_routes.py",
-      "sha256": "833ae4a6534580cfbb24eb65d7550f7afb36d366d57ac83d75a82463703369dc"
+      "sha256": "7591b2ee1596b811e3ead96215e394d974b1b23fe84e821feaf8792f6b4f8cbb"
     },
     {
       "classification": "optional-consumer-tool",

@@ -283,6 +283,40 @@ def test_native_bad_response_closes_without_retry_and_reaps(host, mode):
     assert_reaped(root)
 
 
+DECLARATION = {'executable': 'tools/hook-host', 'argv': ['--stdio'], 'sha256': 'a' * 64,
+               'hooks': ['writer_scope', 'on_job_event']}
+FIELDS, PLACE = 'requires exactly', 'must be a repository-relative path'
+on_windows = pytest.mark.skipif(os.name != 'nt', reason='a drive and a backslash are names here')
+
+
+@pytest.mark.parametrize(('change', 'refusal'), [
+    (None, FIELDS), ({'unknown': True}, FIELDS), ({'argv': ...}, FIELDS),
+    ({'executable': True}, PLACE), ({'executable': ''}, PLACE), ({'executable': '/host'}, PLACE),
+    ({'executable': '../host'}, PLACE), ({'executable': 'tools/./host'}, PLACE),
+    ({'executable': 'tools/\0host'}, PLACE),
+    pytest.param({'executable': 'C:host'}, PLACE, marks=on_windows),
+    pytest.param({'executable': r'tools\.\host'}, PLACE, marks=on_windows),
+    ({'argv': '--stdio'}, 'string array'), ({'argv': [1]}, 'string array'),
+    ({'argv': ['a\0b']}, 'string array'),
+    ({'sha256': 'a' * 63}, '64 hexadecimal'), ({'sha256': 'g' * 64}, '64 hexadecimal'),
+    ({'hooks': 'writer_scope'}, 'unique writer_scope'), ({'hooks': []}, 'unique writer_scope'),
+    ({'hooks': ['pre_execute']}, 'unique writer_scope'),
+    ({'hooks': ['writer_scope', 'writer_scope']}, 'unique writer_scope'),
+    ({}, None), ({'argv': [], 'sha256': 'A' * 64, 'hooks': ['on_job_event']}, None),
+])
+def test_hook_declaration_is_closed(tmp_path, change, refusal):
+    hooks = change if change is None else {
+        key: value for key, value in {**DECLARATION, **change}.items() if value is not ...}
+    path = tmp_path / 'config/mir-executor.local.json'
+    path.parent.mkdir()
+    path.write_text(json.dumps({'native_policy': {'version': 1, 'hooks': hooks}}))
+    if refusal is None:
+        assert local_hooks.local_config(tmp_path)['native_policy']['hooks'] == hooks
+        return
+    with pytest.raises(ValueError, match=f'native_policy.*{refusal}'):
+        local_hooks.local_config(tmp_path)
+
+
 @pytest.mark.parametrize('case', ['digest', 'symlink', 'parent', 'absolute'])
 def test_native_executable_admission_happens_before_spawn(host, case):
     root, config = host()

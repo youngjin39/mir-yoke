@@ -1,4 +1,4 @@
-"""Offline brief-policy fixtures shared by Python and Rust consumer-entry tests."""
+"""Offline homes with a declared brief policy for the entry tests in Rust."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 SUPPORT = runpy.run_path(str(Path(__file__).with_name('executor_execute_support.py')))
 DISPATCH = runpy.run_path(str(Path(__file__).with_name('executor_dispatch_cli_support.py')))
-ORACLE = Path(__file__).with_name('executor_brief_policy_oracle.py').read_text()
 
 
 def brief_payload():
@@ -25,28 +24,20 @@ def brief_payload():
     }
 
 
-def seed(root, bridge, *, limit=None):
-    launcher, environment, args = DISPATCH['seed'](root, 'success', SUPPORT)
+def seed(root):
+    launcher, environment, args = DISPATCH['seed'](root, SUPPORT)
     for flag in ('--allow-path', '--verify-cmd'):
         index = args.index(flag)
         del args[index:index + 2]
     config_path = root / 'config/mir-executor.local.json'
     config = json.loads(config_path.read_text())
     config['verifiers']['python-tests'] = config['verifiers'].pop('offline')
-    if bridge:
-        (root / 'tools/mir_executor/local.py').write_text(ORACLE)
-        if limit is not None:
-            config['input_limit_bytes'] = limit
-    else:
-        (root / 'tools/mir_executor/local.py').unlink()
-        config['native_policy'] = {
-            'version': 1, 'brief_profile': {'name': 'closed_verifier_v2'},
-            'brief_controls': {'mode': 'brief_owned'},
-            'result_policy': {'provider_output': 'sanitize_persisted_text',
-                              'attempt_artifact': 'result_json'},
-        }
-        if limit is not None:
-            config['native_policy']['brief_profile']['input_limit_bytes'] = limit
+    config['native_policy'] = {
+        'version': 1, 'brief_profile': {'name': 'closed_verifier_v2'},
+        'brief_controls': {'mode': 'brief_owned'},
+        'result_policy': {'provider_output': 'sanitize_persisted_text',
+                          'attempt_artifact': 'result_json'},
+    }
     config_path.write_text(json.dumps(config))
     (root / 'brief.json').write_text(json.dumps(brief_payload()))
     definition = root / '.claude/agents/offline-agent.md'

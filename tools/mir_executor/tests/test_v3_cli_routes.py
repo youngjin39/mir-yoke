@@ -1,6 +1,7 @@
 """Agent routes reach common CLI dispatch runners and finalization."""
 
 import json
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -281,6 +282,28 @@ def test_should_refuse_when_brief_agent_definition_missing(
     assert calls == []
     assert capsys.readouterr().err == (
         "[mir_executor] DispatchBrief error: no definition for target agent 'missing'\n"
+    )
+
+
+def test_should_route_the_brief_that_the_project_hook_leaves(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(cli, "invoke_hook", lambda root, name, args, *rest: (
+        setattr(args, "dispatch_brief", tmp_path / "other.json")
+    ))
+    monkeypatch.setattr(
+        cli, "_handle_dispatch", lambda args, *rest: calls.append(args.dispatch_brief) or 0,
+    )
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    words = ["execute", "--dispatch", "--repo-root", str(tmp_path),
+             "--dispatch-brief", "brief.json"]
+    assert cli._handle_execute(cli._build_parser().parse_args(words)) == 0
+    assert calls == [tmp_path / "other.json"]
+    # Half an identity is refused before the brief is read.
+    args = cli._build_parser().parse_args([*words, "--change-id", "c-1"])
+    assert cli._handle_execute(args) == 1
+    assert len(calls) == 1
+    assert capsys.readouterr().err == (
+        "[mir_executor] --change-id and --category must be supplied together\n"
     )
 
 

@@ -1,12 +1,11 @@
 //! `execute` through the program: a real bridge, a provider that answers from this machine, and
 //! the registry and the ledger that stay behind.
-use regex::Regex;
 use serde_json::{Value, json};
-use std::{fs, process::Output};
+use std::fs;
 
 #[path = "support/executor_home.rs"]
 mod executor_home;
-use executor_home::{Home, PYTHON, answer, wait};
+use executor_home::{Home, PYTHON, answer, delegate, wait};
 
 const EXECUTE: [&str; 7] = [
     "execute",
@@ -36,162 +35,18 @@ def writer_scope(repo_root):
     finally:
         record('writer_exit')
 ";
-const AFTER_CALL: &str = "def after_provider_call(result, metadata):
-    assert metadata.pop('elapsed_seconds') >= 0
-    record({'after_provider_call': metadata})
-";
-
-/// What one run left, with its paths, ids, times and durations replaced.
-fn snapshot(home: &Home, output: &Output) -> Value {
-    let clean = |text: &str| {
-        let mut text = text.to_owned();
-        for (path, token) in [(&home.launcher, "<codex>"), (&home.root, "<root>")] {
-            let path = path.to_str().unwrap();
-            text = text
-                .replace(&path.replace('\\', "\\\\"), token)
-                .replace(path, token);
-        }
-        let text = Regex::new(r"duration=\d+\.\d+s")
-            .unwrap()
-            .replace_all(&text, "duration=<duration>s");
-        Regex::new(r"\[BACKGROUND\] job_id=[0-9a-f]{32}")
-            .unwrap()
-            .replace_all(&text, "[BACKGROUND] job_id=<job-id>")
-            .into_owned()
-    };
-    let mut jobs = home.jobs();
-    for job in &mut jobs {
-        for (key, token) in [
-            ("job_id", "<job-id>"),
-            ("started_at", "<timestamp>"),
-            ("completed_at", "<timestamp>"),
-            ("duration_seconds", "<duration>"),
-            ("repo_root", "<root>"),
-        ] {
-            if !job[key].is_null() {
-                job[key] = json!(token);
-            }
-        }
-    }
-    let lines = |name: &str| -> Vec<String> {
-        let text = if home.has(name) {
-            home.read(name)
-        } else {
-            String::new()
-        };
-        text.lines().map(str::to_owned).collect()
-    };
-    let (stdout, stderr, code) = answer(output);
-    json!({
-        "stdout": clean(&stdout),
-        "stderr": clean(&stderr),
-        "code": code,
-        "ledger": clean(&home.read("tasks/tdd.json").replace("\r\n", "\n")),
-        "jobs": jobs,
-        "provider_methods": lines("provider-methods"),
-        "hook_events": lines("hook-events").iter()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect::<Vec<Value>>(),
-    })
-}
 
 /// The names of the hooks that ran.
 fn events(home: &Home) -> String {
     home.read("hook-events").replace(['"', '\n', '\r'], " ")
 }
 
-fn recorded() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../tests/fixtures/executor_execute.json"
-    ))
-    .unwrap()
-}
-
-/// The arguments of a recorded case, after its home has the hooks and settings of that case.
-fn prepare(home: &Home, case: &str) -> Vec<&'static str> {
-    match case {
-        "hook_order" => home.local(&format!("{HOOKS}{AFTER_CALL}")),
-        "pre_execute_refusal" => home.local(&format!("{HOOKS}{AFTER_CALL}").replace(
-            "    record('pre_execute')\n",
-            "    record('pre_execute')\n    raise ValueError('offline local refusal')\n",
-        )),
-        "ledger_revalidation" => home.local(
-            "from pathlib import Path
-def after_provider_call(result, metadata):
-    path = Path(__file__).resolve().parents[2] / 'tasks/tdd.json'
-    text = path.read_text(encoding='utf-8')
-    path.write_text(text.replace('planned', 'not_applicable'), encoding='utf-8')
-",
-        ),
-        "validate_brief_raises" => {
-            home.local("def validate_brief(*args):\n    raise ValueError('unexpected')\n");
-        }
-        "provider_replacement" => home.local(
-            "from tools.mir_executor.executor import SubprocessResult
-def after_provider_call(result, metadata):
-    assert (metadata['attempt'], metadata['model']) == (1, 'offline-fixture')
-    return SubprocessResult(7, 'replacement output', 'budget exceeded', 0.0,
-                            ['fixture-replacement'])
-",
-        ),
-        "cancel_before_start" => home.local(
-            "from tools.mir_executor.jobs import JobRegistry
-def on_job_event(event, payload):
-    if event == 'job_inserted':
-        registry = JobRegistry(payload['jobs_db'])
-        registry.cancel(payload['job_id'])
-        registry.close()
-",
-        ),
-        "input_limit" | "input_file_limit" => home.configure(json!({"input_limit_bytes": 4})),
-        "timeout_range" => home.configure(json!({"timeout_seconds_range": [2, 5]})),
-        _ => (),
-    }
-    let mut args = EXECUTE.to_vec();
-    match case {
-        "missing_identity" => drop(args.drain(1..5)),
-        "partial_identity" => drop(args.drain(3..5)),
-        "unknown_change" => args[2] = "missing",
-        "codex_args_file" | "input_file_limit" => {
-            args[5..].copy_from_slice(&["--codex-args-file", "prompt.txt"]);
-        }
-        "timeout" | "timeout_range" => args.extend(["--timeout", "1"]),
-        "async_success" => args.push("--async"),
-        "background_success" | "cancel_before_start" => args.push("--background"),
-        _ => (),
-    }
-    args
-}
-
-#[test]
-fn every_recorded_execution_is_repeated() {
-    let record = recorded();
-    let cases = record.as_object().unwrap();
-    assert_eq!(cases.len(), 18);
-    for (case, expected) in cases {
-        let home = Home::new();
-        let args = prepare(&home, case);
-        let mode = if matches!(case.as_str(), "error" | "timeout") {
-            case
-        } else {
-            "success"
-        };
-        let output = home
-            .program(&args)
-            .env("EXECUTE_FIXTURE_MODE", mode)
-            .output()
-            .unwrap();
-        assert_eq!(&snapshot(&home, &output), expected, "{case}");
-    }
-}
-
 #[test]
 fn a_background_run_gives_its_id_before_the_provider_ends() {
     let home = Home::new();
-    let args = prepare(&home, "background_success");
     let stdout = home.root.join("stdout");
     let mut process = home
-        .program(&args)
+        .program(&[&EXECUTE[..], &["--background"]].concat())
         .env("EXECUTE_FIXTURE_GATE", "1")
         .stdout(fs::File::create(&stdout).unwrap())
         .spawn()
@@ -207,40 +62,14 @@ fn a_background_run_gives_its_id_before_the_provider_ends() {
         (job["job_id"].as_str(), &json!("running"))
     );
     home.write("provider-release", "");
-    let output = Output {
-        status: process.wait().unwrap(),
-        stdout: fs::read(&stdout).unwrap(),
-        stderr: Vec::new(),
+    assert!(process.wait().unwrap().success());
+    let [job] = &home.jobs()[..] else {
+        panic!("one job")
     };
-    assert_eq!(snapshot(&home, &output), recorded()["background_success"]);
-}
-
-/// A repository with one commit and the arguments of a delegated run that may change `code.txt`.
-fn delegate(home: &Home) -> Vec<&'static str> {
-    home.configure(json!({"verifiers": {"offline": [&*PYTHON, "-c", "pass"]}}));
-    home.write("brief.json", r#"{"expanded_goal":"offline fixture"}"#);
-    home.write(".gitignore", "*\n!code.txt\n!.gitignore\n");
-    home.write("code.txt", "initial\n");
-    home.git(&["config", "user.name", "Fixture"]);
-    home.git(&["config", "user.email", "fixture@example.invalid"]);
-    home.git(&["add", "code.txt", ".gitignore"]);
-    home.git(&["commit", "-qm", "offline fixture"]);
-    vec![
-        "execute",
-        "--dispatch",
-        "--dispatch-brief",
-        "brief.json",
-        "--model",
-        "offline-fixture",
-        "--reasoning-effort",
-        "medium",
-        "--allow-path",
-        "code.txt",
-        "--verify-cmd",
-        "offline",
-        "--artifacts-dir",
-        "artifacts",
-    ]
+    assert_eq!(
+        (&job["status"], &job["stdout"]),
+        (&json!("completed"), &json!("done 'quoted' \\ \u{2713}\n"))
+    );
 }
 
 /// No hook module was imported, no job was stored and no provider was started.
@@ -493,8 +322,7 @@ mod interrupted {
     fn a_signal_ends_the_run_and_leaves_its_job_open() {
         for number in [libc::SIGINT, libc::SIGTERM] {
             let home = Home::new();
-            let args = prepare(&home, "background_success");
-            let mut command = home.program(&args);
+            let mut command = home.program(&[&EXECUTE[..], &["--background"]].concat());
             command.env("EXECUTE_FIXTURE_GATE", "1").process_group(0);
             let mut process = command.spawn().unwrap();
             let _group = Group(process.id() as i32);

@@ -48,8 +48,6 @@ def check_checkout() -> None:
     }
     legacy = "tests/test_capability_legacy_080.py"
     pins[legacy] = revision(legacy, r'"git", "archive", "([0-9a-f]{7,40})"')
-    fixture = "native/handoff-packet/tests/fixtures/executor_hook_numeric_responses_reference.json"
-    pins[fixture] = json.loads((ROOT / fixture).read_text(encoding="utf-8"))["reference"]
     lock = ".mir/capability-lock.json"
     pins[lock] = json.loads((ROOT / lock).read_text(encoding="utf-8"))["source"]["commit"]
 

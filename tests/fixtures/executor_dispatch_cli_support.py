@@ -13,7 +13,6 @@ import os
 import sys
 from pathlib import Path
 root = Path(os.environ['EXECUTE_FIXTURE_ROOT'])
-mode = os.environ['DISPATCH_FIXTURE_MODE']
 def send(value):
     print(json.dumps(value), flush=True)
 for line in sys.stdin:
@@ -41,60 +40,17 @@ for line in sys.stdin:
                   {'id': 'fixture-item', 'type': 'agentMessage', 'text': text}]}}})
 '''
 
-CLAUDE_SERVER = r'''import os
-from pathlib import Path
-root = Path(os.environ['EXECUTE_FIXTURE_ROOT'])
-with (root / 'provider-methods').open('a') as stream:
-    stream.write('claude-headless\n')
-Path('code.txt').write_text('delegated change\n')
-print('offline dispatch complete')
-'''
-
-HOOKS = r'''import json
-import os
-from pathlib import Path
-from contextlib import contextmanager
-ROOT = Path(__file__).resolve().parents[2]
-receipt = os.environ.get('MIR_EXECUTOR_OWNED_RECEIPT')
-if receipt:
-    assert Path(receipt).read_bytes() == b'owned'
-    (ROOT / 'native-imported').touch()
-def record(event, payload=None):
-    with (ROOT / 'hook-events').open('a') as stream:
-        stream.write(json.dumps([event, payload], default=str, sort_keys=True) + '\n')
-def pre_execute(args, root):
-    receipt = os.environ.get('MIR_EXECUTOR_OWNED_RECEIPT')
-    if receipt:
-        assert Path(receipt).read_bytes() == b'owned'
-        (ROOT / 'native-owned').touch()
-    record('pre_execute')
-@contextmanager
-def writer_scope(root):
-    record('writer_enter')
-    try:
-        yield
-    finally:
-        record('writer_exit')
-def on_job_event(event, payload):
-    record(event, {key: value for key, value in payload.items() if key != 'args'})
-def after_run(worktree, attempt, result):
-    if os.environ['DISPATCH_FIXTURE_MODE'] == 'hook_failure':
-        raise RuntimeError('offline after_run failure')
-'''
-
 
 def git(root, *args):
     return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.PIPE)
 
 
-def seed(root, case, support):
+def seed(root, support):
     launcher = support['seed'](root, 'success')
     (root / 'server.py').write_text(SERVER, encoding='utf-8')
     if launcher.suffix != '.cmd':
         launcher.write_text('#!/usr/bin/env python3\n' + SERVER, encoding='utf-8')
-    (root / 'tools/mir_executor/local.py').write_text(HOOKS, encoding='utf-8')
-    config = {'verifiers': {'offline': [sys.executable, '-c', 'pass']},
-              'require_review': case == 'review_reject'}
+    config = {'verifiers': {'offline': [sys.executable, '-c', 'pass']}}
     (root / 'config').mkdir(exist_ok=True)
     (root / 'config/mir-executor.local.json').write_text(json.dumps(config), encoding='utf-8')
     (root / 'brief.json').write_text('{"expanded_goal":"offline fixture"}', encoding='utf-8')
@@ -105,42 +61,16 @@ def seed(root, case, support):
     git(root, 'add', 'code.txt', '.gitignore')
     git(root, 'commit', '-qm', 'offline fixture')
     environment = support['environment'](root, 'success', launcher)
-    environment['DISPATCH_FIXTURE_MODE'] = case
     environment['TMPDIR'] = str(root)
     environment.pop('MIR_EXECUTOR_EXECUTE_IMPL', None)
     arguments = ['execute', '--dispatch', '--dispatch-brief', str(root / 'brief.json'),
                  '--model', 'offline-fixture', '--reasoning-effort', 'medium',
-                 '--allow-path', 'other.txt' if case == 'gate_block' else 'code.txt',
+                 '--allow-path', 'code.txt',
                  '--verify-cmd', 'offline', '--artifacts-dir', str(root / 'artifacts')]
-    if case == 'relative_artifacts':
-        arguments[-1] = 'artifacts'
-    if case in ('claude_success', 'claude_invalid_timeout'):
-        (root / 'offline-policy.json').write_text('{"mode":"select"}', encoding='utf-8')
-        server = root / 'claude-server.py'
-        server.write_text(CLAUDE_SERVER, encoding='utf-8')
-        claude = root / ('fake-claude.cmd' if launcher.suffix == '.cmd' else 'fake-claude')
-        claude.write_text(f'@"{sys.executable}" "{server}" %*\n' if claude.suffix == '.cmd'
-                          else '#!/usr/bin/env python3\n' + CLAUDE_SERVER, encoding='utf-8')
-        claude.chmod(0o755)
-        environment['CLAUDE_BIN'] = str(claude)
-        arguments += ['--execution-backend', 'claude']
-        if case == 'claude_invalid_timeout':
-            arguments += ['--timeout=-1']
-    if case == 'finalize_rollback':
-        # Fail the actual Git checkout after the merge gate; rollback must restore code.txt.
-        hook = root / '.git/hooks/post-checkout'
-        hook.write_text('#!/usr/bin/env python3\nfrom pathlib import Path\n'
-                        'import sys\n'
-                        'if Path(".git").is_dir() and not Path("checkout-failed").exists():\n'
-                        '    Path("checkout-failed").touch()\n'
-                        '    Path("code.txt").write_text("partial change\\n")\n'
-                        '    sys.exit(1)\n',
-                        encoding='utf-8')
-        hook.chmod(0o755)
     return launcher, environment, arguments
 
 
-def resume(root, mode):
+def resume(root):
     from tools.mir_executor.jobs import JobRecord, JobRegistry
 
     brief = root / 'brief.json'
@@ -157,11 +87,9 @@ def resume(root, mode):
         repo_root=str(root), codex_args=['offline fixture'], timeout_seconds=60,
         status='failed', dispatch_brief_path=str(brief), execution_backend='codex',
         resolved_model='offline-fixture', resolved_reasoning_effort='medium',
-        dispatch_options_json=None if mode == 'legacy' else json.dumps(options),
+        dispatch_options_json=json.dumps(options),
     ))
     registry.close()
-    if mode == 'changed_brief':
-        brief.write_text('{"expanded_goal":"changed goal"}', encoding='utf-8')
     return ['resume', '--job-id', 'resume-fixture']
 
 

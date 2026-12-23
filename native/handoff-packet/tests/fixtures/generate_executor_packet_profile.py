@@ -174,13 +174,7 @@ def capture(owner, scratch):
         result = namespace["validate_brief"](path, scratch)
         file_cases.append(dict(name=name, raw=raw, value=result,
                                rendered=namespace["render_brief"](result, scratch)))
-    calls = []
-    for name in ("_refuse_family", "_check_family", "_require_packet_argv",
-                 "_fill_per_project_backend", "_map_verify_commands"):
-        namespace[name] = lambda *args, name=name: calls.append(name)
-    namespace["pre_execute"](argparse.Namespace(), scratch)
-    return dict(sha256=pins, oracle_source=source, cases=cases, file_cases=file_cases,
-                pre_execute_order=calls)
+    return dict(sha256=pins, cases=cases, file_cases=file_cases)
 
 
 def main():
@@ -196,7 +190,9 @@ def main():
     assert values[0]["file_cases"] == values[1]["file_cases"]
     args.output.write_text(json.dumps(dict(runtime={"python": sys.version.split()[0],
         "pydantic": pydantic.__version__, "unicode": unicodedata.unidata_version},
-        sources=values), indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+        sources=[{"sha256": value["sha256"]} for value in values], cases=values[0]["cases"],
+        file_cases=values[0]["file_cases"]), indent=2, ensure_ascii=True) + "\n",
+        encoding="utf-8")
 
 
 if __name__ == "__main__":

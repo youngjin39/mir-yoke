@@ -218,26 +218,18 @@
       "test_compact_lifecycle_hooks.py",
       "test_decision_authority.py",
       "test_deny_list.py",
-      "test_executor_agent_native_parity.py",
-      "test_executor_agent_route_policy_native_parity.py",
-      "test_executor_brief_policy_native_parity.py",
       "test_executor_direct_launcher.py",
       "test_executor_execute_native_parity.py",
       "test_executor_home_native_parity.py",
-      "test_executor_hooks_config_native_parity.py",
-      "test_executor_hooks_native_parity.py",
       "test_executor_hooks_python_wire_parity.py",
       "test_executor_hub_native_parity.py",
       "test_executor_native_caller.py",
       "test_executor_native_policy_fail_closed.py",
-      "test_executor_packet_native_parity.py",
       "test_executor_process_lifetime.py",
       "test_executor_query_native_parity.py",
       "test_executor_quiet_resume_native_parity.py",
       "test_executor_smd_native_parity.py",
       "test_executor_sync.py",
-      "test_executor_target_policy_native_parity.py",
-      "test_executor_verifier_policy_native_parity.py",
       "test_existing_repository_adoption.py",
       "test_greenfield_slim_integration.py",
       "test_harness_consistency.py",
@@ -361,7 +353,6 @@
       "write_bootstrap_evidence_fixture.py"
     ],
     "tests/fixtures": [
-      "executor_brief_policy_oracle.py",
       "executor_dispatch_cli_support.py",
       "executor_execute_server.py",
       "executor_execute_support.py",
@@ -373,9 +364,6 @@
       "generate_executor_status.py",
       "generate_yoke_local_brief.py",
       "ontology_mcp_server.py"
-    ],
-    "tests/support": [
-      "executor_decline_trace.py"
     ],
     "tools/autonomous_loop": [
       "__init__.py",

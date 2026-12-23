@@ -62,7 +62,6 @@ def test_no_test_file_is_loaded_by_another_file() -> None:
 OWN_BUILD = {
     "tests/e02a_binary.py": "the helper",
     "tests/support_executor_policy.py": "leaves with the Python tests of the policy",
-    "tests/test_executor_hooks_native_parity.py": "leaves with the Python tests of the hooks",
 }
 
 

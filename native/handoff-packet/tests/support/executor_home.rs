@@ -138,10 +138,15 @@ impl Home {
 
     /// The program for this home, started in it, with no setting of the caller.
     pub fn program(&self, args: &[&str]) -> Command {
+        self.program_of(&self.root, args)
+    }
+
+    /// The same for the program of another home, which works in this one.
+    pub fn program_of(&self, owner: &Path, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_executor-query"));
         command
             .arg("--home-root")
-            .arg(&self.root)
+            .arg(owner)
             .args(args)
             .current_dir(&self.root);
         for (name, _) in std::env::vars_os() {
@@ -205,6 +210,34 @@ impl Home {
             .map(Result::unwrap)
             .collect()
     }
+}
+
+/// A repository with one commit and the arguments of a delegated run that may change `code.txt`.
+pub fn delegate(home: &Home) -> Vec<&'static str> {
+    home.configure(json!({"verifiers": {"offline": [&*PYTHON, "-c", "pass"]}}));
+    home.write("brief.json", r#"{"expanded_goal":"offline fixture"}"#);
+    home.write(".gitignore", "*\n!code.txt\n!.gitignore\n");
+    home.write("code.txt", "initial\n");
+    home.git(&["config", "user.name", "Fixture"]);
+    home.git(&["config", "user.email", "fixture@example.invalid"]);
+    home.git(&["add", "code.txt", ".gitignore"]);
+    home.git(&["commit", "-qm", "offline fixture"]);
+    vec![
+        "execute",
+        "--dispatch",
+        "--dispatch-brief",
+        "brief.json",
+        "--model",
+        "offline-fixture",
+        "--reasoning-effort",
+        "medium",
+        "--allow-path",
+        "code.txt",
+        "--verify-cmd",
+        "offline",
+        "--artifacts-dir",
+        "artifacts",
+    ]
 }
 
 /// What a program gave: standard output, standard error and the exit code.
