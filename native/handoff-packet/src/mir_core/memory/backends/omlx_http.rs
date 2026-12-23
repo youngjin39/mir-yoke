@@ -1,4 +1,6 @@
 //! Injected-transport port of the Python oMLX HTTP embedding backend.
+//! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
+//! lib/claude_memory/index/vector_index.rb#VectorIndex (MIT).
 use crate::mir_core::config::defaults::*;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

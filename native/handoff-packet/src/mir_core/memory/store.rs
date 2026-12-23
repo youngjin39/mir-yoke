@@ -1,4 +1,6 @@
 //! Connection and migration parity with memory/store.py (explicit bundled vec loading).
+//! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
+//! lib/claude_memory/store/sqlite_store.rb#SqliteStore (MIT).
 use rusqlite::{Connection as Sqlite, OpenFlags};
 use std::{
     ffi::CString,

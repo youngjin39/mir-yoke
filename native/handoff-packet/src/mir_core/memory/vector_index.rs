@@ -1,4 +1,6 @@
 //! Vector validation and sqlite-vec helpers; table names are caller-owned SQL identifiers.
+//! BORROWED-FROM: codenamev/claude_memory@d0e523cd06d6adeae4744d89736f79564d9db41d
+//! lib/claude_memory/index/vector_index.rb#VectorIndex (MIT).
 use rusqlite::{Connection, params};
 use std::fmt;
 
