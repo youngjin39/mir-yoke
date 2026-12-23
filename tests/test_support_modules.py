@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 from pathlib import Path, PurePath
+
+from tests.support_handoff import CRATE, binary
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADERS = {
@@ -51,3 +54,32 @@ def test_no_test_file_is_loaded_by_another_file() -> None:
         for name in sorted(_borrowed(tree, test_modules)):
             offenders.append(f"{path.relative_to(ROOT).as_posix()} loads {name}")
     assert not offenders, "Move the shared code to a support_*.py module:\n" + "\n".join(offenders)
+
+
+def test_build_environment(monkeypatch, tmp_path):
+    target = tmp_path / "custom target"
+    home = tmp_path / "cargo home"
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(target))
+    monkeypatch.delenv("MIR_HANDOFF_CARGO_OFFLINE", raising=False)
+    calls = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda command, **kwargs: calls.append((command, kwargs)))
+    path = binary.__wrapped__()
+    command, options = calls.pop()
+    assert options["env"]["CARGO_HOME"] == str(home)
+    assert options["env"]["CARGO_TARGET_DIR"] == str(target)
+    assert "--locked" in command
+    assert "--offline" not in command
+    assert path == target / "release" / (
+        "handoff-packet.exe" if os.name == "nt" else "handoff-packet"
+    )
+    monkeypatch.setenv("MIR_HANDOFF_CARGO_OFFLINE", "1")
+    binary.__wrapped__()
+    assert "--offline" in calls.pop()[0]
+    monkeypatch.setenv("CARGO_TARGET_DIR", "relative target")
+    assert binary.__wrapped__() == CRATE / "relative target/release" / path.name
+    monkeypatch.delenv("CARGO_TARGET_DIR")
+    monkeypatch.delenv("CARGO_HOME")
+    assert binary.__wrapped__() == CRATE / "target/release" / path.name
+    assert "CARGO_HOME" not in calls.pop()[1]["env"]

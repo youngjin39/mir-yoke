@@ -98,15 +98,18 @@ the frozen tables, rather than the Python 3.12 used by other jobs. Runner rustup
 uses `rust-toolchain.toml` (1.99.1, clippy and rustfmt). Clippy, tests and release
 builds use `--locked`; `cargo fmt --check` has no lockfile/offline options.
 
-The parity fixture inherits `CARGO_HOME` and `CARGO_TARGET_DIR`, and permits Cargo
-to fetch by default. Set `MIR_HANDOFF_CARGO_OFFLINE=1` for the pre-fetched local
-workflow above, keeping both exported Cargo variables when running pytest from
-the repository root. The whole parity module skips if Cargo is absent.
+`tests/handoff_hook.rs` replays frozen calls of the former Python hook, one per rule, from
+`tests/fixtures/g6/lifecycle.json`. `tests/plugin_hook_commands.rs` holds the registered
+commands and runs them in the system shells. Both start the `python3` or `python` of the
+caller's `PATH` for the repository pin runner and name its executable through
+`MIR_HANDOFF_PYTHON`. This avoids Windows Store aliases.
 
-Parity uses `HANDLER_PYTHON` from `tests/support_handoff.py`: the current
-`sys.executable`, or `MIR_HANDOFF_TEST_PYTHON` when explicitly set. It supplies that
-same executable to the repository pin runner through `MIR_HANDOFF_PYTHON`. This avoids
-Windows Store aliases and accidentally testing a different Python/Unicode version.
+The pytest fixture that builds the hook (`tests/support_handoff.py`) inherits `CARGO_HOME`
+and `CARGO_TARGET_DIR`, and permits Cargo to fetch by default. Set
+`MIR_HANDOFF_CARGO_OFFLINE=1` for the pre-fetched local workflow above, keeping both exported
+Cargo variables when running pytest from the repository root. Its callers use the current
+`sys.executable`, or `MIR_HANDOFF_TEST_PYTHON` when explicitly set.
+
 The shipped `hooks.json` uses POSIX launch-only selection and a Windows Python
 launch-only shim. A native handoff may still need Python for the repository pin
 runner. Offline launcher tests preserve deny exit codes and exercise unavailable

@@ -419,18 +419,7 @@ def test_runtime_marketplace_manifest_shapes_are_distinct() -> None:
     )
 
 
-def test_should_keep_frozen_h1_context_pointing_at_the_permission_aware_handoff_rule():
-    from tests.lifecycle_golden import GOLDEN, unpack
-
-    context = next(
-        unpack(record["stdout"])
-        for records in GOLDEN["records"].values()
-        for record in records
-        if any(b"runtime_continuity.py" in unpack(arg) for arg in record["argv"])
-    )
-    # The session line points to the ontology skill, which carries the permission-aware rule.
-    assert b"Handoffs: see ontology Handoff." in context
-    assert len(context) < 400
+def test_should_keep_the_permission_aware_handoff_rule_where_the_session_line_points() -> None:
     ontology = (ROOT / "plugins/mir-core/skills/ontology/SKILL.md").read_text(encoding="utf-8")
     rule = "When commands are permitted, use `python3 scripts/mir_ontology.py mapping --handoff"
     assert rule in ontology

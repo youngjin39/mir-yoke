@@ -1,11 +1,10 @@
-"""Handoff packets, Stop payloads and the hook program for the handoff tests."""
+"""Handoff packets and the hook program for the handoff tests."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -99,53 +98,3 @@ def binary():
         target = CRATE / target
     executable = "handoff-packet.exe" if os.name == "nt" else "handoff-packet"
     return target / "release" / executable
-
-
-@pytest.fixture
-def stop_repository(tmp_path):
-    (tmp_path / ".git").mkdir()
-    (tmp_path / "scripts").mkdir()
-    # JSON-escape the path: Windows backslashes are not valid JSON escapes.
-    pins = PINS.replace("/example", json.dumps(str(tmp_path))[1:-1])
-    (tmp_path / "scripts/mir_ontology.py").write_text(f"print({pins!r})\n", encoding="utf-8")
-    return tmp_path, pins
-
-
-def stop_payload(repo, prompt, body, rows=(), shape="claude"):
-    if shape == "claude":
-        user = {"type": "user", "message": {"content": prompt}}
-        assistant = {"type": "assistant", "message": {"content": body}}
-    else:
-        user = {"type": "response_item", "payload": {"role": "user", "content": prompt}}
-        assistant = {"type": "response_item", "payload": {"role": "assistant", "content": body}}
-    transcript = repo / "stop.jsonl"
-    transcript.write_text(
-        "".join(json.dumps(row) + "\n" for row in [user, *rows, assistant]), encoding="utf-8"
-    )
-    return json.dumps(
-        {
-            "hook_event_name": "Stop",
-            "cwd": str(repo),
-            "session_id": "native-stop",
-            "transcript_path": str(transcript),
-            "stop_hook_active": False,
-            "last_assistant_message": body,
-        }
-    ).encode()
-
-
-def shell_argv(shell, command):
-    if shell == "cmd.exe":
-        # Codex passes the command as one raw /C argument, without CRT escaping.
-        return f'"{os.environ.get("COMSPEC", "cmd.exe")}" /C "{command}"'
-    if shell == "bash":
-        # Select Git Bash explicitly; System32/bash.exe may launch WSL instead.
-        git = shutil.which("git")
-        executable = Path(git).parent.parent / "bin/bash.exe" if git else None
-        if executable is None or not executable.is_file():
-            pytest.skip("Git Bash unavailable")
-        return [str(executable), "-c", command]
-    executable = shutil.which(shell)
-    if executable is None:
-        pytest.skip(f"{shell} unavailable")
-    return [executable, "-NoProfile", "-Command", command]

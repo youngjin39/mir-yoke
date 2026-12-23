@@ -2084,18 +2084,8 @@ def test_should_rehearse_ontology_distribution_and_rollback_in_fixtures(
     print(json.dumps({"scenario": failure or "round-trip", "receipts": receipts}))
 
 
-def test_should_bind_h1_native_session_start_to_frozen_output_and_package_version():
-    from tests.lifecycle_golden import GOLDEN, unpack
-
+def test_should_bind_h1_lifecycle_plugin_to_its_package_version_and_events():
     plugin = ROOT / "plugins/mir-lifecycle-hooks"
-    native_source = (ROOT / "native/handoff-packet/src/runtime_continuity.rs").read_text()
-    record, = GOLDEN["records"]["tests/test_handoff_packet_native_parity.py::test_session_start"]
-    output = unpack(record["stdout"]).decode().rstrip("\r\n")
-    assert output in native_source
-    assert "otherwise report N/M and the open cells" in output
-    assert "Handoffs: see ontology Handoff." in output
-    assert record["returncode"] == 0
-    assert unpack(record["stderr"]) == b""
     for runtime in (".claude-plugin", ".codex-plugin"):
         assert json.loads((plugin / runtime / "plugin.json").read_text())["version"] == "0.18.0"
     config = load_capability_config(ROOT / "config/capability-sources.json")
