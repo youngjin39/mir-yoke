@@ -13,6 +13,8 @@ use crate::{
     },
 };
 use std::path::{Path, PathBuf};
+mod chunks;
+const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
 const TOP: &str = "usage: mir context [-h] {pull,sync} ...\n";
 const SYNC: &str = "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT]\n";
 const OPTIONS: &[&str] = &[
@@ -292,6 +294,14 @@ fn console_parent(
     let (mut db, mut root, mut reindex) = (None, None, false);
     let mut review = None;
     let (mut unknown, mut i) = (parent_unknown.to_vec(), 0);
+    let (mut limits, mut dry_run) = (external_store::chunks::Limits::default(), false);
+    if action == chunks::COMMAND {
+        (limits, dry_run, db) = match chunks::parse(&argv[1..]) {
+            Ok(parsed) => parsed,
+            Err(answer) => return answer,
+        };
+        (sync, reindex, i) = (true, true, argv.len());
+    }
     while let Some(&token) = argv.get(i) {
         i += 1;
         if !sync && token == "pull" {
@@ -341,7 +351,7 @@ fn console_parent(
             })
             .collect();
         let option = match matches.as_slice() {
-            [] if sync && name == "--scan-approval" => name,
+            [] if sync && ["--scan-approval", chunks::BATCH].contains(&name) => name,
             [o] if sync || **o == "--help" => **o,
             [] | [_] => {
                 if !sync && !option_like(token) {
@@ -397,6 +407,11 @@ fn console_parent(
             if review.replace(value).is_some() {
                 return refused(Mismatch::new("review"));
             }
+        } else if option == chunks::BATCH {
+            limits.texts = match chunks::count(option, value) {
+                Ok(texts) => Some(texts),
+                Err(message) => return diag(sync, &message),
+            };
         } else if option == "--db" {
             db = Some(value);
         } else {
@@ -491,6 +506,10 @@ fn console_parent(
                 }
             }
         };
+        let limited = action == chunks::COMMAND || limits.texts.is_some();
+        if limited && cfg["memory"]["embedding"]["enabled"] != true {
+            return Ok((2, super::context::DISABLED.into(), String::new()));
+        }
         let preflight = |reader: &rusqlite::Connection| -> Result<_, String> {
             use super::context::SyncRoute;
             let route = family
@@ -516,6 +535,9 @@ fn console_parent(
                 None => Ok(Ok(set)),
             }
         };
+        if dry_run {
+            return Ok(chunks::plan(&db, &root, preflight).unwrap_or_else(|refusal| refusal));
+        }
         // A normal read can create WAL sidecars even on a closed database.
         // This preview can veto a scan, never admit a schema or ignore a live WAL.
         let preview = match store::connect_read_only(&db) {
@@ -542,11 +564,7 @@ fn console_parent(
             Ok(ledger::Schema::Current018(verified)) => verified,
             Ok(ledger::Schema::Legacy017) => return Ok(older_schema_outcome(&root, "017")),
             Err(store::Error::Snapshot(_)) => {
-                return Ok((
-                    2,
-                    "archive sync refused: unverified memory.db schema\n".into(),
-                    String::new(),
-                ));
+                return Ok((2, UNVERIFIED.into(), String::new()));
             }
             Err(e) => return Err(format!("{}: {e}", e.python_class())),
         };
@@ -586,7 +604,8 @@ fn console_parent(
             )
         };
         let clock = crate::executor_execute::utc_now;
-        let es = external_store::ExternalStore::for_sync(&conn, &clock);
+        let mut es = external_store::ExternalStore::for_sync(&conn, &clock);
+        es.limits = Some(&limits);
         let emb = &cfg["memory"]["embedding"];
         let instance = std::cell::RefCell::new(
             None::<omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>>,

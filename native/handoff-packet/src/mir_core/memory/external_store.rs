@@ -13,6 +13,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
+pub(crate) mod chunks;
 pub const DEFAULT_CHUNK_SIZE: i64 = 800;
 pub const DEFAULT_CHUNK_OVERLAP: i64 = 100;
 pub const DEFAULT_EMBED_DIM: usize = 1024;
@@ -485,6 +486,7 @@ pub struct ExternalStore<'a> {
     staged: bool,
     direct: std::cell::RefCell<Vec<PinnedArchive>>,
     rules: ArchiveRules<'a>,
+    pub(crate) limits: Option<&'a chunks::Limits>,
 }
 /// What a sync adds to the scan of one archive. A library scan keeps the defaults.
 #[derive(Default)]
@@ -594,6 +596,7 @@ impl<'a> ExternalStore<'a> {
             staged: false,
             direct: Default::default(),
             rules: Default::default(),
+            limits: None,
         }
     }
     pub(crate) fn for_bootstrap(mut self) -> Self {
@@ -605,6 +608,7 @@ impl<'a> ExternalStore<'a> {
             source,
             staged: self.staged,
             no_vectors: self.no_vectors,
+            limits: self.limits,
             ..ExternalStore::for_sync(self.connection, self.clock)
         }
     }
@@ -1080,6 +1084,7 @@ impl<'a> ExternalStore<'a> {
             return Ok(None);
         };
         let texts: Vec<_> = chunks.iter().map(|ch| ch.text.clone()).collect();
+        let batch_size = batch_size.or(self.limits.and_then(chunks::Limits::send));
         let size = batch_size.filter(|n| *n > 0).unwrap_or(texts.len());
         let mut embeddings = Vec::new();
         // Without a chunk there is no request.
@@ -1399,18 +1404,14 @@ impl<'a> ExternalStore<'a> {
         }
         let archive = self.fetch_archive(archive_id)?;
         self.ensure_encoder_fingerprint(Some(fingerprint))?;
-        let rows = self.connection.conn.prepare(
-            "SELECT d.id,d.relative_path,d.file_hash,d.vec_indexed_at,COUNT(c.id),COUNT(v.rowid)
-             FROM external_documents d LEFT JOIN external_chunks c ON c.document_id=d.id
-             LEFT JOIN external_chunks_vec v ON v.rowid=c.id WHERE d.archive_id=?
-             GROUP BY d.id ORDER BY d.relative_path")?.query_map([archive_id], |r| Ok((
-                r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,
-                r.get::<_,Option<String>>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?)))?
-            .collect::<std::result::Result<Vec<_>,_>>()?;
         let mut result = VectorReindexResult::default();
-        for (doc, rel, hash, stamp, chunks, vectors) in rows {
-            if chunks == 0 || (chunks == vectors && stamp.is_some()) {
+        for (doc, rel, hash, missing) in self.stored_documents(&archive.registration.slug)? {
+            if missing.is_none() {
                 result.unchanged += 1;
+                continue;
+            }
+            // A changed file is not sent and so does not use up the limit of every run.
+            if self.limits.is_some_and(|l| l.documents.get() == Some(0)) {
                 continue;
             }
             match self.replace_document_vectors(&archive, doc, &rel, &hash, encode) {

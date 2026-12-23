@@ -53,6 +53,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir memory backfill-vec` stores a vector for every current fact, and
   `mir memory query --semantic` / `--hybrid` search with them. The vectors of an unknown
   or another encoder are never used; the next backfill replaces them.
+- `mir context backfill-vectors [--dry-run] [--limit N] [--batch-size N]` counts the
+  document chunks without a vector or embeds their documents again in parts, and
+  `mir context sync --embed-batch-size N` limits the texts of one request.
 
 ### Changed
 

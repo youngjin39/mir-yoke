@@ -189,6 +189,7 @@ pub fn do_sync_with_embedding<'e>(
     sync_set(db, cfg, &set, reindex_missing_vectors, build_embed_fn)
 }
 
+pub(super) const DISABLED: &str = "missing-vector reindex requires memory.embedding.enabled=true\n";
 pub(super) fn refused(reason: Mismatch) -> (i32, String) {
     (
         2,
@@ -321,10 +322,7 @@ pub(super) fn sync_set<'e>(
     }
     if reindex_missing_vectors {
         if cfg["memory"]["embedding"]["enabled"] != true {
-            return Ok((
-                2,
-                "missing-vector reindex requires memory.embedding.enabled=true\n".into(),
-            ));
+            return Ok((2, DISABLED.into()));
         }
         if !db.connection.vec_available {
             return Ok((2, "missing-vector reindex requires sqlite-vec\n".into()));

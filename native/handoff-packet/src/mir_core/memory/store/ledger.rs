@@ -63,7 +63,7 @@ fn check(conn: &mut Sqlite) -> Result<bool, Error> {
     Ok(current)
 }
 
-fn check_schema(conn: &Sqlite) -> Result<bool, Error> {
+pub(crate) fn check_schema(conn: &Sqlite) -> Result<bool, Error> {
     // Preserve SQLite's empty-file diagnostic without creating vector tables.
     conn.prepare("SELECT 1 FROM external_archives LIMIT 0")?;
     let tables: i64 = conn.query_row(
