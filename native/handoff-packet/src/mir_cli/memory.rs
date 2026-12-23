@@ -864,6 +864,8 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             } else {
                 String::new()
             };
+            // Python prints the missing value as `None`.
+            let [predicate, body] = [predicate, body].map(|v| v.unwrap_or_else(|| "None".into()));
             out.push_str(&format!("  #{fid}  {status}{predicate}  {body}\n"));
         }
         Ok((0, out.into_bytes(), caller.warning(WARNING)))
@@ -1400,18 +1402,29 @@ fn doctor_main(
     caller: Caller,
 ) -> Result<Output, Error> {
     // Only a database that opened gives the warning, and it gives it once.
-    let opened = std::cell::Cell::new(false);
+    let warning = std::cell::RefCell::new(String::new());
     let (code, report) = doctor(root, None, root, clock, |path, inspect| {
         let run = |db: &store::Connection| {
-            opened.set(true);
+            *warning.borrow_mut() = match (caller, db.vec_reason()) {
+                (Caller::Library, _) => GC_DOCTOR_WARNING.into(),
+                (_, None) => String::new(),
+                (_, Some(reason)) => {
+                    format!("sqlite-vec unavailable, FTS5-only mode: {reason}\n")
+                }
+            };
             Ok(inspect(db))
         };
         match caller {
-            Caller::Console(_) => store::read(path, &store::lock_root(), None, run),
+            Caller::Console(_) => {
+                let options = store::ConnectOptions {
+                    timeout: None,
+                    vec_loading: store::VecLoading::Bundled,
+                };
+                store::read(path, &store::lock_root(), options, run)
+            }
             Caller::Library => run(&store::connect(path, None)?),
         }
     })?;
-    let stderr = if opened.get() { GC_DOCTOR_WARNING } else { "" };
     let errors = report["errors"].as_array().into_iter().flatten();
     let text = if as_json {
         format!("{}\n", ascii_json_text(&report.to_string()))
@@ -1440,7 +1453,7 @@ fn doctor_main(
         }
         text
     };
-    Ok((code, text.into_bytes(), stderr.into()))
+    Ok((code, text.into_bytes(), warning.into_inner().into_bytes()))
 }
 
 /// Library doctor boundary; reports the configured DB while inspecting a staged copy.

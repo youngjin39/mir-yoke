@@ -1,0 +1,162 @@
+{
+  "sources": [
+    "Yoke@40edd10fdbdb10a86b286fbb8ba280e6c741010c src/mir/cli/memory.py query, src/mir/core/engine/memory/distill.py fts_search, src/mir/cli/context.py _search_facts"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_n.",
+  "recipe": "Build the project and the state as in b3.json. Facts 1, 3 and 4 name an entity and have no text: query prints None and pull the entity. Fact 5 has no predicate. State 017 removes the last migration.",
+  "baseline": "The answers are those of the old provider: Yoke@40edd10fdbdb10a86b286fbb8ba280e6c741010c, Python 3.12, uvx --from git+<repository>@<revision> mir <argv> in the project, for each reader and state. Standard error is empty as in b3.json: that Python had no sqlite_vec package and said so. The parent's console ended relation, relation and text, limit and both histories with exit 1: Invalid column type Null at index: 2, name: object_literal; predicate with index 1.",
+  "effects": "A reader changes no database, sidecar, mode or directory entry.",
+  "files": {
+    "harness_a.toml": "[memory]\n"
+  },
+  "seed": "INSERT INTO entities(id,slug) VALUES (1,'adr-7'),(2,'src/apple.rs'),(3,'tests/apple.rs'),(4,'adr-6'); INSERT INTO content_items(id,source,metadata_json) VALUES (1,'self_ingest_md','{\"path\":\"docs/decisions/adr-7.md\"}'); INSERT INTO facts(id,subject_entity_id,predicate,object_entity_id,object_literal,polarity,status,valid_to,created_from,scope) VALUES (1,1,'implemented_in',2,NULL,'asserted','active',NULL,1,'project'),(2,1,'lesson',NULL,'an apple is verified by a much longer sentence about fruit','asserted','active',NULL,1,'global'),(3,1,'verified_by',3,NULL,'asserted','active',NULL,1,'project'),(4,1,'depends_on',4,NULL,'asserted','superseded','2001-01-01',1,'project'),(5,1,NULL,NULL,'stray pear','asserted','active',NULL,NULL,'global');",
+  "readers": {
+    "relation": {
+      "argv": [
+        "memory",
+        "query",
+        "implemented_in"
+      ],
+      "answer": [
+        0,
+        "  #1  implemented_in  None\n",
+        ""
+      ]
+    },
+    "relation and text": {
+      "argv": [
+        "memory",
+        "query",
+        "verified"
+      ],
+      "answer": [
+        0,
+        "  #3  verified_by  None\n  #2  lesson  an apple is verified by a much longer sentence about fruit\n",
+        ""
+      ]
+    },
+    "limit": {
+      "argv": [
+        "memory",
+        "query",
+        "verified",
+        "--limit",
+        "1"
+      ],
+      "answer": [
+        0,
+        "  #3  verified_by  None\n",
+        ""
+      ]
+    },
+    "history": {
+      "argv": [
+        "memory",
+        "query",
+        "depends_on",
+        "--history"
+      ],
+      "answer": [
+        0,
+        "  #4  [superseded]  depends_on  None\n",
+        ""
+      ]
+    },
+    "mixed history": {
+      "argv": [
+        "memory",
+        "query",
+        "verified",
+        "--history"
+      ],
+      "answer": [
+        0,
+        "  #3  [active]  verified_by  None\n  #2  [active]  lesson  an apple is verified by a much longer sentence about fruit\n",
+        ""
+      ]
+    },
+    "predicate": {
+      "argv": [
+        "memory",
+        "query",
+        "pear"
+      ],
+      "answer": [
+        0,
+        "  #5  None  stray pear\n",
+        ""
+      ]
+    },
+    "render": {
+      "argv": [
+        "memory",
+        "render"
+      ],
+      "answer": [
+        0,
+        "<!-- mir:generated:start -->\n## Keyword → File Index (DB projection)\n\n| Keyword | File | Title |\n|---|---|---|\n| — | docs/decisions/adr-7.md | adr-7 |\n\n## Active Lessons (DB projection)\n\n- **adr-7**: an apple is verified by a much longer sentence about fruit\n<!-- mir:generated:end -->\n",
+        ""
+      ]
+    },
+    "reconcile": {
+      "argv": [
+        "memory",
+        "reconcile-missing",
+        "--dry-run"
+      ],
+      "answer": [
+        0,
+        "dry_run: would_expire=3\n",
+        ""
+      ]
+    },
+    "gc": {
+      "argv": [
+        "memory",
+        "gc"
+      ],
+      "answer": [
+        0,
+        "dry_run: would_expire=0 kept_active=4\n",
+        ""
+      ]
+    },
+    "pull": {
+      "argv": [
+        "context",
+        "pull",
+        "verified"
+      ],
+      "answer": [
+        0,
+        "[fact] #3 [active] adr-7 verified_by [sources:1] tests/apple.rs\n[fact] #2 [active] adr-7 lesson [sources:1] an apple is verified by a much longer sentence about fruit\nno archives configured — run 'mir context sync' after adding [[memory.external_archives]] to harness_a.toml\n",
+        ""
+      ]
+    },
+    "pull json": {
+      "argv": [
+        "context",
+        "pull",
+        "depends_on",
+        "--history",
+        "--json"
+      ],
+      "answer": [
+        0,
+        "{\"degraded\": false, \"notices\": [\"no archives configured — run 'mir context sync' after adding [[memory.external_archives]] to harness_a.toml\"], \"repository_context\": null, \"facts\": [{\"id\": 4, \"status\": \"superseded\", \"subject\": \"adr-7\", \"predicate\": \"depends_on\", \"object\": \"adr-6\", \"source_content_ids\": [1]}], \"chunks\": []}\n",
+        ""
+      ]
+    }
+  },
+  "states": [
+    {
+      "id": "018",
+      "want": "answer"
+    },
+    {
+      "id": "017",
+      "sql": "ALTER TABLE external_archives DROP COLUMN historical_glob; DELETE FROM schema_migrations WHERE version='018'",
+      "want": "answer"
+    }
+  ]
+}
