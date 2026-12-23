@@ -51,7 +51,13 @@ ensure sqlite-vec is available, then run:
 mir context sync --reindex-missing-vectors
 ```
 
-This explicit operation never falls back to FTS. It reports
+`mir context backfill-vectors` makes the same repair without a sync, in parts:
+`--dry-run` prints what is missing and asks no service, `--limit N` stops after
+N documents, `--batch-size N` splits the texts of a document into requests of
+at most N. Facts have their own index: `mir memory backfill-vec [--dry-run]
+[--limit LIMIT]` gives each active fact its vector.
+
+Neither repair falls back to FTS. The first reports
 `vector_coverage=indexed/eligible` per archive, leaves fully covered documents
 untouched, and replaces each missing document in its own SQLite transaction.
 If a later document fails, fix the backend and rerun the command; successful
@@ -98,6 +104,8 @@ asked; the fleet reads evidence, it never executes here.
 
 ## Tooling
 
-The current CLI supports baseline SQLite+FTS5 indexing and the explicit
-missing-vector backfill above. Versioned sidecar indexes, automatic model
-migration, and destructive vector rebuilds are not current CLI behavior.
+The current CLI supports baseline SQLite+FTS5 indexing, the explicit
+missing-vector backfills above, and the search of facts by meaning
+(`mir memory query --semantic`, or `--hybrid` with the text search). Versioned
+sidecar indexes, automatic model migration, and destructive vector rebuilds are
+not current CLI behavior.
