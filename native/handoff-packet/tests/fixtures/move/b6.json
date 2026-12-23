@@ -51,7 +51,6 @@
     }
   },
   "older": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", ""],
-  "outside": [2, "invalid memory configuration: memory.db_path must stay inside the project .mir directory\n", ""],
   "states": [
     {"id": "closed", "want": "answer"},
     {"id": "closed WAL", "wal": "closed", "want": "answer"},
@@ -63,7 +62,7 @@
     {"id": "lock directory not writable", "setup": "0500", "want": "answer"},
     {"id": "lock directory open to others", "setup": "0777", "want": "answer"},
     {"id": "database directory open to the group", "setup": "group", "want": "answer"},
-    {"id": "linked database", "setup": "linked", "want": "answer", "sync": "outside"},
+    {"id": "linked database", "setup": "linked", "want": "answer"},
     {"id": "hard-linked database", "setup": "hard-linked", "want": "untrusted"},
     {"id": "absent database", "setup": "no database", "want": "absent"},
     {"id": "shared lease", "lease": "read", "want": "locked"},

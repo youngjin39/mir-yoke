@@ -848,5 +848,117 @@
     "api_key_settings_path"
    ]
   }
+ },
+ "links": {
+  "recipe": "A synced project whose .mir/memory.db is a link to a file in another folder. Every command and the edit hook of a decision record must give what they give without a link (followed), or end with the rule and leave the store as it is (refused).",
+  "commands": [
+   [
+    "memory",
+    "query",
+    "plum"
+   ],
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "kiwi",
+    "--predicate",
+    "note",
+    "--object",
+    "green"
+   ],
+   [
+    "migrate",
+    "status"
+   ],
+   [
+    "migrate",
+    "up"
+   ],
+   [
+    "migrate",
+    "up",
+    "--existing-only",
+    "--lock-root",
+    "@LOCKS@"
+   ],
+   [
+    "context",
+    "pull",
+    "plum",
+    "--path",
+    "plum.md"
+   ],
+   [
+    "context",
+    "sync"
+   ],
+   [
+    "memory",
+    "doctor"
+   ]
+  ],
+  "followed": [
+   "untracked",
+   "a repository above",
+   "in the folder"
+  ],
+  "refused": [
+   "tracked",
+   "tracked in capitals",
+   "no repository",
+   "a linked folder",
+   "a missing target",
+   "a folder as target"
+  ],
+  "rule": "memory.db is a link and is not followed: it must lie in the real .mir of its project, lead to a regular file of the same owner, and be unknown to the Git repository of the project",
+  "outside": [
+   {
+    "argv": [
+     "memory",
+     "query",
+     "plum",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "no matches for 'plum'\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "memory",
+     "insert",
+     "--subject",
+     "kiwi",
+     "--predicate",
+     "note",
+     "--object",
+     "green",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "fact id=1\n",
+     ""
+    ]
+   },
+   {
+    "argv": [
+     "migrate",
+     "status",
+     "--db",
+     "leaf.db"
+    ],
+    "out": [
+     0,
+     "schema_version: 018\n",
+     ""
+    ]
+   }
+  ]
  }
 }

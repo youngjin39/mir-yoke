@@ -189,6 +189,19 @@ impl Case {
     }
 }
 
+/// A Git repository that tracks nothing: there the console follows a linked database.
+#[allow(dead_code)]
+pub fn repository(root: &Path) {
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(git.status.success(), "{git:?}");
+}
+
 fn side(db: &Path, suffix: &str) -> PathBuf {
     let mut name = db.as_os_str().to_owned();
     name.push(suffix);

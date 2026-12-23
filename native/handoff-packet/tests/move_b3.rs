@@ -5,7 +5,7 @@
 mod memory_readers;
 
 use handoff_packet::mir_core::memory::store::{self, Error, MemoryLock, MemoryMode};
-use memory_readers::{Case, mode};
+use memory_readers::{Case, mode, repository};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -100,6 +100,7 @@ fn only_an_unusable_lock_directory_is_read_past() {
             "linked database" => {
                 fs::rename(&t.db, mir.join("real.db")).unwrap();
                 symlink(mir.join("real.db"), &t.db).unwrap();
+                repository(t.project());
             }
             "hard-linked database" => fs::hard_link(&t.db, &real).unwrap(),
             "database directory open to others" => mode(&mir, 0o777),

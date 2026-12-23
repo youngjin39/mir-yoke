@@ -322,6 +322,11 @@ fn linked_database_leaf_keeps_context_and_memory_routes() {
     let outside = lib.tmp.path().join("outside.db");
     fs::rename(&lib.db, &outside).unwrap();
     std::os::unix::fs::symlink(&outside, &lib.db).unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(lib.tmp.path())
+        .status();
+    assert!(git.unwrap().success());
     for explicit in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
         command
@@ -333,12 +338,8 @@ fn linked_database_leaf_keeps_context_and_memory_routes() {
             command.arg("--db").arg(&lib.db);
         }
         let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(
-            String::from_utf8(output.stdout)
-                .unwrap()
-                .contains("memory.db_path must stay inside the project .mir directory")
-        );
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stdout.starts_with(b"notes: "), "{output:?}");
         assert!(output.stderr.is_empty());
     }
     for args in [
@@ -368,8 +369,7 @@ fn linked_database_leaf_keeps_context_and_memory_routes() {
             .args(&args)
             .output()
             .unwrap();
-        let expected = if args[1] == "doctor" { 2 } else { 0 };
-        assert_eq!(output.status.code(), Some(expected), "{args:?}: {output:?}");
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
         assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
         assert!(
             fs::symlink_metadata(&lib.db)

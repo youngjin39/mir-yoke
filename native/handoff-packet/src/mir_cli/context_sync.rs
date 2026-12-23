@@ -73,14 +73,13 @@ fn reviewed_config(
     home: &Path,
 ) -> Result<(serde_json::Value, ReviewedFamily), Mismatch> {
     let config = root.join("harness_a.toml");
-    for (path, check) in [
-        (file, "review"),
-        (config.as_path(), "archive-list"),
-        (db, "database"),
-    ] {
+    for (path, check) in [(file, "review"), (config.as_path(), "archive-list")] {
         if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
             return Err(Mismatch::new(check));
         }
+    }
+    if store::admit(db).is_err() || !db.is_file() {
+        return Err(Mismatch::new("database"));
     }
     let json = std::fs::read(file).map_err(|_| Mismatch::new("review"))?;
     let review: Review = serde_json::from_slice(&json).map_err(|_| Mismatch::new("review"))?;

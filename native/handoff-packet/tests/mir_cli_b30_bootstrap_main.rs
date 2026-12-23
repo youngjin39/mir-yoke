@@ -1119,3 +1119,48 @@ fn bootstrap_after_daily_adoption_reports_both_files() {
     );
     assert_eq!(identity(), json!([["family:sample", "sample"]]));
 }
+
+/// The store of a project may lie behind a link, and bootstrap publishes a new file.
+#[cfg(unix)]
+#[test]
+fn bootstrap_keeps_the_link_to_a_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (root, target) = (base.join("project"), base.join("store/notes.db"));
+    for folder in [root.join(".mir"), base.join("store")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let args = case_args(&root, "synthetic_e2e", true, "");
+    put(
+        &root,
+        "harness_a.toml",
+        "[memory]\nenabled=true\nrequired=true\nbackend='sqlite_fts5'\ndb_path='.mir/memory.db'\nvector_mode='off'\n[[memory.external_archives]]\nslug='notes'\nroot='archive'\n",
+    );
+    put(&root, "archive/a.md", "Sentinel.");
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status();
+    assert!(git.unwrap().success());
+    let link = root.join(".mir/memory.db");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let bootstrap = || {
+        let mut host = BoundaryHost::new(&root, "synthetic_e2e", None);
+        m::main(&mut host, &args).unwrap()
+    };
+    // No file behind the link: bootstrap refuses and makes none.
+    let out = bootstrap();
+    assert_ne!(out.exit, 0);
+    assert!(out.stdout.as_str().unwrap().contains("memory.db is a link"));
+    assert!(link.is_symlink() && !target.exists());
+    let c = Connection::open(&target).unwrap();
+    handoff_packet::mir_core::memory::store::apply_migrations(&c).unwrap();
+    drop(c);
+    let out = bootstrap();
+    assert_eq!(out.exit, 0, "{:?}", out.stdout.as_str());
+    assert_eq!(fs::read_link(&link).unwrap(), target);
+    let documents =
+        "SELECT slug FROM external_archives a JOIN external_documents d ON a.id=d.archive_id";
+    let c = Connection::open(&target).unwrap();
+    assert_eq!(query(&c, documents), json!([["notes"]]));
+}

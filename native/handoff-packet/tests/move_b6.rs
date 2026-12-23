@@ -6,7 +6,7 @@
 mod memory_readers;
 
 use handoff_packet::mir_core::memory::store::MemoryMode;
-use memory_readers::{Case, mode};
+use memory_readers::{Case, mode, repository};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
@@ -85,6 +85,7 @@ fn every_state_is_written_or_left_alone() {
             Some("linked") => {
                 fs::rename(&t.db, &real).unwrap();
                 symlink(&real, &t.db).unwrap();
+                repository(t.project());
             }
             Some("hard-linked") => fs::hard_link(&t.db, &real).unwrap(),
             Some("no database") => fs::remove_file(&t.db).unwrap(),

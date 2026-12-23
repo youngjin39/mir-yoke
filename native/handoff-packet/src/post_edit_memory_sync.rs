@@ -452,7 +452,7 @@ const TIME_OVER: &str = "the 25 seconds of this edit are over";
 /// The sync refuses these databases, `memory ingest-md` alone would write to them.
 fn refusal(root: &Path, timeout: Duration) -> Option<String> {
     let db = database(root);
-    if !resolved(&db, 0).is_ok_and(|path| path == db) {
+    if !db.is_symlink() && !resolved(&db, 0).is_ok_and(|path| path == db) {
         return Some("memory.db is reached through a link".into());
     }
     match ledger::is_current(&db, &store::lock_root(), timeout.as_secs_f64().min(5.0)) {

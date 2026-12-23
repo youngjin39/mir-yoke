@@ -11,7 +11,9 @@ use std::{
 
 mod access;
 pub mod ledger;
+mod link;
 pub use access::{MemoryLease, MemoryLock, MemoryMode};
+pub use link::admit;
 
 #[derive(Debug)]
 pub enum Error {
@@ -346,6 +348,8 @@ pub struct ExistingDatabase {
 /// Admits the controlled upgrade. It creates no database, changes none, and refuses
 /// every ledger that `ledger::inspect` does not know, whatever its highest version is.
 pub fn admit_existing(path: &Path, lock_root: &Path) -> Result<ExistingDatabase, Error> {
+    let target = admit(path)?;
+    let path = target.as_deref().unwrap_or(path);
     let lease = MemoryLock::open(path, lock_root, MemoryMode::Write)?.acquire(wait(None))?;
     let path = lease.database();
     let admitted = immutable_snapshot_state(path)?;
@@ -693,6 +697,7 @@ struct Writer {
 }
 impl Writer {
     fn new(path: &Path, lock_root: &Path, timeout: Option<f64>) -> Result<Self, Error> {
+        admit(path)?;
         Ok(Self {
             path: resolved(path)?,
             lock_root: lock_root.to_owned(),
@@ -781,6 +786,7 @@ pub fn read<T>(
         timeout,
         vec_loading,
     } = options.into();
+    admit(path)?;
     let path = resolved(path)?;
     let lease = ordinary_lease(&path, lock_root, MemoryMode::Read, timeout)?;
     // Every reader reports an unreadable file here, before its own work.

@@ -10,6 +10,7 @@
 enabled = true
 required = true
 backend = "sqlite_fts5"
+# May be a link to a file outside the project if Git does not track the link.
 db_path = ".mir/memory.db"
 vector_mode = "off"
 plugin_mode = "disabled"

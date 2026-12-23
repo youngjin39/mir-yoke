@@ -312,7 +312,10 @@ pub fn resolve_memory_db(
         return Err(fail("memory.db_path must be project-relative"));
     }
     let path = resolve_path(root, authored, home)?;
-    if !path.starts_with(resolve_path(root, ".mir", home)?) {
+    let link = crate::mir_core::memory::store::admit(&root.join(authored));
+    if link.map_err(|e| fail(e.to_string()))?.is_none()
+        && !path.starts_with(resolve_path(root, ".mir", home)?)
+    {
         return Err(fail(
             "memory.db_path must stay inside the project .mir directory",
         ));

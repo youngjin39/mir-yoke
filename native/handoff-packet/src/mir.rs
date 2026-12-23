@@ -159,6 +159,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                     let path = scalar_path(path, &replacements);
                     let path = path.as_path();
                     *parent.borrow_mut() = path.parent().unwrap_or(path).to_owned();
+                    store::admit(path)?;
                     store::connect(
                         path,
                         store::ConnectOptions {
