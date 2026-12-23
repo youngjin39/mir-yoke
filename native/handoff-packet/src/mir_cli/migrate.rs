@@ -111,7 +111,8 @@ fn option_like(s: &str, options: Options) -> bool {
 /// `cwd` supplies default_db_path's only ambient input: cwd/.mir/memory.db.
 /// `connect` supplies store.connect, including extension availability/reason.
 /// Python exceptions reach `failure` unchanged; Output uses exit 1 for that boundary.
-/// Both commands intentionally use the reference's writable connection.
+/// Both commands intentionally use the reference's writable connection here; the
+/// installed console reads `status` through `read_status`.
 pub fn main(
     argv: &[&str],
     cwd: &Path,
@@ -130,22 +131,49 @@ pub fn main_with_cwd(
     run(argv, cwd, connect, None, failure)
 }
 type Admit<'a> = &'a dyn Fn(&Path, &Path) -> Result<store::ExistingDatabase, store::Error>;
+/// Standard error and the answer of one connection.
+type Answer = (Vec<u8>, Result<String, store::Error>);
+type Report<'a> = &'a dyn Fn(&store::Connection) -> Answer;
+type Read<'a> = &'a dyn Fn(&Path, Report<'_>) -> Result<Answer, store::Error>;
+/// The read behind an installed `status`. The released command first created a missing
+/// database and then failed on its empty schema: the error stays, the file does not.
+pub fn read_status(path: &Path, report: Report<'_>) -> Result<Answer, store::Error> {
+    use rusqlite::ffi::{Error, SQLITE_CANTOPEN, SQLITE_ERROR};
+    let refuse = |code, text: &str| {
+        let error = rusqlite::Error::SqliteFailure(Error::new(code), Some(text.into()));
+        Err(error.into())
+    };
+    match path.metadata() {
+        Ok(file) if file.is_file() => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return refuse(SQLITE_ERROR, "no such table: schema_migrations");
+        }
+        _ => return refuse(SQLITE_CANTOPEN, "unable to open database file"),
+    }
+    let options = store::ConnectOptions {
+        timeout: None,
+        vec_loading: store::VecLoading::Bundled,
+    };
+    store::read(path, &store::lock_root(), options, |c| Ok(report(c)))
+}
 /// The installed console. It adds `up --existing-only --lock-root DIR`, which gets its
-/// database from `admit(db, lock_root)` and never from `connect`, the creating connector.
+/// database from `admit(db, lock_root)`, and gives `status` to `read`. Neither uses
+/// `connect`, the creating connector.
 pub fn console(
     argv: &[&str],
     cwd: impl FnOnce() -> Result<PathBuf, store::Error>,
     connect: impl FnOnce(&Path) -> Result<store::Connection, store::Error>,
     admit: Admit<'_>,
+    read: Read<'_>,
     failure: impl FnOnce(store::Error),
 ) -> Output {
-    run(argv, cwd, connect, Some(admit), failure)
+    run(argv, cwd, connect, Some((admit, read)), failure)
 }
 fn run(
     argv: &[&str],
     cwd: impl FnOnce() -> Result<PathBuf, store::Error>,
     connect: impl FnOnce(&Path) -> Result<store::Connection, store::Error>,
-    admit: Option<Admit<'_>>,
+    installed: Option<(Admit<'_>, Read<'_>)>,
     failure: impl FnOnce(store::Error),
 ) -> Output {
     let Some(&action) = argv.first() else {
@@ -174,7 +202,9 @@ fn run(
             ),
         );
     }
-    let admit = admit.filter(|_| {
+    let read = installed.map(|(_, read)| read);
+    let read = read.filter(|_| action == "status");
+    let admit = installed.map(|(admit, _)| admit).filter(|_| {
         let mut options = argv.iter().take_while(|a| **a != "--");
         action == "up" && options.any(|a| *a == "--existing-only")
     });
@@ -268,9 +298,16 @@ fn run(
             &format!("unrecognized arguments: {}", unknown.join(" ")),
         );
     }
-    let mut stderr = vec![];
+    let report = |c: &store::Connection| -> Answer {
+        let mut stderr = vec![];
+        if !c.vec_available {
+            stderr =
+                format!("sqlite-vec unavailable, FTS5-only mode: {}\n", c.vec_reason).into_bytes();
+        }
+        (stderr, versions(c, action != "status"))
+    };
     let mut admitting = false;
-    let result = (|| -> Result<String, store::Error> {
+    let result = (|| -> Result<Answer, store::Error> {
         let default;
         let path = if let Some(s) = db {
             Path::new(if s.is_empty() { "." } else { s })
@@ -278,6 +315,9 @@ fn run(
             default = cwd()?.join(".mir/memory.db");
             &default
         };
+        if let Some(read) = read {
+            return read(path, &report);
+        }
         // Declared first: the connection closes, and removes its sidecars, under the lease.
         let admitted;
         let c = if let (Some(admit), Some(root)) = (admit, lock_root) {
@@ -289,39 +329,38 @@ fn run(
         } else {
             connect(path)?
         };
-        if !c.vec_available {
-            stderr =
-                format!("sqlite-vec unavailable, FTS5-only mode: {}\n", c.vec_reason).into_bytes();
-        }
-        let up = action != "status";
-        let mut stdout = String::new();
-        if up {
-            let applied = store::apply_migrations(&c.conn)?;
-            stdout = if applied.is_empty() {
-                "already up to date\n".into()
-            } else {
-                format!("applied {}: {}\n", applied.len(), applied.join(", "))
-            };
-        }
-        let version = store::schema_version(&c.conn)?;
-        let version = version
-            .as_deref()
-            .unwrap_or(if up { "None" } else { "(none)" });
-        stdout.push_str(&format!("schema_version: {version}\n"));
-        if up {
-            stdout.push_str(&format!(
-                "sqlite-vec: {}\n",
-                if c.vec_available { "ok" } else { "unavailable" }
-            ));
-        }
-        Ok(stdout)
+        Ok(report(&c))
     })();
-    match result {
-        Ok(stdout) => (0, stdout.into_bytes(), stderr),
-        Err(e) if admitting => refused(e),
-        Err(e) => {
-            failure(plain(e));
-            (1, vec![], stderr)
-        }
+    let (stderr, error) = match result {
+        Ok((stderr, Ok(stdout))) => return (0, stdout.into_bytes(), stderr),
+        Ok((stderr, Err(e))) => (stderr, e),
+        Err(e) if admitting => return refused(e),
+        Err(e) => (vec![], e),
+    };
+    failure(plain(error));
+    (1, vec![], stderr)
+}
+/// The lines of one command. Only `up` writes.
+fn versions(c: &store::Connection, up: bool) -> Result<String, store::Error> {
+    let mut stdout = String::new();
+    if up {
+        let applied = store::apply_migrations(&c.conn)?;
+        stdout = if applied.is_empty() {
+            "already up to date\n".into()
+        } else {
+            format!("applied {}: {}\n", applied.len(), applied.join(", "))
+        };
     }
+    let version = store::schema_version(&c.conn)?;
+    let version = version
+        .as_deref()
+        .unwrap_or(if up { "None" } else { "(none)" });
+    stdout.push_str(&format!("schema_version: {version}\n"));
+    if up {
+        stdout.push_str(&format!(
+            "sqlite-vec: {}\n",
+            if c.vec_available { "ok" } else { "unavailable" }
+        ));
+    }
+    Ok(stdout)
 }

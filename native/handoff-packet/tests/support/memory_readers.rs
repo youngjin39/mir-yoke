@@ -89,7 +89,7 @@ impl Case {
     pub fn files(&mut self) -> Files {
         let mut files = Files::new();
         for dir in [self.db.parent().unwrap(), self.project()].map(Path::to_owned) {
-            for entry in fs::read_dir(dir).unwrap() {
+            for entry in fs::read_dir(dir).into_iter().flatten() {
                 let path = entry.unwrap().path();
                 if path.is_file() {
                     let mut file = fs::File::open(&path).unwrap();
@@ -154,7 +154,12 @@ impl Case {
             let actual = self.outcome(child.wait_with_output().unwrap());
             assert_eq!(actual, *want, "{id}: {name}");
         }
-        assert!(self.files() == before, "{id}: a reader changed the project");
+        let after = self.files();
+        let names = before.keys().chain(after.keys());
+        let changed: Vec<_> = names
+            .filter(|name| before.get(*name) != after.get(*name))
+            .collect();
+        assert!(changed.is_empty(), "{id}: a reader changed {changed:?}");
     }
 
     /// Every state of the case file.
@@ -162,6 +167,18 @@ impl Case {
         for state in data["states"].as_array().unwrap() {
             let mut case = Self::new(data, state, seed);
             let [id, want] = ["id", "want"].map(|key| state[key].as_str().unwrap());
+            if state["no_locks"] == true {
+                fs::remove_dir(&case.locks).unwrap();
+            }
+            let _lease = state["lease"].as_str().map(|mode| {
+                let write = mode == "write";
+                let mode = if write {
+                    MemoryMode::Write
+                } else {
+                    MemoryMode::Read
+                };
+                case.lock(mode).unwrap()
+            });
             case.check(id, want);
             mode(case.db.parent().unwrap(), 0o755);
         }

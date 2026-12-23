@@ -839,6 +839,22 @@ pub(super) fn console_parent(
 }
 const PULL_USAGE: &str = "usage: mir context pull [-h] [--history] [--json] [--k K]\n                        [--path TARGET_PATHS] [--risk {low,normal,high}]\n                        [--db DB] [--project-root PROJECT_ROOT]\n                        query\n";
 const PULL_HELP: &str = "\npositional arguments:\n  query                 search query\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results (default: 8)\n  --path TARGET_PATHS   repository-relative task target (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
+/// What one pull answers from, apart from the database and the query's vector.
+struct Pull<'a> {
+    query: &'a str,
+    k: i64,
+    k_overflow: bool,
+    history: bool,
+    json_output: bool,
+    scopes: Vec<String>,
+    profile: ProfileTaskContext,
+    cfg: Value,
+    /// The embedding service is configured and its client was built.
+    enabled: bool,
+    library: bool,
+    degraded: bool,
+    notices: Vec<String>,
+}
 fn main_inner(
     argv: &[&str],
     cwd: &Path,
@@ -1049,18 +1065,6 @@ fn main_inner(
             ));
         }
     };
-    let connection = store::connect(
-        &db,
-        store::ConnectOptions {
-            timeout: None,
-            vec_loading: if embedding.is_none() {
-                store::VecLoading::Bundled
-            } else {
-                store::VecLoading::Disabled
-            },
-        },
-    )?;
-    let c = &connection.conn;
     let profile = crate::mir_core::context::profile_task_context::build_profile_task_context(
         &root, query, &paths, risk,
     )?;
@@ -1086,28 +1090,87 @@ fn main_inner(
     } else {
         None
     };
+    let request = Pull {
+        query,
+        k,
+        k_overflow,
+        history,
+        json_output,
+        scopes,
+        profile,
+        cfg,
+        enabled: backend.is_some(),
+        library: embedding.is_some(),
+        degraded,
+        notices,
+    };
+    let read = |encoded: Option<&Encoded>| -> Result<Option<Output>> {
+        let options = store::ConnectOptions {
+            timeout: None,
+            vec_loading: if request.library {
+                store::VecLoading::Disabled
+            } else {
+                store::VecLoading::Bundled
+            },
+        };
+        store::read(&db, &store::lock_root(), options, |connection| {
+            Ok(answer(connection, &request, encoded))
+        })?
+    };
+    if let Some(output) = read(None)? {
+        return Ok(output);
+    }
+    // The service can be slow, so it works between two reads and not inside one.
+    let encoded = backend
+        .as_mut()
+        .ok_or("embedding provider unavailable")?
+        .encode(&[query.into()])
+        .map_err(|e| e.message);
+    Ok(read(Some(&encoded))?.ok_or("the query vector was not used")?)
+}
+/// The service's answer for the query, or its error message.
+type Encoded = std::result::Result<Vec<Vec<f64>>, String>;
+/// Reads and renders one answer; it can run twice. `None` asks for the query's vector,
+/// which a search needs only when the database holds vectors that it can compare.
+fn answer(
+    connection: &store::Connection,
+    request: &Pull,
+    encoded: Option<&Encoded>,
+) -> Result<Option<Output>> {
+    let Pull {
+        query,
+        k,
+        k_overflow,
+        history,
+        json_output,
+        enabled,
+        ref scopes,
+        ref profile,
+        ref cfg,
+        ..
+    } = *request;
+    let (mut degraded, mut notices) = (request.degraded, request.notices.clone());
+    let c = &connection.conn;
     let clock = crate::executor_execute::utc_now;
-    let es = external_store::ExternalStore::new(&connection, &clock)?;
-    let enabled = backend.is_some();
-    let mut encode = |texts: &[String]| {
-        backend
-            .as_mut()
-            .ok_or_else(|| external_store::HelperError {
+    let es = external_store::ExternalStore::for_reading(connection, &clock)?;
+    let wanted = std::cell::Cell::new(false);
+    let mut encode = |_: &[String]| {
+        wanted.set(encoded.is_none());
+        let missing = || Err("embedding provider unavailable".into());
+        encoded
+            .cloned()
+            .unwrap_or_else(missing)
+            .map_err(|message| external_store::HelperError {
                 kind: "RuntimeError",
-                message: "embedding provider unavailable".into(),
-            })?
-            .encode(texts)
-            .map_err(|e| external_store::HelperError {
-                kind: "RuntimeError",
-                message: e.message,
+                message,
             })
     };
     if k_overflow {
-        return Ok((
+        return Ok(Some((
             1,
             Vec::new(),
             b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-        ));
+        )));
     }
     let (facts, blocked) = search_fact_rows(c, query, k, history)?;
     if !blocked.is_empty() {
@@ -1138,7 +1201,7 @@ fn main_inner(
         match es.search(
             query,
             k,
-            &scopes,
+            scopes,
             history,
             enabled.then_some(&mut encode),
             if enabled {
@@ -1148,10 +1211,11 @@ fn main_inner(
             },
         ) {
             Ok(hits) => hits,
+            Err(_) if wanted.get() => return Ok(None),
             Err(_) if enabled => {
                 degraded = true;
                 notices.push("[degraded] embedding unavailable — FTS-only results".into());
-                es.search(query, k, &scopes, history, None, None)
+                es.search(query, k, scopes, history, None, None)
                     .unwrap_or_default()
             }
             Err(_) => Vec::new(),
@@ -1221,7 +1285,7 @@ fn main_inner(
             ("chunks", json_text(&json!(bounded))),
         ]) + "\n"
     } else {
-        let mut lines = profile_context_lines(&profile);
+        let mut lines = profile_context_lines(profile);
         if archives != 0 {
             lines.extend(notices.clone());
         }
@@ -1255,7 +1319,7 @@ fn main_inner(
             lines.join("\n") + "\n"
         }
     };
-    let stderr = if embedding.is_some() {
+    let stderr = if request.library {
         VEC_NOTICE.into()
     } else if connection.vec_available {
         String::new()
@@ -1265,7 +1329,7 @@ fn main_inner(
             connection.vec_reason
         )
     };
-    Ok((0, out.into_bytes(), stderr.into_bytes()))
+    Ok(Some((0, out.into_bytes(), stderr.into_bytes())))
 }
 fn splitlines(s: &str) -> Vec<&str> {
     let mut lines = Vec::new();

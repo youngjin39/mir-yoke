@@ -807,14 +807,11 @@ fn graph_result(
     result["source"] = memory_source();
     Ok(result)
 }
-fn with_memory<T>(root: &Path, operation: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+fn with_memory<T>(root: &Path, operation: impl Fn(&Connection) -> Result<T>) -> Result<T> {
     let path = memory_db_path(root)?;
-    // Keep semantic relation errors intact while the store checks the snapshot on both sides.
-    store::immutable_snapshot_guard(&path, || {
-        let connection = store::connect_read_only(&path)?;
-        Ok(operation(&connection.conn))
-    })
-    .map_err(db_error)?
+    // Keep semantic relation errors intact: only the store's own error becomes a database
+    // error. The operation can run twice, so it starts from its own state each time.
+    store::read(&path, &store::lock_root(), None, |c| Ok(operation(&c.conn))).map_err(db_error)?
 }
 pub fn query_memory_relations(anchor: &Value, purpose: &str, o: &Options<'_>) -> Result<Value> {
     query_with_budget(anchor, purpose, o, MAX_TOTAL_SOURCE_BYTES)
@@ -839,11 +836,11 @@ pub fn query_with_budget(
         depth: json!(depth),
         ..o.clone()
     };
-    let mut state = SelectionState {
-        source_budget: Some(budget),
-        ..Default::default()
-    };
-    let (resolved, edges, mut notices) = with_memory(&root, |conn| {
+    let (resolved, edges, mut notices, state) = with_memory(&root, |conn| {
+        let mut state = SelectionState {
+            source_budget: Some(budget),
+            ..Default::default()
+        };
         let mut resolved = resolve_query_anchor(conn, &root, &protections, anchor)?;
         let mut notices = vec![];
         if resolved.len() > max_edges {
@@ -856,7 +853,7 @@ pub fn query_with_budget(
         let (edges, extra) =
             traverse_memory_rows(conn, &o, &protections, &resolved, purpose, &mut state)?;
         notices.extend(extra);
-        Ok((resolved, edges, notices))
+        Ok((resolved, edges, notices, state))
     })?;
     if state.incomplete {
         return Err(error(

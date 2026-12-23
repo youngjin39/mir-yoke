@@ -168,6 +168,9 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
                         &scalar_path(lock_root, &replacements),
                     )
                 },
+                &|path, report| {
+                    mir_cli::migrate::read_status(&scalar_path(path, &replacements), report)
+                },
                 |error| {
                     failure = match error {
                         store::Error::Io(e) => {

@@ -45,6 +45,7 @@ fn isolated_command(executable: &std::path::Path, root: &std::path::Path) -> Com
     command
         .env_clear()
         .env("HOME", root)
+        .env("TMPDIR", root)
         .env("USERPROFILE", root)
         .env("PYTHONIOENCODING", "utf-8")
         .current_dir(root);
@@ -272,6 +273,10 @@ fn check_family(family: &str) {
                 .unwrap(),
                 "018"
             );
+        }
+        // The reference created an empty database for this refusal; a read creates none.
+        if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
+            assert!(!root.join("memory.db").exists(), "{}", r["argv"]);
         }
         if let Some(body) = r["manifest"].as_str() {
             assert_eq!(

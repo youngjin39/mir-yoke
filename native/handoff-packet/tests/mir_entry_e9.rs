@@ -87,6 +87,7 @@ fn frozen_context_parser_and_removed_cwd() {
             }))
             .env_clear()
             .env("HOME", &root)
+            .env("TMPDIR", &root)
             .current_dir(&root);
         if cfg!(windows) {
             command.env("USERPROFILE", &root);
