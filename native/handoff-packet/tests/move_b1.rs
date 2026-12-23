@@ -106,14 +106,18 @@ fn exclusive_peer_and_descriptor_lifetime() {
     let data = fixture();
     let (_dir, root, db) = case(&data);
     let (writer, _) = peer(&db, &root, "exclusive");
-    let lock = |mode| MemoryLock::open(&db, &root, mode).unwrap().acquire(NOW);
+    let open = |mode| MemoryLock::open(&db, &root, mode).unwrap();
+    let lock = |mode| open(mode).acquire(NOW);
+    // Another test of this file may start a process just then, and until its exec that process
+    // holds a copy of each descriptor, also of a lock that is closed here.
+    let released = |mode| open(mode).acquire(Duration::from_secs(5));
     assert_eq!(outcome(lock(Read)), data["exclusive"]["read"]);
     assert_eq!(outcome(lock(Write)), data["exclusive"]["write"]);
     drop(writer);
-    let lease = lock(Write).unwrap();
+    let lease = released(Write).unwrap();
     assert_eq!(outcome(lock(Read)), data["held"]);
     drop(lease);
-    assert_eq!(outcome(lock(Read)), data["after_drop"]);
+    assert_eq!(outcome(released(Read)), data["after_drop"]);
 }
 
 #[test]
