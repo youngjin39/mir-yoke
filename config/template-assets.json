@@ -195,7 +195,6 @@
       "classification": "optional-consumer-tool",
       "include": [
         "src/**",
-        "tools/agent_loader/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
         "tools/mir_executor/**",
@@ -224,7 +223,6 @@
         "scripts/verify_plugin_cli_activation.py",
         "scripts/verify_project_agent_kit_evidence.py",
         "scripts/verify_release_readiness.py",
-        "tools/agent_loader/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
         "tools/harness_consistency/**",

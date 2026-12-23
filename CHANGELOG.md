@@ -109,6 +109,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   of the settings. `--model` and `--reasoning-effort` still win.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
+- The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
+  No command, hook, script or plugin used them.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was
   in the category `archive`, where the classifier itself sets it.
 - `mir context sync`, `mir context backfill-vectors` and the edit hook send at most 32

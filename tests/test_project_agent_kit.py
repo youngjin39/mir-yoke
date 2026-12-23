@@ -253,7 +253,6 @@ def test_should_limit_optional_consumer_tools_to_explicit_adoption_surfaces() ->
         "plugins/**",
         "templates/common-harness/**",
         "src/**",
-        "tools/agent_loader/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
         "tools/mir_executor/**",

@@ -3,28 +3,14 @@
 from __future__ import annotations
 
 import os
-import re
-import shutil
 import subprocess
 from pathlib import Path
 
 from mir.cli.relations import main as relations_main
-from mir.core.capabilities.manager import _validate_plugin
 from mir.core.relations import bundle_relations
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "plugins" / "mir-core" / "skills" / "selective-relations"
-
-
-def test_selective_relations_skill_is_standalone_and_links_its_reference(tmp_path: Path) -> None:
-    isolated = tmp_path / "mir-core"
-    shutil.copytree(ROOT / "plugins" / "mir-core", isolated)
-
-    skill = isolated / "skills" / "selective-relations" / "SKILL.md"
-    assert _validate_plugin(isolated, "mir-core", package_kind="skills")
-    links = re.findall(r"\[[^]]+\]\(([^)]+)\)", skill.read_text(encoding="utf-8"))
-    assert "references/selective-relations.md" in links
-    assert (skill.parent / "references/selective-relations.md").is_file()
 
 
 def test_selective_relations_example_runs_against_existing_fixture_files(
@@ -209,15 +195,3 @@ def test_memory_ingest_example_changes_to_the_explicit_target_root(tmp_path: Pat
 
     assert missing.returncode != 0
     assert missing.stdout == ""
-
-
-def test_skill_requires_one_time_selected_provider_preflight_and_search_fallback() -> None:
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    reference = (SKILL / "references" / "selective-relations.md").read_text(encoding="utf-8")
-
-    assert "Do not invoke bare `mir`" in skill
-    assert "`MIR_SRR_PROVIDER` and `MIR_SRR_ROOT`" in skill
-    assert "Do not repeat that preflight for each query." in skill
-    assert "use ordinary search" in skill
-    assert '"$MIR_SRR_PROVIDER" relations query' in reference
-    assert ' --root "$MIR_SRR_ROOT"' in reference

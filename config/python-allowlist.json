@@ -177,14 +177,6 @@
     "src/mir/core/engine/memory/migrations": [
       "__init__.py"
     ],
-    "src/mir/core/registry": [
-      "__init__.py",
-      "agents.py",
-      "base.py",
-      "embedding_backends.py",
-      "providers.py",
-      "skills.py"
-    ],
     "templates/common-harness/scripts": [
       "render-hook-configs.py"
     ],
@@ -209,17 +201,13 @@
       "test_bootstrap_native.py",
       "test_bootstrap_native_caller.py",
       "test_bootstrap_native_delivery.py",
-      "test_bootstrap_skill_contract.py",
       "test_bootstrap_start_gate.py",
       "test_bootstrap_state.py",
       "test_capability_cli.py",
       "test_capability_finalfill.py",
-      "test_capability_gapfill.py",
-      "test_capability_gaploop.py",
       "test_capability_legacy_080.py",
       "test_capability_materialized_acl.py",
       "test_capability_mcp.py",
-      "test_capability_methodology.py",
       "test_capability_native_artifacts.py",
       "test_capability_remaining.py",
       "test_capability_security.py",
@@ -317,13 +305,11 @@
       "test_public_template_authority.py",
       "test_public_template_identity.py",
       "test_public_template_surface.py",
-      "test_reference_app_profile_skill.py",
       "test_relation_bundle.py",
       "test_relation_sources.py",
       "test_relations.py",
       "test_release_metadata.py",
       "test_release_readiness.py",
-      "test_repo_maintenance_skill.py",
       "test_run_python_cli.py",
       "test_run_python_native_parity.py",
       "test_run_python_startup.py",
@@ -348,7 +334,6 @@
       "test_template_asset_classification.py",
       "test_user_prompt_submit_hook.py",
       "test_user_runtime_agent_command_install.py",
-      "test_verify_skill.py",
       "test_w1_hook_freeze.py",
       "test_w2_b01_contracts_frozen.py",
       "test_w2_b01_frozen.py",
@@ -421,12 +406,6 @@
     ],
     "tests/support": [
       "executor_decline_trace.py"
-    ],
-    "tools/agent_loader": [
-      "__init__.py",
-      "__main__.py",
-      "cli.py",
-      "loader.py"
     ],
     "tools/autonomous_loop": [
       "__init__.py",
@@ -532,12 +511,6 @@
     "tools/plan_archive/tests": [
       "__init__.py",
       "test_plan_archive.py"
-    ],
-    "tools/tdd_archive": [
-      "__init__.py"
-    ],
-    "tools/tdd_archive/tests": [
-      "__init__.py"
     ]
   },
   "allowlist": {

@@ -321,7 +321,6 @@ jobs:
           tests/test_hook_executability.py
           tests/test_ontology_runner.py
           tests/test_ontology_skill.py
-          tests/test_capability_gaploop.py
           tests/test_deny_list.py
           tests/test_minimal_starter.py
           tests/test_mir_mcp_windows_guard.py

@@ -40,7 +40,6 @@ packages = ["src/mir"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "tools/autonomous_loop" = "tools/autonomous_loop"
-"tools/agent_loader" = "tools/agent_loader"
 "tools/catalog_loader.py" = "tools/catalog_loader.py"
 "tools/mir_executor" = "tools/mir_executor"
 "tools/plan_archive" = "tools/plan_archive"

@@ -1,1 +1,0 @@
-"""TDD archive compactor tool."""
