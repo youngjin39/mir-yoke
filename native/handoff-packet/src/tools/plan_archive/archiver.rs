@@ -39,7 +39,7 @@ pub fn heading_complete(heading: &str) -> Result<bool, crate::Error> {
     crate::has(r"\bCOMPLETE\b", heading, false)
 }
 /// Status byte range: the word behind the number, with Python's word-boundary semantics, else the
-/// first ` | ` part that is exactly a status.
+/// first ` | ` part that is exactly a status, with or without more blanks around it.
 pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate::Error> {
     let Some(m) = crate::captures(
         r"^Step (\d+): (?:(?:TODO|IN_PROGRESS|DONE|FAILED|BLOCKED|CLOSED)\b)?",
@@ -54,7 +54,7 @@ pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate
     let (start, end) = if m.end > head {
         (head, m.end)
     } else {
-        let mut parts = line.split(" | ").skip(1);
+        let mut parts = line.split(" | ").skip(1).map(str::trim);
         let status = parts.find(|part| STEP_STATUS_VOCAB.contains(part) || *part == "CLOSED");
         let Some(status) = status else {
             return Ok(None);

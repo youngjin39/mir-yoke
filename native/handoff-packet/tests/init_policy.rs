@@ -30,7 +30,7 @@ const EMPTY_JSON: &str = concat!(
     "\n",
 );
 const EXISTING: &str = "case: existing\nroute: restructure\ngit: root\n";
-const FAMILIES: [&str; 9] = [
+const FAMILIES: [&str; 10] = [
     "stop_audit",
     "prompt_submit",
     "pre_compact",
@@ -40,6 +40,7 @@ const FAMILIES: [&str; 9] = [
     "merge_gate",
     "delegation",
     "memory_write",
+    "plan_cursor",
 ];
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -148,7 +149,8 @@ fn absent_policy_keeps_plan_bytes() {
 fn valid_families_in_fixed_order() {
     // Written in reverse order with every value other than its default.
     let (tree, target) = with_policy(concat!(
-        r#"{"memory_write":{"arguments":"strict"},"#,
+        r#"{"plan_cursor":{"section":"first_open"},"#,
+        r#""memory_write":{"arguments":"strict"},"#,
         r#""delegation":{"mode":"force_codex"},"#,
         r#""merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,
         r#""post_edit_memory_sync":{"scope":"adr_markdown","fact_scope":"decisions_markdown"},"#,
@@ -186,7 +188,7 @@ fn valid_families_in_fixed_order() {
         "{json}"
     );
     assert!(
-        json.contains(r#"{"family":"memory_write","state":"valid"}],"attention":[]"#),
+        json.contains(r#"{"family":"plan_cursor","state":"valid"}],"attention":[]"#),
         "{json}"
     );
     assert!(target.join(POLICY).is_file());
@@ -531,6 +533,9 @@ fn plan_reasons_match_job_declines() {
         // No job reads this family: `memory insert` does.
         ("memory_write", &[], r#"{"arguments":"loose"}"#.into(), "invalid arguments"),
         ("memory_write", &[], r#"{"later_key":1}"#.into(), "unknown key"),
+        // Nor this one: `mir loop` does, with the same reasons (tests/fixtures/move/lp.json).
+        ("plan_cursor", &[], r#"{"section":"last"}"#.into(), "invalid section"),
+        ("plan_cursor", &[], r#"{"section":"first","later":1}"#.into(), "unknown key"),
     ];
     for (family, jobs, value, reason) in rows {
         let (_tree, target) = with_policy(&format!(r#"{{"schema_version":1,"{family}":{value}}}"#));

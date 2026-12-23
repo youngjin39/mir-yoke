@@ -69,7 +69,7 @@ fn a_moved_project_keeps_the_answers_of_its_own_cursor() {
 
 #[test]
 fn a_status_may_stand_behind_the_text() {
-    check("line", 3);
+    check("line", 4);
 }
 
 #[test]

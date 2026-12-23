@@ -21,7 +21,7 @@ type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 9] = [
+const FAMILIES: [(&str, &[&str], Rules); 10] = [
     (
         "stop_audit",
         &[
@@ -45,6 +45,7 @@ const FAMILIES: [(&str, &[&str], Rules); 9] = [
     ("merge_gate", &["mode", "missing_sanitize_list"], merge_gate),
     ("delegation", &["mode"], delegation),
     ("memory_write", &["arguments"], memory_write),
+    ("plan_cursor", &["section"], plan_cursor),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -197,6 +198,12 @@ fn delegation(fields: &Map<String, Value>) -> Result<(), &'static str> {
 /// Not a job: `memory insert` reads it.
 fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
     one_of(fields, "arguments", &["strict"], "invalid arguments")
+}
+
+/// Not a job: `mir loop` reads it.
+fn plan_cursor(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    let sections = ["first", "first_open"];
+    one_of(fields, "section", &sections, "invalid section")
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

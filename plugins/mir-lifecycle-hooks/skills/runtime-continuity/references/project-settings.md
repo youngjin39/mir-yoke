@@ -15,9 +15,6 @@ in this repository follows its kind and is written by `mir-init`; it is not a ca
 A setting that switches a check off is `confirm`. The guard exception and removing or
 downgrading a deny-list row are `never`.
 
-`apply` without a catalogue row: `plan_cursor.section` in `harness/project-policy.json`, the section of `tasks/plan.md`
-that `mir loop` reads. It is `first` (default) or `first_open`, the first one with an open step.
-
 ## Steps
 
 1. Match the request to catalogue `id`s. Read each row's effect, values and default.

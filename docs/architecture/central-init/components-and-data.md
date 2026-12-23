@@ -230,6 +230,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `merge_gate` | `missing_sanitize_list` | `warn`, `silent` | `warn` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
 | `delegation` | `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | absent: the account-wide mode | `src/delegation_policy.rs` | [built] `fn delegation` |
 | `memory_write` | `arguments` | `strict` | absent: no check | `src/mir_cli/memory/fact.rs` `fn check_insert` | [built] `fn memory_write` |
+| `plan_cursor` | `section` | `first`, `first_open` | `first` | `src/mir_cli/loop.rs` `fn first_open` | [built] `fn plan_cursor` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason
@@ -286,7 +287,7 @@ In `plugins/mir-lifecycle-hooks/skills/runtime-continuity/`, read by agents; byt
 |---|---|---|
 | `schema` | `mir.settings-catalog@1` | [built] `fn render` |
 | `files` | `jobs` `harness/project-hooks.json`, `policy` `harness/project-policy.json`, `deny_list` `.ai-harness/deny-list.yaml`, `requests` `harness/requests.jsonl` | [built] `fn render` |
-| `settings` | one row per line: 12 job rows, 14 policy rows, 2 deny-list rows | [built] `fn render` |
+| `settings` | one row per line: 12 job rows, 17 policy rows, 2 deny-list rows | [built] `fn render` |
 | `not_selectable` | `["plugins and skills (account scope)"]` | [built] `fn render` |
 
 | Row kind | Members (null members left out) | Classes | Tag |
@@ -295,7 +296,7 @@ In `plugins/mir-lifecycle-hooks/skills/runtime-continuity/`, read by agents; byt
 | `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
 | `deny-list` | add row: `id`, `kind`, `fields`, `severity`, `agent`, `effect`; remove row: `id`, `kind`, `agent`, `effect` | `confirm` to add, `never` to remove or downgrade | [built] `fn render` |
 
-Totals: 9 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
+Totals: 12 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
 
 ### 4.7 Central receipt `.mir/bootstrap-receipt.json`
 

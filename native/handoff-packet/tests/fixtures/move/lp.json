@@ -702,6 +702,7 @@
   {
    "group": "line",
    "id": "text first: the first part that is exactly a status",
+   "reason": "Nobody sees the blank behind the status of step 4. Until 2026-12-23 the step was passed over, so next could answer COMPLETE while work was open.",
    "policy": null,
    "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | TODO \nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n",
    "runs": [
@@ -712,7 +713,7 @@
      ],
      "want": [
       0,
-      "{\"brief\": null, \"reason\": \"circuit breaker state=open\", \"status\": \"BLOCKED\", \"step_id\": 5, \"step_summary\": \"the TODO list\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 4, \"step_summary\": \"d\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
       ""
      ],
      "plan": null
@@ -753,12 +754,52 @@
       "--step",
       "4",
       "--status",
+      "FAILED",
+      "--reason",
+      "why"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"FAILED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | FAILED  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n"
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "FAILED step_id=4 why\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "4",
+      "--status",
       "DONE"
      ],
      "want": [
-      1,
-      "",
-      "[mir loop] step not found: 4\n"
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"FAILED\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | DONE  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | BLOCKED | TODO\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": \"circuit breaker state=open\", \"status\": \"BLOCKED\", \"step_id\": 5, \"step_summary\": \"the TODO list\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
      ],
      "plan": null
     },
@@ -775,7 +816,81 @@
       "{\"changed\": true, \"new_status\": \"TODO\", \"previous_status\": \"BLOCKED\", \"status\": \"OK\", \"step_id\": 5}\n",
       ""
      ],
-     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | TODO \nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | TODO | TODO\n"
+     "plan": "## A\nStep 1: a |TODO\nStep 2: b | TODO later\nStep 3: c | todo\nStep 4: d | DONE  | attempts=1 | reason=why\nStep 99999999999999999999: a large number\nStep 5: the TODO list | not TODO | TODO | TODO\n"
+    }
+   ]
+  },
+  {
+   "group": "line",
+   "id": "text first: mark leaves the blanks around the status",
+   "policy": null,
+   "plan": "## A\nStep 1: a | DONE \nStep 2: b |   TODO  | brief=b.md\nStep 3: c | TODO\t\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"b\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a | DONE \nStep 2: b |   DONE  | brief=b.md\nStep 3: c | TODO\t\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 3, \"step_summary\": \"c\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "## A\nStep 1: a | DONE \nStep 2: b |   DONE  | brief=b.md\nStep 3: c | DONE\t\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
     }
    ]
   },

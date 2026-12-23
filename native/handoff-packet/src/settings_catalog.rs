@@ -28,7 +28,7 @@ const JOBS: [&str; 12] = [
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
 /// `path` or a comma list; each value in `loosens`, also a comma list, switches a check off.
-const POLICY: [&str; 16] = [
+const POLICY: [&str; 17] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -46,6 +46,7 @@ const POLICY: [&str; 16] = [
     "merge_gate|missing_sanitize_list|warn,silent|warn|silent|With silent, a missing restricted-string list is not reported.",
     "delegation|mode|force_codex,force_claude,select,per_project,unrestricted,user_command_priority||force_claude,select,per_project,unrestricted,user_command_priority|This repository's own delegation mode; without it the account-wide one applies. Only force_codex blocks Claude sub-agents.",
     "memory_write|arguments|strict|||With strict, memory insert refuses what memory replace refuses: a subject or predicate that is not canonical, a blank object or one above 65536 bytes.",
+    "plan_cursor|section|first,first_open|first||The section of tasks/plan.md that mir loop reads: the first one, or with first_open the first one with an open step.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.
@@ -181,7 +182,7 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 16);
+        assert_eq!(rows.len(), 17);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();
