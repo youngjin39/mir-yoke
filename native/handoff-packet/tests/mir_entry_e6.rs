@@ -104,6 +104,7 @@ fn provider_binding(only: Option<&str>) {
                         .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
                 )
                 .env("HOME", &root)
+                .env("TMPDIR", &root)
                 .env("USERPROFILE", &root)
                 .env("PYTHONIOENCODING", "utf-8")
                 .env("HTTP_PROXY", "http://127.0.0.1:1")
@@ -368,6 +369,7 @@ fn idna_refusal_cli() {
                     .filter_map(|key| std::env::var_os(key).map(|value| (key, value))),
             )
             .env("HOME", &root)
+            .env("TMPDIR", &root)
             .env("USERPROFILE", &root)
             .env("PYTHONIOENCODING", "utf-8")
             .env("HTTP_PROXY", "http://127.0.0.1:1")

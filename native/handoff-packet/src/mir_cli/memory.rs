@@ -514,9 +514,6 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
             true,
         ));
     }
-    if unknown.is_empty() && action == "ingest-md" {
-        return main(argv, Path::new(""));
-    }
     let root = std::env::current_dir().map_err(|e| Error(Box::new(e)))?;
     let db = root.join(".mir/memory.db");
     dispatch(
@@ -552,19 +549,52 @@ impl<'a> Caller<'a> {
         }
     }
 
-    /// Runs `body` on the database. For the console everything but a write is a read
-    /// that changes nothing, and `body` can run twice.
+    /// Runs `body` on the database, for the console under a lease. There a write runs it
+    /// once; everything else is a read that changes nothing, and can run it twice.
     fn with_db<T>(
         self,
         path: &Path,
         write: bool,
         body: impl Fn(&rusqlite::Connection) -> Result<T, Box<dyn std::error::Error>>,
     ) -> Result<T, Box<dyn std::error::Error>> {
-        if write || matches!(self, Self::Library) {
+        if matches!(self, Self::Library) {
             return body(&store::connect(path, None)?.conn);
         }
-        store::read(path, &store::lock_root(), None, |db| Ok(body(&db.conn)))?
+        let (locks, run) = (store::lock_root(), |db: &store::Connection| {
+            Ok(body(&db.conn))
+        });
+        if write {
+            store::write(path, &locks, None, run)?
+        } else {
+            store::read(path, &locks, None, run)?
+        }
     }
+
+    /// The answer of a console writer that wrote nothing because the database is gone or
+    /// has another ledger. Any other error stays one.
+    fn refused(
+        self,
+        action: &str,
+        [db, shown]: [&Path; 2],
+        error: Box<dyn std::error::Error>,
+    ) -> Result<Output, Error> {
+        if matches!(self, Self::Console(_)) {
+            if !db.is_file() {
+                return Ok(missing(shown));
+            }
+            if let Some(store::Error::Snapshot(reason)) = error.downcast_ref() {
+                let line = format!("memory {action} refused: {reason}\n");
+                return Ok((2, line.into_bytes(), vec![]));
+            }
+        }
+        Err(Error(error))
+    }
+}
+
+fn missing(shown: &Path) -> Output {
+    let shown = shown.display();
+    let line = format!("no memory.db at {shown} \u{2014} run `mir migrate up` first\n");
+    (2, line.into_bytes(), vec![])
 }
 
 const QUERY_USAGE: &str =
@@ -1016,34 +1046,24 @@ fn dispatch(
     let normalized = insert.then(|| python_path(db));
     let db = normalized.as_deref().unwrap_or(db);
     if !db.is_file() {
-        return Ok((
-            2,
-            format!(
-                "no memory.db at {} \u{2014} run `mir migrate up` first\n",
-                db.display()
-            )
-            .into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(db));
     }
-    let mut run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let conn = store::connect(db, None)?;
+    if globs.is_empty() {
+        globs.extend_from_slice(distill::DEFAULT_WHITELIST);
+    }
+    let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         if insert {
             let triple = distill::Triple::new(
                 fields["--subject"],
                 fields["--predicate"],
                 fields["--object"],
             );
-            let id = distill::insert_triple(&conn.conn, &triple, consent, &clock)?;
-            conn.conn.execute_batch("COMMIT")?;
+            let id = distill::insert_triple(conn, &triple, consent, &clock)?;
+            conn.execute_batch("COMMIT")?;
             return Ok((0, format!("fact id={id}\n").into_bytes(), vec![]));
         }
-        if globs.is_empty() {
-            globs.extend_from_slice(distill::DEFAULT_WHITELIST);
-        }
         let source = root.join(path.unwrap_or_default());
-        let result = match distill::ingest_markdown_file(&source, &conn.conn, root, &globs, &clock)
-        {
+        let result = match distill::ingest_markdown_file(&source, conn, root, &globs, &clock) {
             Ok(result) => result,
             Err(distill::WriteError::Relation(e)) => {
                 return Ok((2, vec![], format!("error: {e}\n").into_bytes()));
@@ -1065,7 +1085,9 @@ fn dispatch(
         };
         Ok((0, text.into_bytes(), vec![]))
     };
-    run().map_err(Error)
+    caller
+        .with_db(db, true, run)
+        .or_else(|e| caller.refused(action, [db, db], e))
 }
 
 // The vector loader is deliberately unavailable in this isolated library slice.
@@ -1314,25 +1336,25 @@ fn check_main(
     let shown = python_path(db);
     let db = &cwd.join(&shown);
     if !db.is_file() {
-        return Ok((
-            2,
-            format!(
-                "no memory.db at {} \u{2014} run `mir migrate up` first\n",
-                shown.display()
-            )
-            .into_bytes(),
-            vec![],
-        ));
+        return Ok(missing(&shown));
     }
+    let failed = |write, e| {
+        if write {
+            return caller.refused(action, [db, &shown], e);
+        }
+        Err(Error(e))
+    };
     if reconcile {
         let project = project.map(Path::new);
-        let count = caller
-            .with_db(db, !dry_run, |conn| {
-                Ok(distill::reconcile_missing_source(
-                    conn, project, cwd, dry_run, &clock,
-                )?)
-            })
-            .map_err(Error)?;
+        let count = caller.with_db(db, !dry_run, |conn| {
+            Ok(distill::reconcile_missing_source(
+                conn, project, cwd, dry_run, &clock,
+            )?)
+        });
+        let count = match count {
+            Ok(count) => count,
+            Err(e) => return failed(!dry_run, e),
+        };
         let prefix = if dry_run {
             "dry_run: would_expire"
         } else {
@@ -1341,16 +1363,18 @@ fn check_main(
         // The frozen CLI disables the optional vector loader's logger.
         return Ok((0, format!("{prefix}={count}\n").into_bytes(), vec![]));
     }
-    let result = caller
-        .with_db(db, apply, |conn| {
-            crate::mir_core::audit_log::AuditLog::with_clock(conn, &clock)
-                .gc_scan(!apply)
-                .map_err(|e| match caller {
-                    Caller::Library => GcFailure(e).into(),
-                    Caller::Console(_) => e.into(),
-                })
-        })
-        .map_err(Error)?;
+    let result = caller.with_db(db, apply, |conn| {
+        crate::mir_core::audit_log::AuditLog::with_clock(conn, &clock)
+            .gc_scan(!apply)
+            .map_err(|e| match caller {
+                Caller::Library => GcFailure(e).into(),
+                Caller::Console(_) => e.into(),
+            })
+    });
+    let result = match result {
+        Ok(result) => result,
+        Err(e) => return failed(apply, e),
+    };
     let text = if as_json {
         let mut payload = result.clone();
         payload["applied"] = serde_json::json!(apply);

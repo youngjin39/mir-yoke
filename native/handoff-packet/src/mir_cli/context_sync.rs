@@ -459,15 +459,13 @@ fn console_parent(
             &home,
         )
         .map_err(|e| format!("OSError: {e}"))?;
+        let missing = || {
+            let shown = crate::executor_text::os_text(db.as_os_str());
+            let line = format!("no memory.db at {shown} — run 'mir migrate up' first\n");
+            (2, line, String::new())
+        };
         if !db.is_file() {
-            return Ok((
-                2,
-                format!(
-                    "no memory.db at {} — run 'mir migrate up' first\n",
-                    crate::executor_text::os_text(db.as_os_str())
-                ),
-                String::new(),
-            ));
+            return Ok(missing());
         }
         let (cfg, family) = if let Some(file) = review {
             match reviewed_config(&path(Path::new(file)), &root, &db, &home) {
@@ -570,9 +568,11 @@ fn console_parent(
         {
             return Ok((0, notice, String::new()));
         }
-        let conn = verified
-            .connect_sync()
-            .map_err(|e| format!("{}: {e}", e.python_class()))?;
+        let conn = match verified.connect_sync(&store::lock_root()) {
+            Ok(conn) => conn,
+            Err(_) if !db.is_file() => return Ok(missing()),
+            Err(e) => return Err(format!("{}: {e}", e.python_class())),
+        };
         let stderr = if conn.vec_available {
             String::new()
         } else {
@@ -609,6 +609,12 @@ fn console_parent(
                 Ok(None)
             }
         });
+        drop(es);
+        // The close folds the WAL into the database, so it is a write like the others.
+        // Everything is committed: without a lease the connection closes as it always did.
+        let last = (!conn.lease_refused()).then(|| conn.write_lease());
+        drop(conn);
+        drop(last);
         match result {
             Ok((code, out)) => Ok((code, out, stderr)),
             Err(e) => Ok((1, String::new(), format!("{stderr}{}: {e}\n", e.kind))),

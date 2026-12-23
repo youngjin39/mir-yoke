@@ -90,8 +90,18 @@ pub struct Connection {
     pub vec_available: bool,
     pub vec_reason: &'static str,
     vec_error: Option<String>,
+    writer: Option<Writer>,
 }
 impl Connection {
+    /// The lease of the next write, for a connection from `connect_sync`. Take it before
+    /// the transaction and keep it until after the commit. Other connections need none.
+    pub(crate) fn write_lease(&self) -> Result<Option<MemoryLease>, Error> {
+        self.writer.as_ref().map_or(Ok(None), Writer::lease)
+    }
+    /// True after `write_lease` failed: a later write would wait and fail as well.
+    pub(crate) fn lease_refused(&self) -> bool {
+        self.writer.as_ref().is_some_and(|w| w.refused.get())
+    }
     /// Optional Python-compatible reason; the legacy field remains caller-compatible.
     pub fn vec_reason(&self) -> Option<&str> {
         if self.vec_available {
@@ -204,6 +214,7 @@ fn with_vectors(conn: Sqlite, vec_loading: VecLoading) -> Connection {
         vec_available,
         vec_reason,
         vec_error,
+        writer: None,
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,6 +582,7 @@ pub fn connect_read_only(path: &Path) -> Result<Connection, Error> {
         vec_available: false,
         vec_reason: "vec loading disabled by immutable reader",
         vec_error: None,
+        writer: None,
     })
 }
 
@@ -639,6 +651,118 @@ pub fn lock_root() -> PathBuf {
     root.canonicalize().unwrap_or(root)
 }
 
+/// The lease of an ordinary command on a resolved path. A lock directory that gives no
+/// trusted lease returns `None`, and the command goes on without one. A lease that others
+/// hold for the whole wait refuses, and so does a file that is not the plain one.
+fn ordinary_lease(
+    path: &Path,
+    lock_root: &Path,
+    mode: MemoryMode,
+    timeout: Option<f64>,
+) -> Result<Option<MemoryLease>, Error> {
+    use std::io::ErrorKind::{InvalidData, TimedOut};
+    let lock = MemoryLock::open(path, lock_root, mode);
+    match lock.and_then(|lock| lock.acquire(wait(timeout))) {
+        Ok(lease) => Ok(Some(lease)),
+        Err(e) if access::directory_is_unusable(&e) => Ok(None),
+        Err(e) if e.kind() == TimedOut => {
+            let busy = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+            let text = Some("database is locked".into());
+            Err(rusqlite::Error::SqliteFailure(busy, text).into())
+        }
+        Err(e) if e.kind() == InvalidData => Err(untrusted()),
+        Err(e) => Err(e.into()),
+    }
+}
+fn untrusted() -> Error {
+    let text = "the database or its lock is not a plain trusted file, or it changed";
+    std::io::Error::new(std::io::ErrorKind::InvalidData, text).into()
+}
+
+/// An ordinary writer of one existing database. A short command holds one exclusive lease
+/// for all its work. A sync takes one for each write, always for the file it admitted.
+struct Writer {
+    path: PathBuf,
+    lock_root: PathBuf,
+    timeout: Option<f64>,
+    /// Device and inode under the first lease.
+    file: std::cell::Cell<Option<(u64, u64)>>,
+    refused: std::cell::Cell<bool>,
+}
+impl Writer {
+    fn new(path: &Path, lock_root: &Path, timeout: Option<f64>) -> Result<Self, Error> {
+        Ok(Self {
+            path: resolved(path)?,
+            lock_root: lock_root.to_owned(),
+            timeout,
+            file: Default::default(),
+            refused: Default::default(),
+        })
+    }
+    /// Comes before SQLite's own write lock. In the other order two writers could each
+    /// hold what the other one waits for.
+    fn lease(&self) -> Result<Option<MemoryLease>, Error> {
+        self.refused.set(true);
+        let lease = ordinary_lease(&self.path, &self.lock_root, MemoryMode::Write, self.timeout)?;
+        self.same_file()?;
+        self.refused.set(false);
+        Ok(lease)
+    }
+    fn same_file(&self) -> Result<(), Error> {
+        let now = snapshot_file_state(&self.path)?.map(|s| (s.device, s.inode));
+        let admitted = self.file.get().or(now);
+        self.file.set(admitted);
+        if now.is_none() || now != admitted {
+            return Err(untrusted());
+        }
+        Ok(())
+    }
+    /// Never creates a database. Its ledger is checked on the writing connection, before
+    /// the journal mode can change; `legacy` says whether an exact 017 will do.
+    fn open(
+        &self,
+        lease: Option<&MemoryLease>,
+        vec_loading: VecLoading,
+        legacy: bool,
+    ) -> Result<Connection, Error> {
+        let path = crate::supply::plain(self.path.clone());
+        let opened = ledger::open(&path, wait(self.timeout), legacy);
+        // An exchanged file explains every other error.
+        self.same_file()?;
+        if lease.is_some_and(|lease| lease.verify().is_err()) {
+            return Err(untrusted());
+        }
+        let options = ConnectOptions {
+            timeout: self.timeout,
+            vec_loading,
+        };
+        configure(opened?, options)
+    }
+}
+
+/// The write of an ordinary command on an existing database at exactly 017 or 018: facts
+/// are the same in both. `body` runs once, after the lease, the file and the ledger are
+/// admitted, and the lease ends after the connection has closed.
+pub fn write<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let ConnectOptions {
+        timeout,
+        vec_loading,
+    } = options.into();
+    let writer = Writer::new(path, lock_root, timeout)?;
+    let lease = writer.lease()?;
+    let conn = writer.open(lease.as_ref(), vec_loading, true)?;
+    let result = body(&conn);
+    // The close folds the WAL into the database.
+    drop(conn);
+    drop(lease);
+    result
+}
+
 /// The read of an ordinary command. A quiet database is read as `guarded_read` does. One
 /// with data in its WAL or journal, or one that changed meanwhile, is read by SQLite's own
 /// reader instead: `body` then runs a second time, so it must only return its result.
@@ -651,28 +775,12 @@ pub fn read<T>(
     options: impl Into<ConnectOptions>,
     body: impl Fn(&Connection) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    use std::io::ErrorKind::{InvalidData, TimedOut};
     let ConnectOptions {
         timeout,
         vec_loading,
     } = options.into();
     let path = resolved(path)?;
-    let lease = MemoryLock::open(&path, lock_root, MemoryMode::Read)
-        .and_then(|lock| lock.acquire(wait(timeout)));
-    let lease = match lease {
-        Ok(lease) => Some(lease),
-        Err(e) if access::directory_is_unusable(&e) => None,
-        Err(e) if e.kind() == TimedOut => {
-            let busy = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
-            let text = Some("database is locked".into());
-            return Err(rusqlite::Error::SqliteFailure(busy, text).into());
-        }
-        Err(e) if e.kind() == InvalidData => {
-            let text = "the database or its lock is not a plain trusted file, or it changed";
-            return Err(std::io::Error::new(InvalidData, text).into());
-        }
-        Err(e) => return Err(e.into()),
-    };
+    let lease = ordinary_lease(&path, lock_root, MemoryMode::Read, timeout)?;
     // Every reader reports an unreadable file here, before its own work.
     let body = |c: &Connection| {
         c.conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;

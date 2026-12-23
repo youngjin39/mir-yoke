@@ -144,6 +144,7 @@ glob_include = ["docs/*.md"]
                 .current_dir(&project)
                 .args(["-i", &format!("PATH={path}")])
                 .arg(format!("HOME={}", bridge.display()))
+                .arg(format!("TMPDIR={}", bridge.display()))
                 .arg(format!("MIR_CAPABILITY_HOME={}", home.display()))
                 .arg("./scripts/mir.sh")
                 .args(args)

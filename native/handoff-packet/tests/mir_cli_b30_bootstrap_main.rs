@@ -1051,6 +1051,7 @@ fn bootstrap_after_daily_adoption_reports_both_files() {
     bootstrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_mir"))
         .env_clear()
+        .env("TMPDIR", std::env::temp_dir())
         .current_dir(&root)
         .args(["context", "sync"])
         .output()

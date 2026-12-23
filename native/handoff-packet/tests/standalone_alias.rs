@@ -49,6 +49,7 @@ impl Library {
         let output = Command::new(env!("CARGO_BIN_EXE_mir"))
             .env_clear()
             .env("HOME", self.tmp.path().join("home"))
+            .env("TMPDIR", self.tmp.path())
             .current_dir(self.tmp.path())
             .args(["context", "sync", "--db"])
             .arg(&self.db)

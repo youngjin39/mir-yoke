@@ -97,6 +97,14 @@ impl From<rusqlite::Error> for HelperError {
         }
     }
 }
+impl From<super::store::Error> for HelperError {
+    fn from(e: super::store::Error) -> Self {
+        Self {
+            kind: e.python_class(),
+            message: e.to_string(),
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Registration {
     pub slug: String,
@@ -507,6 +515,22 @@ fn store_error(message: impl Into<String>) -> HelperError {
         message: message.into(),
     }
 }
+/// One write transaction and the lease that covers it. The transaction ends first.
+struct Write<'c> {
+    tx: rusqlite::Transaction<'c>,
+    _lease: Option<super::store::MemoryLease>,
+}
+impl Write<'_> {
+    fn commit(self) -> rusqlite::Result<()> {
+        self.tx.commit()
+    }
+}
+impl<'c> std::ops::Deref for Write<'c> {
+    type Target = rusqlite::Transaction<'c>;
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
 impl<'a> ExternalStore<'a> {
     pub fn search(
         &self,
@@ -611,13 +635,22 @@ impl<'a> ExternalStore<'a> {
         db.rules.registered = Some((row.classifier_id.as_deref(), a.historical_glob));
         Ok(db)
     }
-    /// Every write of a scan starts here. Another sync can register a classifier or a
-    /// historical glob at any time, so compare them under the write lock.
-    fn begin(&self, archive: i64) -> Result<rusqlite::Transaction<'_>> {
+    fn write(&self) -> Result<Write<'_>> {
+        let _lease = self.connection.write_lease()?;
         let tx = rusqlite::Transaction::new_unchecked(
             &self.connection.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
+        Ok(Write { tx, _lease })
+    }
+    /// The rest of a scan has no lease to wait for, or no archive that it knows.
+    fn ends_scan(&self, e: &HelperError) -> bool {
+        e.kind == ARCHIVE_CHANGED || self.connection.lease_refused()
+    }
+    /// Every write of a scan starts here. Another sync can register a classifier or a
+    /// historical glob at any time, so compare them under the write lock.
+    fn begin(&self, archive: i64) -> Result<Write<'_>> {
+        let tx = self.write()?;
         if let Some((id, globs)) = &self.rules.registered {
             let stored: Option<String> = tx.query_row(
                 "SELECT historical_glob FROM external_archives WHERE id=?",
@@ -641,10 +674,7 @@ impl<'a> ExternalStore<'a> {
         self.direct.borrow().clone()
     }
     pub(crate) fn register_all(&self, set: &ArchiveSet) -> Result<RegistrationOutcome> {
-        let tx = rusqlite::Transaction::new_unchecked(
-            &self.connection.conn,
-            rusqlite::TransactionBehavior::Immediate,
-        )?;
+        let tx = self.write()?;
         let mut aliases = Vec::new();
         if let Some(reason) = set.check(&tx, &mut aliases)? {
             return Ok(RegistrationOutcome::Refused(reason));
@@ -1005,9 +1035,10 @@ impl<'a> ExternalStore<'a> {
             a.registration.chunk_size,
             a.registration.chunk_overlap,
         )?;
-        let tx = self.begin(a.id)?;
         let values = self.document_metadata(a, rel, &text)?;
         let m = Self::metadata_params(&values);
+        let embeddings = self.embed(&chunks, embed_fn, batch_size)?;
+        let tx = self.begin(a.id)?;
         tx.execute(
             "INSERT INTO external_documents
             (archive_id,relative_path,file_hash,byte_len,vec_indexed_at,source_slug,
@@ -1017,7 +1048,7 @@ impl<'a> ExternalStore<'a> {
                 rel,
                 hash,
                 len as i64,
-                (embed_fn.is_some() && self.connection.vec_available).then(|| (self.clock)()),
+                embeddings.is_some().then(|| (self.clock)()),
                 m[0],
                 m[1],
                 m[2],
@@ -1027,39 +1058,45 @@ impl<'a> ExternalStore<'a> {
             ],
         )?;
         let id = tx.last_insert_rowid();
-        self.insert_chunks(id, &chunks, embed_fn, batch_size)?;
+        self.insert_chunks(id, &chunks, embeddings.as_deref())?;
         tx.commit()?;
         Ok(id)
+    }
+    /// The vectors of `chunks`, or `None` without a service or without sqlite-vec. The
+    /// service can take seconds, so this comes before the lease and the transaction.
+    fn embed(
+        &self,
+        chunks: &[Chunk],
+        embed_fn: Option<&mut EmbedFn<'_>>,
+        batch_size: Option<usize>,
+    ) -> Result<Option<Vec<Vec<f64>>>> {
+        let Some(encode) = embed_fn.filter(|_| self.connection.vec_available) else {
+            return Ok(None);
+        };
+        let texts: Vec<_> = chunks.iter().map(|ch| ch.text.clone()).collect();
+        let size = batch_size.filter(|n| *n > 0).unwrap_or(texts.len());
+        let mut embeddings = Vec::new();
+        // Without a chunk there is no request.
+        for batch in texts.chunks(size.max(1)) {
+            embeddings.extend(encode(batch)?);
+        }
+        if embeddings.len() != chunks.len() {
+            return Err(store_error(format!(
+                "embed_fn returned {} vectors for {} chunks",
+                embeddings.len(),
+                chunks.len()
+            )));
+        }
+        Ok(Some(embeddings))
     }
     fn insert_chunks(
         &self,
         doc: i64,
         chunks: &[Chunk],
-        embed_fn: Option<&mut EmbedFn<'_>>,
-        batch_size: Option<usize>,
+        embeddings: Option<&[Vec<f64>]>,
     ) -> Result<()> {
         use rusqlite::params;
         let c = &self.connection.conn;
-        if chunks.is_empty() {
-            return Ok(());
-        }
-        let embeddings = if let Some(encode) = embed_fn.filter(|_| self.connection.vec_available) {
-            let texts: Vec<_> = chunks.iter().map(|ch| ch.text.clone()).collect();
-            let mut embeddings = Vec::new();
-            for batch in texts.chunks(batch_size.filter(|n| *n > 0).unwrap_or(texts.len())) {
-                embeddings.extend(encode(batch)?);
-            }
-            if embeddings.len() != chunks.len() {
-                return Err(store_error(format!(
-                    "embed_fn returned {} vectors for {} chunks",
-                    embeddings.len(),
-                    chunks.len()
-                )));
-            }
-            Some(embeddings)
-        } else {
-            None
-        };
         for (i, ch) in chunks.iter().enumerate() {
             c.execute(
                 "INSERT INTO external_chunks
@@ -1077,7 +1114,7 @@ impl<'a> ExternalStore<'a> {
                 "INSERT INTO external_chunks_fts(rowid,content) VALUES (?,?)",
                 params![id, ch.text],
             )?;
-            if let Some(embeddings) = &embeddings {
+            if let Some(embeddings) = embeddings {
                 let vector = &embeddings[i];
                 super::vector_index::validate_embedding(vector, DEFAULT_EMBED_DIM)
                     .map_err(vector_error)?;
@@ -1185,6 +1222,7 @@ impl<'a> ExternalStore<'a> {
                 a.registration.chunk_overlap,
             )?
         };
+        let embeddings = self.embed(&chunks, embed_fn, batch_size)?;
         let tx = self.begin(a.id)?;
         tx.execute(
             "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
@@ -1215,7 +1253,7 @@ impl<'a> ExternalStore<'a> {
                 params![
                     hash,
                     len as i64,
-                    (embed_fn.is_some() && self.connection.vec_available).then(|| (self.clock)()),
+                    embeddings.is_some().then(|| (self.clock)()),
                     m[1],
                     m[2],
                     m[3],
@@ -1224,7 +1262,7 @@ impl<'a> ExternalStore<'a> {
                     doc
                 ],
             )?;
-            self.insert_chunks(doc, &chunks, embed_fn, batch_size)?;
+            self.insert_chunks(doc, &chunks, embeddings.as_deref())?;
         }
         tx.commit()?;
         Ok(written)
@@ -1268,6 +1306,7 @@ impl<'a> ExternalStore<'a> {
         if count > 0 {
             self.validate_encoder_fingerprint(Some(requested))?;
         }
+        let _lease = self.connection.write_lease()?;
         self.connection.conn.execute(
             "INSERT OR REPLACE INTO external_store_meta(key,value) VALUES (?,?)",
             [EMBEDDING_FINGERPRINT_KEY, requested],
@@ -1312,25 +1351,32 @@ impl<'a> ExternalStore<'a> {
         expected_hash: &str,
         embed_fn: &mut EmbedFn<'_>,
     ) -> Result<()> {
+        let changed =
+            || store_error("source changed; run 'mir context sync' before vector backfill");
         let (text, hash, _) = self.read_file(archive, rel)?;
         if hash != expected_hash {
-            return Err(store_error(
-                "source changed; run 'mir context sync' before vector backfill",
-            ));
+            return Err(changed());
         }
         let chunks = chunk_text(
             &text,
             archive.registration.chunk_size,
             archive.registration.chunk_overlap,
         )?;
+        let embeddings = self.embed(&chunks, Some(embed_fn), None)?;
+        let _lease = self.connection.write_lease()?;
         let tx = self.connection.conn.unchecked_transaction()?;
         self.delete_document_chunks(doc)?;
         tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
-        self.insert_chunks(doc, &chunks, Some(embed_fn), None)?;
-        tx.execute(
-            "UPDATE external_documents SET vec_indexed_at=? WHERE id=?",
-            rusqlite::params![(self.clock)(), doc],
+        self.insert_chunks(doc, &chunks, embeddings.as_deref())?;
+        // Another sync may have stored a newer text meanwhile. Under its hash no later
+        // sync would ever replace the chunks of this one.
+        let rows = tx.execute(
+            "UPDATE external_documents SET vec_indexed_at=? WHERE id=? AND file_hash=?",
+            rusqlite::params![(self.clock)(), doc, hash],
         )?;
+        if rows == 0 {
+            return Err(changed());
+        }
         tx.commit()?;
         Ok(())
     }
@@ -1363,6 +1409,7 @@ impl<'a> ExternalStore<'a> {
             }
             match self.replace_document_vectors(&archive, doc, &rel, &hash, encode) {
                 Ok(()) => result.reindexed += 1,
+                Err(e) if self.ends_scan(&e) => return Err(e),
                 Err(e) => result.failed.push((rel, e.message)),
             }
         }
@@ -1413,7 +1460,7 @@ impl<'a> ExternalStore<'a> {
         for rel in stored.difference(&fs) {
             match self.cascade_delete_document(id, rel) {
                 Ok(()) => result.deleted += 1,
-                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
+                Err(e) if self.ends_scan(&e) => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("delete: {e}"))),
             }
         }
@@ -1425,7 +1472,7 @@ impl<'a> ExternalStore<'a> {
                 batch_size,
             ) {
                 Ok(_) => result.inserted += 1,
-                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
+                Err(e) if self.ends_scan(&e) => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("insert: {e}"))),
             }
         }
@@ -1439,7 +1486,7 @@ impl<'a> ExternalStore<'a> {
             ) {
                 Ok(true) => result.reindexed += 1,
                 Ok(false) => result.unchanged += 1,
-                Err(e) if e.kind == ARCHIVE_CHANGED => return Err(e),
+                Err(e) if self.ends_scan(&e) => return Err(e),
                 Err(e) => result.failed.push((rel.clone(), format!("reindex: {e}"))),
             }
         }

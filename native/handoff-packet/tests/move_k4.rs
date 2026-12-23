@@ -115,7 +115,10 @@ fn replay(f: &Value, case: &Value, fleet: bool) {
     drop(conn);
     fs::write(root.join("harness_a.toml"), config).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
-    cmd.env_clear().current_dir(&root).args(["context", "sync"]);
+    cmd.env_clear()
+        .env("TMPDIR", std::env::temp_dir())
+        .current_dir(&root)
+        .args(["context", "sync"]);
     if fleet {
         let mut review = json!({"root":root,"database":db,"slug":"cedar","approval":{"family":"cedar","archives":archives}});
         let plan = &mut review["approval"];
@@ -288,6 +291,7 @@ fn daily_project_changes() {
             let actual = outcome(
                 Command::new(env!("CARGO_BIN_EXE_mir"))
                     .env_clear()
+                    .env("TMPDIR", &base)
                     .current_dir(&root)
                     .args(["context", "sync"])
                     .output()
@@ -381,6 +385,7 @@ fn daily_wal_only() {
     let actual = outcome(
         Command::new(env!("CARGO_BIN_EXE_mir"))
             .env_clear()
+            .env("TMPDIR", std::env::temp_dir())
             .current_dir(&root)
             .args(["context", "sync"])
             .output()
@@ -447,6 +452,7 @@ fn standalone_library_registration() {
     let mut command = Command::new(env!("CARGO_BIN_EXE_mir"));
     command
         .env_clear()
+        .env("TMPDIR", std::env::temp_dir())
         .current_dir(&root)
         .args(["context", "sync", "--db"])
         .arg(&db);
@@ -483,6 +489,7 @@ fn standalone_sync(root: &std::path::Path, db: &std::path::Path) -> Value {
     outcome(
         Command::new(env!("CARGO_BIN_EXE_mir"))
             .env_clear()
+            .env("TMPDIR", std::env::temp_dir())
             .current_dir(root)
             .args(["context", "sync", "--db"])
             .arg(db)

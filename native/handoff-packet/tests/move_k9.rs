@@ -17,7 +17,9 @@ fn fixture() -> Value {
 fn sync(root: &Path, f: &Value, fleet: bool, expected: &Value, unchanged: bool) {
     let before = snapshot_project(root).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
-    cmd.env_clear().current_dir(root);
+    cmd.env_clear()
+        .env("TMPDIR", root.parent().unwrap())
+        .current_dir(root);
     for key in if fleet {
         &["argv", "fleet"][..]
     } else {
@@ -316,6 +318,7 @@ fn invalid_database_and_review_are_checked_in_order() {
 fn sync_at(root: &Path, db: &Path, reviewed: bool) -> Value {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
     cmd.env_clear()
+        .env("TMPDIR", root.parent().unwrap())
         .current_dir(root)
         .args(["context", "sync", "--project-root"])
         .arg(root)

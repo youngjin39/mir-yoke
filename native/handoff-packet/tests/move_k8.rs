@@ -117,6 +117,7 @@ impl Project {
         fs::write(root.join("review.json"), review.to_string()).unwrap();
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_mir"));
         cmd.env_clear()
+            .env("TMPDIR", self.tmp.path())
             .env("NO_PROXY", "*")
             .current_dir(self.tmp.path().join(&self.name))
             .args(["context", "sync"]);
@@ -412,6 +413,7 @@ fn unknown_id_keeps_the_stored_root_and_owner() {
     let before = owned(&c, "notes");
     let out = Command::new(env!("CARGO_BIN_EXE_mir"))
         .env_clear()
+        .env("TMPDIR", &base)
         .current_dir(&base)
         .args(["context", "sync", "--db"])
         .arg(&path)

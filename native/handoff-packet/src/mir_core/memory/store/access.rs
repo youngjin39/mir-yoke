@@ -233,6 +233,12 @@ mod unix {
         /// A zero timeout makes one nonblocking attempt. Closing the lease releases flock.
         pub fn acquire(self, timeout: Duration) -> io::Result<MemoryLease> {
             let deadline = Instant::now() + timeout.min(Duration::from_secs(5));
+            // A writer needs a moment without any reader, and such moments are short.
+            let pause = if matches!(self.mode, MemoryMode::Read) {
+                10
+            } else {
+                1
+            };
             loop {
                 let result = match self.mode {
                     MemoryMode::Read => self.file.try_lock_shared(),
@@ -244,7 +250,7 @@ mod unix {
                     Err(TryLockError::WouldBlock) => {}
                 }
                 let remaining = deadline.saturating_duration_since(Instant::now());
-                std::thread::sleep(remaining.min(Duration::from_millis(10)));
+                std::thread::sleep(remaining.min(Duration::from_millis(pause)));
                 if Instant::now() >= deadline {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
