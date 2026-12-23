@@ -3,6 +3,7 @@ use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
+mod doctor;
 mod fact;
 
 mod ranked;
@@ -1478,7 +1479,8 @@ fn doctor_main(
 ) -> Result<Output, Error> {
     // Only a database that opened gives the warning, and it gives it once.
     let warning = std::cell::RefCell::new(String::new());
-    let (code, report) = doctor(root, None, root, clock, |path, inspect| {
+    let console = matches!(caller, Caller::Console(_));
+    let (code, report) = doctor(root, None, root, clock, console, |path, inspect| {
         let run = |db: &store::Connection| {
             *warning.borrow_mut() = match (caller, db.vec_reason()) {
                 (Caller::Library, _) => GC_DOCTOR_WARNING.into(),
@@ -1526,6 +1528,11 @@ fn doctor_main(
                 ));
             }
         }
+        if let Some(index) = report["vector"]["fact_index"].as_str()
+            && index != "ready"
+        {
+            text.push_str(&format!("  facts: {index}\n"));
+        }
         text
     };
     Ok((code, text.into_bytes(), warning.into_inner().into_bytes()))
@@ -1539,7 +1546,7 @@ pub fn run_doctor(
     clock: impl Fn() -> std::time::SystemTime,
     mut connect: impl FnMut(&Path) -> Result<store::Connection, store::Error>,
 ) -> Result<(i32, serde_json::Value), Error> {
-    doctor(root, db_override, home, clock, |db, inspect| {
+    doctor(root, db_override, home, clock, false, |db, inspect| {
         Ok(inspect(&connect(db)?))
     })
 }
@@ -1554,6 +1561,7 @@ fn doctor(
     db_override: Option<&Path>,
     home: &Path,
     clock: impl Fn() -> std::time::SystemTime,
+    vectors: bool,
     read: impl FnOnce(&Path, &dyn Fn(&store::Connection) -> Findings) -> Result<Findings, store::Error>,
 ) -> Result<(i32, serde_json::Value), Error> {
     use crate::mir_core::config::loader;
@@ -1639,6 +1647,7 @@ fn doctor(
     };
     let inspect = |connection: &store::Connection,
                    config: &serde_json::Value,
+                   service: Option<&doctor::Service>,
                    report: &mut serde_json::Value,
                    errors: &mut Vec<String>|
      -> Result<(), Box<dyn std::error::Error>> {
@@ -1847,16 +1856,20 @@ fn doctor(
                 }
             }
         }
-        if memory["vector_mode"] != "off" {
+        if let Some(service) = service {
+            doctor::check(connection, memory, service, &mut report["vector"], errors)?;
+        } else if memory["vector_mode"] != "off" {
             report["vector"]["status"] = json!("unavailable");
         }
         Ok(())
     };
     match configure() {
         Ok(Some((db, config))) => {
+            let service = vectors.then(|| doctor::ask(&config["memory"]));
+            let service = service.as_ref();
             let found = read(&db, &|connection| {
                 let (mut report, mut errors) = (report.clone(), errors.clone());
-                if let Err(e) = inspect(connection, &config, &mut report, &mut errors) {
+                if let Err(e) = inspect(connection, &config, service, &mut report, &mut errors) {
                     errors.push(failure(&e));
                 }
                 (report, errors)

@@ -125,6 +125,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir memory query` answers again when a matching fact has no text, such as a declared
   relation; it prints `None` there, as before.
 - `mir memory doctor` no longer says that sqlite-vec is unavailable when it is there.
+- `mir memory doctor` asks the embedding service and checks the stored vectors, as the Python
+  command did. It reports documents and facts without a vector.
 - An error of `mir memory render --apply` no longer names its temporary file.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity

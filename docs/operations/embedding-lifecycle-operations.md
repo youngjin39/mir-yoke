@@ -67,6 +67,12 @@ Verify coverage reaches 100% of eligible chunks
 before trusting hybrid retrieval. Ordinary `mir context sync` does not
 backfill vectors.
 
+`mir memory doctor` asks the embedding service for one vector and reports what it found:
+`embedding` (`ready`, `unavailable` with the reason, or `disabled`), and with the mode
+`required` also `documents_missing_vectors` and `chunk_rows`. `facts_missing_vectors` and
+`fact_index` speak about the facts. The report shows no user name, password or query of an
+address.
+
 ### R3 — Model or runtime change
 A new model — or the same model under a new runtime or quantization — is a
 **new fingerprint**. Never overwrite in place:

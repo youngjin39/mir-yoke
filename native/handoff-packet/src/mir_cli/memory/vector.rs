@@ -78,6 +78,13 @@ pub(super) fn embedding(db: &Path, cwd: &Path) -> Result<serde_json::Value, Outp
         )),
     }
 }
+/// The vector that the service gives for one text, or why there is none.
+pub(super) fn encode(settings: &serde_json::Value, text: &str) -> Result<Option<Vec<f64>>, String> {
+    let mut service = context_sync::backend(settings).map_err(|e| e.to_string())?;
+    let vectors = service.encode(&[text.into()]).map_err(|e| e.message)?;
+    validate(&vectors, 1).map_err(|e| e.to_string())?;
+    Ok(vectors.into_iter().next())
+}
 pub(super) const LOADED: store::ConnectOptions = store::ConnectOptions {
     timeout: None,
     vec_loading: store::VecLoading::Bundled,

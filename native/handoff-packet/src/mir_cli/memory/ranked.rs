@@ -1,8 +1,7 @@
 //! `memory query --semantic` and `--hybrid`: facts by vector, alone or merged with the text.
-use super::vector::{LOADED, embedding, failed};
+use super::vector::{LOADED, embedding, encode, failed};
 use super::{Caller, Error, Output};
-use crate::mir_cli::context_sync;
-use crate::mir_core::memory::{fact_search, fact_vectors::validate, store};
+use crate::mir_core::memory::{fact_search, store};
 use std::path::Path;
 
 pub(super) const HELP: &str = "  --semantic     search the stored vectors
@@ -61,15 +60,7 @@ impl Search<'_> {
             return Ok(output);
         }
         // The service can be slow, so it works between two reads and not inside one.
-        let vector = context_sync::backend(&settings)
-            .map_err(|e| e.to_string())
-            .and_then(|mut service| {
-                let vectors = service
-                    .encode(&[self.keyword.into()])
-                    .map_err(|e| e.message)?;
-                validate(&vectors, 1).map_err(|e| e.to_string())?;
-                Ok(vectors.into_iter().next())
-            });
+        let vector = encode(&settings, self.keyword);
         read(&vector)?.ok_or_else(|| failed(Error("the query vector was not used".into())))
     }
 
