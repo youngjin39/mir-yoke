@@ -1,7 +1,10 @@
 //! PostToolUse durable-memory adapter. The receipt-bound external CLI owns DB writes: the
 //! facts of an edited decision record, where the project asks for them, and the archive sync.
 use crate::{
-    mir_core::memory::store::{self, ledger},
+    mir_core::memory::{
+        external_store::chunks::BARE,
+        store::{self, ledger},
+    },
     project_policy::{Family, read_family},
     python_json::{self, Value},
 };
@@ -96,11 +99,11 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
 }
 // Account lookup exists only on Unix; elsewhere only HOME can answer.
 #[cfg(unix)]
-fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn account_home(user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     crate::runtime_account_home(user)
 }
 #[cfg(not(unix))]
-fn account_home(_user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn account_home(_user: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     None
 }
 fn expanded(path: &Path) -> io::Result<PathBuf> {
@@ -412,7 +415,8 @@ fn detail(output: &Output) -> String {
         .find(|text| !text.is_empty())
         .unwrap_or_else(|| "unknown failure".into())
 }
-fn sync(cli: &Path, root: &Path, timeout: Duration) -> Result<(), String> {
+/// Gives the line about documents that the sync stored without vectors, or an empty text.
+fn sync(cli: &Path, root: &Path, timeout: Duration) -> Result<String, String> {
     let failed = |detail| format!("[mir-memory] durable edit sync failed: {detail}\n");
     if timeout.is_zero() {
         return Err(failed(format!("not started, {TIME_OVER}")));
@@ -429,10 +433,20 @@ fn sync(cli: &Path, root: &Path, timeout: Duration) -> Result<(), String> {
         timeout,
     )
     .map_err(|e| failed(e.to_string()))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let bare = text
+        .split_inclusive('\n')
+        .find(|line| line.starts_with(BARE));
+    let bare = bare.unwrap_or_default();
     if !output.status.success() {
-        return Err(failed(detail(&output)));
+        let said = failed(detail(&output));
+        return Err(if said.contains(bare) {
+            said
+        } else {
+            said + bare
+        });
     }
-    Ok(())
+    Ok(bare.replacen("[degraded]", "[mir-memory]", 1))
 }
 const TIME_OVER: &str = "the 25 seconds of this edit are over";
 /// The sync refuses these databases, `memory ingest-md` alone would write to them.
@@ -523,7 +537,8 @@ pub fn project_root(project: &Path) -> Result<PathBuf, String> {
     .map_err(|e| diagnostic(&e.to_string()))
 }
 
-pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<(), String> {
+/// Gives what a sync that went well has to say, or an empty text.
+pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<String, String> {
     // External hook payloads intentionally allow unknown fields and malformed JSON is quiet.
     if input.len() > MAX_PAYLOAD_BYTES {
         return Err(diagnostic(
@@ -531,7 +546,7 @@ pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<(), String> {
         ));
     }
     let Ok(payload) = python_json::parse_stdin_with_limit(input, MAX_PAYLOAD_BYTES) else {
-        return Ok(());
+        return Ok(String::new());
     };
     let (mut indexed, mut records) = (Ok(false), Vec::new());
     for edit in edited(&payload) {
@@ -557,7 +572,7 @@ pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<(), String> {
     // Without a record the sync is alone, and each child has the whole time.
     let (alone, started) = (records.is_empty(), Instant::now());
     if alone && !indexed.clone()? {
-        return Ok(());
+        return Ok(String::new());
     }
     let left = || {
         if alone {
@@ -573,8 +588,10 @@ pub fn run(root: &Path, input: &[u8], policy: Policy) -> Result<(), String> {
     }
     let synced = match indexed {
         Ok(true) => sync(&cli, root, left()),
-        other => other.map(drop),
+        other => other.map(|_| String::new()),
     };
-    lines.extend(synced.err());
-    if lines.is_empty() { Ok(()) } else { Err(lines) }
+    match synced {
+        Ok(bare) if lines.is_empty() => Ok(bare),
+        Ok(text) | Err(text) => Err(lines + &text),
+    }
 }

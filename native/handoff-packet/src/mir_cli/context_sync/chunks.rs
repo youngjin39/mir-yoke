@@ -11,7 +11,7 @@ pub(super) const COMMAND: &str = "backfill-vectors";
 /// An option of `sync`. Only the full name is known, so that every released spelling stays.
 pub(super) const BATCH: &str = "--embed-batch-size";
 const USAGE: &str = "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n";
-const HELP: &str = "\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: a whole document)\n  --db DB\n";
+const HELP: &str = "\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: 32)\n  --db DB\n";
 
 pub(super) fn count(option: &str, value: &str) -> Result<usize, String> {
     let number = value.parse().ok().filter(|n| *n > 0);

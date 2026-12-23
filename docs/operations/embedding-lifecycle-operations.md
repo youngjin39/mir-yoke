@@ -42,6 +42,14 @@ doing it for you.
 4. Fill `[memory.embedding]` in `harness_a.toml`, then `mir context sync`.
    `fingerprint` is required when embeddings are enabled and must encode the complete identity
    above, not only the model name.
+5. A service that wants a key gets the value of the variable in `api_key_env`. Without
+   that variable, `api_key_settings_path` can name the settings file of the service: JSON
+   with the key at `auth.api_key`, as an absolute path or one after `~/`, which is the home
+   of the account whatever `HOME` says. The console reads it only when `base_url` is
+   `http://127.0.0.1:<port>` with an optional path and `auth_scheme` is `Bearer`. The file
+   must be a regular file of the account (no link) with at most 64 KiB, and the key
+   printable ASCII without blanks. A refusal names the rule, never a value. Where a scan
+   review stands, its `embedding` section must name the setting too.
 
 ### R2 — Enable late (embedding arrived after content)
 Chunks indexed without vectors are **not auto-backfilled**. After enabling,
@@ -54,7 +62,7 @@ mir context sync --reindex-missing-vectors
 `mir context backfill-vectors` makes the same repair without a sync, in parts:
 `--dry-run` prints what is missing and asks no service, `--limit N` stops after
 N documents, `--batch-size N` splits the texts of a document into requests of
-at most N. Facts have their own index: `mir memory backfill-vec [--dry-run]
+at most N (default: 32, also for `mir context sync --embed-batch-size N`). Facts have their own index: `mir memory backfill-vec [--dry-run]
 [--limit LIMIT]` gives each active fact its vector.
 
 Neither repair falls back to FTS. The first reports
@@ -66,6 +74,14 @@ rejects a different fingerprint before another vector is written or used for hyb
 Verify coverage reaches 100% of eligible chunks
 before trusting hybrid retrieval. Ordinary `mir context sync` does not
 backfill vectors.
+
+A changed document loses its vectors when the service does not answer in time or
+embeddings are switched off: its new text is stored for the text search alone. The sync
+then ends with one line, and the edit hook shows it:
+
+```text
+[degraded] documents without vectors: 1 (guide.md); stored vectors removed: 12; repair: mir context backfill-vectors
+```
 
 `mir memory doctor` asks the embedding service for one vector and reports what it found:
 `embedding` (`ready`, `unavailable` with the reason, or `disabled`), and with the mode

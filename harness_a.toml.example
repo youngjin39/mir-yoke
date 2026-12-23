@@ -44,6 +44,12 @@ required = false
 # model = "bge-m3"
 # dim = 1024
 # timeout_sec = 10
+#
+# The key: the console sends the value of the variable `api_key_env` (OMLX_API_KEY). If that
+# is empty, it can read the key from the settings file of a service on this machine:
+# JSON with the key at auth.api_key, an absolute path or one after ~/ (the home of the
+# account). Only with base_url http://127.0.0.1:<port>/... and auth_scheme "Bearer".
+# api_key_settings_path = "~/service/settings.json"
 
 # External archives are indexed doc trees that `mir context sync` will scan and
 # make available to `mir context pull`. Add one block per archive.

@@ -346,7 +346,8 @@ fn main() -> ExitCode {
         let result =
             root.and_then(|root| handoff_packet::post_edit_memory_sync::run(&root, &input, scope));
         return match result {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(bare) if bare.is_empty() => ExitCode::SUCCESS,
+            Ok(bare) => write_compact_output(&compact_hook_json(bare.trim_end())),
             Err(error) => {
                 let _ = io::stderr().write_all(error.as_bytes());
                 ExitCode::FAILURE

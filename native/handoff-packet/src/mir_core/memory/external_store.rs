@@ -1085,10 +1085,10 @@ impl<'a> ExternalStore<'a> {
         };
         let texts: Vec<_> = chunks.iter().map(|ch| ch.text.clone()).collect();
         let batch_size = batch_size.or(self.limits.and_then(chunks::Limits::send));
-        let size = batch_size.filter(|n| *n > 0).unwrap_or(texts.len());
+        let size = batch_size.filter(|n| *n > 0).unwrap_or(chunks::REQUEST);
         let mut embeddings = Vec::new();
         // Without a chunk there is no request.
-        for batch in texts.chunks(size.max(1)) {
+        for batch in texts.chunks(size) {
             embeddings.extend(encode(batch)?);
         }
         if embeddings.len() != chunks.len() {
@@ -1137,27 +1137,26 @@ impl<'a> ExternalStore<'a> {
         }
         Ok(())
     }
-    fn delete_chunk_rowid(&self, id: i64) -> Result<()> {
-        self.connection
-            .conn
-            .execute("DELETE FROM external_chunks_fts WHERE rowid=?", [id])?;
-        if self.connection.vec_available {
-            self.connection
-                .conn
-                .execute("DELETE FROM external_chunks_vec WHERE rowid=?", [id])?;
+    /// The vectors that went with it: 0 or 1.
+    fn delete_chunk_rowid(&self, id: i64) -> Result<usize> {
+        let c = &self.connection.conn;
+        c.execute("DELETE FROM external_chunks_fts WHERE rowid=?", [id])?;
+        if !self.connection.vec_available {
+            return Ok(0);
         }
-        Ok(())
+        Ok(c.execute("DELETE FROM external_chunks_vec WHERE rowid=?", [id])?)
     }
-    fn delete_document_chunks(&self, doc: i64) -> Result<()> {
+    fn delete_document_chunks(&self, doc: i64) -> Result<usize> {
         let c = &self.connection.conn;
         let ids = c
             .prepare("SELECT id FROM external_chunks WHERE document_id=?")?
             .query_map([doc], |r| r.get::<_, i64>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut vectors = 0;
         for id in ids {
-            self.delete_chunk_rowid(id)?;
+            vectors += self.delete_chunk_rowid(id)?;
         }
-        Ok(())
+        Ok(vectors)
     }
     pub fn cascade_delete_document(&self, archive: i64, rel: &str) -> Result<()> {
         use rusqlite::{OptionalExtension, params};
@@ -1239,7 +1238,7 @@ impl<'a> ExternalStore<'a> {
             "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
             params![m[0], doc],
         )?;
-        let mut written = true;
+        let (mut written, mut bare) = (true, None);
         if let Some((keep_terminal, every)) = metadata_only {
             // Every classifier gives `expired` to the category `archive`, so in there it
             // is no operator's mark. No classifier gives `archived`.
@@ -1255,7 +1254,9 @@ impl<'a> ExternalStore<'a> {
             )?;
             written = rows > 0;
         } else {
-            self.delete_document_chunks(doc)?;
+            let removed = self.delete_document_chunks(doc)?;
+            // A text without a piece needs no vector.
+            bare = (embeddings.is_none() && !chunks.is_empty()).then(|| (rel.into(), removed));
             tx.execute("DELETE FROM external_chunks WHERE document_id=?", [doc])?;
             tx.execute(
                 "UPDATE external_documents SET file_hash=?,byte_len=?,vec_indexed_at=?,
@@ -1276,6 +1277,9 @@ impl<'a> ExternalStore<'a> {
             self.insert_chunks(doc, &chunks, embeddings.as_deref())?;
         }
         tx.commit()?;
+        if let Some(limits) = self.limits {
+            limits.bare.borrow_mut().extend(bare);
+        }
         Ok(written)
     }
     pub fn vector_coverage(&self, archive: i64) -> Result<(i64, i64)> {

@@ -64,7 +64,7 @@ options:
     (
         "back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n",
         "back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT
-  --embed-batch-size N  texts in one request (default: a whole document)
+  --embed-batch-size N  texts in one request (default: 32)
   --scan-approval FILE  apply a reviewed archive plan\n",
     ),
 ];

@@ -134,7 +134,7 @@ fn env(name: &str) -> String {
         .or_else(|_| std::env::var(name))
         .unwrap_or_default()
 }
-fn proxy_applies(host: &str) -> Result<bool, HttpError> {
+pub(super) fn proxy_applies(host: &str) -> Result<bool, HttpError> {
     if env("HTTP_PROXY").is_empty() && env("ALL_PROXY").is_empty() {
         return Ok(false);
     }

@@ -43,6 +43,9 @@ pub fn answer(fault: &str, texts: &[String], of: impl Fn(&str) -> Vec<f64>) -> (
 pub struct Service {
     pub url: String,
     texts: Receiver<Vec<String>>,
+    /// The authorization header of each request, or an empty text.
+    #[allow(dead_code)]
+    pub keys: Receiver<String>,
 }
 
 impl Service {
@@ -54,14 +57,18 @@ impl Service {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1/", listener.local_addr().unwrap());
         let (send, texts) = channel();
+        let (send_key, keys) = channel();
         std::thread::spawn(move || {
             for (i, stream) in listener.incoming().enumerate() {
                 let mut stream = BufReader::new(stream.unwrap());
                 let (mut size, mut line) = (0, String::new());
+                let mut key = String::new();
                 while stream.read_line(&mut line).unwrap() > 2 {
                     let header = line.to_ascii_lowercase();
                     if let Some(value) = header.strip_prefix("content-length:") {
                         size = value.trim().parse().unwrap();
+                    } else if header.starts_with("authorization:") {
+                        key = line[14..].trim().to_owned();
                     }
                     line.clear();
                 }
@@ -70,7 +77,7 @@ impl Service {
                 let body: Value = serde_json::from_slice(&body).unwrap();
                 let input: Vec<String> = serde_json::from_value(body["input"].clone()).unwrap();
                 let (status, body) = reply(i + 1, &input);
-                let _ = send.send(input);
+                let _ = (send.send(input), send_key.send(key));
                 let size = body.len();
                 write!(
                     stream.get_mut(),
@@ -79,7 +86,7 @@ impl Service {
                 .unwrap();
             }
         });
-        Self { url, texts }
+        Self { url, texts, keys }
     }
 
     /// One working service that knows each text by `axis`.

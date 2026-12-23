@@ -106,7 +106,7 @@
     ]
   },
   "without": {"never synced": "synced", "no service": "service", "no archives": "archives"},
-  "help": "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: a whole document)\n  --db DB\n",
+  "help": "usage: mir context backfill-vectors [-h] [--dry-run] [--limit N]\n                                    [--batch-size N] [--db DB]\n\nembeds every document again that has a chunk without a vector\n\noptions:\n  -h, --help      show this help message and exit\n  --dry-run       count all that is missing; ask no service and write nothing\n  --limit N       documents to send in this run (default: all)\n  --batch-size N  texts in one request (default: 32)\n  --db DB\n",
   "usage": [
     [["backfill-vectors", "--limit", "0"], "argument --limit: '0' is not a whole number of at least 1"],
     [["backfill-vectors", "--dry-run", "--limit=-1"], "argument --limit: '-1' is not a whole number of at least 1"],

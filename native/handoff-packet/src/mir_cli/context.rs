@@ -1068,7 +1068,9 @@ fn main_inner(
     let profile = crate::mir_core::context::profile_task_context::build_profile_task_context(
         &root, query, &paths, risk,
     )?;
-    let scopes = if history {
+    // The references of the Profile go along with a target. Without one they would hide
+    // every archive that the Profile does not name.
+    let scopes = if history || string_list(&profile.value["task"]["target_paths"]).is_empty() {
         Vec::new()
     } else {
         string_list(&profile_search_scopes(&profile.value))
@@ -1081,9 +1083,14 @@ fn main_inner(
     let mut backend = if embedding.is_none() && cfg["memory"]["embedding"]["enabled"] == true {
         match super::context_sync::backend(&cfg["memory"]["embedding"]) {
             Ok(provider) => Some(provider),
-            Err(_) => {
+            Err(e) => {
                 degraded = true;
-                notices.push("[degraded] embedding unavailable \u{2014} FTS-only results".into());
+                let mut notice =
+                    "[degraded] embedding unavailable \u{2014} FTS-only results".to_owned();
+                if e.kind == super::embedding_key::REFUSED {
+                    notice += &format!(": {e}");
+                }
+                notices.push(notice);
                 None
             }
         }

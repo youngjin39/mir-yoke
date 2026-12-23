@@ -337,19 +337,64 @@ fn replay(name: &str, root: &Path) -> Value {
     }
     json!({"value":result})
 }
+/// Exempt: a pull of the provider that names no path in the repository searches only the
+/// references that the Profile always selects, and so hides every other archive. The console
+/// searches them all; `move_cp` has the whole answers. Here everything but the document
+/// chunks stays the provider's, and the console finds every chunk that the provider found.
+const WITHOUT_A_PATH: [&str; 11] = [
+    "pull.archive_only",
+    "pull.deleted",
+    "pull.embed_error",
+    "pull.fake_embed",
+    "pull.human",
+    "pull.invalid_target",
+    "pull.json",
+    "pull.no_config",
+    "pull.range_inverted",
+    "pull.range_past_end",
+    "pull.stale",
+];
+/// Takes the document chunks out of an answer: their paths, or their first lines.
+fn chunks(record: &mut Value) -> Vec<String> {
+    let text = record["value"]["stdout"].as_str().unwrap().to_owned();
+    let Ok(mut answer) = serde_json::from_str::<Value>(&text) else {
+        let (head, found) = text.split_at(text.find("[chunk]").unwrap());
+        record["value"]["stdout"] = json!(head);
+        let found = found.lines().filter(|line| line.starts_with("[chunk]"));
+        // The score depends on the other chunks.
+        return found
+            .map(|line| line.split(" score=").next().unwrap().into())
+            .collect();
+    };
+    let found = answer["chunks"].take();
+    record["value"]["stdout"] = answer;
+    let path = |chunk: &Value| chunk["relative_path"].as_str().unwrap().into();
+    found.as_array().unwrap().iter().map(path).collect()
+}
 #[test]
 fn frozen_records() {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b09-context-pull.json")).unwrap();
-    let mut replayed = 0;
+    let (mut replayed, mut exempt) = (0, Vec::new());
     for (name, expected) in records.as_object().unwrap() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(tmp.path().starts_with(std::env::temp_dir()));
-        let actual = observe_paths(name, replay(name, tmp.path()));
+        let mut actual = observe_paths(name, replay(name, tmp.path()));
+        if actual != *expected && WITHOUT_A_PATH.contains(&name.as_str()) {
+            let mut expected = expected.clone();
+            let [found, before] = [&mut actual, &mut expected].map(chunks);
+            assert_eq!(actual, expected, "{name}");
+            assert!(found.len() > before.len(), "{name}: {found:?}");
+            for chunk in before {
+                assert!(found.contains(&chunk), "{name}: {chunk} in {found:?}");
+            }
+            exempt.push(name.as_str());
+            continue;
+        }
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, 0), (37, 0), "replayed/exempt");
+    assert_eq!((replayed, exempt), (26, WITHOUT_A_PATH.to_vec()));
 }
 
 fn rows(c: &Connection, sql: &str) -> Value {

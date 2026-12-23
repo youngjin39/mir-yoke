@@ -199,7 +199,7 @@ fn invalid(action: &str) -> Output {
 fn help(sync: bool) -> Output {
     let text = if sync {
         SYNC.to_owned()
-            + "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n  --embed-batch-size N  texts in one request (default: a whole document)\n  --scan-approval FILE  apply a reviewed archive plan\n"
+            + "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n  --embed-batch-size N  texts in one request (default: 32)\n  --scan-approval FILE  apply a reviewed archive plan\n"
     } else {
         usage() + &parent_help(COMMANDS)
     };
@@ -645,9 +645,10 @@ fn console_parent(
         let last = (!conn.lease_refused()).then(|| conn.write_lease());
         drop(conn);
         drop(last);
+        let bare = limits.notice(emb["enabled"] == true);
         match result {
-            Ok((code, out)) => Ok((code, out, stderr)),
-            Err(e) => Ok((1, String::new(), format!("{stderr}{}: {e}\n", e.kind))),
+            Ok((code, out)) => Ok((code, out + &bare, stderr)),
+            Err(e) => Ok((1, bare, format!("{stderr}{}: {e}\n", e.kind))),
         }
     })();
     result.unwrap_or_else(|e| (1, String::new(), format!("{e}\n")))
@@ -810,6 +811,12 @@ pub(super) fn backend(
             return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
         }
     }
+    // Last, so that the file is read only for a connection that nothing else refuses.
+    let stored = if key.is_empty() {
+        super::embedding_key::read(emb)?
+    } else {
+        None
+    };
     Ok(omlx_http::from_config(
         omlx_http::BackendCfg {
             base_url: emb["base_url"].as_str().unwrap_or_default().into(),
@@ -820,7 +827,7 @@ pub(super) fn backend(
             api_key_env: emb["api_key_env"].as_str().unwrap_or_default().into(),
             auth_scheme: emb["auth_scheme"].as_str().unwrap_or_default().into(),
         },
-        |name| std::env::var(name).unwrap_or_default(),
+        |name| stored.unwrap_or_else(|| std::env::var(name).unwrap_or_default()),
         super::embedding_http::HttpTransport {
             unbounded_timeout: emb["timeout_sec"].as_i64().is_none(),
             ..Default::default()

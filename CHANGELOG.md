@@ -87,6 +87,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The help and the usage of `mir memory`, `mir memory query`, `mir context` and
   `mir context sync` name every command and option they have. `mir test --help` lists the
   commands of `mir test`.
+- `[memory.embedding] api_key_settings_path` names the settings file of a local embedding
+  service. The console takes the key from `auth.api_key` there when the variable of
+  `api_key_env` is empty, and only for `http://127.0.0.1:<port>` with `Bearer`.
 
 ### Changed
 
@@ -105,6 +108,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   assigns a role.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was
   in the category `archive`, where the classifier itself sets it.
+- `mir context sync`, `mir context backfill-vectors` and the edit hook send at most 32
+  texts in one request to the embedding service. A request held a whole document before.
+  `--embed-batch-size` and `--batch-size` still set another number.
 
 ### Fixed
 
@@ -130,6 +136,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir memory doctor` asks the embedding service and checks the stored vectors, as the Python
   command did. It reports documents and facts without a vector.
 - An error of `mir memory render --apply` no longer names its temporary file.
+- `mir context pull` without `--path` searches every archive. It searched only the
+  references that the Profile always selects before.
+- A sync says in one line which changed documents it stored without vectors, how many
+  vectors went with the old text, and that `mir context backfill-vectors` makes them again.
+  The edit hook passes the line on. Exit codes stay.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
