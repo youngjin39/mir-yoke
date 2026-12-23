@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import test_bootstrap_native as evaluator
-from test_bootstrap_native import CASES, HELPER, _fixture, _hash, _signature
+import support_bootstrap as evaluator
+from support_bootstrap import CASES, HELPER, _fixture, _hash, _signature
 
 VERSION = b'bootstrap-gate 0.1.0\n'
 

@@ -100,7 +100,7 @@ to fetch by default. Set `MIR_HANDOFF_CARGO_OFFLINE=1` for the pre-fetched local
 workflow above, keeping both exported Cargo variables when running pytest from
 the repository root. The whole parity module skips if Cargo is absent.
 
-Parity uses `HANDLER_PYTHON` from `tests/test_mechanical_handoff.py`: the current
+Parity uses `HANDLER_PYTHON` from `tests/support_handoff.py`: the current
 `sys.executable`, or `MIR_HANDOFF_TEST_PYTHON` when explicitly set. It supplies that
 same executable to the repository pin runner through `MIR_HANDOFF_PYTHON`. This avoids
 Windows Store aliases and accidentally testing a different Python/Unicode version.

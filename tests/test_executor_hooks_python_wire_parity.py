@@ -12,7 +12,7 @@ import pytest
 from tools.mir_executor.native_hooks import HookSession, require_success
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY = runpy.run_path(str(ROOT / 'tests/test_executor_hooks_native_parity.py'))
+PARITY = runpy.run_path(str(ROOT / 'tests/support_executor_policy.py'))
 SUPPORT = PARITY['SUPPORT']
 binary = PARITY['binary']
 HOST = '''#!/usr/bin/env python3
@@ -51,7 +51,7 @@ def test_rust_and_python_emit_identical_hook_frames(binary, tmp_path):
     (root / 'config/mir-executor.local.json').write_text(
         json.dumps({'native_policy': {'version': 1, 'hooks': config}}), encoding='utf-8',
     )
-    result = PARITY['PARITY']['invoke'](
+    result = PARITY['invoke'](
         binary, root, environment, SUPPORT['argv']('background_success'),
     )
     assert result.returncode == 0, (result.stdout, result.stderr)

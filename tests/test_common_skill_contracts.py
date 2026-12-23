@@ -174,7 +174,7 @@ def test_should_review_behaviour_scenarios_and_distinguish_defects(
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
 def test_should_emit_completion_rule_and_method_pointer_from_native_sessionstart() -> None:
-    from tests.test_handoff_packet_native_parity import binary
+    from tests.support_handoff import binary as binary
 
     handler = binary.__wrapped__().with_name(
         "runtime-continuity.exe" if os.name == "nt" else "runtime-continuity"

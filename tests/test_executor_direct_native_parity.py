@@ -15,11 +15,8 @@ import time
 from pathlib import Path
 
 import pytest
-from test_executor_status_native_parity import (  # noqa: F401
-    binary,
-    install_package,
-    readable,
-)
+from support_executor_status import binary as binary
+from support_executor_status import install_package, readable
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = runpy.run_path(str(ROOT / "tests/fixtures/generate_executor_direct.py"))

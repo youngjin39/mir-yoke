@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from tests import test_policy_resolve_native_parity as policy
+from tests import support_policy_resolve as policy
 from tests.lifecycle_golden import GOLDEN, expand, unpack
 
 WINDOWS_ROOT = r'C:\Users\runner\AppData\Local\Temp\x'

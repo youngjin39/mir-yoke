@@ -8,8 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_capability_generation import legacy_apply as legacy_apply
-from test_capability_host_approval import (
+from support_capability_generation import legacy_apply as legacy_apply
+from support_host_approval import (
     ACTIVE,
     CORE,
     PEER,
@@ -19,11 +19,11 @@ from test_capability_host_approval import (
     planning_inputs,
     provider,
 )
-from test_capability_host_approval import converted_guard as converted_guard
-from test_capability_host_approval import converted_plan as converted_plan
-from test_capability_host_approval import guarded_prior as guarded_prior
-from test_capability_host_approval import legacy_prior as legacy_prior
-from test_capability_host_approval import prior_checkpoint as prior_checkpoint
+from support_host_approval import converted_guard as converted_guard
+from support_host_approval import converted_plan as converted_plan
+from support_host_approval import guarded_prior as guarded_prior
+from support_host_approval import legacy_prior as legacy_prior
+from support_host_approval import prior_checkpoint as prior_checkpoint
 
 from mir.core.capabilities import manager as module
 
@@ -752,7 +752,7 @@ def test_detached_converted_prior_keeps_strict_caller_enrollment(converted_prior
 def test_detached_schema12_converted_migration_still_refuses_peer_fault(
     legacy_prior, guarded_prior, monkeypatch, schema
 ):
-    from test_capability_host_approval import installed_prior_runtime_inputs
+    from support_host_approval import installed_prior_runtime_inputs
 
     state, install, _ = guarded_prior
     prior = legacy_prior(schema)
@@ -916,7 +916,7 @@ def test_converted_prior_without_observer_stops_at_first_marker(prior_checkpoint
 
 @pytest.fixture
 def guarded_peer(converted_prior_with_peers, guarded_prior):
-    from test_capability_host_approval import installed_prior_runtime_inputs
+    from support_host_approval import installed_prior_runtime_inputs
 
     state, prior, peer, _ = converted_prior_with_peers
     _, install, _ = guarded_prior
@@ -1193,7 +1193,7 @@ def test_guarded_converted_peer_waits_for_shared_proof(guarded_peer, monkeypatch
         monkeypatch.setattr(state.client, "active", change)
         expected = ("mismatch", "prior-state")
     else:
-        from test_capability_host_approval import restrict_prior_marketplaces
+        from support_host_approval import restrict_prior_marketplaces
 
         plugins = {CORE: prior["materialized_plugins"][CORE]}
         prior["registry"]["active_plugins"] = plugins
@@ -1586,7 +1586,8 @@ def test_guarded_peer_refuses_directory_alias_after_first_lock_is_absent(guarded
 
 @pytest.fixture
 def detached_candidate(guarded_prior, monkeypatch):
-    from test_capability_host_approval import CONFIG, prepared_candidate
+    from support_host_approval import CONFIG
+    from support_host_approval import prepared_candidate as prepared_candidate
 
     fixture = prepared_candidate.__wrapped__(guarded_prior, monkeypatch)
     work = fixture.state.work
@@ -1623,7 +1624,7 @@ def observe_candidate_peer(monkeypatch, lock):
 
 
 def add_candidate_peer(fixture, prior, name, *, commit, plugins, binding=PEER_BINDING):
-    from test_capability_host_approval import CONFIG
+    from support_host_approval import CONFIG
 
     work = fixture.state.work
     root = work.root / name
@@ -1655,7 +1656,7 @@ def add_candidate_peer(fixture, prior, name, *, commit, plugins, binding=PEER_BI
 def test_detached_lagging_peer_at_candidate_commit_uses_names_only(
     detached_candidate, monkeypatch, intact
 ):
-    from test_capability_host_approval import GitClient
+    from mir.core.capabilities.manager import GitClient
 
     fixture, prior = detached_candidate
     hashes = prior["materialized_plugins"]
@@ -1745,7 +1746,7 @@ def test_detached_converted_admits_exact_candidate_union(detached_candidate, mon
 
 @POSIX
 def test_detached_preview_intersects_history_without_peer_open(detached_candidate, monkeypatch):
-    from test_capability_host_approval import GitClient
+    from mir.core.capabilities.manager import GitClient
 
     fixture, prior = detached_candidate
     state, work = fixture.state, fixture.state.work
@@ -1889,7 +1890,7 @@ def test_detached_candidate_refuses_alias_to_prior_live_peer(detached_candidate,
 @POSIX
 @pytest.mark.parametrize("fault", [None, "url", "same-commit-history-url"])
 def test_detached_returning_caller_checks_historical_url(detached_candidate, fault):
-    from test_capability_host_approval import ORIGIN
+    from support_host_approval import ORIGIN
 
     fixture, prior = detached_candidate
     manager = fixture.state.manager
@@ -1918,7 +1919,7 @@ def test_detached_returning_caller_checks_historical_url(detached_candidate, fau
 
 
 def standalone_admission(converted_plan, converted_guard, monkeypatch):
-    from test_capability_host_approval import FETCH_ORIGIN, LOCK, admission_verdict
+    from support_host_approval import FETCH_ORIGIN, LOCK, admission_verdict
 
     work, manager, candidate = converted_plan
     _, _, client = converted_guard
@@ -2384,13 +2385,10 @@ def test_detached_candidate_preserves_prior_capture_maps(detached_candidate, mon
 
 @pytest.fixture
 def detached_publication(guarded_prior, monkeypatch):
-    from test_capability_generation import guard_stable
-    from test_capability_host_approval import (
-        CONFIG,
-        prepared_candidate,
-        private_transaction,
-        public_transaction_manager,
-    )
+    from support_capability_generation import guard_stable
+    from support_host_approval import CONFIG, public_transaction_manager
+    from support_host_approval import prepared_candidate as prepared_candidate
+    from support_host_approval import private_transaction as private_transaction
 
     prepared = prepared_candidate.__wrapped__(guarded_prior, monkeypatch)
     case = private_transaction.__wrapped__(prepared, monkeypatch)
@@ -2500,7 +2498,7 @@ def detached_publication(guarded_prior, monkeypatch):
 def change_peer_at_publication(monkeypatch, case, point, *, inventory_drift=None):
     from contextlib import contextmanager
 
-    from test_capability_host_approval import competing_root_lock
+    from support_host_approval import competing_root_lock
 
     manager = module.CapabilityManager
     stage = manager._converted_stage_guarded
@@ -2571,7 +2569,7 @@ def change_peer_at_publication(monkeypatch, case, point, *, inventory_drift=None
 def test_detached_converted_intact_publication_matches_base(detached_publication, marked):
     from hashlib import sha256
 
-    from test_capability_generation import converted_generation, converted_payload, run_converted
+    from support_capability_generation import converted_generation, converted_payload, run_converted
 
     case = detached_publication(marked=marked)
     result = run_converted(case.home)
@@ -2613,7 +2611,7 @@ def test_detached_converted_intact_publication_matches_base(detached_publication
 def test_detached_converted_peer_changes_during_stage_runtime_or_commit(
     detached_publication, monkeypatch, point
 ):
-    from test_capability_generation import converted_generation, run_converted
+    from support_capability_generation import converted_generation, run_converted
 
     case = detached_publication()
     changes = change_peer_at_publication(monkeypatch, case, point)
@@ -2637,7 +2635,7 @@ def test_detached_converted_peer_changes_during_stage_runtime_or_commit(
 def test_detached_converted_late_refresh_preserves_admitted_union(
     detached_publication, monkeypatch, point, drift
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication(extra_plugin=drift == "names")
     before = converted_payload(case.home)
@@ -2657,7 +2655,7 @@ def test_detached_converted_late_refresh_preserves_admitted_union(
 def test_detached_converted_refused_commit_preserves_previous_registry_and_receipt(
     detached_publication, monkeypatch, refusal
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     from mir.core.capabilities.host_approval_client import HostApprovalRefusal
 
@@ -2695,7 +2693,7 @@ def test_detached_converted_refused_commit_preserves_previous_registry_and_recei
 def test_detached_converted_result_uses_committed_state_without_warning(
     detached_publication, monkeypatch
 ):
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     case = detached_publication(history=True)
     change_peer_at_publication(monkeypatch, case, "commit")
@@ -2718,7 +2716,7 @@ def test_detached_converted_zero_samples_still_rechecks_shared_state(
 ):
     from contextlib import contextmanager
 
-    from test_capability_generation import converted_generation, run_converted
+    from support_capability_generation import converted_generation, run_converted
 
     case = detached_publication(peers=False)
     stage = module.CapabilityManager._converted_stage_guarded
@@ -2750,7 +2748,7 @@ def test_detached_converted_zero_samples_still_rechecks_shared_state(
 def test_detached_converted_final_sample_checks_lock_evidence(
     detached_publication, monkeypatch, fault
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication()
     client = case.case.state.client
@@ -2792,7 +2790,7 @@ def test_detached_converted_final_sample_checks_lock_evidence(
 def test_detached_converted_resamples_detached_root_under_commit_lock(
     detached_publication, monkeypatch, when
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication(history=when == "persisted")
     key = (
@@ -2847,7 +2845,7 @@ def test_detached_converted_resamples_detached_root_under_commit_lock(
 def test_detached_converted_final_batch_closes_all_named_checks(
     detached_publication, monkeypatch, initial
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication(history=initial == "persisted", second_peer=True)
     if initial == "persisted":
@@ -2896,7 +2894,7 @@ def test_detached_converted_final_batch_closes_all_named_checks(
 def test_detached_converted_final_sample_rejects_replaced_identity(
     detached_publication, monkeypatch, target
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication()
     path = {"root": case.lock.parents[1], "dot-mir": case.lock.parent, "leaf": case.lock}[target]
@@ -2938,7 +2936,7 @@ def test_detached_converted_post_install_refuses_registration_drift(
 ):
     from contextlib import contextmanager
 
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication(history=history)
     before = converted_payload(case.home)
@@ -2984,7 +2982,7 @@ def test_detached_converted_post_install_refuses_registration_drift(
 def test_detached_converted_peer_batch_closes_with_shared_recheck(
     detached_publication, monkeypatch, checkpoint
 ):
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     late = checkpoint == "late-sampling"
     case = detached_publication(peers=late)
@@ -3042,7 +3040,7 @@ def test_detached_converted_peer_batch_closes_with_shared_recheck(
 def test_detached_converted_unapplied_write_does_not_report_pending_markers(
     detached_publication, monkeypatch
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication()
     change_peer_at_publication(monkeypatch, case, "commit")
@@ -3070,7 +3068,7 @@ def test_detached_converted_unapplied_write_does_not_report_pending_markers(
 def test_detached_converted_metadata_rejects_published_root_identity(
     detached_publication, monkeypatch
 ):
-    from test_capability_generation import converted_payload, run_converted
+    from support_capability_generation import converted_payload, run_converted
 
     case = detached_publication(history=True)
     root = next(Path(key) for key, row in case.rows.items() if row.get("detached"))
@@ -3105,7 +3103,7 @@ def test_detached_converted_metadata_rejects_published_root_identity(
 
 @POSIX
 def test_detached_converted_late_lagging_lock_uses_prior_source(detached_publication):
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     source = "https://github.com/fixture-lab/fixture-prior.git"
     case = detached_publication(same_commit=False, prior_origin=source)
@@ -3153,7 +3151,7 @@ def test_detached_converted_late_sampler_requires_bound_lock_under_schema2_selec
 ):
     from dataclasses import replace
 
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     case = detached_publication()
     client = case.case.state.client
@@ -4523,7 +4521,7 @@ def test_detached_legacy_peer_sample_classifies_local_faults(direct_legacy_apply
 
 
 def test_direct_legacy_result_forwards_committed_detachment_fields(tmp_path, monkeypatch):
-    from test_capability_cli import CopyGit, make_project, runtime_runner
+    from support_capability import CopyGit, make_project, runtime_runner
 
     home, codex_home = tmp_path / "capability-home", tmp_path / "codex-home"
     project = make_project(tmp_path)
@@ -5310,7 +5308,7 @@ def test_detached_host_mutants_preserve_intact_outputs_and_legacy_refusals(
     request, monkeypatch, capsys, cohort
 ):
     if cohort == "converted":
-        from test_capability_generation import run_converted
+        from support_capability_generation import run_converted
 
         case = request.getfixturevalue("detached_publication")(history=True)
         home = case.home
@@ -5407,7 +5405,7 @@ def test_detached_status_marker_is_exact_and_never_ready(direct_legacy_apply, mo
 @pytest.mark.parametrize("cohort", ["legacy", "converted"])
 def test_detached_receipt_evidence_never_crosses_a_commit(request, cohort):
     if cohort == "converted":
-        from test_capability_generation import run_converted
+        from support_capability_generation import run_converted
 
         source = "https://github.com/fixture-lab/fixture-prior.git"
         case = request.getfixturevalue("detached_publication")(
@@ -5460,7 +5458,7 @@ def test_detached_reserved_marker_below_schema3_keeps_receipt_evidence(
 
 @POSIX
 def test_detached_converted_caller_returns_through_its_own_apply(detached_publication):
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     case = detached_publication(returning=True)
     home = case.home
@@ -5485,7 +5483,7 @@ def test_detached_converted_caller_returns_through_its_own_apply(detached_public
 def test_detached_converted_status_and_cli_report_persisted_rows(
     detached_publication, monkeypatch, capsys
 ):
-    from test_capability_generation import run_converted
+    from support_capability_generation import run_converted
 
     from mir.cli import capability as cli
 

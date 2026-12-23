@@ -10,19 +10,18 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from support_host_approval import LEGACY, MODE_REQUEST, STAND_IN, _line, _scenario
+from support_host_approval import scenario as scenario
 
 from mir.core.capabilities import host_approval_client as client
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "host-release-approval"
-STAND_IN = FIXTURES / "stand-in.py"
 WIRE = FIXTURES / "wire-cases.json"
 WIRE_SHA256 = "11cefc74509900516293df732477c87b87fcd3f5411fe37692faec283e753504"
 CASES = json.loads(WIRE.read_bytes())
@@ -57,10 +56,6 @@ APPROVAL_ID = "a" * 64
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX verifier transport")
 
 
-def _line(value: object) -> bytes:
-    return json.dumps(value, separators=(",", ":")).encode() + b"\n"
-
-
 def _pin(path: Path = STAND_IN) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -70,31 +65,6 @@ def _verifier(scenario: Path, *, timeout: float = 10.0) -> client.HostApprovalCl
     return client.HostApprovalClient(helper, _pin(helper), timeout=timeout)
 
 
-def _scenario(
-    path: Path,
-    request: bytes,
-    reply: bytes,
-    status: int = 0,
-    *,
-    structured: bool = False,
-    **options: Any,
-) -> None:
-    if structured:
-        request = json.dumps(json.loads(request), sort_keys=True, separators=(",", ":")).encode()
-    (path / "scenario.json").write_text(
-        json.dumps(
-            {
-                "request_digest": hashlib.sha256(request).hexdigest(),
-                "reply": reply.hex(),
-                "exit": status,
-                "structured": structured,
-                **options,
-            }
-        )
-    )
-
-
-MODE_REQUEST = _line({"version": 1, "request": {"op": "mode"}})
 INPUTS: client.ApprovalInputs = {
     "export_tree": b"/",
     "lock_path": b"/lock",
@@ -103,35 +73,6 @@ INPUTS: client.ApprovalInputs = {
     "registration_union": ["fixture"],
     "plugin_paths": {"fixture": b"fixture"},
 }
-LEGACY = {
-    "result": {"mode": "legacy", "account_home": None, "state_root": None, "capability_home": None}
-}
-
-
-@pytest.fixture
-def scenario(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    # The checkout's tests tree has trusted ancestors and keeps helpers outside system temp.
-    with (
-        TemporaryDirectory(prefix=".host-approval-", dir=FIXTURES.parent.parent) as work,
-        TemporaryDirectory(prefix="ha-", dir="/tmp") as alias_dir,
-        monkeypatch.context() as env,
-    ):
-        path = Path(work)
-        helper = path / "stand-in"
-        interpreter = Path(alias_dir) / "py"
-        interpreter.symlink_to(Path(sys.executable).resolve())
-        helper.write_bytes(os.fsencode(f"#!{interpreter} -IS\n") + STAND_IN.read_bytes())
-        helper.chmod(0o700)
-        env.chdir(path)
-        env.setenv("MIR_HOST_APPROVAL_HELPER", os.fspath(helper))
-        env.setenv("TEST_UNTRUSTED", "fixture")
-        _scenario(path, MODE_REQUEST, _line(LEGACY))
-        try:
-            yield path
-        finally:
-            # A test's own monkeypatch saved this context's values as the originals: undo it
-            # first, or its teardown writes the fixture's values back after this context restores.
-            monkeypatch.undo()
 
 
 def _assert_refusal(error: client.HostApprovalRefusal, reason: str, member: str = "helper") -> None:

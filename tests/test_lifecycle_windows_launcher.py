@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support_handoff import shell_argv
+
 PLUGIN = Path(__file__).resolve().parents[1] / 'plugins/mir-lifecycle-hooks'
 PAIRS = [
     ('runtime-continuity', 'SessionStart'),
@@ -258,23 +260,6 @@ def windows_python_env(tmp_path):
         shutil.copyfile(dll, shim / dll.name)
     return dict(os.environ, PYTHONHOME=str(home), PYTHONUTF8='1',
                 PATH=str(shim) + os.pathsep + os.environ['PATH'])
-
-
-def shell_argv(shell, command):
-    if shell == 'cmd.exe':
-        # Codex passes the command as one raw /C argument, without CRT escaping.
-        return f'"{os.environ.get("COMSPEC", "cmd.exe")}" /C "{command}"'
-    if shell == 'bash':
-        # Select Git Bash explicitly; System32/bash.exe may launch WSL instead.
-        git = shutil.which('git')
-        executable = Path(git).parent.parent / 'bin/bash.exe' if git else None
-        if executable is None or not executable.is_file():
-            pytest.skip('Git Bash unavailable')
-        return [str(executable), '-c', command]
-    executable = shutil.which(shell)
-    if executable is None:
-        pytest.skip(f'{shell} unavailable')
-    return [executable, '-NoProfile', '-Command', command]
 
 
 @pytest.fixture(scope='module', params=[2, 37], ids=['deny', 'fixture-exit'])

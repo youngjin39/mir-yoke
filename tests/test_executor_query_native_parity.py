@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import runpy
@@ -13,6 +12,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from support_executor_query import binary as binary
+from support_executor_query import install_pin
 
 from tools.mir_executor.jobs import JobRecord, JobRegistry
 
@@ -34,19 +35,6 @@ TRACE = runpy.run_path(str(ROOT / "tests/support/executor_decline_trace.py"))
 decline_trace = TRACE["decline_trace"]
 trace_details = TRACE["trace_details"]
 pytestmark = pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
-
-
-@pytest.fixture(scope="module")
-def binary():
-    command = ["cargo", "build", "--release", "--locked", "--bin", "executor-query"]
-    if os.environ.get("MIR_HANDOFF_CARGO_OFFLINE") == "1":
-        command.append("--offline")
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    suffix = ".exe" if os.name == "nt" else ""
-    return target / "release" / ("executor-query" + suffix)
 
 
 def seed(root):
@@ -113,17 +101,6 @@ def invoke(binary, home, argv, *, python=False, cwd=None):
         stdout = b""
         stderr = stderr.splitlines(keepends=True)[-1]
     return stdout, stderr, result.returncode
-
-
-def install_pin(binary, home):
-    destination = home / ".mir/bin" / binary.name
-    destination.parent.mkdir(parents=True)
-    shutil.copy2(binary, destination)
-    destination.chmod(0o755)
-    (home / ".mir/bin/executor-query.json").write_text(json.dumps({
-        "path": destination.relative_to(home).as_posix(),
-        "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
-    }))
 
 
 def pinned_cli(home, route, argv, *, selectors=None):

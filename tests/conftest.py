@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+
+# Shared checks fail with the same detail as the test files that import them.
+for _module in Path(__file__).parent.glob("support_*.py"):
+    pytest.register_assert_rewrite(_module.stem, f"tests.{_module.stem}")
 
 
 @pytest.fixture(autouse=True)

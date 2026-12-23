@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from installed_mir import installed_mir as installed_mir
-from test_bootstrap_adoption_cli import _ready_project, _run_native_adoption
+from support_bootstrap import _ready_project, _run_native_adoption
 
 
 @pytest.fixture(autouse=True)

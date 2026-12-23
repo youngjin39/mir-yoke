@@ -15,6 +15,7 @@ from tools.mir_executor.codex_mcp_client import (
 )
 from tools.mir_executor.dispatch import _MCP_DISPATCH_BASE_INSTRUCTIONS
 from tools.mir_executor.executor import LedgerUpdate, MirExecutor, SubprocessResult
+from tools.mir_executor.tests.support_executor import _install_fake_codex_mcp_client, _make_ledger
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -22,26 +23,6 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _make_ledger(tmp_path: pathlib.Path, categories: dict) -> pathlib.Path:
-    """Write a minimal tdd.json with one entry to tmp_path/tasks/tdd.json."""
-    tasks_dir = tmp_path / "tasks"
-    tasks_dir.mkdir(parents=True, exist_ok=True)
-    ledger_path = tasks_dir / "tdd.json"
-    ledger = {
-        "version": 1,
-        "changes": [
-            {
-                "id": "test-change-id",
-                "scope": "synthetic test entry",
-                "targets": ["tasks/tdd.json"],
-                "categories": categories,
-            }
-        ],
-    }
-    ledger_path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
-    return ledger_path
 
 
 def _make_mapping_ledger(tmp_path: pathlib.Path, categories: dict) -> pathlib.Path:
@@ -59,47 +40,6 @@ def _make_mapping_ledger(tmp_path: pathlib.Path, categories: dict) -> pathlib.Pa
     }
     ledger_path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
     return ledger_path
-
-
-def _install_fake_codex_mcp_client(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    result: CodexMcpResult | None = None,
-    side_effect: BaseException | None = None,
-    enter_side_effect: BaseException | None = None,
-) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """Monkeypatch executor.CodexMcpClient and return (calls, init_kwargs)."""
-    calls: list[dict[str, object]] = []
-    init_kwargs: list[dict[str, object]] = []
-    mcp_result = result or CodexMcpResult(
-        content_text="",
-        thread_id="thread-test",
-        raw_result={},
-    )
-
-    class FakeCodexMcpClient:
-        def __init__(self, **kwargs: object) -> None:
-            init_kwargs.append(kwargs)
-
-        def __enter__(self) -> FakeCodexMcpClient:
-            if enter_side_effect is not None:
-                raise enter_side_effect
-            return self
-
-        def __exit__(self, *_exc_info: object) -> None:
-            return None
-
-        def call_codex(self, **kwargs: object) -> CodexMcpResult:
-            calls.append(kwargs)
-            if side_effect is not None:
-                raise side_effect
-            return mcp_result
-
-    monkeypatch.setattr(
-        "tools.mir_executor.executor.CodexMcpClient",
-        FakeCodexMcpClient,
-    )
-    return calls, init_kwargs
 
 
 def _write_dispatch_brief(tmp_path: pathlib.Path) -> pathlib.Path:

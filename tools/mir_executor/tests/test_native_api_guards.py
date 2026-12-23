@@ -109,7 +109,7 @@ def test_resume_saved_target_refused_before_registry_write(
 ):
     from tools.mir_executor import cli
     from tools.mir_executor.jobs import JobRegistry
-    from tools.mir_executor.tests.test_resume_v2 import prepare_resume
+    from tools.mir_executor.tests.support_dispatch import prepare_resume
 
     root = guarded_repo
     _, _, args = prepare_resume(root)

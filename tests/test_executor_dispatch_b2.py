@@ -1,7 +1,9 @@
 """Dispatch checks Python result attributes before JSON erases their types."""
 
 import pytest
-from test_executor_dispatch_stage_d import SUPPORT, binary, oracle  # noqa: F401
+from support_executor_dispatch import SUPPORT
+from support_executor_dispatch import oracle as oracle
+from support_executor_status import binary as binary
 
 SHAPES = [
     ("set()", "set"), ("()", "tuple"), ("[]", "list"), ("{}", "dict"),

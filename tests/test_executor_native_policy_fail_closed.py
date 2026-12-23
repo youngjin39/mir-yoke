@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY = runpy.run_path(str(ROOT / 'tests/test_executor_execute_native_parity.py'))
+PARITY = runpy.run_path(str(ROOT / 'tests/support_executor_policy.py'))
 SUPPORT = PARITY['SUPPORT']
 binary = PARITY['binary']
 DIRECT = {case['name']: case['expected'] for case in json.loads(

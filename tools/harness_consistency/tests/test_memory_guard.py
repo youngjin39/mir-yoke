@@ -14,7 +14,7 @@ def test_shared_repo_check_disables_only_memory_rerender(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Inspect the shared test's command without executing any live-root rule."""
-    namespace = runpy.run_path(str(PROJECT_ROOT / "tests/test_harness_consistency.py"))
+    namespace = runpy.run_path(str(PROJECT_ROOT / "tests/support_harness_consistency.py"))
     original = (PROJECT_ROOT / "config/harness-consistency.json").read_bytes()
     expected = json.loads(original)
     for rule in expected["rules"]:

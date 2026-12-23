@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from tools.mir_executor import dispatch
-from tools.mir_executor.tests.test_dispatch import _cleanup, _make_repo
+from tools.mir_executor.tests.support_dispatch import _cleanup, _make_repo
 
 
 def test_should_reject_unknown_verifier_env_before_running(tmp_path):

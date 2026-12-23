@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-HUB = runpy.run_path(str(Path(__file__).with_name("test_executor_hub_native_parity.py")))
-P1, DISPATCH, SUPPORT = HUB["P1"], HUB["DISPATCH"], HUB["SUPPORT"]
+HUB = runpy.run_path(str(Path(__file__).with_name("support_executor_policy.py")))
+P1, DISPATCH, SUPPORT = HUB, HUB["DISPATCH"], HUB["SUPPORT"]
 binary = HUB["binary"]
 GENERATOR = runpy.run_path(str(ROOT /
     "native/handoff-packet/tests/fixtures/generate_executor_packet_profile.py"))

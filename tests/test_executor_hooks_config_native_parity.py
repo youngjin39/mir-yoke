@@ -12,7 +12,7 @@ import pytest
 from tools.mir_executor.local_hooks import local_config
 
 PARITY = runpy.run_path(
-    str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
+    str(Path(__file__).with_name('support_executor_policy.py')))
 binary = PARITY['binary']
 
 

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-HUB = runpy.run_path(str(Path(__file__).with_name('test_executor_hub_native_parity.py')))
-P1, DISPATCH, SUPPORT = HUB['P1'], HUB['DISPATCH'], HUB['SUPPORT']
+HUB = runpy.run_path(str(Path(__file__).with_name('support_executor_policy.py')))
+P1, DISPATCH, SUPPORT = HUB, HUB['DISPATCH'], HUB['SUPPORT']
 binary = HUB['binary']
 GOLDEN = json.loads((Path(__file__).parent / 'fixtures/executor_quiet_resume.json').read_text())
 
@@ -141,11 +141,10 @@ def test_undeclared_retains_python_pre_execute(binary, tmp_path):
 
 @pytest.mark.parametrize('mode', ['explicit', 'restored'])
 def test_requested_backend_composes_with_native_route(binary, tmp_path, mode):
-    agent = runpy.run_path(str(Path(__file__).with_name('test_executor_agent_native_parity.py')))
     values = []
     for bridge in (True, False):
         root = tmp_path / ('bridge' if bridge else 'native')
-        environment, args = agent['seed_agent'](root, 'claude')
+        environment, args = HUB['seed_agent'](root, 'claude')
         config_path = root / 'config/mir-executor.local.json'
         config = json.loads(config_path.read_text())
         route = dict(source='codex', criteria='declared', backend='policy',

@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_mir_mcp_native_core import SCRIPT, request, wire
-from test_mir_mcp_native_core import native as native
+from support_mcp_native import SCRIPT, request, wire
+from support_mcp_native import native as native
 
 FIXTURES = Path(__file__).with_name('fixtures') / 'mcp_native_relations'
 REFERENCE = [sys.executable, '-I', '-B', str(SCRIPT)]

@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-AGENT = runpy.run_path(str(Path(__file__).with_name("test_executor_agent_native_parity.py")))
-P1 = runpy.run_path(str(Path(__file__).with_name("test_executor_target_policy_native_parity.py")))
+AGENT = P1 = runpy.run_path(str(Path(__file__).with_name("support_executor_policy.py")))
 binary = P1["binary"]
 ORACLE = """
 REQUESTED = None

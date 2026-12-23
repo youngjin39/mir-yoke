@@ -10,11 +10,9 @@ from pathlib import Path
 import pytest
 
 from tests.lifecycle_golden import GOLDEN, expected_result
-from tests.test_handoff_packet_native_parity import binary as binary
-from tests.test_handoff_packet_native_parity import stop_payload
-from tests.test_handoff_packet_native_parity import stop_repository as stop_repository
-from tests.test_lifecycle_windows_launcher import shell_argv
-from tests.test_mechanical_handoff import HANDLER_PYTHON, PROMPT, packet
+from tests.support_handoff import HANDLER_PYTHON, PROMPT, packet, shell_argv, stop_payload
+from tests.support_handoff import binary as binary
+from tests.support_handoff import stop_repository as stop_repository
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/mir-lifecycle-hooks'

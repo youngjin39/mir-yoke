@@ -13,6 +13,13 @@ from types import SimpleNamespace
 
 import pytest
 from mir_mcp_interpreters import INTERPRETERS
+from support_mcp_server import (  # noqa: F401
+    META,
+    call,
+    test_protected_direct_and_indirect,
+)
+from support_mcp_server import interpreter as interpreter
+from support_mcp_server import target as target
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
@@ -21,15 +28,6 @@ SERVER = ROOT / "plugins/mir-mcp/mir_mcp.py"
 PROFILE_RUNTIMES = [(interpreter, False) for interpreter in INTERPRETERS] + [
     (INTERPRETERS[-1], True)
 ]
-NO_TOMLLIB = (
-    "import runpy, sys; sys.modules['tomllib'] = None; "
-    "runpy.run_path(sys.argv[1], run_name='__main__')"
-)
-META = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
-    "io.modelcontextprotocol/clientCapabilities": {},
-}
 
 
 def load_server():
@@ -40,63 +38,9 @@ def load_server():
     return module
 
 
-@pytest.fixture(params=INTERPRETERS)
-def interpreter(request):
-    return request.param
-
-
 def profile_available(interpreter, block_tomllib):
     probe = subprocess.run([interpreter, "-I", "-c", "import tomllib"], capture_output=True)
     return not block_tomllib and probe.returncode == 0
-
-
-def call(interpreter, root, tool="handoff_pins", block_tomllib=False, **arguments):
-    request = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "_meta": META,
-            "name": tool,
-            "arguments": {"target_root": str(root), **arguments},
-        },
-    }
-    blocker = ["-c", NO_TOMLLIB] if block_tomllib else []
-    result = subprocess.run(
-        [interpreter, "-I", "-B", "-u", *blocker, str(SERVER)],
-        input=json.dumps(request) + "\n",
-        text=True,
-        capture_output=True,
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
-    assert len(result.stdout.encode()) <= 16384
-    assert "DO_NOT_DISCLOSE_SENTINEL" not in result.stdout + result.stderr
-    return json.loads(result.stdout)["result"]["structuredContent"]
-
-
-@pytest.fixture
-def target(tmp_path):
-    root = tmp_path / "target"
-    (root / ".mir").mkdir(parents=True)
-    (root / ".mir/repo-profile.toml").write_text('[project]\nslug = "test"\n')
-    (root / ".mir/ontology-map.json").write_text(
-        json.dumps(
-            {
-                "schema": "mir-semantic-mapping/v1",
-                "namespace": "test",
-                "contract": {
-                    "id": "mir.common-semantics",
-                    "version": "1.1.0",
-                    "version_range": ">=1.0.0 <2.0.0",
-                },
-                "domain": {"concepts": [{"name": "sample", "ref": "source.py"}]},
-            }
-        )
-    )
-    (root / "source.py").write_text("def sample(): pass\n")
-    return root
 
 
 @pytest.mark.parametrize(
@@ -221,49 +165,6 @@ print(json.dumps({"code": code, "opened": opened}))
     assert completed.returncode == 0, completed.stderr
     assert completed.stderr == ""
     assert json.loads(completed.stdout) == {"code": "E_PATH", "opened": []}
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        ".ENV.local",
-        "nested/secrets/value",
-        "data.DB-wal",
-        "a.sqlite3",
-        ".ssh/config",
-        ".aws/config",
-        ".gnupg/key",
-        ".netrc",
-        ".npmrc",
-        ".pypirc",
-        ".git-credentials",
-        "Credentials.ini",
-        "token.json",
-        "tokens.json",
-        "id_rsa.pub",
-        "id_ed25519.pub",
-        "cert.pem",
-        "cert.key",
-        "cert.p12",
-        "cert.pfx",
-        "cert.keystore",
-    ],
-)
-def test_protected_direct_and_indirect(interpreter, target, path):
-    candidate = target / path
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    candidate.write_text("DO_NOT_DISCLOSE_SENTINEL")
-    assert call(interpreter, target, paths=[path])["error"] == {"code": "E_PROTECTED"}
-    mapping = target / ".mir/ontology-map.json"
-    data = json.loads(mapping.read_text())
-    data["domain"]["concepts"][0]["ref"] = path
-    mapping.write_text(json.dumps(data))
-    for tool, kwargs in [
-        ("ontology_lookup", {"query": "sample"}),
-        ("ontology_impact", {"paths": ["source.py"]}),
-        ("ontology_validate", {}),
-    ]:
-        assert call(interpreter, target, tool, **kwargs)["error"] == {"code": "E_PROTECTED"}
 
 
 @pytest.mark.parametrize("interpreter,block_tomllib", PROFILE_RUNTIMES)
@@ -608,7 +509,7 @@ def test_runtime_audit_no_write_no_network(interpreter, target, tmp_path):
     '[remote "origin"]\npromisor = true\n',
 ], ids=["partial-clone", "promisor"])
 def test_runtime_audit_refuses_network_git_before_spawn(interpreter, target, tmp_path, config):
-    from test_mir_mcp_git import git_directory
+    from support_mcp_server import git_directory
 
     metadata = git_directory(target)
     with (metadata / "config").open("a") as stream:

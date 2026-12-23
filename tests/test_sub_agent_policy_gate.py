@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from test_delegation_gate_native_parity import gate  # noqa: F401
+from support_hooks import gate as gate
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / ".claude" / "hooks" / "sub-agent-policy-gate.sh"

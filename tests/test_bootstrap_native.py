@@ -3,123 +3,19 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from support_bootstrap import CASES, HELPER, _fixture, _hash, _signature
+from support_bootstrap import native as native
 
-ROOT = Path(__file__).resolve().parents[1]
-HELPER = ROOT / '.claude/hooks/_lib/bootstrap-gate.sh'
-NATIVE = ROOT / 'native/handoff-packet/target/release/bootstrap-gate'
-CASES = (
-    'ready', 'missing_evidence', 'duplicate_evidence', 'omitted_evidence',
-    'hash_drift', 'source_drift', 'manifest_drift', 'traversal', 'absolute',
-    'leaf_symlink', 'ancestor_symlink', 'empty_evidence', 'missing_manifest',
-    'manifest_symlink', 'receipt_symlink', 'malformed_receipt', 'malformed_manifest',
-    'exotic_path', 'control_path', 'unsupported_mode', 'missing_receipt',
-    'duplicate_declaration', 'directory_evidence', 'unicode_path', 'space_path',
-    'duplicate_json_keys', 'ready_other_mode', 'ready_omitted_mode',
-    'bad_hash', 'missing_hash', 'missing_path', 'evidence_nonarray', 'greenfield_ready',
-)
 FALLBACK = {
     'malformed_receipt', 'malformed_manifest', 'exotic_path', 'control_path',
     'unsupported_mode', 'missing_receipt', 'missing_manifest', 'duplicate_json_keys',
     'missing_hash', 'missing_path', 'evidence_nonarray', 'greenfield_ready',
 }
-
-
-def _hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _fixture(project: Path, case: str, count: int = 1) -> None:
-    if case == 'omitted_evidence':
-        count = 2
-    (project / '.mir/bin').mkdir(parents=True)
-    (project / 'config').mkdir()
-    (project / 'spec').mkdir()
-    paths = [f'spec/evidence-{i}.yaml' for i in range(count)]
-    if case in {'unicode_path', 'space_path', 'control_path'}:
-        paths = [{'unicode_path': 'spec/\u00e9.yaml', 'space_path': 'spec/a b.yaml',
-                  'control_path': 'spec/a\tb.yaml'}[case]]
-    for path in paths:
-        (project / path).write_bytes(b'verified: true\n')
-    if case == 'traversal':
-        paths = ['spec/../spec/evidence-0.yaml']
-    if case == 'absolute':
-        paths = [str(project / paths[0])]
-    if case == 'ancestor_symlink':
-        (project / 'alias').symlink_to(project / 'spec', target_is_directory=True)
-        paths = ['alias/evidence-0.yaml']
-    evidence = [{'path': p, 'sha256': _hash(project / p)} for p in paths]
-    manifest = {'mir_yoke_source_commit': 'a' * 40,
-                'surfaces': {'phase2_spec': {'evidence_paths': paths}}}
-    if case == 'duplicate_declaration':
-        manifest['surfaces']['phase2_spec']['evidence_paths'] = paths * 2
-    manifest_path = project / 'config/bootstrap-adoption.json'
-    manifest_path.write_text(json.dumps(manifest) + '\n')
-    receipt = {'status': 'ready', 'mode': 'existing_repository_adoption',
-               'source': {'mir_yoke_commit': 'a' * 40},
-               'manifest': {'sha256': _hash(manifest_path)}, 'evidence': evidence}
-    if case == 'duplicate_evidence':
-        receipt['evidence'] = evidence * 2
-    elif case == 'omitted_evidence':
-        receipt['evidence'] = evidence[:1]
-    elif case == 'empty_evidence':
-        receipt['evidence'] = []
-    elif case == 'ready_other_mode':
-        receipt['mode'] = 'greenfield'
-    elif case == 'ready_omitted_mode':
-        del receipt['mode']
-    elif case == 'bad_hash':
-        receipt['evidence'][0]['sha256'] = 'wrong'
-    elif case == 'missing_hash':
-        del receipt['evidence'][0]['sha256']
-    elif case == 'missing_path':
-        del receipt['evidence'][0]['path']
-    elif case == 'evidence_nonarray':
-        receipt['evidence'] = {}
-    elif case == 'greenfield_ready':
-        receipt['mode'] = 'greenfield'
-    elif case == 'source_drift':
-        receipt['source']['mir_yoke_commit'] = 'b' * 40
-    elif case == 'exotic_path':
-        receipt['evidence'][0]['path'] = 42
-    elif case == 'unsupported_mode':
-        receipt['status'] = 'invalid'
-        receipt['mode'] = 'greenfield'
-    receipt_path = project / '.mir/bootstrap-receipt.json'
-    receipt_path.write_text(json.dumps(receipt) + '\n')
-    evidence_path = project / paths[0]
-    if case in {'missing_evidence', 'leaf_symlink', 'directory_evidence'}:
-        evidence_path.unlink()
-        if case == 'leaf_symlink':
-            target = project / 'actual.yaml'
-            target.write_bytes(b'verified: true\n')
-            evidence_path.symlink_to(target)
-        elif case == 'directory_evidence':
-            evidence_path.mkdir()
-    elif case == 'hash_drift':
-        evidence_path.write_bytes(b'verified: false\n')
-    elif case == 'manifest_drift':
-        with manifest_path.open('a') as stream:
-            stream.write(' ')
-    elif case in {'missing_manifest', 'greenfield_ready'}:
-        manifest_path.unlink()
-    elif case == 'missing_receipt':
-        receipt_path.unlink()
-    elif case in {'manifest_symlink', 'receipt_symlink'}:
-        path = manifest_path if case == 'manifest_symlink' else receipt_path
-        target = path.with_suffix('.real')
-        path.rename(target)
-        path.symlink_to(target)
-    elif case == 'duplicate_json_keys':
-        receipt_path.write_text(receipt_path.read_text().replace(
-            '"status": "ready"', '"status": "invalid", "status": "ready"'))
-    elif case in {'malformed_receipt', 'malformed_manifest'}:
-        (receipt_path if case == 'malformed_receipt' else manifest_path).write_text('{')
 
 
 def _shell(project: Path) -> subprocess.CompletedProcess[bytes]:
@@ -147,23 +43,9 @@ mir_bootstrap_gate_state "$2"
     )
 
 
-def _signature(result: subprocess.CompletedProcess[bytes]) -> tuple[int, bytes, bytes]:
-    return result.returncode, result.stdout, result.stderr
-
-
 def _compare(left: subprocess.CompletedProcess[bytes],
              right: subprocess.CompletedProcess[bytes]) -> None:
     assert _signature(left) == _signature(right)
-
-
-@pytest.fixture
-def native() -> Path:
-    path = Path(os.environ.get('MIR_B1_NATIVE', NATIVE))
-    if not path.is_file():
-        if os.environ.get('MIR_B1_REQUIRE_NATIVE') == '1':
-            pytest.fail(f'Native B1 evaluator required: {path}')
-        pytest.skip('B1 release evaluator has not been built')
-    return path
 
 
 @pytest.mark.parametrize('case', CASES)

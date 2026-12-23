@@ -13,10 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from test_w2_b07_relations_db_frozen import CLOCK, _compact, rows, store
+from support_w2 import CLOCK, _compact, rows
 
 from mir.core import memory_relations as m
 from mir.core.engine.memory import relation_facts as f
+from mir.core.engine.memory import store
 
 FIXTURE = (Path(__file__).parent
            / '../native/handoff-packet/tests/fixtures/w2/b07-relations-query.json')

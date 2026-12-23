@@ -1,7 +1,9 @@
 """Admission callbacks retain their module and argparse process semantics."""
 
 import pytest
-from test_executor_dispatch_stage_d import GOLDEN, SUPPORT, binary, oracle  # noqa: F401
+from support_executor_dispatch import GOLDEN, SUPPORT
+from support_executor_dispatch import oracle as oracle
+from support_executor_status import binary as binary
 
 
 @pytest.mark.parametrize("mode",

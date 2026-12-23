@@ -12,7 +12,7 @@ from tools.mir_executor.codex_mcp_client import (
     CodexMcpProtocolError,
     CodexMcpResult,
 )
-from tools.mir_executor.tests.test_codex_mcp_client import _write_fake_app_server
+from tools.mir_executor.tests.support_executor import _write_fake_app_server
 
 
 @pytest.mark.parametrize("delivery", ["item/completed", "turn/completed"])

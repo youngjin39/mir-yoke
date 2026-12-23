@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-P1 = runpy.run_path(str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
+P1 = runpy.run_path(str(Path(__file__).with_name('support_executor_policy.py')))
 SUPPORT = P1['SUPPORT']
 binary = P1['binary']
 ORACLE = r'''
@@ -128,7 +128,7 @@ def test_verifier_section_rejects_duplicate_hook_before_import(binary, tmp_path)
 
 @pytest.mark.parametrize('command', ['alias', 'offline', 'unregistered', 'unterminated "'])
 def test_mapping_reaches_dispatch_merge_gate(binary, tmp_path, command):
-    dispatch = P1['PARITY']['DISPATCH']
+    dispatch = P1['DISPATCH']
     snapshots = []
     for bridge in (True, False):
         root = tmp_path / ('bridge' if bridge else 'native')

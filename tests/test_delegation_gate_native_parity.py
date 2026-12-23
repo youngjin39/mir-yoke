@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from support_hooks import gate as gate
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / 'native/handoff-packet'
@@ -27,20 +28,6 @@ def policy_text(case):
         return '{}'  # An absent file sets nothing either, but the real account's would be read.
     mode = {'mode': case['mode']}
     return json.dumps(mode if case.get('source') == 'flat' else {'delegation': mode})
-
-
-@pytest.fixture(scope='module')
-def gate():
-    if shutil.which('cargo') is None:
-        pytest.skip('cargo unavailable')
-    command = ['cargo', 'build', '--locked', '--bin', 'delegation-gate']
-    if os.environ.get('MIR_HANDOFF_CARGO_OFFLINE') == '1':
-        command.append('--offline')
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get('CARGO_TARGET_DIR', CRATE / 'target'))
-    if not target.is_absolute():
-        target = CRATE / target
-    return target / 'debug' / ('delegation-gate.exe' if os.name == 'nt' else 'delegation-gate')
 
 
 @pytest.mark.parametrize('case', CASES, ids=lambda case: case['name'])

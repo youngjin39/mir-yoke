@@ -1,8 +1,8 @@
 """Portable role scalar round trips and publication refusal."""
 
 import pytest
-from test_derivative_generator_rules import mirror, put, role, success
-from test_derivative_generator_rules import rules_project as rules_project
+from support_derivatives import mirror, put, role, success
+from support_derivatives import rules_project as rules_project
 
 SUPPORTED = [
     ("Simple text", "Simple text"),

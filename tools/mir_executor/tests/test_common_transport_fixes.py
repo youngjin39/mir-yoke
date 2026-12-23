@@ -18,7 +18,7 @@ from tools.mir_executor.codex_mcp_client import (
     _record_completed_item,
 )
 from tools.mir_executor.executor import MirExecutor, SubprocessResult
-from tools.mir_executor.tests.test_executor import _install_fake_codex_mcp_client, _make_ledger
+from tools.mir_executor.tests.support_executor import _install_fake_codex_mcp_client, _make_ledger
 
 
 def test_should_reject_empty_agent_item_id():
@@ -175,7 +175,7 @@ assert MirExecutor
 
 
 def test_should_secure_and_redact_initial_worktree_artifacts(tmp_path):
-    from tools.mir_executor.tests.test_worktree import _make_repo
+    from tools.mir_executor.tests.support_executor import _make_repo
     from tools.mir_executor.worktree import cleanup_worktree, create_dispatch_worktree
 
     worktree = create_dispatch_worktree(

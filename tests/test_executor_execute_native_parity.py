@@ -13,14 +13,18 @@ import time
 from pathlib import Path
 
 import pytest
+from support_executor_policy import (
+    DISPATCH,
+    SUPPORT,
+    invoke_pinned,
+    pinned_home,
+    refusal_snapshot,
+    trace_details,
+)
+from support_executor_policy import binary as binary
+from support_executor_policy import decline_trace as decline_trace
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / 'native/handoff-packet'
-TRACE = runpy.run_path(str(ROOT / "tests/support/executor_decline_trace.py"))
-decline_trace = TRACE["decline_trace"]
-trace_details = TRACE["trace_details"]
-SUPPORT = runpy.run_path(str(ROOT / 'tests/fixtures/executor_execute_support.py'))
-DISPATCH = runpy.run_path(str(ROOT / 'tests/fixtures/executor_dispatch_cli_support.py'))
 GOLDEN = json.loads((ROOT / 'tests/fixtures/executor_execute.json').read_text(encoding='utf-8'))
 CANCEL_SNAPSHOT = runpy.run_path(str(ROOT / 'tests/fixtures/generate_executor_status.py'))[
     'snapshot']
@@ -91,20 +95,6 @@ def test_owned_group_cleanup_only_skips_previously_killed_group(monkeypatch, gro
         with pytest.raises(PermissionError):
             _reap_owned_group(ReapedLeader())
         assert calls == [(12345, signal.SIGKILL)]
-
-
-@pytest.fixture(scope='module')
-def binary():
-    if shutil.which('cargo') is None:
-        pytest.skip('cargo unavailable')
-    command = ['cargo', 'build', '--release', '--locked', '--bin', 'executor-query']
-    if os.environ.get('MIR_HANDOFF_CARGO_OFFLINE') == '1':
-        command.append('--offline')
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get('CARGO_TARGET_DIR', 'target'))
-    if not target.is_absolute():
-        target = CRATE / target
-    return target / 'release' / ('executor-query.exe' if os.name == 'nt' else 'executor-query')
 
 
 @pytest.mark.parametrize('case', SUPPORT['CASES'])
@@ -301,26 +291,6 @@ def test_background_id_is_flushed_before_provider_completion(request, tmp_path, 
     )
 
 
-def pinned_home(binary, tmp_path, case='success'):
-    import hashlib
-
-    root = tmp_path / 'pinned home'
-    launcher = SUPPORT['seed'](root, case)
-    destination = root / '.mir/bin' / binary.name
-    destination.parent.mkdir(parents=True)
-    shutil.copy2(binary, destination)
-    (destination.parent / 'executor-query.json').write_text(json.dumps({
-        'path': destination.relative_to(root).as_posix(),
-        'sha256': hashlib.sha256(destination.read_bytes()).hexdigest(),
-    }), encoding='utf-8')
-    environment = SUPPORT['environment'](root, case, launcher)
-    for key in ('MIR_EXECUTOR_IMPL', 'MIR_EXECUTOR_QUERY_IMPL', 'MIR_EXECUTOR_EXECUTE_IMPL',
-                'MIR_EXECUTOR_CANCEL_IMPL', 'MIR_EXECUTOR_DISPATCH_IMPL',
-                'MIR_EXECUTOR_RESUME_IMPL', 'MIR_EXECUTOR_SWEEP_IMPL', 'MIR_NATIVE_HOOKS'):
-        environment.pop(key, None)
-    return root, launcher, environment
-
-
 @pytest.mark.parametrize('case', ['success', 'claude_success', 'claude_invalid_timeout',
                                   'relative_artifacts',
                                   'gate_block', 'review_reject',
@@ -384,12 +354,6 @@ def test_pinned_dispatch_and_resume_match_python(binary, tmp_path, case):
             finally:
                 connection.close()
     assert snapshots[0] == snapshots[1], trace_details()
-
-
-def invoke_pinned(root, environment, arguments, **kwargs):
-    return subprocess.run([sys.executable, '-m', 'tools.mir_executor', *arguments],
-                          cwd=root, env=environment, timeout=60, check=False,
-                          **kwargs)
 
 
 def test_dispatch_failed_receipt_declines_before_local_import(binary, tmp_path):
@@ -687,18 +651,6 @@ def test_pinned_mutation_routes_keep_admission_guards(binary, tmp_path, guard, c
                           f'Python {command} is retired\n').encode()), trace_details()
             assert CANCEL_SNAPSHOT(root) == before, trace_details()
     assert not (root / 'provider-started').exists(), trace_details()
-
-
-def refusal_snapshot(root):
-    """Include hooks, receipts, database bytes, symlinks and modes."""
-    return {
-        path.relative_to(root).as_posix(): (
-            path.lstat().st_mode,
-            os.readlink(path) if path.is_symlink() else
-            path.read_bytes() if path.is_file() else None,
-        )
-        for path in root.rglob('*')
-    }
 
 
 @pytest.mark.parametrize('dynamic', [False, True])

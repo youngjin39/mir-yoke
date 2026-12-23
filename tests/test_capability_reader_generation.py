@@ -7,11 +7,8 @@ import stat
 from contextlib import contextmanager
 
 import pytest
-from test_capability_generation import HOME as HOME
-from test_capability_generation import LEAVES as LEAVES
-from test_capability_generation import generation_home as generation_home
-from test_capability_generation import record as record
-from test_capability_generation import write_record as write_record
+from support_capability_generation import HOME, LEAVES, record, write_record
+from support_capability_generation import generation_home as generation_home
 
 from mir.core.capabilities import manager
 

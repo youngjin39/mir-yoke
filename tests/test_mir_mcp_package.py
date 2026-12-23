@@ -10,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from mir.core.capabilities.mcp import MCP_FILES, closed_json, validate_mcp_package
+from mir.core.capabilities.mcp import closed_json, validate_mcp_package
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "plugins/mir-mcp"
-FILES = set(MCP_FILES)
 
 
 def _closed_json(path: Path) -> dict:

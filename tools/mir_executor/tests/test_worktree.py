@@ -5,10 +5,10 @@ from __future__ import annotations
 import errno
 import json
 import pathlib
-import subprocess
 
 import pytest
 
+from tools.mir_executor.tests.support_executor import _git, _make_repo
 from tools.mir_executor.worktree import (
     HARNESS_DENY_PREFIXES,
     LIFTABLE_HARNESS_PREFIXES,
@@ -34,33 +34,6 @@ def test_should_refuse_private_write_when_destination_is_symlink(tmp_path):
     assert error.value.errno == errno.ELOOP
     assert outside.read_text() == "keep original\n"
     assert outside.stat().st_mode & 0o777 == 0o644
-
-
-def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run git in a temp test repository."""
-    return subprocess.run(
-        ["git", "-C", str(repo_root), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-
-def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    """Build a real temp git repo with a plan cursor and one code file."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init")
-    _git(repo, "config", "user.email", "t@e")
-    _git(repo, "config", "user.name", "t")
-
-    (repo / "tasks").mkdir()
-    (repo / "pkg").mkdir()
-    (repo / "tasks" / "plan.md").write_text("MAIN-PLAN-V1\n", encoding="utf-8")
-    (repo / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "init")
-    return repo
 
 
 def _write_repo_file(repo_root: pathlib.Path, path: str, text: str) -> None:

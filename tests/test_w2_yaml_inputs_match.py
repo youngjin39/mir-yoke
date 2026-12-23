@@ -7,7 +7,7 @@ import base64
 import json
 from pathlib import Path
 
-from test_w2_yaml_compose_frozen import CASES
+from support_w2 import CASES
 
 
 def test_native_input_fixture_matches_cases():

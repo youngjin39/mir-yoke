@@ -1,22 +1,12 @@
 """Durable dispatch options and integrity checks for executor resume."""
 
-import hashlib
-import json
 import sqlite3
-import subprocess
 
 import pytest
 
 from tools.mir_executor import cli
-from tools.mir_executor.jobs import JobRecord, JobRegistry
-
-
-def make_job(root, **kwargs):
-    return JobRecord(
-        job_id="resume-v2", change_id="dispatch-synthetic", category="unit",
-        family=None, repo_root=str(root), codex_args=["task"], timeout_seconds=600,
-        status="failed", **kwargs,
-    )
+from tools.mir_executor.jobs import JobRegistry
+from tools.mir_executor.tests.support_dispatch import make_job, prepare_resume
 
 
 def original_database(path):
@@ -60,32 +50,6 @@ def test_dispatch_options_read_only_legacy(tmp_path):
         row[1] for row in connection.execute("PRAGMA table_info(jobs)")
     }
     connection.close()
-
-
-def prepare_resume(tmp_path, change_id=None):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    brief = tmp_path / "brief.json"
-    brief.write_text('{"expanded_goal":"task"}')
-    options = {
-        "dispatch_brief": str(brief),
-        "brief_sha256": hashlib.sha256(brief.read_bytes()).hexdigest(),
-        "allow_paths": ["src/"], "verify_cmds": ["unit", "lint"],
-        "expect_changes": False, "change_id": change_id, "category": "integration",
-        "model": "saved-model", "reasoning_effort": "high",
-        "max_codex_attempts": 1, "execution_backend": "claude",
-        "artifacts_dir": str(tmp_path / "artifacts"),
-        "finalize_lock_timeout": 17.0, "stall_timeout": 45.0,
-    }
-    registry = JobRegistry(tmp_path / "tasks/jobs.db")
-    registry.insert(make_job(
-        tmp_path, dispatch_brief_path=str(brief),
-        dispatch_options_json=json.dumps(options),
-    ))
-    registry.close()
-    args = cli._build_parser().parse_args(
-        ["resume", "--repo-root", str(tmp_path), "--job-id", "resume-v2"]
-    )
-    return brief, options, args
 
 
 @pytest.mark.parametrize("change_id", [None, "real-ledger-change"])

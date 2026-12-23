@@ -3,7 +3,8 @@ import subprocess
 import sys
 
 import pytest
-from test_mir_mcp_native_core import SCRIPT, native, request, run, wire  # noqa: F401
+from support_mcp_native import SCRIPT, request, run, wire
+from support_mcp_native import native as native
 
 
 @pytest.mark.parametrize('name,args', [('unknown', {}), (False, {}), ('ontology_lookup', [])])

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-P1 = runpy.run_path(str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
+P1 = runpy.run_path(str(Path(__file__).with_name('support_executor_policy.py')))
 FIXTURES = runpy.run_path(str(Path(__file__).parent / 'fixtures/executor_brief_policy_support.py'))
 DISPATCH = FIXTURES['DISPATCH']
 brief_payload = FIXTURES['brief_payload']

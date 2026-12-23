@@ -4,13 +4,13 @@ from __future__ import annotations
 import datetime
 import importlib.util
 import json
-import os
 import pathlib
 import subprocess
 
 import pytest
 
 from tools.mir_executor.jobs import JobRecord, JobRegistry
+from tools.mir_executor.tests.support_executor import native_sweep as native_sweep
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CRATE = ROOT / "native/handoff-packet"
@@ -21,17 +21,6 @@ _spec = importlib.util.spec_from_file_location(
 assert _spec is not None and _spec.loader is not None
 fixture = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fixture)
-
-
-@pytest.fixture(scope="module")
-def native_sweep() -> pathlib.Path:
-    target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", CRATE / "target"))
-    subprocess.run(
-        ["cargo", "build", "--manifest-path", str(CRATE / "Cargo.toml"),
-         "--locked", "--bin", "executor-query"],
-        check=True, capture_output=True,
-    )
-    return target / "debug" / ("executor-query.exe" if os.name == "nt" else "executor-query")
 
 
 def test_find_stale_uses_strict_timeout_boundary(tmp_path: pathlib.Path) -> None:

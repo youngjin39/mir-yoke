@@ -1,7 +1,7 @@
 """Check/use swaps must refuse without outside-root effects."""
 
 import pytest
-from test_stage_e01_core_adoption import cases, record
+from support_adoption import cases, record
 
 from mir.core.adoption import boundary, slim
 
@@ -90,7 +90,7 @@ def test_publication_refuses_parent_swap(tmp_path, monkeypatch, publication):
 
 
 def test_rollback_preserves_unreadable_file_layout(tmp_path):
-    from test_stage_e01_core_adoption import JOURNAL, QUARANTINE, journal
+    from support_adoption import JOURNAL, QUARANTINE, journal
 
     (tmp_path / ".mir").mkdir()
     source = tmp_path / QUARANTINE / "provider/a"
@@ -107,7 +107,7 @@ def test_rollback_preserves_unreadable_file_layout(tmp_path):
 
 @pytest.mark.parametrize("restricted", ["source_parent", "destination_parent", "root"])
 def test_rollback_preserves_search_only_directories(tmp_path, restricted):
-    from test_stage_e01_core_adoption import JOURNAL, QUARANTINE, journal
+    from support_adoption import JOURNAL, QUARANTINE, journal
 
     source = tmp_path / QUARANTINE / "provider/a"
     source.parent.mkdir(parents=True)

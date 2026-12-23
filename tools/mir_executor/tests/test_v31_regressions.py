@@ -10,9 +10,8 @@ import pytest
 from tools.mir_executor import cli, dispatch
 from tools.mir_executor.executor import MirExecutor, SubprocessResult
 from tools.mir_executor.jobs import JobRegistry
-from tools.mir_executor.tests.test_common_policy_jobs import make_job
-from tools.mir_executor.tests.test_executor import _make_ledger
-from tools.mir_executor.tests.test_resume_v2 import prepare_resume
+from tools.mir_executor.tests.support_dispatch import prepare_resume
+from tools.mir_executor.tests.support_executor import _make_ledger, make_job
 
 
 @pytest.mark.parametrize("backend,read_only,category", [

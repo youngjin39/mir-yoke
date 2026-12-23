@@ -9,10 +9,18 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-import test_mir_mcp_git as git_oracle
-from test_mir_mcp_git import setup_git
-from test_mir_mcp_native_core import SCRIPT, request, run, wire
-from test_mir_mcp_native_core import native as native
+from support_mcp_native import SCRIPT, request, run, wire
+from support_mcp_native import native as native
+from support_mcp_server import (
+    FIXED_METADATA,
+    METADATA_REDIRECTIONS,
+    NONLOCAL_GIT_DIRECTORIES,
+    READ_REDIRECTION_KEYS,
+    READ_REDIRECTION_VALUES,
+    UNSAFE_CONFIGS,
+    git_directory,
+    setup_git,
+)
 
 REFERENCE = [sys.executable, '-I', '-B', str(SCRIPT)]
 
@@ -193,7 +201,7 @@ def test_handoff_stateless_cross_runtime_continuation(native, target, committed)
 
 
 def test_existing_git_protocol_command_oracle(native, tmp_path, monkeypatch):
-    import test_mir_mcp_git as oracle
+    import support_mcp_server as oracle
 
     setup_git(tmp_path, 'init', '-q')
     (tmp_path / 'source.txt').write_bytes(b'source\n')
@@ -224,7 +232,7 @@ def test_handoff_missing_mapping_keeps_available_source_pin(native, target, tmp_
 
 @pytest.mark.parametrize('path', ['.env', 'nested/credentials.json', 'cert.pem'])
 def test_existing_security_command_oracle(native, tmp_path, monkeypatch, path):
-    import test_mir_mcp_security as oracle
+    import support_mcp_server as oracle
 
     # Preserve the existing process oracle, including its sentinel/output checks.
     target = oracle.target.__wrapped__(tmp_path)
@@ -238,7 +246,7 @@ def test_existing_security_command_oracle(native, tmp_path, monkeypatch, path):
 
 
 def test_existing_limits_command_oracle(native, tmp_path, monkeypatch):
-    import test_mir_mcp_limits as oracle
+    import support_mcp_server as oracle
 
     original = subprocess.run
 
@@ -363,12 +371,6 @@ def test_handoff_schema_without_reference(independent, target, paths, extra):
     assert json.loads(expected)['result']['structuredContent']['error'] == {'code': 'E_SCHEMA'}
 
 
-def oracle_cases(function, parameter):
-    """Reuse the maintained Git preflight matrix through a native process boundary."""
-    return next(mark.args[1] for mark in function.pytestmark
-                if mark.name == 'parametrize' and mark.args[0] == parameter)
-
-
 def assert_preflight_partial(command, target):
     expected = call(REFERENCE, target, ['source.txt'])
     actual = call(command, target, ['source.txt'])
@@ -386,28 +388,25 @@ def assert_preflight_partial(command, target):
     assert 'SENTINEL' not in actual.decode()
 
 
-@pytest.mark.parametrize('config', oracle_cases(
-    git_oracle.test_should_refuse_unsafe_or_unparsed_config, 'config'))
+@pytest.mark.parametrize('config', UNSAFE_CONFIGS)
 def test_handoff_git_unsafe_config_without_reference(independent, target, config):
-    metadata = git_oracle.git_directory(target)
+    metadata = git_directory(target)
     (metadata / 'config').write_text(config)
     assert_preflight_partial(independent, target)
 
 
-@pytest.mark.parametrize('relative', oracle_cases(
-    git_oracle.test_should_refuse_metadata_redirections, 'relative'))
+@pytest.mark.parametrize('relative', METADATA_REDIRECTIONS)
 def test_handoff_git_metadata_redirection_without_reference(independent, target, relative):
-    git_oracle.git_directory(target)
+    git_directory(target)
     pointer = target / relative
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text('/outside/SENTINEL\n')
     assert_preflight_partial(independent, target)
 
 
-@pytest.mark.parametrize('relative', oracle_cases(
-    git_oracle.test_should_refuse_fixed_metadata_symlinks, 'relative'))
+@pytest.mark.parametrize('relative', FIXED_METADATA)
 def test_handoff_git_metadata_symlink_without_reference(independent, target, tmp_path, relative):
-    metadata = git_oracle.git_directory(target)
+    metadata = git_directory(target)
     path = target / relative
     if path.is_dir():
         path.rename(metadata / (path.name + '-original'))
@@ -419,13 +418,12 @@ def test_handoff_git_metadata_symlink_without_reference(independent, target, tmp
     assert_preflight_partial(independent, target)
 
 
-@pytest.mark.parametrize('kind', oracle_cases(
-    git_oracle.test_should_refuse_nonlocal_git_directory, 'kind'))
+@pytest.mark.parametrize('kind', NONLOCAL_GIT_DIRECTORIES)
 def test_handoff_git_nonlocal_metadata_without_reference(independent, target, tmp_path, kind):
     if kind == 'gitfile':
         (target / '.git').write_text('gitdir: /outside/SENTINEL\n')
     elif kind == 'symlink':
-        outside = git_oracle.git_directory(tmp_path / 'outside')
+        outside = git_directory(tmp_path / 'outside')
         (target / '.git').symlink_to(outside, target_is_directory=True)
     elif kind == 'special':
         import os
@@ -434,20 +432,18 @@ def test_handoff_git_nonlocal_metadata_without_reference(independent, target, tm
     assert_preflight_partial(independent, target)
 
 
-@pytest.mark.parametrize('section,key', oracle_cases(
-    git_oracle.test_should_refuse_git_config_read_redirections, 'section,key'))
-@pytest.mark.parametrize('value', oracle_cases(
-    git_oracle.test_should_refuse_git_config_read_redirections, 'value'))
+@pytest.mark.parametrize('section,key', READ_REDIRECTION_KEYS)
+@pytest.mark.parametrize('value', READ_REDIRECTION_VALUES)
 def test_handoff_git_config_read_redirection_without_reference(
     independent, target, section, key, value
 ):
-    metadata = git_oracle.git_directory(target)
+    metadata = git_directory(target)
     (metadata / 'config').write_text(f'[{section}]\n{key} = {value}\n')
     assert_preflight_partial(independent, target)
 
 
 def test_handoff_git_detached_refs_symlink_without_reference(independent, target):
-    metadata = git_oracle.git_directory(target)
+    metadata = git_directory(target)
     (metadata / 'HEAD').write_text('a' * 40 + '\n')
     refs = metadata / 'refs'
     original = metadata / 'refs-original'

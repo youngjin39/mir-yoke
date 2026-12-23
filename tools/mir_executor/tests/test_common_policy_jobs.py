@@ -8,8 +8,9 @@ import subprocess
 import pytest
 
 from tools.mir_executor import jobs, policy
-from tools.mir_executor.jobs import JobRecord, JobRegistry
-from tools.mir_executor.tests.test_sweep import native_sweep as native_sweep
+from tools.mir_executor.jobs import JobRegistry
+from tools.mir_executor.tests.support_executor import make_job
+from tools.mir_executor.tests.support_executor import native_sweep as native_sweep
 
 
 def native_artifact_sweep(native, root, db, *, apply=False):
@@ -101,25 +102,6 @@ def test_common_account_file_shadows_the_lock_copy(tmp_path, capsys, monkeypatch
         assert capsys.readouterr().err == "".join(
             f"[mir policy] {account} ({part}): {reason}\n" for part in ("delegation", "routing")
         )
-
-
-def make_job(**overrides):
-    return JobRecord(
-        **(
-            {
-                "job_id": "a" * 32,
-                "change_id": "x",
-                "category": "unit",
-                "family": None,
-                "repo_root": "/tmp",
-                "codex_args": [],
-                "timeout_seconds": 30,
-                "status": "completed",
-                "completed_at": "2026-01-01T00:00:00+00:00",
-            }
-            | overrides
-        )
-    )
 
 
 def test_common_nullable_metadata_and_legacy_read(tmp_path):

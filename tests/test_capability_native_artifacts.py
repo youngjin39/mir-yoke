@@ -6,30 +6,7 @@ import os
 import sys
 
 import pytest
-
-DATA = b"fake native bytes\x00\xff"
-
-
-def api():
-    from mir.core.capabilities import native
-
-    return native
-
-
-def manifest(url="artifact"):
-    return {
-        "handoff-packet": {
-            "plugin": "mir-lifecycle-hooks",
-            "install_path": "bin/handoff-packet",
-            "targets": {
-                "aarch64-apple-darwin": {
-                    "url": url,
-                    "sha256": hashlib.sha256(DATA).hexdigest(),
-                    "size": len(DATA),
-                }
-            },
-        }
-    }
+from support_capability import DATA, api, manifest
 
 
 @pytest.mark.parametrize(
@@ -185,7 +162,7 @@ def test_tree_integrity(tmp_path, monkeypatch):
 @pytest.mark.parametrize("setting", [None, "0", "1"])
 @pytest.mark.parametrize("target", ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])
 def test_manager_materializes_and_verifies_artifacts(tmp_path, monkeypatch, setting, target):
-    from test_capability_cli import CopyGit, make_project, runtime_runner
+    from support_capability import CopyGit, make_project, runtime_runner
 
     from mir.core.capabilities import CapabilityManager
 
@@ -295,7 +272,7 @@ def test_manager_materializes_and_verifies_artifacts(tmp_path, monkeypatch, sett
 
 @pytest.fixture
 def console_manager(tmp_path, monkeypatch):
-    from test_capability_cli import CopyGit, make_project, sticky_runtime_runner
+    from support_capability import CopyGit, make_project, sticky_runtime_runner
 
     from mir.core.capabilities import CapabilityManager
 
@@ -422,7 +399,7 @@ def test_linked_native_root_rejected(tmp_path, monkeypatch):
 def test_provider_native_failures_keep_update_without_legacy_handlers(
     tmp_path, monkeypatch, capsys, failure
 ):
-    from test_capability_cli import CopyGit, make_project, runtime_runner
+    from support_capability import CopyGit, make_project, runtime_runner
 
     from mir.core.capabilities import CapabilityManager
 
@@ -539,7 +516,7 @@ def test_mcp_placement_records_only_successful_installs(tmp_path, monkeypatch, f
 def test_mcp_artifact_is_outside_exact_source_admission(tmp_path, monkeypatch):
     import shutil
 
-    from test_capability_cli import ROOT
+    from support_capability import ROOT
 
     from mir.core.capabilities.manager import CapabilityError, _validate_plugin
 
@@ -693,7 +670,7 @@ def test_update_warms_each_runtime_cache_copy(tmp_path, monkeypatch, target):
     import subprocess
     from unittest.mock import Mock
 
-    from test_capability_cli import CopyGit, make_project, sticky_runtime_runner
+    from support_capability import CopyGit, make_project, sticky_runtime_runner
 
     from mir.core.capabilities import CapabilityManager
 
@@ -746,7 +723,7 @@ def test_project_hooks_schema_rejects_invalid_pin(field, value):
 def test_direct_mcp_declarations_preserve_immutable_source_digest(tmp_path, monkeypatch, mutation):
     import shutil
 
-    from test_capability_cli import ROOT
+    from support_capability import ROOT
 
     from mir.core.capabilities.manager import CapabilityError, _validate_plugin
 

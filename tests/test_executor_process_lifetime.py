@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
-from test_executor_status_native_parity import binary  # noqa: F401
+from support_executor_status import binary as binary
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = runpy.run_path(str(ROOT / "tests/fixtures/generate_executor_direct.py"))

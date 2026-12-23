@@ -4,6 +4,10 @@ import pathlib
 
 import pytest
 
+# Shared checks fail with the same detail as the test files that import them.
+for _module in pathlib.Path(__file__).parent.glob("support_*.py"):
+    pytest.register_assert_rewrite(f"tools.mir_executor.tests.{_module.stem}")
+
 
 @pytest.fixture(autouse=True)
 def _mark_codex_main(monkeypatch: pytest.MonkeyPatch) -> None:

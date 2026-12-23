@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY = runpy.run_path(str(ROOT / 'tests/test_executor_target_policy_native_parity.py'))
+PARITY = runpy.run_path(str(ROOT / 'tests/support_executor_policy.py'))
 SUPPORT = PARITY['SUPPORT']
-DISPATCH = PARITY['PARITY']['DISPATCH']
+DISPATCH = PARITY['DISPATCH']
 binary = PARITY['binary']
 
 COMMON = r'''import json
@@ -381,7 +381,7 @@ def test_pinned_entrypoint_keeps_hook_failure_final(binary, hook_fixture, tmp_pa
                                 check=False)
     else:
         environment.pop('MIR_EXECUTOR_OWNED_RECEIPT', None)
-        result = PARITY['PARITY']['invoke_pinned'](root, environment, arguments,
+        result = PARITY['invoke_pinned'](root, environment, arguments,
                                                 capture_output=True)
     assert result.returncode == 1
     if route == 'native':

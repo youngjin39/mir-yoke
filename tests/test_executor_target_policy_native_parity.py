@@ -9,91 +9,27 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import runpy
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from support_executor_policy import (
+    DISPATCH,
+    SUPPORT,
+    UNKNOWN,
+    configure,
+    invoke,
+    stream_bytes,
+    trace_details,
+)
+from support_executor_policy import binary as binary
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY = runpy.run_path(str(ROOT / 'tests/test_executor_execute_native_parity.py'))
-SUPPORT = PARITY['SUPPORT']
-binary = PARITY['binary']
-trace_details = PARITY['trace_details']
-
-# Finite equivalents of Hermes/Janus/SMD/Wolha/Harness admission, without
-# consumer names, application packages, or a live family registry.
-ORACLE = r'''import json
-import pathlib
-import subprocess
-import sys
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-POLICY = json.loads((ROOT / 'oracle-policy.json').read_text(encoding='utf-8'))
-def fail(failure, values):
-    message = failure['message'].format(**values)
-    if failure.get('stderr'):
-        print(failure['stderr'].format(**values), file=sys.stderr, end='')
-    kind = failure['kind']
-    if kind == 'SystemExit':
-        raise SystemExit(int(message))
-    raise {'ValueError': ValueError, 'ImportError': ImportError,
-           'ModuleNotFoundError': ModuleNotFoundError}[kind](message)
-def git_root(root):
-    result = subprocess.run(['git', '-C', str(root), 'rev-parse', '--show-toplevel'],
-                            capture_output=True, text=True, check=False)
-    return pathlib.Path(result.stdout.strip()).resolve() if result.returncode == 0 else None
-def evaluate(args, target, authorization=False):
-    family = getattr(args, 'family', None)
-    requested = pathlib.Path(target).resolve()
-    cwd = pathlib.Path.cwd().resolve()
-    values = dict(family=family, family_repr=repr(family), cwd=str(cwd),
-                  config_root=str(ROOT), requested_root=str(requested))
-    policy = POLICY
-    rule = policy.get('family')
-    if family is not None and rule:
-        if rule['mode'] == 'reject':
-            fail(rule['failure'], values)
-        normalized = family
-        if rule.get('normalization') == 'lower_underscores':
-            normalized = normalized.lower().replace('_', '-')
-        elif rule.get('normalization') == 'strip_lower':
-            normalized = normalized.strip().lower()
-        aliases = rule['aliases']
-        values.update(normalized_repr=repr(normalized), known=', '.join(sorted(aliases)))
-        if 'unavailable' in rule:
-            fail(rule['unavailable'], values)
-        if normalized not in aliases:
-            key_error = rule.get('unknown_key_error', '{normalized_repr}').format(**values)
-            values['key_error'] = str(KeyError(key_error))
-            fail(rule['unknown'], values)
-        family_root = pathlib.Path(aliases[normalized])
-        if not family_root.is_absolute():
-            family_root = ROOT / family_root
-        family_root = family_root.resolve()
-        values['family_root'] = str(family_root)
-        if rule['mode'] == 'require_current':
-            if family_root != requested:
-                fail(rule['root_conflict'], values)
-        else:
-            if 'root_conflict' in rule and requested not in (cwd, family_root):
-                fail(rule['root_conflict'], values)
-            if not authorization:
-                args.repo_root = family_root
-    if 'repository_local' in policy:
-        target_root = git_root(requested)
-        if target_root is not None and (git_root(cwd) != target_root or requested != target_root):
-            fail(policy['repository_local'], values)
-def pre_execute(args, repo_root):
-    evaluate(args, args.repo_root)
-'''
 
 REJECT = {'kind': 'ValueError', 'message': 'Family {family_repr} is unavailable.'}
 SYSTEM_EXIT = {'kind': 'SystemExit', 'message': '1',
                'stderr': '[mir_executor] Unknown family slug: {family_repr}. No registry.\n'}
-UNKNOWN = {'kind': 'ValueError', 'message': 'Unknown family {family_repr}; known: {known}.'}
 CONFLICT = {'kind': 'ValueError',
             'message': '--family {family_repr} resolves to {family_root}, not {requested_root}'}
 LOCAL = {'kind': 'ValueError', 'message': 'Run from the target repository Git root.'}
@@ -127,40 +63,6 @@ def policy_for(case):
     if case == 'require_current_conflict':
         rule['aliases'] = {'sample': 'other'}
     return {'family': rule}
-
-
-def configure(root, policy, bridge):
-    path = root / 'config/mir-executor.local.json'
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps({} if bridge else {
-        'native_policy': {'version': 1, 'target_admission': policy}}), encoding='utf-8')
-    local = root / 'tools/mir_executor/local.py'
-    if bridge:
-        (root / 'oracle-policy.json').write_text(json.dumps(policy), encoding='utf-8')
-        local.write_text(ORACLE + (
-            '\ndef authorize_target(home_root, target_root, args):\n'
-            '    evaluate(args, target_root, authorization=True)\n'
-            if policy.get('authorize_target') else ''), encoding='utf-8')
-    else:
-        local.unlink(missing_ok=True)
-
-
-def invoke(binary, root, environment, arguments, *, cwd=None):
-    environment = environment.copy()
-    environment['MIR_EXECUTOR_PYTHON'] = sys.executable
-    return subprocess.run([str(binary), '--home-root', str(root), *arguments],
-                          cwd=cwd or root, env=environment, capture_output=True,
-                          timeout=45, check=False)
-
-
-def stream_bytes(value, root, launcher):
-    # Mask only fixture identity and nondeterministic runtime values. Preserve
-    # every other byte, including CRLF and trailing whitespace.
-    for path, token in ((launcher, b'<codex>'), (root, b'<root>')):
-        value = value.replace(repr(str(path))[1:-1].encode(), token)
-        value = value.replace(str(path).encode(), token)
-    value = re.sub(rb'duration=\d+\.\d+s', b'duration=<duration>s', value)
-    return re.sub(rb'(?<=\[BACKGROUND\] job_id=)[0-9a-f]{32}', b'<job-id>', value)
 
 
 @pytest.mark.parametrize('case', CASES)
@@ -400,7 +302,7 @@ def test_resume_applies_native_admission_like_bridge(binary, tmp_path):
     import sqlite3
     from contextlib import closing
 
-    dispatch = PARITY['DISPATCH']
+    dispatch = DISPATCH
     snapshots = []
     for bridge in (True, False):
         root = tmp_path / ('bridge' if bridge else 'native')

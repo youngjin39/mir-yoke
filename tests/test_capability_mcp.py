@@ -11,6 +11,17 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 import pytest
+from support_capability import (
+    ACKNOWLEDGEMENTS,
+    ROOT,
+    CopyGit,
+    make_project,
+    observed_hooks,
+    observed_skills,
+    runtime_runner,
+    sticky_runtime_runner,
+    write_acknowledgements,
+)
 
 from mir.cli.capability import _parser
 from mir.core.capabilities import (
@@ -23,19 +34,7 @@ from mir.core.capabilities import mcp as mcp_contract
 from mir.core.capabilities import native as native_artifacts
 from mir.core.capabilities.config import load_consumer_acknowledgements
 from mir.core.capabilities.manager import _consumer_key, _tree_digest, _validate_plugin
-from mir.core.capabilities.mcp import mcp_observed_launcher, validate_mcp_observation
-from tests.test_capability_cli import (
-    ACKNOWLEDGEMENTS,
-    ROOT,
-    CopyGit,
-    make_project,
-    observed_hooks,
-    observed_skills,
-    runtime_runner,
-    sticky_runtime_runner,
-    write_acknowledgements,
-)
-from tests.test_mir_mcp_package import FILES
+from mir.core.capabilities.mcp import MCP_FILES, mcp_observed_launcher, validate_mcp_observation
 from tools.template_assets import _candidate_files
 
 TOOLS = [
@@ -48,7 +47,7 @@ TOOLS = [
 METADATA = {
     "path": "plugins/mir-mcp",
     "package_kind": "mcp-stdio",
-    "files": sorted(FILES),
+    "files": sorted(set(MCP_FILES)),
     "server": "mir-mcp",
     "tools": TOOLS,
 }

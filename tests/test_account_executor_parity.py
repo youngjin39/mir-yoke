@@ -10,7 +10,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_executor_status_native_parity import database, install_package  # noqa: F401
+from support_executor_status import database as database
+from support_executor_status import install_package
 
 CRATE = Path(__file__).resolve().parents[1] / "native/handoff-packet"
 PLUGIN = "mir-lifecycle-hooks"

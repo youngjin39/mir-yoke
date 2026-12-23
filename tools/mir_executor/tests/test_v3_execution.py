@@ -9,8 +9,7 @@ import pytest
 
 from tools.mir_executor import cli, dispatch, local_hooks
 from tools.mir_executor.codex_mcp_client import CodexMcpError, CodexMcpResult
-from tools.mir_executor.tests.test_dispatch import _cleanup, _make_repo
-from tools.mir_executor.tests.test_resume_v2 import prepare_resume
+from tools.mir_executor.tests.support_dispatch import _cleanup, _make_repo, prepare_resume
 
 
 def hooks(root, code):

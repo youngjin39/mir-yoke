@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from tests import test_mechanical_handoff as mechanical
 from tests.lifecycle_golden import (
     FROZEN_CASES,
     GOLDEN,
@@ -20,7 +19,8 @@ from tests.lifecycle_golden import (
     snapshot_context,
     unpack,
 )
-from tests.test_mechanical_handoff import HANDLER_PYTHON
+from tests.support_handoff import HANDLER_PYTHON
+from tests.support_handoff import binary as binary
 
 
 def test_frozen_event_inventory():
@@ -83,20 +83,6 @@ CRATE = ROOT / 'native/handoff-packet'
 pytestmark = pytest.mark.skipif(shutil.which('cargo') is None, reason='cargo unavailable')
 
 
-@pytest.fixture(scope='module')
-def binary():
-    env = dict(os.environ)
-    command = ['cargo', 'build', '--release', '--locked']
-    if env.get('MIR_HANDOFF_CARGO_OFFLINE') == '1':
-        command.append('--offline')
-    subprocess.run(command, cwd=CRATE, env=env, check=True)
-    target = Path(env.get('CARGO_TARGET_DIR', 'target'))
-    if not target.is_absolute():
-        target = CRATE / target
-    executable = 'handoff-packet.exe' if os.name == 'nt' else 'handoff-packet'
-    return target / 'release' / executable
-
-
 def test_without_reference(binary):
     p = subprocess.run([str(binary)], input=b'{"hook_event_name":"PreToolUse"}',
                        capture_output=True, check=False)
@@ -150,27 +136,3 @@ def test_no_reference_forwarding(binary, tmp_path, event):
     assert not marker.exists(), 'native dispatch executed the reference argument'
     assert (supplied.stdout, supplied.stderr, supplied.returncode) == (
         direct.stdout, direct.stderr, direct.returncode)
-
-@pytest.fixture
-def stop_repository(tmp_path):
-    (tmp_path / '.git').mkdir()
-    (tmp_path / 'scripts').mkdir()
-    # JSON-escape the path: Windows backslashes are not valid JSON escapes.
-    pins = mechanical.PINS.replace('/example', json.dumps(str(tmp_path))[1:-1])
-    (tmp_path / 'scripts/mir_ontology.py').write_text(
-        f'print({pins!r})\n', encoding='utf-8')
-    return tmp_path, pins
-
-def stop_payload(repo, prompt, body, rows=(), shape='claude'):
-    if shape == 'claude':
-        user = {'type': 'user', 'message': {'content': prompt}}
-        assistant = {'type': 'assistant', 'message': {'content': body}}
-    else:
-        user = {'type': 'response_item', 'payload': {'role': 'user', 'content': prompt}}
-        assistant = {'type': 'response_item', 'payload': {'role': 'assistant', 'content': body}}
-    transcript = repo / 'stop.jsonl'
-    transcript.write_text(''.join(json.dumps(row) + '\n' for row in [user, *rows, assistant]),
-                          encoding='utf-8')
-    return json.dumps({'hook_event_name': 'Stop', 'cwd': str(repo),
-                       'session_id': 'native-stop', 'transcript_path': str(transcript),
-                       'stop_hook_active': False, 'last_assistant_message': body}).encode()

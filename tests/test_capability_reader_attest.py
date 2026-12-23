@@ -4,29 +4,15 @@ import json
 import shutil
 
 import pytest
-from test_capability_generation import legacy_apply as legacy_apply
-from test_capability_reader_consistency import (
-    GUARD,
-    REAL_MKDIR,
-    assert_spy_live,
-    busy,
-    mark,
-    stamp,
-)
-from test_capability_reader_consistency import forbid as forbid
-from test_capability_reader_consistency import reader as reader
+from support_capability_generation import legacy_apply as legacy_apply
+from support_capability_reader import GUARD, REAL_MKDIR, assert_spy_live, mark, neutral, stamp
+from support_capability_reader import forbid as forbid
+from support_capability_reader import reader as reader
 
 from mir.cli import capability as capability_cli
 from mir.core.capabilities import manager
 
-READY = {"attest": "ready_to_attest", "finalize": "ready_to_finalize"}
 RUNTIME, SKILLS, MCP = "claude-code", ["mir-core:fixture"], {"mir-core": {}}
-
-
-def neutral(operation, reason="busy"):
-    result = busy(operation, reason)
-    del result["ready_to_apply"]
-    return {**result, READY[operation]: False}
 
 
 @pytest.fixture

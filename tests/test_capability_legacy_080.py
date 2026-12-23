@@ -13,7 +13,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from test_capability_cli import ROOT, CopyGit, make_project, runtime_runner, write_acknowledgements
+from support_capability import ROOT, CopyGit, make_project, runtime_runner, write_acknowledgements
 
 from mir.core.capabilities import CapabilityError, CapabilityManager
 from mir.core.capabilities import manager as module

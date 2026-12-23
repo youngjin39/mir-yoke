@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
-from tests.test_handoff_packet_native_parity import binary as binary
+from tests.support_handoff import binary as binary
 
 RECIPE = Path(__file__).resolve().parents[1] / "recipes/project-agent-kit"
 DECLARATION_PATH = Path("harness/project-hooks.json")
@@ -304,8 +304,9 @@ def test_schema_rejects_reviewer_inventory_drift(validator, central_form, mutati
 
 @pytest.mark.parametrize("root", [False, True])
 def test_central_reviewer_observer_probes_execute_native_parity(tmp_path, binary, root):
+    from support_agent_kit import _central_reviewer_fixture
+
     from scripts.observe_project_agent_kit import _mutation_probe, _reviewer_probes, _run_observed
-    from tests.test_project_agent_kit_release_evidence import _central_reviewer_fixture
 
     target = tmp_path / "target"
     target.mkdir()

@@ -4,22 +4,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
-import runpy
 import shlex
-import sqlite3
 import sys
 from pathlib import Path
 
 import pytest
+from support_executor_policy import DISPATCH, GENERATOR, SUPPORT, invoke, jobs, snapshot
+from support_executor_policy import binary as binary
 
-P1 = runpy.run_path(str(Path(__file__).with_name('test_executor_target_policy_native_parity.py')))
-SUPPORT = P1['SUPPORT']
-DISPATCH = P1['PARITY']['DISPATCH']
-binary = P1['binary']
 GOLDEN = json.loads((Path(__file__).parent / 'fixtures/executor_hub_profile.json').read_text())
-GENERATOR = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-    'native/handoff-packet/tests/fixtures/generate_executor_hub_profile.py'))
 
 
 def configure(root, bridge, *, limit=4096, version='9.8.7+fixture', bound=True,
@@ -73,29 +66,6 @@ def seed(root, bridge, *, dispatch=True, **config):
         args = SUPPORT['argv']('background_success')
     configure(root, bridge, **config)
     return launcher, environment, args
-
-
-def snapshot(root, launcher, result, dispatch):
-    if dispatch:
-        value = DISPATCH['snapshot'](root, result)
-        value.pop('git_status')
-    else:
-        value = SUPPORT['snapshot'](root, launcher, result)
-    for stream in ('stdout', 'stderr'):
-        normalized = P1['stream_bytes'](getattr(result, stream), root, launcher)
-        if dispatch:
-            normalized = re.sub(rb"""mir-wt-[^/\\\s"']+""", b'mir-wt-<temp>', normalized)
-            normalized = re.sub(rb'\b[0-9a-f]{32}\b', b'<id>', normalized)
-        value[stream + '_bytes'] = normalized
-    return value
-
-
-def jobs(root):
-    if not (root / 'tasks/jobs.db').exists():
-        return []
-    with sqlite3.connect(root / 'tasks/jobs.db') as connection:
-        connection.row_factory = sqlite3.Row
-        return [dict(row) for row in connection.execute('SELECT * FROM jobs')]
 
 
 def owner_hooks(monkeypatch):
@@ -165,7 +135,7 @@ def test_hub_brief_native_matches_owner(binary, tmp_path, case):
             index = args.index('--dispatch-brief')
             del args[index:index + 2]
             args += ['--codex-args', case['text']]
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, True))
         assert result.returncode == (1 if 'kind' in case else 0), values[-1]
         if 'kind' in case:
@@ -195,7 +165,7 @@ def test_hub_identity_native_matches_owner(binary, tmp_path, dispatch, model, ve
         args += ['--codex-args', shlex.join(['exec', prompt])]
         if model is not None:
             args += ['--model', model]
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, dispatch))
         assert result.returncode == (1 if dispatch and not model else 0), values[-1]
         identity = jobs(root)[0]['identity_json']
@@ -219,7 +189,7 @@ def test_hub_duplicate_owner_rejected_before_import(binary, tmp_path, hook):
         'from pathlib import Path\n'
         '(Path(__file__).resolve().parents[2] / "unexpected-import").touch()\n'
         f'def {hook}(*args): pass\n')
-    result = P1['invoke'](binary, root, environment, args)
+    result = invoke(binary, root, environment, args)
     assert result.returncode == 1
     assert hook.encode() in result.stderr
     assert b'native local policy configuration error' in result.stderr
@@ -236,7 +206,7 @@ def test_hub_identity_retains_python_without_explicit_version(binary, tmp_path, 
     (root / 'tools/mir_executor/local.py').write_text(
         'def job_identity(args, root, prompt, model):\n'
         '    return "python-owned-version-evidence"\n')
-    result = P1['invoke'](binary, root, environment, args)
+    result = invoke(binary, root, environment, args)
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert jobs(root)[0]['identity_json'] == 'python-owned-version-evidence'
 
@@ -246,7 +216,7 @@ def test_hub_background_does_not_run_brief_bound(binary, tmp_path):
     for bridge in (True, False):
         root = tmp_path / ('bridge' if bridge else 'native')
         launcher, environment, args = seed(root, bridge, dispatch=False, limit=4.0)
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, False))
         assert result.returncode == 0, values[-1]
         assert (root / 'provider-started').exists()
@@ -260,7 +230,7 @@ def test_hub_resume_revalidates_bound_and_preserves_identity(binary, tmp_path, r
         root = tmp_path / ('bridge' if bridge else 'native')
         launcher, environment, _ = seed(root, bridge, limit=4 if refused else 4096)
         args = DISPATCH['resume'](root, 'current')
-        result = P1['invoke'](binary, root, environment, args)
+        result = invoke(binary, root, environment, args)
         values.append(snapshot(root, launcher, result, True))
         assert result.returncode == (1 if refused else 0), values[-1]
         assert jobs(root)[0]['identity_json'] is None

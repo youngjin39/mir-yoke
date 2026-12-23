@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 
 import pytest
-from test_capability_cli import (
+from support_capability import (
     CopyGit,
     SyntheticRoleGit,
     make_project,

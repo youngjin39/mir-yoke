@@ -13,12 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tests.test_mechanical_handoff import (  # noqa: E402
-    HANDLER_PYTHON,
-    PINS,
-    PROMPT,
-    packet,
-)
+from tests.support_handoff import HANDLER_PYTHON, PINS, PROMPT, packet  # noqa: E402
 
 target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native/handoff-packet/target'))
 BINARY = target / 'release' / ('handoff-packet.exe' if os.name == 'nt' else 'handoff-packet')

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-HUB = runpy.run_path(str(Path(__file__).with_name("test_executor_hub_native_parity.py")))
-P1, DISPATCH, SUPPORT = HUB["P1"], HUB["DISPATCH"], HUB["SUPPORT"]
+HUB = runpy.run_path(str(Path(__file__).with_name("support_executor_policy.py")))
+P1, DISPATCH, SUPPORT = HUB, HUB["DISPATCH"], HUB["SUPPORT"]
 binary = HUB["binary"]
 GOLDEN = json.loads(
     (

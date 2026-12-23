@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_mir_mcp_native_core import ROOT, SCRIPT, request, run, wire
+from support_mcp_native import ROOT, SCRIPT, request, run, wire
 
 REFERENCE = [sys.executable, '-I', '-B', str(SCRIPT)]
 TOOLS = [('ontology_validate', {}), ('ontology_lookup', {'query': 'sample'}),

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +17,6 @@ import pytest
 
 from tools.mir_executor import cli
 from tools.mir_executor import dispatch as dispatch_module
-from tools.mir_executor import policy as policy_module
 from tools.mir_executor.codex_mcp_client import (
     CodexMcpProcessError,
     CodexMcpResult,
@@ -44,51 +42,18 @@ from tools.mir_executor.dispatch import (
 )
 from tools.mir_executor.executor import MirExecutor
 from tools.mir_executor.jobs import JobRecord, JobRegistry
+from tools.mir_executor.tests.support_dispatch import (
+    _cleanup,
+    _git,
+    _make_repo,
+    _write_sub_agent_policy,
+)
 from tools.mir_executor.worktree import (
     DispatchWorktree,
     MergeOutcome,
     cleanup_worktree,
     create_dispatch_worktree,
 )
-
-
-def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run git in a temp test repository."""
-    return subprocess.run(
-        ["git", "-C", str(repo_root), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-
-
-def _make_repo(tmp_path: pathlib.Path) -> pathlib.Path:
-    """Build a real temp git repo with a plan cursor and one code file."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init")
-    _git(repo, "config", "user.email", "t@e")
-    _git(repo, "config", "user.name", "t")
-
-    (repo / "tasks").mkdir()
-    (repo / "pkg").mkdir()
-    (repo / "tasks" / "plan.md").write_text("MAIN-PLAN-V1\n", encoding="utf-8")
-    (repo / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "init")
-    (repo / "config").mkdir()
-    commands = [
-        "true",
-        "false",
-        "sh -c 'exit 5'",
-        "sleep 30",
-        "sh -c 'test ! -e pkg/local.cache && touch pkg/verify.tmp'",
-    ]
-    (repo / "config/mir-executor.local.json").write_text(
-        json.dumps({"verifiers": {cmd: shlex.split(cmd) for cmd in commands}})
-    )
-    _write_sub_agent_policy(repo, "user_command_priority")
-    return repo
 
 
 def _write_repo_file(repo_root: pathlib.Path, path: str, text: str) -> None:
@@ -117,12 +82,6 @@ def _read_events(path: pathlib.Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def _cleanup(outcome: DispatchOutcome) -> None:
-    """Remove a retained dispatch worktree from a test outcome."""
-    if outcome.worktree is not None:
-        cleanup_worktree(outcome.worktree)
-
-
 def _make_ledger(repo: pathlib.Path, change_id: str = "X") -> None:
     """Seed the minimal ledger shape required by the execute CLI."""
     tasks_dir = repo / "tasks"
@@ -141,30 +100,6 @@ def _make_ledger(repo: pathlib.Path, change_id: str = "X") -> None:
     (tasks_dir / "tdd.json").write_text(json.dumps(ledger, indent=2), encoding="utf-8")
     _git(repo, "add", "tasks/tdd.json")
     _git(repo, "commit", "-m", "seed ledger")
-
-
-def _write_sub_agent_policy(
-    repo: pathlib.Path,
-    mode: str,
-    per_project: dict[str, str] | None = None,
-) -> None:
-    # The account sets the mode (conftest names its file); the repository's file only routes.
-    policy_module.default_global_policy_path().write_text(
-        json.dumps({"mode": mode}), encoding="utf-8"
-    )
-    policy_path = repo / "config" / "sub-agent-policy.json"
-    policy_path.parent.mkdir(parents=True, exist_ok=True)
-    policy_path.write_text(
-        json.dumps(
-            {
-                "per_project": per_project or {},
-                "routing": {
-                    "default": {"model": "test-model", "reasoning_effort": "high"}
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
 
 
 def _write_fake_claude_edit_bin(tmp_path: pathlib.Path) -> pathlib.Path:
