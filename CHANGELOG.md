@@ -114,11 +114,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `.mir/memory.db` may be a link to a file in another folder. `mir memory`, `mir migrate`,
   `mir context`, `mir bootstrap` and the edit hook follow it by one rule: it lies in the
   real `.mir` of its project, leads to a regular file of the same owner, and the project's
-  Git repository does not track it. Any other link in `.mir` is refused. That is new for
-  `mir memory query`, `mir memory insert` and `mir migrate`, which followed every link, also
-  a tracked one and one in a project without a Git repository, and for `mir migrate up`,
-  which made the missing file of a link. Without `git` on the `PATH` a link is refused too.
-  A link outside `.mir` that `--db` names is treated as before.
+  Git repository does not track it. All of them refuse any other link in `.mir`. So a link
+  that Git tracks, or one in a project without a Git repository or without `git` on the
+  `PATH`, is refused now: `mir memory query`, `mir memory insert` and `mir migrate` followed
+  it before wherever it led, the others when it led to a file in `.mir`. `mir migrate up` no
+  longer makes the missing file of a link. A link outside `.mir` that `--db` names is
+  treated as before.
 
 ### Fixed
 

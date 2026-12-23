@@ -764,9 +764,8 @@ pub fn write<T>(
     let lease = writer.lease()?;
     let conn = writer.open(lease.as_ref(), vec_loading, true)?;
     let result = body(&conn);
-    // The close folds the WAL into the database.
+    // The close folds the WAL into the database, still under the lease.
     drop(conn);
-    drop(lease);
     result
 }
 
