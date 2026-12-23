@@ -141,6 +141,9 @@ exec /usr/bin/git "$@"
     }
 }
 
+#[cfg(unix)]
+#[path = "support/executable.rs"]
+mod executable;
 #[cfg(windows)]
 #[path = "support/executor_text.rs"]
 mod executor_text;
@@ -1169,9 +1172,35 @@ fn tree_bytes(root: &std::path::Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
     entries
 }
 
-// Project preview and apply keep these clean-tree forms with one exact reason.
+/// Puts `python -m tools.mir_executor` into `repo`, with this build as its pinned program.
 #[cfg(unix)]
-fn conservative_project(case: &str, reason: &str) {
+fn install_wrapper(repo: &std::path::Path) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+    let package = repo.join("tools/mir_executor");
+    fs::create_dir_all(&package).unwrap();
+    for name in ["__init__.py", "__main__.py", "entrypoint.py"] {
+        fs::copy(source.join(name), package.join(name)).unwrap();
+    }
+    let query = env!("CARGO_BIN_EXE_executor-query");
+    let pinned = repo.join(".mir/bin/executor-query");
+    fs::create_dir_all(pinned.parent().unwrap()).unwrap();
+    // The wrapper refuses a symbolic link; a hard link needs the same volume.
+    fs::hard_link(query, &pinned)
+        .or_else(|_| executable::copy(query, &pinned))
+        .unwrap();
+    let sha256 = handoff_packet::user_runtime_install::sha256_bytes(&fs::read(&pinned).unwrap());
+    let pin = serde_json::json!({"path": ".mir/bin/executor-query", "sha256": sha256});
+    fs::write(pinned.with_extension("json"), pin.to_string()).unwrap();
+}
+
+// Project preview and apply keep these clean-tree forms with one exact reason.
+// Returns what each run printed.
+#[cfg(unix)]
+fn conservative_project(
+    case: &str,
+    reason: &str,
+    wrapper: bool,
+) -> Vec<(serde_json::Value, Vec<u8>)> {
     use std::os::unix::fs::PermissionsExt;
     let fixture = Fixture::new();
     let setup = Command::new(python())
@@ -1229,11 +1258,24 @@ fn conservative_project(case: &str, reason: &str) {
         _ => panic!("unknown clean-tree form"),
     }
     let before = tree_bytes(&tree);
+    if wrapper {
+        install_wrapper(&fixture.repo());
+    }
+    let mut answers = vec![];
     for apply in [false, true] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_executor-query"));
+        let mut command = Command::new(if wrapper {
+            python()
+        } else {
+            env!("CARGO_BIN_EXE_executor-query").into()
+        });
+        if wrapper {
+            command
+                .args(["-m", "tools.mir_executor"])
+                .env("PYTHONDONTWRITEBYTECODE", "1");
+        } else {
+            command.arg("--home-root").arg(fixture.repo());
+        }
         command
-            .arg("--home-root")
-            .arg(fixture.repo())
             .current_dir(fixture.repo())
             .args(["sweep", "--jobs-db"])
             .arg(fixture.0.join("jobs.db"))
@@ -1266,22 +1308,32 @@ fn conservative_project(case: &str, reason: &str) {
             );
         }
         assert_eq!(tree_bytes(&tree), before, "apply={apply}");
+        answers.push((normalize(result, &fixture.0), output.stderr));
     }
+    answers
 }
 #[cfg(unix)]
 #[test]
 fn conservative_sparse_tree() {
-    conservative_project("sparse", "index-flags-present");
+    conservative_project("sparse", "index-flags-present", false);
 }
 #[cfg(unix)]
 #[test]
 fn conservative_nested_git_file() {
-    conservative_project("nested", "untracked-tree-entry");
+    conservative_project("nested", "untracked-tree-entry", false);
 }
 #[cfg(unix)]
 #[test]
 fn conservative_non_utf8_index_name() {
-    conservative_project("non-utf8", "inspection-failed:index");
+    conservative_project("non-utf8", "inspection-failed:index", false);
+}
+// This form also needs the caller's environment, which carries its Git.
+#[cfg(unix)]
+#[test]
+fn conservative_wrapper_gives_the_native_answer() {
+    let [native, wrapper] = [false, true]
+        .map(|wrapper| conservative_project("non-utf8", "inspection-failed:index", wrapper));
+    assert_eq!(wrapper, native);
 }
 
 // The account route is preview only and skips the project index and walk, so

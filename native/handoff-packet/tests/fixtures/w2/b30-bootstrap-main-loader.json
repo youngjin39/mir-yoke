@@ -1,0 +1,87 @@
+{
+  "how": "Each record is the answer of the Python route, not of this build: the harness of tests/test_w2_b30_bootstrap_main_frozen.py in its mode synthetic_e2e, where every helper is real, with `sources` written as config/capability-sources.json. The command is PYTHON_ROUTE in tests/mir_cli_b30_bootstrap_main.rs; the test runs it again beside the native route.",
+  "cases": {
+    "a null alias names no pack": {
+      "sources": "{\"source\": {\"url\": \"https://example.invalid/provider\", \"ref\": \"main\"}, \"profiles\": {\"aliases\": {\"code_app\": null}, \"packs\": {\"code_app\": []}}}",
+      "record": {
+        "value": {
+          "exit": 2,
+          "stdout": "mir bootstrap: incomplete\n  [not-ready] capability source has no pack for profile 'code_app'\n  receipt: .mir/bootstrap-receipt.json\n",
+          "stderr": "",
+          "files": {
+            ".ai-harness/deny-list.yaml": "",
+            ".claude/agents/main-orchestrator.md": "",
+            ".claude/hooks/a.sh": "",
+            ".claude/settings.json": "{\"hooks\":{\"Stop\":[]}}",
+            ".codex/agents/main-orchestrator.toml": "",
+            ".codex/config.toml": "",
+            ".codex/hooks.json": "{\"hooks\":{\"Stop\":[]}}",
+            ".mir/bootstrap-receipt.json": {
+              "len": 1701,
+              "sha256": "607ee51a493b7d3c133900386d9cfbde2a691d4ab461ee26745a4bf9a0007868"
+            },
+            "AGENTS.md": "",
+            "CLAUDE.md": "",
+            "config/adopter-boundary.json": "{\"hooks\":{\"Stop\":[]}}",
+            "config/adopter-payload.json": "{\"hooks\":{\"Stop\":[]}}",
+            "config/capability-sources.json": "{\"source\": {\"url\": \"https://example.invalid/provider\", \"ref\": \"main\"}, \"profiles\": {\"aliases\": {\"code_app\": null}, \"packs\": {\"code_app\": []}}}",
+            "config/sub-agent-policy.json": "{\"hooks\":{\"Stop\":[]}}"
+          },
+          "subprocess": [
+            [
+              [
+                "git",
+                "remote"
+              ],
+              "<tmp>",
+              null,
+              -3
+            ]
+          ],
+          "scripts_called": []
+        }
+      }
+    },
+    "a list alias names no pack": {
+      "sources": "{\"source\": {\"url\": \"https://example.invalid/provider\", \"ref\": \"main\"}, \"profiles\": {\"aliases\": {\"code_app\": [\"code_app\"]}, \"packs\": {\"code_app\": []}}}",
+      "record": {
+        "value": {
+          "exit": 2,
+          "stdout": "mir bootstrap: incomplete\n  [not-ready] capability source has no pack for profile 'code_app'\n  receipt: .mir/bootstrap-receipt.json\n",
+          "stderr": "",
+          "files": {
+            ".ai-harness/deny-list.yaml": "",
+            ".claude/agents/main-orchestrator.md": "",
+            ".claude/hooks/a.sh": "",
+            ".claude/settings.json": "{\"hooks\":{\"Stop\":[]}}",
+            ".codex/agents/main-orchestrator.toml": "",
+            ".codex/config.toml": "",
+            ".codex/hooks.json": "{\"hooks\":{\"Stop\":[]}}",
+            ".mir/bootstrap-receipt.json": {
+              "len": 1701,
+              "sha256": "607ee51a493b7d3c133900386d9cfbde2a691d4ab461ee26745a4bf9a0007868"
+            },
+            "AGENTS.md": "",
+            "CLAUDE.md": "",
+            "config/adopter-boundary.json": "{\"hooks\":{\"Stop\":[]}}",
+            "config/adopter-payload.json": "{\"hooks\":{\"Stop\":[]}}",
+            "config/capability-sources.json": "{\"source\": {\"url\": \"https://example.invalid/provider\", \"ref\": \"main\"}, \"profiles\": {\"aliases\": {\"code_app\": [\"code_app\"]}, \"packs\": {\"code_app\": []}}}",
+            "config/sub-agent-policy.json": "{\"hooks\":{\"Stop\":[]}}"
+          },
+          "subprocess": [
+            [
+              [
+                "git",
+                "remote"
+              ],
+              "<tmp>",
+              null,
+              -3
+            ]
+          ],
+          "scripts_called": []
+        }
+      }
+    }
+  }
+}

@@ -832,11 +832,14 @@ fn replay(root: &Path, name: &str, former: &mut Former) -> Value {
         )
     };
     let args = case_args(root, &mode, as_json, scenario);
+    observe(root, &mode, scenario, &args, former)
+}
+fn observe(root: &Path, mode: &str, scenario: &str, args: &[String], former: &mut Former) -> Value {
     let mut host = Observer {
-        boundary: BoundaryHost::new(root, &mode, Some(scenario)),
+        boundary: BoundaryHost::new(root, mode, Some(scenario)),
         helpers: vec![],
     };
-    match m::main(&mut host, &args) {
+    match m::main(&mut host, args) {
         Ok(output) => {
             let mut written = BTreeMap::new();
             files(root, root, &mut written);
@@ -852,6 +855,52 @@ fn replay(root: &Path, name: &str, former: &mut Former) -> Value {
         }
         Err(error) => {
             json!({"error":[error.class,error.message.replace(root.to_str().unwrap(),"<tmp>")]})
+        }
+    }
+}
+
+/// The harness of the frozen records in Python, with another capability source.
+#[cfg(unix)]
+const PYTHON_ROUTE: &str = r#"
+import json, sys
+from pathlib import Path
+import test_w2_b30_bootstrap_main_frozen as frozen
+root, sources = sys.argv[1:]
+put = frozen.put
+frozen.put = lambda tmp, name, body: put(
+    tmp, name, sources if name == 'config/capability-sources.json' else body)
+print(json.dumps(frozen.observe(
+    lambda tmp: frozen.main(tmp, 'synthetic_e2e', False), Path(root))))
+"#;
+/// Among the frozen records only `synthetic_e2e` runs the real loader, and there it accepts.
+#[test]
+fn main_preflight_reports_the_refusal_of_the_real_loader() {
+    let file: Value =
+        serde_json::from_str(include_str!("fixtures/w2/b30-bootstrap-main-loader.json")).unwrap();
+    for (name, case) in file["cases"].as_object().unwrap() {
+        let sources = case["sources"].as_str().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let args = case_args(&root, "synthetic_e2e", false, "");
+        put(&root, "config/capability-sources.json", sources);
+        let native = observe(&root, "synthetic_e2e", "", &args, &mut Former::default());
+        assert_eq!(native, case["record"], "native: {name}");
+        #[cfg(unix)]
+        {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let temp = tempfile::tempdir().unwrap();
+            let modules = std::env::join_paths([repo.join("src"), repo.join("tests")]).unwrap();
+            let out = std::process::Command::new(repo.join(".venv/bin/python"))
+                .env("PYTHONPATH", modules)
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .args(["-c", PYTHON_ROUTE])
+                .arg(temp.path().canonicalize().unwrap())
+                .arg(sources)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let python: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(python, case["record"], "python: {name}");
         }
     }
 }
