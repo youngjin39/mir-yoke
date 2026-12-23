@@ -109,11 +109,39 @@ fn the_route_names_model_and_effort_of_the_review() {
     report(wrong);
 }
 
+/// A `git` that ends when the test library reaches it, as the system's own does on a host that
+/// hands the loader variable on. Without it the defect shows on a hosted runner only.
+#[cfg(unix)]
+fn strict_git() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("git.c");
+    let text = r#"
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    if (getenv("DYLD_INSERT_LIBRARIES") || getenv("LD_PRELOAD")) abort();
+    return execv("/usr/bin/git", argv);
+}
+"#;
+    write(&source, text);
+    let mut compiler = std::process::Command::new("/usr/bin/cc");
+    let built = compiler
+        .arg(&source)
+        .arg("-o")
+        .arg(dir.path().join("git"))
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    dir
+}
+
 #[cfg(unix)]
 #[test]
 fn a_dispatch_records_what_the_caller_and_the_route_name() {
     use handoff_packet::executor_registry::JobRegistry;
     use std::process::Command;
+    let git_dir = strict_git();
+    let path = format!("{}:/usr/bin:/bin", git_dir.path().display());
     let mut wrong = Vec::new();
     for case in cases() {
         let root = &case.root;
@@ -131,7 +159,7 @@ fn a_dispatch_records_what_the_caller_and_the_route_name() {
             command
                 .current_dir(root)
                 .env_clear()
-                .env("PATH", "/usr/bin:/bin")
+                .env("PATH", &path)
                 .env("HOME", case.account.path())
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
                 .env("CODEX_BIN", root.join("no-codex"))
@@ -145,7 +173,8 @@ fn a_dispatch_records_what_the_caller_and_the_route_name() {
         command.args(["execute", "--dispatch", "--dispatch-brief", "brief.json"]);
         let arguments = case.spec["arguments"].as_array().into_iter().flatten();
         command.args(arguments.map(|argument| argument.as_str().unwrap()));
-        let output = case.account.apply(&mut command).output().unwrap();
+        let output = case.account.apply_to_child_only(&mut command);
+        let output = output.output().unwrap();
         // The repository has no commit: the job ends after its route, before any provider.
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         let registry = JobRegistry::open(&root.join("tasks/jobs.db")).unwrap();

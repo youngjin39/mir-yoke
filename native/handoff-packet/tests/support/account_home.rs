@@ -65,6 +65,15 @@ impl AccountHome {
             .env(probe::VARIABLE, &*probe::LIBRARY);
         command
     }
+
+    /// As `apply`, for a child that starts system programs. A host without System Integrity
+    /// Protection, such as a hosted runner, hands the variable on to them, and the loader ends an
+    /// arm64e program that gets an arm64 library. Here the child takes the variable away again,
+    /// so what it starts looks up the real account: only for a child that starts nothing of ours.
+    #[cfg(unix)]
+    pub fn apply_to_child_only<'a>(&self, command: &'a mut Command) -> &'a mut Command {
+        self.apply(command).env("FIXTURE_ACCOUNT_CHILD_ONLY", "1")
+    }
 }
 
 #[cfg(unix)]
@@ -104,6 +113,11 @@ int HOME_LOOKUP(uid_t uid, struct passwd *pwd, char *buf, size_t len,
     pwd->pw_uid = uid;
     *result = pwd;
     return 0;
+}
+__attribute__((constructor)) static void child_only(void) {
+    if (!getenv("FIXTURE_ACCOUNT_CHILD_ONLY")) return;
+    unsetenv("DYLD_INSERT_LIBRARIES");
+    unsetenv("LD_PRELOAD");
 }
 #ifdef __APPLE__
 __attribute__((used, section("__DATA,__interpose")))
