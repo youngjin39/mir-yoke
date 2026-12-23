@@ -41,6 +41,18 @@ downgrading a deny-list row are `never`.
 - `want`: the person's words, at most 500 characters.
 - `nearest`: the closest catalogue `id`, or `null`.
 - `gap`: what the nearest setting does not do, at most 300 characters.
+- `by`: `agent` for a problem that you met yourself. Leave it out for a person's request.
 
 Commit the file in this repository's usual flow. The control plane reads it and answers with
 a prompt to this repository or a later plugin release. Remove a line once it is applied or declined.
+
+## A problem that you met yourself
+
+You may also record a problem that you met while working here, without being asked: a central
+hook that blocked wrongly, a rule that nobody needs, or a failure that repeats. Append one
+request line with `"by":"agent"`. In that line, `want` is the change that would remove the
+problem and `gap` is what happened, in one sentence.
+
+- Write one line per problem. Read the file first and never use an `id` twice.
+- Write no secret, no file content and no command output.
+- This is optional. It does not delay the task and is no reason to work around a check.
