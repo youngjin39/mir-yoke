@@ -448,8 +448,10 @@ parseable and runnable by Python 3.9. The SessionStart hook
 (`runtime_continuity.py`) stays the exact print-only H1 source within its
 1024-byte bound, so it does not warn. The reviewed handler digest changes;
 the H1 source pin does not. Tests:
-`test_entrypoint_python_floor_warns_and_preserves_stdout` and the macOS
-`/usr/bin/python3` 3.9 run in `tests/test_mechanical_handoff.py`.
+`test_entrypoint_python_floor_warns_and_preserves_stdout`; the macOS
+`/usr/bin/python3` 3.9 run of the handoff hook ended with its Python handler, and
+`only_the_pins_need_an_interpreter` in `native/handoff-packet/tests/handoff_hook.rs`
+holds that the native hook runs without Python.
 
 ## Amendment: 2026-10-28 — handoff hook output decoding (0.13.44)
 
@@ -466,8 +468,9 @@ than" and "excluding") scopes its prohibition, so it does not ban every shell an
 tool; a blanket clause elsewhere in the section still does. Before, "run commands other than
 `echo x`" denied the permitted command too. The reviewed handoff handler digest in the manager
 changes with it. Tests: `test_should_read_a_command_ban_with_a_stated_exception_as_scoped` and
-`test_should_keep_a_blanket_command_ban_beside_a_scoped_clause` in
-`tests/test_mechanical_handoff.py`.
+`test_should_keep_a_blanket_command_ban_beside_a_scoped_clause`, rows of these names in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`, which
+`native/handoff-packet/tests/handoff_hook.rs` replays.
 
 ## Amendment: 2026-10-30 — bounded absence claims and digest labels (0.13.48)
 
@@ -482,7 +485,8 @@ manager changes with it. Tests: `test_should_block_repository_absence_after_limi
 `test_should_allow_scoped_absence_and_non_absence_negation`,
 `test_should_allow_repository_absence_after_root_search`,
 `test_should_reject_read_only_verified_digest_under_command_ban` and
-`test_should_supply_owner_permission_and_search_scope_rule` in `tests/test_mechanical_handoff.py`.
+`test_should_supply_owner_permission_and_search_scope_rule`, rows of these names in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — handoff checker fixes from round p (0.13.49)
 
@@ -494,8 +498,8 @@ applies with or without a command ban, and the second Stop recheck covers digest
 defects. A table-only qualified target is recognised for recipient accounting. Negated, quoted or
 attributed claims, labels with explanatory text in a cell, shared-line map citations for contract
 declarations and an adequate Korean access-limit disclosure are no longer flagged. The reviewed
-handoff handler digest in the manager changes with it. Tests: the `test_round_p_*` cases in
-`tests/test_mechanical_handoff.py`.
+handoff handler digest in the manager changes with it. Tests: the `test_round_p_*` rows in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — handoff checker fixes from round q (0.13.50)
 
@@ -506,8 +510,8 @@ only for a whole-tree pattern, and any other pattern is a bounded scope. A contr
 whose map citation is in the source section, a recipient access-limit disclosure phrased with
 "without running commands" or "shell/interpreter not called", and a may-line restating a
 read-only condition of the owner's grant are no longer flagged. The reviewed handoff handler
-digest in the manager changes with it. Tests: the `test_round_q_*` cases in
-`tests/test_mechanical_handoff.py`.
+digest in the manager changes with it. Tests: the `test_round_q_*` rows in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — POSIX Glob scope on Windows (0.13.51)
 
@@ -525,7 +529,8 @@ author check also asks once, on the first block, for a re-read when a line cites
 makes a universal claim about quoted output; this targets the source misreading that failed three
 of the last six my-life chains, and it is a request, not a finding. Contradictions between
 separate lines remain outside lexical reach. The reviewed handoff handler digest in the manager
-changes with it. Tests: the `test_round_r_*` cases in `tests/test_mechanical_handoff.py`.
+changes with it. Tests: the `test_round_r_*` rows in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — repair guard and round s checker fixes (0.13.53)
 
@@ -536,7 +541,7 @@ of one message are paired. Three round s false positives are removed: read/revie
 inferences and misreading explanations read as extra authority; a value word in
 `name=value: label` extracted as a pin; and a same-line or nested label inventory reported
 missing. The reviewed handoff handler digest in the manager changes with it. Tests: the
-`test_round_s_*` cases in `tests/test_mechanical_handoff.py`.
+`test_round_s_*` rows in `native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — round t checker fixes (0.13.54)
 
@@ -547,8 +552,8 @@ tools were not executed was not accepted as a reader disclosure; and the first-b
 re-read required the citation on the claim's own line, so a claim under a list item that named
 the file, with sibling items citing line ranges, received no re-read request. The re-read still
 asks only for verification and still applies to authors only. The reviewed handoff handler digest
-in the manager changes with it. Tests: the `test_round_t_*` cases in
-`tests/test_mechanical_handoff.py`.
+in the manager changes with it. Tests: the `test_round_t_*` rows in
+`native/handoff-packet/tests/fixtures/handoff-adr-90.json`.
 
 ## Amendment: 2026-10-31 — native lifecycle default (0.13.55)
 

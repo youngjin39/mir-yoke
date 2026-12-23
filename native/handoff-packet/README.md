@@ -100,7 +100,8 @@ uses `rust-toolchain.toml` (1.99.1, clippy and rustfmt). Clippy, tests and relea
 builds use `--locked`; `cargo fmt --check` has no lockfile/offline options.
 
 `tests/handoff_hook.rs` replays frozen calls of the former Python hook, one per rule, from
-`tests/fixtures/g6/lifecycle.json`. `tests/plugin_hook_commands.rs` holds the registered
+`tests/fixtures/g6/lifecycle.json`, and the calls that hold the handoff rules of ADR-90 from
+`tests/fixtures/handoff-adr-90.json`. `tests/plugin_hook_commands.rs` holds the registered
 commands and runs them in the system shells. Both start the `python3` or `python` of the
 caller's `PATH` for the repository pin runner and name its executable through
 `MIR_HANDOFF_PYTHON`. This avoids Windows Store aliases.

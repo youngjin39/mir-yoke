@@ -281,7 +281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "ae994247d35b016669fcc45fa32f10c0ed6521236ef95905165872b7bf9e758c"
+      "sha256": "1865911480da1fc2ace9359e44f0e94ca1bdd81380f128624e2eba677763ca34"
     },
     {
       "classification": "reference",
@@ -503,7 +503,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/python-allowlist.json",
-      "sha256": "1a0eacfcc3b275c2c0810fdb69b3a073b9fa78e098d3bc950dbe72d904e9e2af"
+      "sha256": "1a7d2c8ddf43a2991233de57c8546e86933a6a773440b983c0b7d919bb5c9361"
     },
     {
       "classification": "reference",
@@ -1667,7 +1667,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "cac8fb09b563f9e7eb5cb8cdd6ac2cbc22fb0cd77cc06a6667385d4abc2d421e"
+      "sha256": "cdfec0dd4436489751986d6a23f2a9dbb001e5eb276dfc89de1477473fbbb5d2"
     },
     {
       "classification": "historical",
@@ -2711,7 +2711,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/README.md",
-      "sha256": "015fccaefe2c0f97f1035ad162c19dc3ac0349b629b729521c1e207de13926dc"
+      "sha256": "4cd87425f2756678c33b8d05c7fbc68b023a888258de63131c4e46dfbfbc6975"
     },
     {
       "classification": "template-maintainer-tool",
@@ -7846,6 +7846,12 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "native/handoff-packet/tests/fixtures/handoff-adr-90.json",
+      "sha256": "7451f46918a1f796d00d66f6edb2bfaba49938bf4a9daf4efe7c24f1e37ae5fa"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/handoff-json.json",
       "sha256": "b21b6a76854672148389e4039496178ee68fdca297f0927b1fa5645890faae2b"
     },
@@ -9941,7 +9947,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/handoff_hook.rs",
-      "sha256": "99c8a63aae72b1d7416f2d522c43334dc457b4ce129de73f49437ce5b10ae216"
+      "sha256": "0dda1417d7bc85a2d0c8ca681f1e7c6e59c74b90cb6c99731cb47b9abd6c3be3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10985,7 +10991,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/hook_rows.rs",
-      "sha256": "9e08ad6f0630314f6034023a965d1dee4c550c087a567c5c85a49cdd6c6dd2b5"
+      "sha256": "42def6bf5ccf18a5fa81d0bcdcc06a71a733166064032ebdbd751276ddbe11a5"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14112,12 +14118,6 @@
       "disposition": "remove",
       "path": "tests/test_loop_driver.py",
       "sha256": "21a4aaa2effdbe83b4c64a9389a61ce4e38d3a5813234cf41c5202f0c8af9551"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_mechanical_handoff.py",
-      "sha256": "5468664d51876b52a533942b97c96f59c0ccf2c9d25e1ecd449c39994d2febf3"
     },
     {
       "classification": "template-maintainer-tool",

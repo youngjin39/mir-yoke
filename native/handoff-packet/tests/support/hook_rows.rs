@@ -205,7 +205,7 @@ fn names(root: &Path, at: &Path, into: &mut BTreeSet<String>) {
     }
 }
 
-fn link(target: &str, at: &Path) -> std::io::Result<()> {
+pub fn link(target: &str, at: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::symlink(target, at);
     #[cfg(windows)]
