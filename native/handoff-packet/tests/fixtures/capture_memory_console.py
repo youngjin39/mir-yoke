@@ -46,7 +46,7 @@ def cases():
 
     records, seen = {}, []
     add("no-action", "", code=2)
-    add("invalid-action", "inspect", code=2)
+    add("invalid-action", "made-up", code=2)
     add("help-value", "--help=yes", code=2)
     add("unknown-prefix", "--bad query apple", code=2)
     add("unknown-before-help", "--oops gc --help")

@@ -469,6 +469,14 @@ The family cannot let a Claude sub-agent start Codex. Only the account file can,
 that says so, the launch is refused. An invalid account file is named in one line, like an invalid
 family, and the default mode applies.
 
+Family `memory_write` is read by `mir memory insert` in the project of the current directory. It is
+no job: an invalid policy file makes `insert` refuse with exit 2, because a file that cannot be read
+does not say whether it asks for the check.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `arguments` | `strict` | none | With `strict`, `mir memory insert` refuses what `mir memory replace` refuses: a subject or predicate that is not canonical, a blank object or one above 65,536 bytes. |
+
 ### Asking for a setting from inside a repository
 
 The runtime-continuity skill of the account plugin ships `references/settings-catalog.json` and
@@ -477,7 +485,7 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 28 rows: 9 `apply`, 17 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 29 rows: 10 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),

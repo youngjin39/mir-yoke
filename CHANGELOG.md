@@ -56,6 +56,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir context backfill-vectors [--dry-run] [--limit N] [--batch-size N]` counts the
   document chunks without a vector or embeds their documents again in parts, and
   `mir context sync --embed-batch-size N` limits the texts of one request.
+- `mir memory inspect`, `replace` and `retire` show one fact, put a new value in the place
+  of an active one, and end facts with a reason. `retire --dry-run` changes nothing.
+- `memory_write.arguments: strict` in `harness/project-policy.json` makes
+  `mir memory insert` refuse a subject or predicate that is not canonical, and a blank or
+  very large object. A policy file that cannot be read refuses the insert as well.
 
 ### Changed
 

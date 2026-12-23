@@ -30,7 +30,7 @@ const EMPTY_JSON: &str = concat!(
     "\n",
 );
 const EXISTING: &str = "case: existing\nroute: restructure\ngit: root\n";
-const FAMILIES: [&str; 8] = [
+const FAMILIES: [&str; 9] = [
     "stop_audit",
     "prompt_submit",
     "pre_compact",
@@ -39,6 +39,7 @@ const FAMILIES: [&str; 8] = [
     "post_edit_memory_sync",
     "merge_gate",
     "delegation",
+    "memory_write",
 ];
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -147,7 +148,8 @@ fn absent_policy_keeps_plan_bytes() {
 fn valid_families_in_fixed_order() {
     // Written in reverse order with every value other than its default.
     let (tree, target) = with_policy(concat!(
-        r#"{"delegation":{"mode":"force_codex"},"#,
+        r#"{"memory_write":{"arguments":"strict"},"#,
+        r#""delegation":{"mode":"force_codex"},"#,
         r#""merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,
         r#""post_edit_memory_sync":{"scope":"adr_markdown"},"#,
         r#""post_edit_check":{"credential_detail":"presence"},"#,
@@ -184,7 +186,7 @@ fn valid_families_in_fixed_order() {
         "{json}"
     );
     assert!(
-        json.contains(r#"{"family":"delegation","state":"valid"}],"attention":[]"#),
+        json.contains(r#"{"family":"memory_write","state":"valid"}],"attention":[]"#),
         "{json}"
     );
     assert!(target.join(POLICY).is_file());
@@ -520,6 +522,9 @@ fn plan_reasons_match_job_declines() {
             r#"{"mode":"select","claude_sub_agent_codex_launch":"allowed"}"#.into(),
             "unknown key",
         ),
+        // No job reads this family: `memory insert` does.
+        ("memory_write", &[], r#"{"arguments":"loose"}"#.into(), "invalid arguments"),
+        ("memory_write", &[], r#"{"later_key":1}"#.into(), "unknown key"),
     ];
     for (family, jobs, value, reason) in rows {
         let (_tree, target) = with_policy(&format!(r#"{{"schema_version":1,"{family}":{value}}}"#));

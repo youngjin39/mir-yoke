@@ -227,6 +227,8 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `post_edit_memory_sync` | `scope` | `native`, `adr_markdown` | `native` | `src/post_edit_memory_sync.rs` `fn policy` | [built] `fn post_edit_memory_sync` |
 | `merge_gate` | `mode` | `off`, `pr_gate` | `off` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
 | `merge_gate` | `missing_sanitize_list` | `warn`, `silent` | `warn` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
+| `delegation` | `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | absent: the account-wide mode | `src/delegation_policy.rs` | [built] `fn delegation` |
+| `memory_write` | `arguments` | `strict` | absent: no check | `src/mir_cli/memory/fact.rs` `fn check_insert` | [built] `fn memory_write` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason

@@ -21,7 +21,7 @@ type Rules = fn(&Map<String, Value>) -> Result<(), &'static str>;
 
 /// Each family a central job reads: its known keys and its value rules, checked in the job's
 /// order so the first reason is the job's.
-const FAMILIES: [(&str, &[&str], Rules); 8] = [
+const FAMILIES: [(&str, &[&str], Rules); 9] = [
     (
         "stop_audit",
         &[
@@ -40,6 +40,7 @@ const FAMILIES: [(&str, &[&str], Rules); 8] = [
     ("post_edit_memory_sync", &["scope"], post_edit_memory_sync),
     ("merge_gate", &["mode", "missing_sanitize_list"], merge_gate),
     ("delegation", &["mode"], delegation),
+    ("memory_write", &["arguments"], memory_write),
 ];
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -181,6 +182,11 @@ fn merge_gate(fields: &Map<String, Value>) -> Result<(), &'static str> {
 
 fn delegation(fields: &Map<String, Value>) -> Result<(), &'static str> {
     crate::delegation_policy::family_mode(fields).map(|_| ())
+}
+
+/// Not a job: `memory insert` reads it.
+fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
+    one_of(fields, "arguments", &["strict"], "invalid arguments")
 }
 
 /// The family lines and refusal details of a policy's bytes. An envelope error gives its reason

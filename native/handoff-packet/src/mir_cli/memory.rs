@@ -2,6 +2,7 @@
 use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
+mod fact;
 
 mod ranked;
 mod vector;
@@ -535,7 +536,8 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
     if !matches!(
         action,
         "insert" | "query" | "ingest-md" | "render" | "reconcile-missing" | "doctor" | "gc"
-    ) {
+    ) && fact::COMMANDS.iter().all(|command| command.0 != action)
+    {
         return Ok(diagnostic(
             &format!(
                 "argument action: invalid choice: {} (choose from insert, query, ingest-md, render, reconcile-missing, doctor, gc)",
@@ -593,10 +595,15 @@ impl<'a> Caller<'a> {
         let (locks, run) = (store::lock_root(), |db: &store::Connection| {
             Ok(body(&db.conn))
         });
+        // A fact can have a vector, and the table of vectors needs its extension.
+        let options = store::ConnectOptions {
+            timeout: None,
+            vec_loading: store::VecLoading::Bundled,
+        };
         if write {
-            store::write(path, &locks, None, run)?
+            store::write(path, &locks, options, run)?
         } else {
-            store::read(path, &locks, None, run)?
+            store::read(path, &locks, options, run)?
         }
     }
 
@@ -939,6 +946,9 @@ fn dispatch(
     clock: impl Fn() -> std::time::SystemTime,
     caller: Caller,
 ) -> Result<Output, Error> {
+    if let Some(output) = fact::main(argv, [explicit_db, root], &clock, caller) {
+        return output;
+    }
     if argv.first() == Some(&"query") {
         return query_main(argv, explicit_db, caller);
     }
@@ -1084,6 +1094,13 @@ fn dispatch(
     if !unknown.is_empty() {
         let message = format!("unrecognized arguments: {}", unknown.join(" "));
         return Ok(diagnostic(&message, true));
+    }
+    if insert && matches!(caller, Caller::Console(_)) {
+        match fact::check_insert(root, &fields) {
+            Ok(None) => (),
+            Ok(Some(problem)) => return Ok(fail(problem)),
+            Err(refused) => return Ok(refused),
+        }
     }
     let consent = fields.get("--consent").copied().unwrap_or("ephemeral");
     let default_db;
