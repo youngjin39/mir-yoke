@@ -211,7 +211,7 @@ impl AgentRoutePolicy {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .or(if self.criteria == "default" {
-                Some("implementation")
+                Some(crate::executor_policy::DEFAULT_CATEGORY)
             } else {
                 None
             });

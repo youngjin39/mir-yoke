@@ -30,6 +30,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   Claude sub-agent to start Codex. When nothing sets a mode it is `unrestricted`; it
   was `force_codex` for the hook and `select` for the executor before. An invalid file
   is named in one line and the next layer decides.
+- The executor takes models, efforts, routes and limits from the same account file. The
+  `policy` in `config/model-routing.lock.json` is a copy that counts only without a valid
+  account file, and it fills no gap of one. The lock keeps `routes`, `claude` and
+  `agent_criteria`. `mir policy resolve` follows the same rule; an invalid file is named in
+  a line with `(routing)` and no longer refused.
 
 ### Added
 
@@ -39,6 +44,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir test run` runs one declared check in the working tree and answers with a verdict
   from the exit code and the framework's own report (pytest, cargo, unittest, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
+- An install brings the global settings. The first session of a project that serves
+  `session-start` writes the defaults of the release to the account file
+  `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews
+  what a release wrote and nobody edited. A file that a person or the control plane wrote
+  stays as it is. `mir settings` shows each shared value of a project with the layer it
+  comes from, and `mir settings --diff-release` compares the file with the defaults.
 - `mir context sync --scan-approval FILE` applies a reviewed archive plan. The
   review may name one previous project name. A store that holds vectors with no
   recorded encoder needs the review to name it. A refusal names its check and

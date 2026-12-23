@@ -2,8 +2,12 @@
 //! memory-index home lookup (each Codex run on a served declaration uses a root
 //! with no slug). The Codex output itself is covered in process by
 //! `session_start_memory` tests with the account-home fixture. Every child resolves
-//! the account console from a scratch capability home, never from the account.
+//! the account console from a scratch capability home, never from the account, and
+//! gets a fixture account whose settings file no release wrote, so it stays as it is.
 #![cfg(unix)]
+#[path = "support/account_home.rs"]
+mod account_home;
+use account_home::AccountHome;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,6 +24,7 @@ const NOT_CONVERTED: &str = "[mir] central receipt not refreshed: not-converted\
 struct Tree {
     _dir: tempfile::TempDir,
     root: PathBuf,
+    account: AccountHome,
 }
 
 impl Tree {
@@ -55,7 +60,13 @@ impl Tree {
     fn new(declaration: Option<&str>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let tree = Self { _dir: dir, root };
+        let account = AccountHome::new();
+        account.set(Some("{}"));
+        let tree = Self {
+            _dir: dir,
+            root,
+            account,
+        };
         fs::create_dir_all(tree.project()).unwrap();
         fs::create_dir_all(tree.root.join("stubs")).unwrap();
         fs::create_dir_all(tree.root.join("tmp")).unwrap();
@@ -133,7 +144,7 @@ impl Tree {
         for (key, value) in env {
             command.env(key, value);
         }
-        command.output().unwrap()
+        self.account.apply(&mut command).output().unwrap()
     }
 
     fn snapshot(&self) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
@@ -289,6 +300,58 @@ fn direct_subcommand_unchanged_under_codex_markers() {
         assert_eq!(marked.stderr, plain.stderr, "{env:?}");
     }
     assert_eq!(tree.snapshot(), before);
+}
+
+#[test]
+fn first_session_of_an_opted_in_project_writes_the_global_settings() {
+    // Neither an undeclared project nor one that excepts the job is a reason to write.
+    for declaration in [
+        None,
+        Some(r#"{"schema_version":4,"delivery":"plugin","jobs":"all","except":["session-start"]}"#),
+    ] {
+        let tree = Tree::new(declaration);
+        tree.account.set(None);
+        tree.assert_silent(&[], "not opted in");
+        assert!(!tree.account.file().exists());
+    }
+
+    // The settings do not depend on the guard, and neither job stops the other.
+    for declaration in [ALL.to_owned(), ALL.replace("[]", r#"["pre-tool-use"]"#)] {
+        let tree = Tree::converted(&declaration);
+        fs::remove_dir_all(tree.account.path().join(".mir")).unwrap();
+        let home = tree.home().join(".mir");
+        let output = tree.session_start(&[], "first");
+        let version = include_str!("../../../VERSION").trim();
+        let file = tree.account.file();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!(
+                "[mir] global settings: release {version} wrote its defaults to {}\n",
+                file.display()
+            )
+        );
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(tree.receipt_path().exists(), declaration == ALL);
+        assert!(!home.exists(), "HOME is not the account's home");
+        let written: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written["release"]["version"], version);
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o644);
+        tree.session_start_clean(&[], "second");
+
+        // A write that fails is one line and never the status of the session.
+        let folder = file.parent().unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let refused = fs::write(folder.join("probe"), "").is_err();
+        let output = tree.session_start(&[], "read-only folder");
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+        if refused {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let start = format!("[mir] global settings: cannot write {}: ", file.display());
+            assert!(stdout.starts_with(&start), "{stdout}");
+            assert_eq!(stdout.lines().count(), 1, "{stdout}");
+        }
+    }
 }
 
 #[test]

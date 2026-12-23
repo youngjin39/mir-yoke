@@ -74,21 +74,17 @@ fn named_path(value: &str, account: &Path, _env: &BTreeMap<String, String>) -> O
 
 fn load(root: &Path, account: &Path, env: &BTreeMap<String, String>) -> Option<Policy> {
     let mut warning = String::new();
-    let data = load_data(
-        root,
-        || {
-            let named = named_policy(env)
-                .map(|value| {
-                    let path = named_path(value, account, env).ok_or("query path admission")?;
-                    path.to_str().ok_or("query path encoding")?;
-                    Ok::<_, String>(path)
-                })
-                .transpose()?;
-            Ok(account_policy_file(account, named, &mut warning))
-        },
-        |path| read(path).ok_or_else(|| "query JSON admission".into()),
-    )
-    .ok()?;
+    let named = match named_policy(env) {
+        Some(value) => {
+            let path = named_path(value, account, env)?;
+            path.to_str()?;
+            Some(path)
+        }
+        None => None,
+    };
+    let account = account_policy_file(account, named, &mut warning);
+    let read = |path: &Path| read(path).ok_or_else(|| "query JSON admission".into());
+    let (data, _) = load_data(root, &account, read, &mut warning).ok()?;
     let declared = data
         .get("delegation")
         .and_then(|d| d.get("mode"))

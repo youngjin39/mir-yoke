@@ -15,13 +15,11 @@ POLICY_RELPATH = pathlib.Path("config") / "sub-agent-policy.json"
 # The project's own mode, family `delegation`; without it the account file sets the mode.
 PROJECT_POLICY_FILE = "harness/project-policy.json"
 MAX_POLICY_BYTES = 65_536
-# Mir Harness ADR-88 amendment: the deployed repository lock; its `policy` drives routing first.
+# The deployed repository lock; its `policy` is a copy that counts only without an account file.
 LOCK_RELPATH = pathlib.Path("config") / "model-routing.lock.json"
-# Mir Harness ADR-88: rendered by `mir fleet model-routing`. Fallback when the repository
-# has no deployed lock and the environment does not name a policy, so such a session still
-# routes by category instead of silently resolving every route to null. Resolved from the
-# account's passwd home, not $HOME, because agent sessions run with a HOME other
-# than the account home.
+# The account file: the shared values of every project, written by a release or by
+# `mir fleet model-routing`. Resolved from the account's passwd home, not $HOME, because agent
+# sessions run with a HOME other than the account home.
 if os.name == "nt":
     _ACCOUNT_HOME = pathlib.Path.home()
 else:
@@ -421,22 +419,34 @@ def _deployed_lock_policy(repo_root: pathlib.Path) -> dict[str, Any] | None:
     return policy
 
 
+def _account_values(account: pathlib.Path) -> dict[str, Any] | None:
+    """The shared values of a valid account file. An invalid one is named, the next one decides."""
+    try:
+        document = _read_mode_file(account)
+        if document is not None and document[1]:
+            raise ValueError("duplicate key")
+    except ValueError as exc:
+        print(f"[mir policy] {account} (routing): {exc}", file=sys.stderr)
+        return None
+    return None if document is None else document[0]
+
+
 def _route_data(repo_root: pathlib.Path, account: pathlib.Path) -> dict[str, Any]:
-    """Everything but the mode: the local file below the deployed lock, else below `account`."""
-    lock_policy = _deployed_lock_policy(repo_root)
+    """Everything but the mode: the account file, else the lock's `policy`, above the local file."""
+    shared = _account_values(account)
+    if shared is None:
+        shared = _deployed_lock_policy(repo_root)
     local_path = repo_root / POLICY_RELPATH
     local = _read_json_object(local_path) if local_path.is_file() else {}
-    if lock_policy is not None:
-        return _merge_policy(local, lock_policy)
-    return _merge_policy(local, _read_json_object(account)) if account.exists() else local
+    return local if shared is None else _merge_policy(local, shared)
 
 
 def load_sub_agent_policy(repo_root: pathlib.Path) -> SubAgentPolicy:
     """Load sub-agent preferences, falling back to default routes.
 
-    The mode comes from the project's own family or the account file. Routes come from the
-    deployed lock `policy`; the env-named and the rendered host policy supply them only when
-    the repository has no lock.
+    The mode comes from the project's own family or the account file. Every other shared value
+    comes from the account file, or the file the environment names in its place; the `policy`
+    of the deployed lock supplies them only without a valid one.
     """
     account = _overlay_policy_path()
     mode = _decided_mode(repo_root, account)

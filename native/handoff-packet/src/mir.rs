@@ -126,6 +126,11 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
     if argv[0] == "run-python" {
         python::console(argv.to_vec());
     }
+    if argv[0] == "settings" {
+        let args: Vec<_> = argv[1..].iter().map(|arg| arg.to_string_lossy()).collect();
+        let refs: Vec<_> = args.iter().map(AsRef::as_ref).collect();
+        return mir_cli::settings::main(&refs, handoff_packet::delegation_policy::account_file);
+    }
     if argv[0] == "policy" || argv[0] == "migrate" {
         if argv[0] == "policy" && argv.get(1).is_some_and(|a| a == "resolve") {
             let cwd = match std::env::current_dir() {

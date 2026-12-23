@@ -1,5 +1,5 @@
 //! Library-only policy resolution. Unknown external fields are retained like Python.
-use crate::delegation_policy::{Delegation, account_file_in, delegation};
+use crate::delegation_policy::{Delegation, account_document, account_file_in, delegation};
 use crate::executor_local::{Error, LocalConfig};
 use serde_json::{Value, json};
 use std::{
@@ -7,6 +7,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+/// The route category of an agent whose criteria name none.
+pub(crate) const DEFAULT_CATEGORY: &str = "implementation";
 
 fn object(value: &Value) -> Value {
     if value.is_object() {
@@ -266,18 +269,44 @@ pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, Str
         }
     });
     let account = account_policy_file(account_home, named, &mut warning);
-    let decided = delegation(root, Some(&account), false);
-    warning.push_str(&delegation_warning(&decided));
-    let data = load_data(root, || Ok(account), read).unwrap_or_else(|error| {
+    resolve_layers(root, &account, false, warning).policy
+}
+
+/// Where the routes of a project come from, as `mir settings` prints it.
+pub(crate) const PROJECT: &str = "project";
+pub(crate) const ACCOUNT: &str = "account";
+pub(crate) const LOCK: &str = "lock";
+
+/// The policy of one project, with what decided its mode and its routes.
+pub(crate) struct Resolved {
+    pub(crate) policy: Policy,
+    pub(crate) delegation: Delegation,
+    pub(crate) routing_layer: &'static str,
+}
+
+/// `account` is the file in the account file's place; `warning` holds the lines about its choice.
+pub(crate) fn resolve_layers(
+    root: &Path,
+    account: &Path,
+    launcher: bool,
+    mut warning: String,
+) -> Resolved {
+    let delegation = delegation(root, Some(account), launcher);
+    warning.push_str(&delegation_warning(&delegation));
+    let loaded = load_data(root, account, read, &mut warning);
+    let (data, routing_layer) = loaded.unwrap_or_else(|error| {
         warning.push_str(&format!(
             "[mir policy] unreadable sub-agent policy ({error}); using default routes\n"
         ));
-        json!({})
+        (json!({}), PROJECT)
     });
-    let mut policy = Policy::with_mode(&data, decided.mode);
-    warning.push_str(&policy.warning);
-    policy.warning = warning;
-    policy
+    let mut policy = Policy::with_mode(&data, delegation.mode);
+    policy.warning.insert_str(0, &warning);
+    Resolved {
+        policy,
+        delegation,
+        routing_layer,
+    }
 }
 
 /// The executor's line for each skipped layer of the mode.
@@ -305,48 +334,54 @@ pub(crate) fn account_policy_file(
     account_file_in(account_home)
 }
 
-/// One precedence/merge implementation for the routes; query admission supplies a stricter
-/// reader and path expansion without changing mutation-library diagnostics. `account` is asked
-/// for only when the repository has no lock. The mode in these files decides nothing.
-pub(crate) fn load_data(
-    root: &Path,
-    account: impl FnOnce() -> Result<PathBuf, String>,
-    read: impl Fn(&Path) -> Result<Value, String>,
-) -> Result<Value, String> {
-    let lock_path = root.join("config").join("model-routing.lock.json");
-    let local_path = root.join("config").join("sub-agent-policy.json");
-    let has_lock = lock_path.is_file();
-    let early_local = if !has_lock {
-        Some(if local_path.is_file() {
-            read(&local_path)?
-        } else {
-            json!({})
-        })
-    } else {
-        None
-    };
-    let overlay = if has_lock {
-        let lock = read(&lock_path)?;
-        if !lock["policy"].is_object() {
-            return Err("model-routing lock `policy` must be a JSON object".into());
-        }
-        Some(lock["policy"].clone())
-    } else {
-        let path = account()?;
-        if path.exists() {
-            Some(read(&path)?)
-        } else {
+/// The shared values of a valid account file. An invalid one supplies nothing: it is named in a
+/// line and the next layer decides.
+pub(crate) fn account_values(account: &Path, warning: &mut String) -> Option<Value> {
+    match account_document(account) {
+        Ok(document) => document.map(Value::Object),
+        Err(reason) => {
+            let file = account.display();
+            warning.push_str(&format!("[mir policy] {file} (routing): {reason}\n"));
             None
         }
+    }
+}
+
+/// One precedence/merge implementation for the routes; query admission supplies a stricter
+/// reader without changing mutation-library diagnostics. A valid account file supplies every
+/// shared value, and the `policy` copy in the project's lock counts only without one. The
+/// project's local file lies below both. The mode in these files decides nothing. The second
+/// value names the layer of the routes.
+pub(crate) fn load_data(
+    root: &Path,
+    account: &Path,
+    read: impl Fn(&Path) -> Result<Value, String>,
+    warning: &mut String,
+) -> Result<(Value, &'static str), String> {
+    let lock_path = root.join("config").join("model-routing.lock.json");
+    let local_path = root.join("config").join("sub-agent-policy.json");
+    let shared = match account_values(account, warning) {
+        Some(values) => Some((values, ACCOUNT)),
+        None if lock_path.is_file() => {
+            let policy = read(&lock_path)?["policy"].take();
+            if !policy.is_object() {
+                return Err("model-routing lock `policy` must be a JSON object".into());
+            }
+            Some((policy, LOCK))
+        }
+        None => None,
     };
-    let local = if let Some(local) = early_local {
-        local
-    } else if local_path.is_file() {
+    let local = if local_path.is_file() {
         read(&local_path)?
     } else {
         json!({})
     };
-    Ok(overlay.map(|o| merge(&local, &o)).unwrap_or(local))
+    Ok(match shared {
+        // `routing` comes whole from the uppermost layer that has it.
+        Some((values, layer)) if values.get("routing").is_some() => (merge(&local, &values), layer),
+        Some((values, _)) => (merge(&local, &values), PROJECT),
+        None => (local, PROJECT),
+    })
 }
 
 pub(crate) fn validate_agent_name(name: &str) -> Result<Option<Operation>, String> {
@@ -752,7 +787,7 @@ pub(crate) fn agent_route_with_reader(
             .as_ref()
             .and_then(|entry| entry.get("category"))
             .and_then(Value::as_str)
-            .unwrap_or("implementation");
+            .unwrap_or(DEFAULT_CATEGORY);
         let route = policy.category(category);
         model = route["model"].as_str().map(str::to_owned);
         effort = effort.or_else(|| route["reasoning_effort"].as_str().map(str::to_owned));

@@ -234,6 +234,11 @@ fn main() -> ExitCode {
         if let Some(line) = handoff_packet::guard_record_facts::session_notice(served) {
             let _ = writeln!(io::stdout(), "{line}");
         }
+        if parsed.serves_session_start()
+            && let Some(line) = handoff_packet::global_settings::session_start()
+        {
+            let _ = writeln!(io::stdout(), "{line}");
+        }
         // The central receipt is refreshed only where the declaration serves the guard and
         // this job; a refusal is one stderr line and never changes the status.
         if served && parsed.serves_session_start() {

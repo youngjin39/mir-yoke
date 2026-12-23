@@ -390,15 +390,18 @@ is performed.
   definitions. Remove Python admission hooks when adopting this section;
   unrelated hooks continue through the bridge.
 - Policy: Harness-deployed `config/model-routing.lock.json` and repository-owned
-  `config/sub-agent-policy.json`. Sync writes neither. The lock is read first;
-  missing local policy is valid. Local delegation keys, per-project and monitoring
-  values merge beneath the lock. Neither file sets the delegation mode.
+  `config/sub-agent-policy.json`. Sync writes neither. The shared values come from
+  the account file ([Global settings](mir-init.md#global-settings)); the `policy` of
+  the lock is a copy that counts only without a valid account file. Missing local
+  policy is valid. Local delegation keys, per-project and monitoring values merge
+  beneath the shared ones. Neither file sets the delegation mode.
   `policy.model_routing_lock_path` is a standalone
   seam; policy remains self-contained for partial wheel consumers.
 
 The executor and the gate decide the delegation mode by one rule:
 [Where the delegation mode is set](#where-the-delegation-mode-is-set). An invalid layer
-prints `[mir policy] <file> (delegation): <reason>` and the next one decides. A `per_project`
+prints `[mir policy] <file> (delegation): <reason>` and the next one decides; an invalid account
+file also prints one line with `(routing)`, for the other shared values. A `per_project`
 map that is not an object is named and ignored; the mode stays. Codex dispatch defaults to `workspace-write` in its isolated
 worktree. Optional reviewers use `read-only`, are off by default, and must approve
 when local `require_review` is true. Local configuration can override the dispatch
@@ -907,12 +910,13 @@ mode decides it:
 3. The default, `unrestricted`.
 
 `config/model-routing.lock.json` and `config/sub-agent-policy.json` decide neither the mode nor
-the permission below; models, efforts and routes still come from them. An existing file named by
+the permission below. The lock keeps `routes`, `claude` and `agent_criteria`; its `policy` supplies
+models, efforts and routes only without a valid account file. An existing file named by
 `MIR_SUB_AGENT_POLICY` stands in the account file's place for the direct gate and the executor.
 The plugin hook ignores that variable.
 
 The account file is a regular file, not a link, of at most 65,536 bytes that holds one JSON object
-without a repeated key. It is read only for an `Agent` or `Task` call. The older spelling
+without a repeated key. The hook reads it only for an `Agent` or `Task` call. The older spelling
 `obey_user` of `user_command_priority` is accepted there and not in the project family. An invalid
 layer blocks nothing: one line `<file> (delegation): <reason>` names it (as `systemMessage` of the
 hook output, or on stderr before a refusal), and the next layer decides. Only `force_codex` blocks;

@@ -88,6 +88,10 @@ account_file.parent.mkdir(parents=True, exist_ok=True)
 (scratch / "harness").mkdir(parents=True, exist_ok=True)
 stale = '{"policy":{"delegation":{"mode":"force_codex"}}}'
 select = '{"delegation":{"mode":"select"}}'
+local_routes = '{"routing":{"default":{"model":"local-model"}},"monitoring":{"a":1}}'
+lock_routes = (
+    '{"policy":{"routing":{"by_category":{"unit":{"model":"lock-model"}}},"monitoring":{"b":2}}}'
+)
 loading = []
 for local, lock, overlay, *project in (
     (None, None, None),
@@ -120,6 +124,21 @@ for local, lock, overlay, *project in (
         )
     ),
     ('{"per_project":[]}', None, None),
+    # A valid account file supplies every shared value: the lock's copy fills no gap of it. Below
+    # it lies the project's local file. Without a valid one the lock's copy counts.
+    *(
+        (local_routes, lock_routes, account)
+        for account in (
+            None,
+            "{}",
+            '{"routing":{"default":{"model":"account-model"}},"monitoring":{"b":3}}',
+            '{"routing":{"by_category":{"edge":{"model":"account-model"}}}}',
+            '{"routing":{},"routing":{}}',
+            "{",
+        )
+    ),
+    ("{}", "[]", '{"routing":{"default":{"model":"account-model"}}}'),
+    ("{}", '{"policy":null}', "[]"),
     # The project's own family comes first; an invalid one leaves the account's mode.
     *(
         (None, stale, select, project)

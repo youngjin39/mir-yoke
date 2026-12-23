@@ -16,7 +16,7 @@ pub const MALFORMED: (u8, &str) = (
     "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n",
 );
 const ADVISORY: &str = "[mir ADVISORY] force_codex Agent/Task escape via MIR_R3_FALLBACK=1\n";
-const PROJECT_FILE: &str = "harness/project-policy.json";
+pub(crate) const PROJECT_FILE: &str = "harness/project-policy.json";
 pub(crate) const DEFAULT_MODE: &str = "unrestricted";
 const MODES: [&str; 6] = [
     "force_codex",
@@ -91,8 +91,8 @@ pub fn account_file() -> Option<PathBuf> {
 pub(crate) struct Delegation {
     pub(crate) mode: &'static str,
     /// The file that set the mode; `None` for the default.
-    source: Option<String>,
-    codex_launch_allowed: bool,
+    pub(crate) source: Option<String>,
+    pub(crate) codex_launch_allowed: bool,
     /// `<file> (delegation): <reason>` for each layer that was skipped as invalid.
     pub(crate) warnings: Vec<String>,
 }
@@ -149,16 +149,24 @@ pub(crate) fn family_mode(
     fields.get("mode").map(known_mode).transpose()
 }
 
-/// The mode and the launch permission of the account file: `delegation.mode`, else the older
-/// top-level `mode`. An absent file sets neither.
-fn account_policy(file: &Path) -> Result<(Option<&'static str>, bool), &'static str> {
+/// The account file as one JSON object without a repeated key; `None` when there is no file.
+pub(crate) fn account_document(file: &Path) -> Result<Option<Map<String, Value>>, &'static str> {
     let Some(bytes) = read_object_file(file)? else {
-        return Ok((None, false));
+        return Ok(None);
     };
-    let data: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid JSON object")?;
+    let data = serde_json::from_slice(&bytes).map_err(|_| "invalid JSON object")?;
     if !has_unique_keys(&bytes).ok_or("invalid JSON object")? {
         return Err("duplicate key");
     }
+    Ok(Some(data))
+}
+
+/// The mode and the launch permission of the account file: `delegation.mode`, else the older
+/// top-level `mode`. An absent file sets neither.
+fn account_policy(file: &Path) -> Result<(Option<&'static str>, bool), &'static str> {
+    let Some(data) = account_document(file)? else {
+        return Ok((None, false));
+    };
     let delegation = data.get("delegation").unwrap_or(&Value::Null);
     if data.get("delegation").is_some() && !delegation.is_object() {
         return Err("delegation must be an object");

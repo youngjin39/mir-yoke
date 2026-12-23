@@ -5,6 +5,10 @@ target, a repository with content, or a repository that already carries a Mir Yo
 It writes nothing, starts no process and opens no network connection. The target repository owns
 every decision that follows.
 
+`mir-init` belongs to Mir Central: Mir Harness is the control plane, Mir Yoke the supply (`mir-init`,
+the plugins, MCP), [one account file](#global-settings) holds the global settings, and
+[`harness/project-policy.json`](#a-projects-own-values) holds a project's own values.
+
 Since Mir Yoke 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as a release binary for
 every supported target (`mir-init.exe` on Windows). After the account install it is `bin/mir-init`
 in the installed plugin, for example `active/plugins/mir-lifecycle-hooks/bin/mir-init` under the
@@ -476,6 +480,51 @@ does not say whether it asks for the check.
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `arguments` | `strict` | none | With `strict`, `mir memory insert` refuses what `mir memory replace` refuses: a subject or predicate that is not canonical, a blank object or one above 65,536 bytes. |
+
+### Global settings
+
+The values that are the same in every project stand in one file,
+`.mir/model-routing/sub-agent-policy.json` under the home of the account (never `HOME`): the
+delegation mode, the model tiers, the default route and the category routes with their efforts, and
+the spawn limits. A project can set its own mode; every other value comes from this file for all
+projects. The hook and the executor read it, and a change counts from the next call on.
+
+| Layer | Place | Who changes it |
+|---|---|---|
+| project | `harness/project-policy.json` | the project |
+| account | `.mir/model-routing/sub-agent-policy.json` in the home of the account | the control plane, or a person |
+| release | inside the installed plugin | a new release |
+
+With a valid account file the `policy` in a project's `config/model-routing.lock.json` decides
+nothing: it is a copy for a machine without that file, and it fills no gap of the file. The lock
+still decides what is the project's own: `routes`, `claude` and `agent_criteria`.
+
+A release carries defaults for the whole file. The `SessionStart` job looks after the file, in each
+project whose declaration serves `session-start`. It prints one line at most, which starts with
+`[mir] global settings:`, and it never stops a session.
+
+| The file | What the job does | What it prints |
+|---|---|---|
+| does not exist | It writes the defaults, with mode 0644, and creates the folders. Sessions that start together leave one whole file. | which release wrote which file |
+| was written by a release, nobody edited it, and the installed release has other defaults | It replaces the file. | which release, and the top-level values that changed |
+| was written by a release and then edited or made read-only, and the installed release has other defaults | It leaves the file as it is. | that the release has other defaults, and how to compare them |
+| was written by a later release than the installed one | It leaves the file as it is. | nothing |
+| has no member `release` | It leaves the file as it is: the control plane or a person wrote it. | nothing |
+| is a link, is no regular file, or cannot be read as one JSON object without a repeated key | It leaves the file as it is. | the reason |
+| cannot be written | Nothing changes. | the error |
+
+The member `release` holds the version of the release and the SHA-256 of the other values, so spacing
+does not count as an edit. To take the file over, remove that member: from then on no release
+touches the file. To get the defaults back, delete the file; the next session writes it again.
+
+`mir settings` shows, for the project around the current folder, the mode, the permission to start
+Codex through a Claude sub-agent, the default route and each category route, every one with the layer
+it comes from. The layer `lock` is the copy above; it shows up only without a valid account file. A
+route from `project` stands in the project's `config/sub-agent-policy.json`, which counts only where
+no shared layer has routes.
+`mir settings --diff-release` lists each value in which the account file differs from the defaults of
+the installed release. The command only reads. To change a value, edit the account file, or let the
+control plane render it.
 
 ### Asking for a setting from inside a repository
 

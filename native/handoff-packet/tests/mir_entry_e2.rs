@@ -212,6 +212,8 @@ fn check_family(family: &str) {
             r#"{"policy": {}}"#,
         )
         .unwrap();
+        // Beside a lock, too, `policy resolve` asks for the account file: name one for it.
+        fs::write(root.join("account-policy.json"), "{}").unwrap();
         fs::create_dir(root.join("runtime")).unwrap();
         fs::write(root.join("runtime/data"), "payload\n").unwrap();
         fs::write(root.join("helper.py"), "print('script extension')\n").unwrap();
@@ -231,6 +233,7 @@ fn check_family(family: &str) {
             }
         }
         let output = isolated_command(&mir, &root)
+            .env("MIR_SUB_AGENT_POLICY", root.join("account-policy.json"))
             .args(
                 r["argv"]
                     .as_array()

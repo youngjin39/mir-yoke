@@ -52,7 +52,7 @@ fn frozen_root_records() {
 
 #[test]
 fn known_commands_defer_dispatch() {
-    assert_eq!(SUBCOMMANDS.len(), 14);
+    assert_eq!(SUBCOMMANDS.len(), 15);
     for name in SUBCOMMANDS {
         assert_eq!(root(&[name.into(), "--help".into()]), None, "{name}");
     }

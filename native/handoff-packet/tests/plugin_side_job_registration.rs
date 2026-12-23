@@ -1,6 +1,8 @@
 //! The plugin registers the session-start and pre-merge-gate side jobs.
 #![cfg(unix)]
 
+#[path = "support/account_home.rs"]
+mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
 
@@ -293,6 +295,8 @@ fn files(path: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
 /// Runs a registered command with the built `guard-launcher` and `project-hooks` in the
 /// plugin, a scratch HOME and capability home, and no program on PATH but recording
 /// stand-ins. Returns the output and whether the project tree stayed unchanged.
+/// The plugin's `project-hooks` is a script that starts the built one with a fixture account:
+/// the system shell drops the loader variable that carries the fixture.
 fn run_built(
     command: &str,
     setup: &[(String, String)],
@@ -345,7 +349,22 @@ fn run_built(
     )
     .unwrap();
     executable::copy(LAUNCHER, plugin.join("bin/guard-launcher")).unwrap();
-    executable::copy(WORKER, plugin.join("bin/project-hooks")).unwrap();
+    let account = account_home::AccountHome::new();
+    account.set(Some("{}"));
+    let mut worker = Command::new(WORKER);
+    let fixture: String = account
+        .apply(&mut worker)
+        .get_envs()
+        .map(|(name, value)| {
+            let value = value.unwrap().to_str().unwrap();
+            assert!(!value.contains('\''));
+            format!("{}='{value}' ", name.to_str().unwrap())
+        })
+        .collect();
+    let script = format!("#!/bin/sh\n{fixture}exec '{WORKER}' \"$@\"\n");
+    let worker = plugin.join("bin/project-hooks");
+    executable::write(&worker, script).unwrap();
+    fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
     for (path, text) in setup {
         let path = project.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

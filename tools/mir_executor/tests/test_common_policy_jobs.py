@@ -77,6 +77,32 @@ def test_common_unresolved_mode_warning(tmp_path, capsys, monkeypatch):
     assert capsys.readouterr().err == f"[mir policy] {account} (delegation): invalid mode\n"
 
 
+def test_common_account_file_shadows_the_lock_copy(tmp_path, capsys, monkeypatch):
+    def route():
+        return policy.load_sub_agent_policy(tmp_path).resolve_category("unit")["model"]
+
+    lock = tmp_path / "config/model-routing.lock.json"
+    lock.parent.mkdir()
+    lock.write_text('{"policy": {"routing": {"default": {"model": "lock-model"}}}}')
+    account = tmp_path / "account.json"
+    monkeypatch.setattr(policy, "default_global_policy_path", lambda: account)
+    assert route() == "lock-model"
+    account.write_text('{"routing": {"default": {"model": "account-model"}}}')
+    assert route() == "account-model"
+    account.write_text('{"delegation": {"mode": "select"}}')
+    assert route() is None
+    assert capsys.readouterr().err == ""
+    for text, reason in (
+        ("[]", "first non-space byte must be '{'"),
+        ('{"a":1,"a":1}', "duplicate key"),
+    ):
+        account.write_text(text)
+        assert route() == "lock-model"
+        assert capsys.readouterr().err == "".join(
+            f"[mir policy] {account} ({part}): {reason}\n" for part in ("delegation", "routing")
+        )
+
+
 def make_job(**overrides):
     return JobRecord(
         **(

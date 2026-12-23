@@ -1,7 +1,7 @@
 //! Root classification before subcommand dispatch.
 use std::ffi::OsString;
 
-pub const SUBCOMMANDS: [&str; 14] = [
+pub const SUBCOMMANDS: [&str; 15] = [
     "bootstrap",
     "bootstrap-adoption",
     "capability",
@@ -15,6 +15,7 @@ pub const SUBCOMMANDS: [&str; 14] = [
     "relations",
     "run-python",
     "runtime-manifest",
+    "settings",
     "test",
 ];
 

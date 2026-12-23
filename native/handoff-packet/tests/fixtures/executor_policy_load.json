@@ -47,7 +47,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n"
     }
   },
   {
@@ -200,7 +200,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] unreadable sub-agent policy (sub-agent policy must be a JSON object); using default routes\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n"
     }
   },
   {
@@ -250,6 +250,7 @@
       "routing": {},
       "monitoring": {},
       "delegation": {
+        "default_backend": "codex",
         "mode": "force_claude"
       },
       "default_backend": "codex",
@@ -339,7 +340,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
     }
   },
   {
@@ -356,7 +357,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
     }
   },
   {
@@ -373,7 +374,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
     }
   },
   {
@@ -390,7 +391,7 @@
       },
       "default_backend": "codex",
       "unresolved_mode": null,
-      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n"
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
     }
   },
   {
@@ -408,6 +409,194 @@
       "default_backend": "codex",
       "unresolved_mode": null,
       "warning": "[mir policy] per_project must be a JSON object; ignored\n"
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": null,
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "local-model"
+        }
+      },
+      "monitoring": {
+        "a": 1
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{\"default\":{\"model\":\"account-model\"}},\"monitoring\":{\"b\":3}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "account-model"
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 3
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{\"by_category\":{\"edge\":{\"model\":\"account-model\"}}}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "edge": {
+            "model": "account-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{\"routing\":{},\"routing\":{}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): duplicate key\n[mir policy] ${ACCOUNT_FILE} (routing): duplicate key\n"
+    }
+  },
+  {
+    "local": "{\"routing\":{\"default\":{\"model\":\"local-model\"}},\"monitoring\":{\"a\":1}}",
+    "lock": "{\"policy\":{\"routing\":{\"by_category\":{\"unit\":{\"model\":\"lock-model\"}}},\"monitoring\":{\"b\":2}}}",
+    "overlay": "{",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "by_category": {
+          "unit": {
+            "model": "lock-model"
+          }
+        }
+      },
+      "monitoring": {
+        "a": 1,
+        "b": 2
+      },
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): invalid JSON object\n[mir policy] ${ACCOUNT_FILE} (routing): invalid JSON object\n"
+    }
+  },
+  {
+    "local": "{}",
+    "lock": "[]",
+    "overlay": "{\"routing\":{\"default\":{\"model\":\"account-model\"}}}",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {
+        "default": {
+          "model": "account-model"
+        }
+      },
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": ""
+    }
+  },
+  {
+    "local": "{}",
+    "lock": "{\"policy\":null}",
+    "overlay": "[]",
+    "expected": {
+      "mode": "unrestricted",
+      "per_project": {},
+      "routing": {},
+      "monitoring": {},
+      "delegation": {
+        "mode": "unrestricted"
+      },
+      "default_backend": "codex",
+      "unresolved_mode": null,
+      "warning": "[mir policy] ${ACCOUNT_FILE} (delegation): first non-space byte must be '{'\n[mir policy] ${ACCOUNT_FILE} (routing): first non-space byte must be '{'\n[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using default routes\n"
     }
   },
   {

@@ -60,9 +60,14 @@ fn merged_lock_and_explicit_account_home_ignore_home_environment() {
         r#"{"policy":{"mode":"force_codex","monitoring":{"b":2}}}"#,
     )
     .unwrap();
+    // The account file supplies every shared value, and the copy in the lock fills no gap of it.
     let policy = load(&root, &root.join("account"), &env);
-    // The routes come from the lock; the mode in it decides nothing.
     assert_eq!(policy.mode(), "force_claude");
+    assert_eq!(policy.snapshot()["monitoring"], json!({"a":1}));
+    // Without an account file the copy counts; the mode in it decides nothing.
+    let bare = root.join("no-account");
+    let policy = load(&root, &bare, &env);
+    assert_eq!(policy.mode(), "unrestricted");
     assert_eq!(policy.snapshot()["monitoring"], json!({"a":1,"b":2}));
     assert_eq!(
         merge(&json!({"routing":{"a":1}}), &json!({"routing":{"b":2}}))["routing"],
@@ -73,8 +78,9 @@ fn merged_lock_and_explicit_account_home_ignore_home_environment() {
         r#"{"policy":[]}"#,
     )
     .unwrap();
+    assert_eq!(load(&root, &root.join("account"), &env).warning, "");
     assert_eq!(
-        load(&root, &root.join("account"), &env).warning,
+        load(&root, &bare, &env).warning,
         "[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using default routes\n"
     );
     fs::remove_dir_all(root).unwrap();

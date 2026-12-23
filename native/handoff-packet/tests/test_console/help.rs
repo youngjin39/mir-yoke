@@ -1,4 +1,4 @@
-// Keep the Python captures intact. The native root adds one family to their help.
+// Keep the Python captures intact. The native root adds two families to their help.
 pub fn native_help(mut bytes: Vec<u8>) -> Vec<u8> {
     // The frozen console also exercises UTF-16LE and UTF-32LE.
     for width in [1, 2, 4] {
@@ -9,7 +9,7 @@ pub fn native_help(mut bytes: Vec<u8>) -> Vec<u8> {
         };
         if bytes.ends_with(&encode("runtime-manifest\n")) {
             bytes.truncate(bytes.len() - width);
-            bytes.extend(encode(", test\n"));
+            bytes.extend(encode(", settings, test\n"));
             break;
         }
     }

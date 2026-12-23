@@ -55,6 +55,7 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
         ),
     );
     let stand_in = fixture.path("git-diff-check");
+    let account = crate::delegation_policy::account_file_in(&fixture.home);
     assert_eq!(
         std::process::Command::new(&stand_in)
             .env_clear()
@@ -254,6 +255,11 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
         if matches!(case, "admitted" | "snapshot-admitted") {
             profile = "[repo]\nslug = 'sample-checkout'\n";
             route["policy"]["routing"]["by_category"]["unit"]["model"] = json!("gpt-5.4");
+            if case == "admitted" {
+                // The account file supplies the routes, whatever the lock holds in their place.
+                fs::create_dir_all(account.parent().unwrap()).unwrap();
+                fs::write(&account, route["policy"].take().to_string()).unwrap();
+            }
             route["agent_criteria"]["sample-agent"]["category"] = json!("unit");
             config["input_limit_bytes"] = json!(8192);
         }
@@ -370,6 +376,7 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
                     ] {
                         fs::remove_file(root.join(path)).unwrap();
                     }
+                    assert_eq!(fs::remove_file(&account).is_ok(), case == "admitted");
                 }
             })
         });

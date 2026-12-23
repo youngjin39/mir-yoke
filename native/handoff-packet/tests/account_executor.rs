@@ -652,15 +652,21 @@ fn account_executor_cross_root_requires_invoking_authorization() {
     assert!(!success(output, "target-output").contains("invoking-output"));
     fs::create_dir(target.join("config")).unwrap();
     fs::write(
-        target.join("config/model-routing.lock.json"),
-        r#"{"policy":{"routing":{"default":{"model":"target-model"}}}}"#,
+        target.join("config/sub-agent-policy.json"),
+        r#"{"routing":{"default":{"model":"target-model"}}}"#,
     )
     .unwrap();
     success(
         fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
         "target-model",
     );
+    // The copy in the target's lock does not count beside a file in the account file's place.
     fs::write(target.join("config/model-routing.lock.json"), "{").unwrap();
+    success(
+        fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
+        "target-model",
+    );
+    fs::write(target.join("config/sub-agent-policy.json"), "{").unwrap();
     refusal(
         fixture.run(&["policy-resolve", "--category=unit", "--repo-root=../target"]),
         2,

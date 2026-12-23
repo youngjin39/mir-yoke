@@ -83,6 +83,7 @@ fn unbound_families_are_explicit() {
                 | "migrate"
                 | "executor"
                 | "memory"
+                | "settings"
                 | "test"
         ) {
             continue;

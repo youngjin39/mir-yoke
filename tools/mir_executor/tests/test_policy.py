@@ -889,10 +889,10 @@ def _write_lock(repo_root: pathlib.Path, policy: object) -> None:
     lock_path.write_text(json.dumps({"policy": policy, "routes": {}}), encoding="utf-8")
 
 
-def test_adr88_deployed_lock_policy_drives_routing_before_env_and_host_policy(
+def test_adr88_global_file_routes_before_the_deployed_lock_copy(
     tmp_path: pathlib.Path, monkeypatch
 ) -> None:
-    """ADR-88 amendment: the Harness-deployed lock routes; the mode in it decides nothing."""
+    """The named file, else the account file, supplies the routes; the lock only without both."""
     from tools.mir_executor import policy as policy_module
 
     _write_policy(tmp_path, {"per_project": {}, "monitoring": {"stall_timeout_seconds": 9}})
@@ -915,7 +915,10 @@ def test_adr88_deployed_lock_policy_drives_routing_before_env_and_host_policy(
     policy = load_sub_agent_policy(tmp_path)
 
     assert policy.mode == "select"
-    assert policy.resolve_category("narrow") == lock_route
+    assert policy.resolve_category("narrow") == {
+        "model": "host-model",
+        "reasoning_effort": "low",
+    }
     assert policy.monitoring_stall_timeout_seconds() == 9.0
 
 
