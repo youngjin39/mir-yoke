@@ -538,7 +538,7 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 30 rows: 10 `apply`, 18 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 30 rows: 11 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
 `pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
