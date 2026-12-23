@@ -20,9 +20,10 @@ Literal parser-extension declarations decline before importing local code. Exten
 computed during import fail finally and require an explicit Python invocation, so
 import side effects cannot be repeated by an automatic fallback.
 
-`tests/test_executor_execute_native_parity.py` compares offline Python oracles with
-native process output, complete ledger text, job rows and hook order. It normalizes
-generated paths, IDs, timestamps, measured durations and platform line endings.
+`tests/executor_execute.rs` runs the program with an offline provider and compares its
+output, the complete ledger text, the job rows and the hook order with the recorded
+answers of the Python executor. It normalizes generated paths, IDs, timestamps,
+measured durations and platform line endings.
 Direct execution does not attach a dispatch brief, so it does not invoke
 `validate_brief`. Agent-specific read-only execution remains on the Python path.
 Ledger replacement uses `std::fs::rename` on every platform, including replacement
@@ -30,10 +31,12 @@ of an existing ledger on Windows. Unix account home lookup uses `getpwuid_r` in
 one isolated unsafe module; Windows uses `USERPROFILE`. Neither operation starts
 Python; target hooks still use the persistent Python bridge.
 
-`tests/test_executor_query_native_parity.py` compares stdout, stderr and exit
-status with isolated copies of the Python CLI. It runs on macOS, Ubuntu and the
-dedicated Windows lane. Bundled SQLite requires the runner's C compiler; a Mac
-host cannot perform the MSVC check without that compiler.
+`tests/executor_query_rules.rs` holds which repository a query may open, what may
+stand beside the registry and which stored text it accepts. The repository's
+`tests/test_executor_query_native_parity.py` calls the released program through its
+Python caller. It runs on macOS, Ubuntu and the dedicated Windows lane. Bundled
+SQLite requires the runner's C compiler; a Mac host cannot perform the MSVC check
+without that compiler.
 
 This maintainer-only crate implements PreToolUse, UserPromptSubmit and Stop natively.
 The second binary, `runtime-continuity`, prints SessionStart context with Python

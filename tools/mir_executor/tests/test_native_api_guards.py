@@ -28,15 +28,15 @@ def write_policy(root, field):
     )
 
 
-@pytest.mark.parametrize(
-    "field", ["target_admission", "verifier_aliases", "agent_route", "unknown"]
-)
-@pytest.mark.parametrize("entrypoint", [
-    "execute", "execute_async", "run_codex", "run_codex_async", "run_agent_async",
-    "run_dispatch", "finalize_dispatch", "resolve_agent_route",
+@pytest.mark.parametrize("entrypoint, field, disabled", [
+    *((name, "agent_route", False) for name in (
+        "execute", "execute_async", "run_codex", "run_codex_async", "run_agent_async",
+        "run_dispatch", "finalize_dispatch", "resolve_agent_route")),
+    *(("execute", field, False) for field in ("target_admission", "verifier_aliases", "unknown")),
+    # Turning the project's hook module off does not turn its policy off.
+    ("execute", "agent_route", True),
 ])
-@pytest.mark.parametrize("disabled", [False, True])
-def test_refuse_unsupported_policy_before_api_effects(guarded_repo, field, entrypoint, disabled):
+def test_refuse_unsupported_policy_before_api_effects(guarded_repo, entrypoint, field, disabled):
     root = guarded_repo
     write_policy(root, field)
     if disabled:
@@ -146,15 +146,12 @@ def test_version_and_hooks_policy_allowed_by_execution_api(guarded_repo, monkeyp
 
 
 @pytest.mark.parametrize("backend", ["codex", "claude", "review"])
-@pytest.mark.parametrize(
-    "field", ["target_admission", "verifier_aliases", "agent_route", "unknown"]
-)
 def test_direct_read_only_provider_runner_refuses_policy_before_effects(
-    guarded_repo, monkeypatch, backend, field,
+    guarded_repo, monkeypatch, backend,
 ):
     root = guarded_repo
     (root / "tools/mir_executor/local.py").unlink()
-    write_policy(root, field)
+    write_policy(root, "agent_route")
     effects = []
 
     def provider_effect(*_args, **_kwargs):

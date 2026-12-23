@@ -3,7 +3,6 @@ import json
 
 import pytest
 
-from tests import support_policy_resolve as policy
 from tests.lifecycle_golden import GOLDEN, expand, unpack
 
 WINDOWS_ROOT = r'C:\Users\runner\AppData\Local\Temp\x'
@@ -39,44 +38,6 @@ def test_nested_json_python_and_plain_paths():
     assert plain == (WINDOWS_ROOT + '/file').encode()
     malformed = expand({'text': '{"root":"@TMP@", bad}'}, WINDOWS_ROOT, context='json')
     assert malformed.endswith(b', bad}')
-
-
-@pytest.mark.parametrize('platform,expected', [('posix', b'a\nb\n'), ('nt', b'a\r\nb\r\n')])
-def test_policy_stream_expectation(platform, expected):
-    assert policy.stream_expectation(b'a\nb\n', platform=platform) == expected
-
-
-@pytest.mark.parametrize('node,suffix', [
-    ('test_overlay_path_and_account_home[missing]', r'provider home\absent.json'),
-    ('test_replay_adr88_missing_env_policy_file_falls_back_to_the_rendered_policy',
-     r'retired\sub-agent-policy.global.json'),
-])
-def test_policy_frozen_warning_paths_use_platform_separator(node, suffix):
-    record = policy.GOLDEN['cases']['tests/test_policy_resolve_native_parity.py::' + node][0]
-    frozen = record['expected']['stderr']
-    assert policy.frozen_expectation(frozen, WINDOWS_ROOT, WINDOWS_ROOT, platform='nt') == (
-        '[mir policy] MIR_SUB_AGENT_POLICY names a missing file: ' + WINDOWS_ROOT + '\\'
-        + suffix + '; falling back to the rendered policy\r\n').encode()
-    assert policy.frozen_expectation(frozen, '/t', '/r', platform='posix') == (
-        frozen.replace('${TMP}', '/t').encode())
-
-
-@pytest.mark.parametrize('body_failed', [False, True])
-def test_policy_call_count_enforced_only_after_passing_body(tmp_path, monkeypatch, body_failed):
-    from types import SimpleNamespace
-    node = SimpleNamespace(nodeid='synthetic')
-    session = SimpleNamespace(testsfailed=0)
-    request = SimpleNamespace(node=node, session=session)
-    monkeypatch.setitem(policy.GOLDEN['cases'], 'synthetic', [{}])
-    fixture = policy.frozen_oracle.__wrapped__(request, tmp_path, monkeypatch)
-    next(fixture)
-    if body_failed:
-        session.testsfailed += 1
-        with pytest.raises(StopIteration):
-            next(fixture)
-    else:
-        with pytest.raises(AssertionError, match='calls were removed'):
-            next(fixture)
 
 
 def test_windows_workflow_uses_separate_locked_oracles():

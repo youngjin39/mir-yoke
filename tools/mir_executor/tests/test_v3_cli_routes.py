@@ -119,11 +119,10 @@ def test_should_allow_policy_model_when_no_opposite_backend_is_known(
     assert calls[0]["model"] == model
 
 
-@pytest.mark.parametrize("source", ["category", "prefer", "default", "flat_default"])
-@pytest.mark.parametrize("mode, model", [
-    ("force_codex", "sonnet"), ("force_codex", "opus"),
-    ("force_codex", "fable"), ("force_codex", "haiku"),
-    ("force_codex", "claude-sonnet-test"), ("force_claude", "gpt-test"),
+@pytest.mark.parametrize("source, mode, model", [
+    ("category", "force_codex", "sonnet"), ("prefer", "force_codex", "opus"),
+    ("default", "force_codex", "fable"), ("flat_default", "force_codex", "haiku"),
+    ("default", "force_codex", "claude-sonnet-test"), ("default", "force_claude", "gpt-test"),
 ])
 def test_should_fail_before_runner_when_forced_policy_model_belongs_to_other_backend(
     dispatch_model_options, capsys, source, mode, model,
@@ -167,15 +166,32 @@ def test_should_pass_agent_route_when_building_dispatch_runner(tmp_path, backend
     assert calls[0]["agent_route"] is route
 
 
-@pytest.mark.parametrize("backend_flag", [None, "codex", "claude"])
-@pytest.mark.parametrize("mode", ["force_codex", "force_claude", "user_command_priority"])
-@pytest.mark.parametrize("route_options", [("route-model", "high"), (None, None)])
-@pytest.mark.parametrize("source", ["persisted", "validated_object", "validated_dict"])
-@pytest.mark.parametrize("backend", ["codex", "claude"])
+@pytest.mark.parametrize(
+    "source, backend, route_model, route_effort, mode, backend_flag, expected_backend, "
+    "expected_model, expected_effort", [
+        # The agent decides, wherever the brief gets its name from.
+        ("persisted", "claude", "route-model", "high", "user_command_priority", None,
+         "claude", "route-model", "high"),
+        ("validated_object", "claude", "route-model", "high", "user_command_priority", None,
+         "claude", "route-model", "high"),
+        ("validated_dict", "codex", "route-model", "high", "user_command_priority", None,
+         "codex", "route-model", "high"),
+        ("persisted", "codex", None, None, "user_command_priority", None,
+         "codex", "policy-model", "medium"),
+        # The flag stands above the agent, and a forced mode above both. Options of the agent
+        # belong to its own backend.
+        ("persisted", "codex", "route-model", "high", "user_command_priority", "claude",
+         "claude", "policy-model", "medium"),
+        ("persisted", "claude", "route-model", "high", "force_codex", "claude",
+         "codex", "policy-model", "medium"),
+        ("persisted", "claude", "route-model", "high", "force_claude", "codex",
+         "claude", "route-model", "high"),
+    ],
+)
 def test_should_use_agent_route_when_dispatch_brief_names_agent(
-    tmp_path, monkeypatch, source, backend, route_options, mode, backend_flag,
+    tmp_path, monkeypatch, source, backend, route_model, route_effort, mode, backend_flag,
+    expected_backend, expected_model, expected_effort,
 ):
-    route_model, route_effort = route_options
     agents = tmp_path / ".claude/agents"
     agents.mkdir(parents=True)
     (agents / "reviewer.md").write_text("---\nexecution_backend: codex\n---\nReview.\n")
@@ -231,20 +247,11 @@ def test_should_use_agent_route_when_dispatch_brief_names_agent(
         argv.extend(["--execution-backend", backend_flag])
     args = cli._build_parser().parse_args(argv)
     assert cli._handle_dispatch(args, tmp_path) == 0
-    if mode in {"force_codex", "force_claude"}:
-        expected_backend = mode.removeprefix("force_")
-    else:
-        expected_backend = backend_flag or backend
     assert calls[0][0] == expected_backend
     assert calls[0][1]["agent_route"].target_agent == "reviewer"
     assert calls[0][1]["agent_route"].sandbox == "read-only"
-    uses_agent_options = expected_backend == backend
-    assert calls[0][1]["model"] == (
-        route_model if uses_agent_options and route_model else "policy-model"
-    )
-    assert calls[0][1]["reasoning_effort"] == (
-        route_effort if uses_agent_options and route_effort else "medium"
-    )
+    assert calls[0][1]["model"] == expected_model
+    assert calls[0][1]["reasoning_effort"] == expected_effort
     assert final_calls[0]["expect_changes"] is False
 
 

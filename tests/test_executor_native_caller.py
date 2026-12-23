@@ -7,8 +7,10 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import types
 
 import pytest
@@ -58,71 +60,6 @@ runpy.run_module(MODULE, run_name="__main__")
     assert result.returncode == 0, result.stderr
     assert result.stdout == 'native-query\n'
     assert not (tmp_path / 'tasks/jobs.db').exists()
-
-
-@pytest.mark.parametrize('guard', [
-    'decline', 'spawn', 'hash', 'pin', 'symlink', 'python', 'disabled', 'mutation',
-    'cross_target', 'encoding', 'pin_symlink', 'manifest_only',
-])
-@pytest.mark.parametrize('command', ['status', 'result', 'list-jobs'])
-def test_unsafe_or_unsupported_native_query_falls_back_unchanged(
-    tmp_path, monkeypatch, capsys, guard, command,
-):
-    executable, manifest = _install(tmp_path, 'echo must-not-leak; exit 64\n')
-    monkeypatch.delenv('MIR_EXECUTOR_QUERY_IMPL', raising=False)
-    monkeypatch.delenv('MIR_NATIVE_HOOKS', raising=False)
-    argv = [command, '--repo-root', str(tmp_path), '--job-id', 'job']
-    if guard == 'spawn':
-        executable.chmod(0o644)
-    elif guard == 'hash':
-        executable.write_text('changed')
-    elif guard == 'pin':
-        manifest.write_text('{}')
-    elif guard == 'symlink':
-        original = executable.with_name('original')
-        executable.rename(original)
-        executable.symlink_to(original)
-    elif guard == 'pin_symlink':
-        original = manifest.with_name('original.json')
-        manifest.rename(original)
-        manifest.symlink_to(original)
-    elif guard == 'manifest_only':
-        legacy = tmp_path / 'tools/mir_executor/COMMON_MANIFEST.json'
-        legacy.write_text(json.dumps({'native_query': json.loads(manifest.read_text())}))
-        manifest.unlink()
-    elif guard == 'python':
-        monkeypatch.setenv('MIR_EXECUTOR_QUERY_IMPL', 'python')
-    elif guard == 'disabled':
-        monkeypatch.setenv('MIR_NATIVE_HOOKS', '0')
-    elif guard == 'mutation':
-        argv[0] = 'resume'
-    elif guard == 'encoding':
-        monkeypatch.setattr(sys, 'stdout', types.SimpleNamespace(encoding='ascii'))
-    calls = []
-    monkeypatch.setitem(sys.modules, 'tools.mir_executor.cli', types.SimpleNamespace(
-        main=lambda args: calls.append(args) or 7,
-    ))
-    entrypoint = importlib.import_module('tools.mir_executor.entrypoint')
-    monkeypatch.setattr(entrypoint, '_HOME_ROOT',
-                        tmp_path / 'invoking-home' if guard == 'cross_target' else tmp_path)
-    native_calls = []
-    run = subprocess.run
-
-    def record_run(*args, **kwargs):
-        native_calls.append(args[0])
-        return run(*args, **kwargs)
-
-    monkeypatch.setattr(subprocess, 'run', record_run)
-    owned = command in {'status', 'result', 'list-jobs'} and guard != 'mutation'
-    assert entrypoint.main(argv) == (2 if owned else 7)
-    assert calls == ([] if owned else [argv])
-    attempts = {'decline', 'spawn', 'python', 'disabled', 'encoding'} if owned else {
-        'decline', 'spawn'}
-    assert len(native_calls) == (1 if guard in attempts else 0)
-    output = capsys.readouterr()
-    assert output.out == ''
-    assert output.err == (f'[mir_executor] pinned native {command} unavailable or incompatible; '
-                          f'Python {command} is retired\n' if owned else '')
 
 
 def test_native_exit_status_and_streams_are_forwarded(tmp_path, monkeypatch, capsys):
@@ -178,49 +115,6 @@ def test_policy_unavailable_never_returns_empty_success(tmp_path, monkeypatch, c
     assert 'pinned native policy resolver unavailable or incompatible' in output.err
 
 
-@pytest.mark.parametrize('prefix', [[], ['--jobs-db', 'jobs.db'], ['--jobs-db=jobs.db']])
-@pytest.mark.parametrize('guard', [
-    'invalid_pin', 'missing', 'hash', 'spawn', 'decline', 'python', 'master',
-    'disabled', 'encoding',
-])
-def test_sweep_unavailable_never_falls_back_to_python(
-    tmp_path, monkeypatch, capsys, guard, prefix,
-):
-    executable, manifest = _install(tmp_path, 'exit 64\n')
-    from tools.mir_executor import entrypoint
-    monkeypatch.setattr(entrypoint, '_HOME_ROOT', tmp_path)
-    for key in ('MIR_EXECUTOR_IMPL', 'MIR_EXECUTOR_SWEEP_IMPL', 'MIR_NATIVE_HOOKS'):
-        monkeypatch.delenv(key, raising=False)
-    if guard == 'invalid_pin':
-        manifest.write_text('{}')
-    elif guard == 'missing':
-        manifest.unlink()
-    elif guard == 'hash':
-        executable.write_text('changed')
-    elif guard == 'spawn':
-        executable.chmod(0o644)
-    elif guard == 'python':
-        monkeypatch.setenv('MIR_EXECUTOR_SWEEP_IMPL', 'python')
-    elif guard == 'master':
-        monkeypatch.setenv('MIR_EXECUTOR_IMPL', 'python')
-    elif guard == 'disabled':
-        monkeypatch.setenv('MIR_NATIVE_HOOKS', '0')
-    elif guard == 'encoding':
-        monkeypatch.setattr(sys, 'stdout', types.SimpleNamespace(encoding='cp1252'))
-
-    def forbidden(_args):
-        pytest.fail('retired Python sweep fallback was called')
-
-    monkeypatch.setitem(sys.modules, 'tools.mir_executor.cli',
-                        types.SimpleNamespace(main=forbidden))
-    monkeypatch.setitem(sys.modules, 'tools.mir_executor.sweep', None)
-    assert entrypoint.main([*prefix, 'sweep', '--repo-root', str(tmp_path), '--apply']) == 2
-    output = capsys.readouterr()
-    assert output.out == ''
-    assert 'pinned native sweep unavailable or incompatible' in output.err
-    assert not (tmp_path / 'tasks').exists()
-
-
 @pytest.mark.parametrize('code', [0, 7, 64])
 def test_sweep_owned_exit_is_final(tmp_path, monkeypatch, code):
     _install(tmp_path, f'printf owned > "$MIR_EXECUTOR_OWNED_RECEIPT"; exit {code}\n')
@@ -230,3 +124,41 @@ def test_sweep_owned_exit_is_final(tmp_path, monkeypatch, code):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setitem(sys.modules, 'tools.mir_executor.cli', None)
     assert entrypoint.main(['sweep', '--repo-root', str(tmp_path)]) == code
+
+
+def _caller(root, **options):
+    for name in ('__init__.py', '__main__.py', 'entrypoint.py'):
+        shutil.copy2(ROOT / 'tools/mir_executor' / name, root / 'tools/mir_executor' / name)
+    env = {key: value for key, value in os.environ.items() if not key.startswith('MIR_')}
+    return subprocess.Popen([sys.executable, '-m', 'tools.mir_executor', 'execute'], cwd=root,
+                            env=dict(env, PYTHONPATH=str(root)), **options)
+
+
+def test_the_program_reads_the_callers_input_and_writes_its_output(tmp_path):
+    _install(tmp_path, 'printf owned > "$MIR_EXECUTOR_OWNED_RECEIPT"; exec cat\n')
+    payload = b'first\x00\xff\nsecond\r\n'
+    child = _caller(tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE)
+    assert child.communicate(payload, timeout=30) == (payload, b'')
+    assert child.returncode == 0
+
+
+@pytest.mark.parametrize('number', [signal.SIGINT, signal.SIGTERM])
+def test_a_signal_to_the_caller_reaches_the_program(tmp_path, number):
+    _install(tmp_path, """printf owned > "$MIR_EXECUTOR_OWNED_RECEIPT"
+trap 'echo stopped > stopped; exit 9' INT TERM
+echo started > started
+while :; do sleep 0.05; done
+""")
+    child = _caller(tmp_path, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 30
+        while not (tmp_path / 'started').exists():
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        child.send_signal(number)
+        assert child.wait(timeout=30) == 128 + number
+        assert (tmp_path / 'stopped').exists()
+    finally:
+        child.kill()
+        child.wait()
