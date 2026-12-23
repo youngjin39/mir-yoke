@@ -10739,7 +10739,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/review_route.rs",
-      "sha256": "22c6c4014c58e1dcc3b21d33c37a4ea9beb9c4660bc282a2d9e24e8e0329f6dc"
+      "sha256": "28f6a8f07c6b367ebca9fc12fe3effe68b2bedf6b757afed6dc589e331a0e1ae"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10847,7 +10847,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/support/account_home.rs",
-      "sha256": "ebbfa551e2e5b49ce9a413300a6efc5a9ef7f6a80ad5cb3ae8782c3d9083a87f"
+      "sha256": "d088d4aa2b2e1628c1eae788fbef18e53c5c85f4a1e391e07eafa2ff95b24051"
     },
     {
       "classification": "template-maintainer-tool",
