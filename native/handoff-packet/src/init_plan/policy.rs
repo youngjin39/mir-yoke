@@ -37,7 +37,11 @@ const FAMILIES: [(&str, &[&str], Rules); 9] = [
     ("pre_compact", &["handoff", "recovery_file"], pre_compact),
     ("session_end", &["handoff"], session_end),
     ("post_edit_check", &["credential_detail"], post_edit_check),
-    ("post_edit_memory_sync", &["scope"], post_edit_memory_sync),
+    (
+        "post_edit_memory_sync",
+        &["scope", "fact_scope"],
+        post_edit_memory_sync,
+    ),
     ("merge_gate", &["mode", "missing_sanitize_list"], merge_gate),
     ("delegation", &["mode"], delegation),
     ("memory_write", &["arguments"], memory_write),
@@ -166,6 +170,12 @@ fn post_edit_memory_sync(fields: &Map<String, Value>) -> Result<(), &'static str
         "scope",
         &["native", "adr_markdown"],
         "invalid scope",
+    )?;
+    one_of(
+        fields,
+        "fact_scope",
+        &["off", "adr_markdown", "decisions_markdown"],
+        "invalid fact_scope",
     )
 }
 

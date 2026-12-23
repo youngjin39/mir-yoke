@@ -76,6 +76,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `memory_write.arguments: strict` in `harness/project-policy.json` makes
   `mir memory insert` refuse a subject or predicate that is not canonical, and a blank or
   very large object. A policy file that cannot be read refuses the insert as well.
+- `post_edit_memory_sync.fact_scope` in `harness/project-policy.json` turns an edited
+  decision record into facts, through `mir memory ingest-md` before the sync. It is `off`
+  by default. What is not stored is named with the command that repeats it.
 
 ### Changed
 

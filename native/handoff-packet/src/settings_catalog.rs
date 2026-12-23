@@ -28,7 +28,7 @@ const JOBS: [&str; 12] = [
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
 /// `path` or a comma list; each value in `loosens`, also a comma list, switches a check off.
-const POLICY: [&str; 15] = [
+const POLICY: [&str; 16] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -41,6 +41,7 @@ const POLICY: [&str; 15] = [
     "session_end|handoff|refresh,preserve|refresh||With preserve, SessionEnd never changes the handoff.",
     "post_edit_check|credential_detail|first_three,presence|first_three||With presence, the credential advisory omits line numbers.",
     "post_edit_memory_sync|scope|native,adr_markdown|native||With adr_markdown, only docs/decisions/adr- Markdown is synced.",
+    "post_edit_memory_sync|fact_scope|off,adr_markdown,decisions_markdown|off||Edited decision records that also become facts: docs/decisions/adr- Markdown or all of docs/decisions/.",
     "merge_gate|mode|off,pr_gate|off|off|With pr_gate the merge gate runs; off switches it off.",
     "merge_gate|missing_sanitize_list|warn,silent|warn|silent|With silent, a missing restricted-string list is not reported.",
     "delegation|mode|force_codex,force_claude,select,per_project,unrestricted,user_command_priority||force_claude,select,per_project,unrestricted,user_command_priority|This repository's own delegation mode; without it the account-wide one applies. Only force_codex blocks Claude sub-agents.",
@@ -180,7 +181,7 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 16);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();

@@ -225,6 +225,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `session_end` | `handoff` | `refresh`, `preserve` | `refresh` | `src/checkpoint.rs` `fn policy` | [built] `fn session_end` |
 | `post_edit_check` | `credential_detail` | `first_three`, `presence` | `first_three` | `src/post_edit_check.rs` | [built] `fn post_edit_check` |
 | `post_edit_memory_sync` | `scope` | `native`, `adr_markdown` | `native` | `src/post_edit_memory_sync.rs` `fn policy` | [built] `fn post_edit_memory_sync` |
+| `post_edit_memory_sync` | `fact_scope` | `off`, `adr_markdown`, `decisions_markdown` | `off` | `src/post_edit_memory_sync.rs` `fn policy` | [built] `fn post_edit_memory_sync` |
 | `merge_gate` | `mode` | `off`, `pr_gate` | `off` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
 | `merge_gate` | `missing_sanitize_list` | `warn`, `silent` | `warn` | `src/pre_merge_gate.rs` `fn policy` | [built] `fn merge_gate` |
 | `delegation` | `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | absent: the account-wide mode | `src/delegation_policy.rs` | [built] `fn delegation` |

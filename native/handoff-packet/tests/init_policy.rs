@@ -151,7 +151,7 @@ fn valid_families_in_fixed_order() {
         r#"{"memory_write":{"arguments":"strict"},"#,
         r#""delegation":{"mode":"force_codex"},"#,
         r#""merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,
-        r#""post_edit_memory_sync":{"scope":"adr_markdown"},"#,
+        r#""post_edit_memory_sync":{"scope":"adr_markdown","fact_scope":"decisions_markdown"},"#,
         r#""post_edit_check":{"credential_detail":"presence"},"#,
         r#""session_end":{"handoff":"preserve"},"#,
         r#""pre_compact":{"handoff":"preserve","recovery_file":"tasks/recovery.md"},"#,
@@ -498,6 +498,12 @@ fn plan_reasons_match_job_declines() {
             sync,
             r#"{"scope":"all"}"#.into(),
             "invalid scope",
+        ),
+        (
+            "post_edit_memory_sync",
+            sync,
+            r#"{"fact_scope":"native"}"#.into(),
+            "invalid fact_scope",
         ),
         ("merge_gate", gate, r#"{"mode":"on"}"#.into(), "invalid mode"),
         (

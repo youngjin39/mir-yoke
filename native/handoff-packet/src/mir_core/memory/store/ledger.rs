@@ -34,6 +34,12 @@ pub fn inspect(path: &Path) -> Result<Schema<'_>, Error> {
     })
 }
 
+/// True at exactly 018, false at exactly 017: asked as an ordinary read, which leaves no
+/// sidecar beside a closed database. `timeout` bounds the wait for a writer.
+pub fn is_current(path: &Path, lock_root: &Path, timeout: f64) -> Result<bool, Error> {
+    super::read(path, lock_root, Some(timeout), |c| check_schema(&c.conn))
+}
+
 const INVALID: Error = Error::Snapshot("unverified memory.db schema");
 
 /// Opens an existing database for writing and checks its ledger on that connection,
