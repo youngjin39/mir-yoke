@@ -85,6 +85,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir context pull` ends with exit 1 and the database error when the text index is
   damaged. It gave an empty result before. A damaged vector index has its own notice,
   and a file that now lies outside its archive is skipped as stale.
+- `mir memory query` answers again when a matching fact has no text, such as a declared
+  relation; it prints `None` there, as before.
+- `mir memory doctor` no longer says that sqlite-vec is unavailable when it is there.
+- An error of `mir memory render --apply` no longer names its temporary file.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

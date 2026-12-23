@@ -40,3 +40,21 @@ fn doctor_reports_the_extension_of_the_opened_store() {
     assert_eq!(actual, json!([1, "", "available", "ok"]), "{report}");
     assert!(t.files() == before, "doctor changed a file");
 }
+
+/// The name is too long for the rename, which comes after the temporary file.
+#[test]
+fn a_projection_that_cannot_be_renamed_leaves_no_file() {
+    let mut t = Case::new(&fixture(), &json!({}), |_, _| ());
+    let before = t.files();
+    let mut argv = json!(["memory", "render", "--apply", "--output-path"]);
+    argv.as_array_mut().unwrap().push("x".repeat(300).into());
+    let answer = t.run(&argv);
+    let line = answer[2].as_str().unwrap();
+    assert_eq!(answer[0], 1, "{answer}");
+    assert!(line.starts_with("RuntimeError: File name too long (os error "));
+    assert!(
+        line.ends_with(")\n") && !line.contains(".mir-render"),
+        "{line}"
+    );
+    assert!(t.files() == before, "a file was left behind");
+}

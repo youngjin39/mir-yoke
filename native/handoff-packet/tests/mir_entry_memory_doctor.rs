@@ -93,11 +93,22 @@ fn assert_b14(project: &Project, out: &Output, case: &str) {
     } else {
         stdout.to_owned()
     };
+    // The records opened the store without sqlite-vec. The console has it and says so.
+    let [stdout, stderr] = [stdout.as_str(), expected["stderr"].as_str().unwrap()].map(|text| {
+        text.replace(
+            r#""sqlite_vec":"unavailable""#,
+            r#""sqlite_vec":"available""#,
+        )
+        .replace(
+            "sqlite-vec unavailable, FTS5-only mode: fixture unavailable\n",
+            "",
+        )
+    });
     assert_output(
         out,
         expected["exit"].as_i64().unwrap() as i32,
         &stdout,
-        expected["stderr"].as_str().unwrap(),
+        &stderr,
     );
 }
 

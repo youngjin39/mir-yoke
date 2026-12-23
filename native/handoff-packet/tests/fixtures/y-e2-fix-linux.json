@@ -5,14 +5,15 @@
   "run_id": "45324535790",
   "capture_commit": "cf8efe001a085362a1202b1cfd398c7ecc02f920",
   "paired_sha256": "74c03d6abf903168230d8eae25d1a47dcefe66b3fd56aed521dc6217f8c23a14",
+  "raw_db": "The capture had true: Python created an empty database. status creates none since card B4 (move_b4::status_does_not_initialize_missing_db), so both records want the file absent.",
   "records": {
     "1": {
       "stderr": "4f7065726174696f6e616c4572726f723a206e6f2073756368207461626c653a20736368656d615f6d6967726174696f6e730a",
-      "raw_db": true
+      "raw_db": false
     },
     "2": {
       "stderr": "4f7065726174696f6e616c4572726f723a206e6f2073756368207461626c653a20736368656d615f6d6967726174696f6e730a",
-      "raw_db": true
+      "raw_db": false
     }
   }
 }

@@ -172,11 +172,6 @@ fn publish(
 /// replaced itself, and the file behind it stays as it was.
 fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
-    let mut builder = tempfile::Builder::new();
-    builder.prefix(".mir-render-");
-    // A new file gets the mode that the process gives to every new file.
-    #[cfg(unix)]
-    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
     let mode = match path.metadata() {
         Ok(old) if !old.is_file() => {
             return Err(std::io::Error::other(
@@ -190,8 +185,17 @@ fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
         }
         Err(_) => None,
     };
-    let mut staged = builder.tempfile_in(path.parent().unwrap_or(Path::new("")))?;
-    staged.write_all(text.as_bytes())?;
+    // `tempfile_in` and its writer would put the random name into an error for people.
+    let mut staged = tempfile::Builder::new().prefix(".mir-render-").make_in(
+        path.parent().unwrap_or(Path::new("")),
+        |new| {
+            std::fs::File::options()
+                .write(true)
+                .create_new(true)
+                .open(new)
+        },
+    )?;
+    staged.as_file_mut().write_all(text.as_bytes())?;
     if let Some(mode) = mode {
         staged.as_file().set_permissions(mode)?;
     }
