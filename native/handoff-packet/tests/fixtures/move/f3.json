@@ -1,0 +1,589 @@
+{
+ "sources": [
+  "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/loop.rs:78-83,103-160,240-285"
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_f3.",
+ "recipe": "Write plan to tasks/plan.md and run each command with mir loop, one after another. plan of a run is the whole file after it; null means that the file was not written.",
+ "baseline": "The answers are the console's own lines. Before this card mark took the first line of the file with the number and wrote every line end as LF. The refusal of a number in several other places is new.",
+ "effects": "mark changes one line, or nothing.",
+ "cases": [
+  {
+   "id": "pinned, active and later",
+   "plan": "Step 2: TODO | brief=before\n\n## Pinned Tracker Policies\nStep 2: TODO | brief=policy\n\n## Active\nStep 1: DONE\nStep 2: TODO | brief=b\n\n## Later\nStep 2: TODO | brief=later\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=2 b\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "Step 2: TODO | brief=before\n\n## Pinned Tracker Policies\nStep 2: TODO | brief=policy\n\n## Active\nStep 1: DONE\nStep 2: IN_PROGRESS | brief=b\n\n## Later\nStep 2: TODO | brief=later\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": false, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "Step 2: TODO | brief=before\n\n## Pinned Tracker Policies\nStep 2: TODO | brief=policy\n\n## Active\nStep 1: DONE\nStep 2: DONE | brief=b\n\n## Later\nStep 2: TODO | brief=later\n"
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "COMPLETE step_id=None\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 2\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "twice in the active section",
+   "plan": "# Plan\n\n## Active\nStep 3: DONE | reason=first\nStep 3: TODO | brief=second\nStep 4: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=3 second\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "# Plan\n\n## Active\nStep 3: DONE | reason=first\nStep 3: IN_PROGRESS | brief=second\nStep 4: TODO\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "# Plan\n\n## Active\nStep 3: DONE | reason=first\nStep 3: DONE | brief=second\nStep 4: TODO\n"
+    },
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=4\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "FAILED"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 3\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "only in a later section",
+   "plan": "## Active\nStep 1: TODO\n## Later\nStep 7: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "BLOCKED",
+      "--reason",
+      "r"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"BLOCKED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 7}\n",
+      ""
+     ],
+     "plan": "## Active\nStep 1: TODO\n## Later\nStep 7: BLOCKED | reason=r\n"
+    }
+   ]
+  },
+  {
+   "id": "only in the pinned section",
+   "plan": "## Pinned Tracker Policies\nStep 7: TODO\n## Active\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 7}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\nStep 7: DONE\n## Active\nStep 1: TODO\n"
+    }
+   ]
+  },
+  {
+   "id": "only before the first section",
+   "plan": "Step 7: TODO\n## Active\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 7}\n",
+      ""
+     ],
+     "plan": "Step 7: DONE\n## Active\nStep 1: TODO\n"
+    }
+   ]
+  },
+  {
+   "id": "in two later sections",
+   "plan": "## Active\nStep 1: TODO\n## Later\nStep 7: TODO\n## Last\nStep 7: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step 7 is in more than one section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "twice in one later section",
+   "plan": "## Active\nStep 1: TODO\n## Later\nStep 7: TODO\nStep 7: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step 7 is in more than one section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "pinned and later",
+   "plan": "## Pinned Tracker Policies\nStep 7: DONE\n## Active\nStep 1: TODO\n## Later\nStep 7: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step 7 is in more than one section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "nowhere",
+   "plan": "## Active\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "7",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step not found: 7\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "no section, once",
+   "plan": "Step 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "BLOCKED step_id=None no_active_section\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "Step 1: DONE\n"
+    }
+   ]
+  },
+  {
+   "id": "no section, twice",
+   "plan": "Step 1: TODO\n## Pinned Tracker Policies\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] step 1 is in more than one section\n"
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "an empty heading is not the active section",
+   "plan": "## \nStep 1: TODO\n## Active\nStep 1: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## \nStep 1: TODO\n## Active\nStep 1: DONE\n"
+    }
+   ]
+  },
+  {
+   "id": "a failed step again",
+   "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## Active\nStep 1: FAILED | attempts=1 | reason=why\n",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "FAILED step_id=1 why\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] IN_PROGRESS compare-and-set requires current status TODO (got FAILED)\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"TODO\", \"previous_status\": \"FAILED\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## Active\nStep 1: TODO | attempts=1 | reason=why\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"IN_PROGRESS\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## Active\nStep 1: IN_PROGRESS | attempts=1 | reason=why\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "FAILED",
+      "--reason",
+      "again"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"FAILED\", \"previous_status\": \"IN_PROGRESS\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## Active\nStep 1: FAILED | attempts=2 | reason=again\n"
+    }
+   ]
+  },
+  {
+   "id": "a completed step",
+   "plan": "## Pinned Tracker Policies\nStep 1: TODO\n## Active\nStep 1: DONE\n",
+   "runs": [
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "FAILED",
+      "--reason",
+      "r"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": false, \"new_status\": \"DONE\", \"previous_status\": \"DONE\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "id": "line ends",
+   "plan": "# Plan\r\n\r## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Active\rStep 1: TODO\rStep 2: TODO | brief=b\r\nprose\u2028line\r\n\nStep 3: TODO",
+   "runs": [
+    {
+     "argv": [
+      "next"
+     ],
+     "want": [
+      0,
+      "STEP step_id=1\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "FAILED",
+      "--reason",
+      "r"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"FAILED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# Plan\r\n\r## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Active\rStep 1: FAILED | attempts=1 | reason=r\rStep 2: TODO | brief=b\r\nprose\u2028line\r\n\nStep 3: TODO"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "2",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 2}\n",
+      ""
+     ],
+     "plan": "# Plan\r\n\r## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Active\rStep 1: FAILED | attempts=1 | reason=r\rStep 2: DONE | brief=b\r\nprose\u2028line\r\n\nStep 3: TODO"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "3",
+      "--status",
+      "BLOCKED",
+      "--reason",
+      "end"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"BLOCKED\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 3}\n",
+      ""
+     ],
+     "plan": "# Plan\r\n\r## Pinned Tracker Policies\r\nStep 1: TODO\r\n## Active\rStep 1: FAILED | attempts=1 | reason=r\rStep 2: DONE | brief=b\r\nprose\u2028line\r\n\nStep 3: BLOCKED | reason=end"
+    }
+   ]
+  }
+ ]
+}

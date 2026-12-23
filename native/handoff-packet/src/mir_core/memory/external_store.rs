@@ -926,10 +926,16 @@ impl<'a> ExternalStore<'a> {
             .ok_or_else(|| store_error(format!("archive_id {id} not found")))
     }
     pub fn read_file(&self, archive: &ArchiveRow, rel: &str) -> Result<(String, String, usize)> {
-        let authored = Path::new(&archive.registration.root_path);
-        let root =
-            crate::supply::resolve(&std::env::current_dir().map_err(regex_error)?.join(authored))
-                .map_err(|e| store_error(format!("{e:?}")))?;
+        Self::read_inside(&archive.registration.root_path, rel)
+    }
+    /// The text, hash and size of a file that lies inside its archive, for a scan and
+    /// for a hit of a search.
+    pub(crate) fn read_inside(root: &str, rel: &str) -> Result<(String, String, usize)> {
+        let mut authored = PathBuf::from(root);
+        if !authored.is_absolute() {
+            authored = std::env::current_dir().map_err(regex_error)?.join(authored);
+        }
+        let root = crate::supply::resolve(&authored).map_err(|e| store_error(format!("{e:?}")))?;
         let path = root.join(rel);
         if path.is_symlink() {
             return Err(store_error(format!(

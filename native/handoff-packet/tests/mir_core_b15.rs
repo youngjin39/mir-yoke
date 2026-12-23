@@ -341,6 +341,40 @@ fn records(windows: bool) -> Value {
         .collect::<serde_json::Map<_, _>>()
         .into()
 }
+/// Named exemption: the captures are older than `--exclude-path`. The usage line names the
+/// option, and `--exclude` is its abbreviation: that call renders, and it leaves out the
+/// archived document, which only the Windows reference had ingested.
+fn current(windows: bool) -> Value {
+    let mut records = records(windows);
+    let usage = "[--apply] [--db DB]\n";
+    let stderr = &mut records["cli.invalid_target"]["value"]["stderr"];
+    let text = stderr
+        .as_str()
+        .unwrap()
+        .replace(usage, &format!("{usage}{:25}[--exclude-path PREFIX]\n", ""));
+    *stderr = normalize(json!(text), Path::new("{ROOT}"));
+    let mut plain = records["cli.None.False.False"].clone();
+    if windows {
+        let capture = capture();
+        let raw = &capture["b15"]["cli.None.False.False"]["observation"]["value"]["stdout"];
+        let row = "| \u{2014} | docs/_archive/adr-hidden.md | hidden |\n";
+        let text = raw.as_str().unwrap();
+        assert_eq!(text.matches(row).count(), 1);
+        plain["value"]["stdout"] = normalize(json!(text.replace(row, "")), Path::new("{ROOT}"));
+    }
+    records["cli.unsupported_exclusion"] = plain;
+    records
+}
+
+#[test]
+fn the_newer_option_changes_two_records() {
+    for windows in [false, true] {
+        let (captured, current) = (records(windows), current(windows));
+        let mut names = captured.as_object().unwrap().keys().collect::<Vec<_>>();
+        names.retain(|name| captured[name.as_str()] != current[name.as_str()]);
+        assert_eq!(names, ["cli.invalid_target", "cli.unsupported_exclusion"]);
+    }
+}
 
 #[test]
 fn windows_capture_selector() {
@@ -384,7 +418,7 @@ fn frozen_records() {
     // Every scenario uses its own captured Windows expectation; Unix is unchanged.
     let oracle = records(false);
     let windows = capture();
-    let selected = records(cfg!(windows));
+    let selected = current(cfg!(windows));
     let mut failures = Vec::new();
     let total = 53;
     assert_eq!(oracle.as_object().unwrap().len(), total);

@@ -7,7 +7,8 @@ const START: &str = "<!-- mir:generated:start -->";
 const END: &str = "<!-- mir:generated:end -->";
 const RENDER_USAGE: &str = concat!(
     "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n",
-    "                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n"
+    "                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n",
+    "                         [--exclude-path PREFIX]\n"
 );
 #[derive(Debug)]
 struct DirectoryError(std::path::PathBuf);
@@ -28,7 +29,15 @@ impl fmt::Display for DirectoryError {
 impl std::error::Error for DirectoryError {}
 
 pub fn render_memory_map_section(conn: &rusqlite::Connection) -> rusqlite::Result<String> {
-    let rows = distill::recall_ingested_index(conn)?;
+    render_memory_map_without(conn, &[])
+}
+/// Leaves out each document whose recorded path starts with one of the prefixes.
+fn render_memory_map_without(
+    conn: &rusqlite::Connection,
+    excluded: &[&str],
+) -> rusqlite::Result<String> {
+    let mut rows = distill::recall_ingested_index(conn)?;
+    rows.retain(|row| !excluded.iter().any(|prefix| row.path.starts_with(prefix)));
     let mut lines = vec![
         "## Keyword \u{2192} File Index (DB projection)".to_owned(),
         String::new(),
@@ -101,7 +110,7 @@ pub fn render(
     apply: bool,
     output: Option<&Path>,
 ) -> Result<Output, Error> {
-    render_sections(conn, target)
+    render_sections(conn, target, &[])
         .and_then(|body| {
             // Path.write_text writes in place: it keeps the mode bits and follows a symlink.
             publish(&body, output.filter(|_| apply), |path, text| {
@@ -113,10 +122,11 @@ pub fn render(
 fn render_sections(
     conn: &rusqlite::Connection,
     target: &str,
+    excluded: &[&str],
 ) -> Result<String, Box<dyn std::error::Error>> {
     let mut sections = Vec::new();
     if matches!(target, "memory-map" | "all") {
-        sections.push(render_memory_map_section(conn)?);
+        sections.push(render_memory_map_without(conn, excluded)?);
     }
     if matches!(target, "lessons" | "all") {
         sections.push(render_lessons_section(conn)?);
@@ -195,6 +205,7 @@ enum RenderAction {
     Output,
     Apply,
     Db,
+    Exclude,
 }
 const RENDER_OPTIONS: &[OptionSpec<RenderAction>] = &[
     OptionSpec {
@@ -230,6 +241,12 @@ const RENDER_OPTIONS: &[OptionSpec<RenderAction>] = &[
         metavar: Some("DB"),
         help: "",
     },
+    OptionSpec {
+        action: RenderAction::Exclude,
+        name: "--exclude-path",
+        metavar: Some("PREFIX"),
+        help: "omit paths with this prefix from the map (repeatable)",
+    },
 ];
 fn render_main(
     argv: &[&str],
@@ -245,6 +262,7 @@ fn render_main(
         )
     };
     let (mut target, mut output, mut db, mut apply) = ("all", None, explicit_db, false);
+    let mut excluded = Vec::new();
     let mut unknown = caller.unknown();
     let mut i = 1;
     let mut options = true;
@@ -346,6 +364,7 @@ fn render_main(
             RenderAction::Output => output = Some(Path::new(value)),
             RenderAction::Apply => apply = true,
             RenderAction::Db => db = Path::new(value),
+            RenderAction::Exclude => excluded.push(value),
         }
     }
     if !unknown.is_empty() {
@@ -381,7 +400,7 @@ fn render_main(
         Caller::Library => |path, text| std::fs::write(path, text),
     };
     let mut result = caller
-        .with_db(&db, false, |conn| render_sections(conn, target))
+        .with_db(&db, false, |conn| render_sections(conn, target, &excluded))
         .and_then(|body| publish(&body, resolved_output.as_deref(), write))
         .map_err(Error)?;
     if let Some(label) = output {

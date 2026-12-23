@@ -134,7 +134,7 @@ use crate::mir_core::{
         approval::Mismatch,
         distill, external_store,
         family::{self, Family},
-        store,
+        store, vector_index,
     },
 };
 use serde_json::json;
@@ -1130,6 +1130,20 @@ fn main_inner(
 }
 /// The service's answer for the query, or its error message.
 type Encoded = std::result::Result<Vec<Vec<f64>>, String>;
+/// The notice for a search that failed in its vector half: the embedding service or its
+/// fingerprint, or the vectors in the database. `None` for a failure of the text half.
+fn vector_failure(e: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    let index = if let Some(e) = e.downcast_ref::<vector_index::Error>() {
+        matches!(e, vector_index::Error::Sql(_))
+    } else {
+        e.downcast_ref::<external_store::HelperError>()?.kind == "OperationalError"
+    };
+    Some(if index {
+        "[degraded] vector index failed \u{2014} FTS-only results"
+    } else {
+        "[degraded] embedding unavailable \u{2014} FTS-only results"
+    })
+}
 /// Reads and renders one answer; it can run twice. `None` asks for the query's vector,
 /// which a search needs only when the database holds vectors that it can compare.
 fn answer(
@@ -1194,11 +1208,10 @@ fn answer(
             .into(),
         );
     }
-    // An embedding/search error retries exactly once without the provider.
     let hits = if archives == 0 {
         Vec::new()
     } else {
-        match es.search(
+        let mut found = es.search(
             query,
             k,
             scopes,
@@ -1209,23 +1222,27 @@ fn answer(
             } else {
                 None
             },
-        ) {
-            Ok(hits) => hits,
-            Err(_) if wanted.get() => return Ok(None),
-            Err(_) if enabled => {
-                degraded = true;
-                notices.push("[degraded] embedding unavailable — FTS-only results".into());
-                es.search(query, k, scopes, history, None, None)
-                    .unwrap_or_default()
-            }
-            Err(_) => Vec::new(),
+        );
+        if found.is_err() && wanted.get() {
+            return Ok(None);
+        }
+        // A failure of the vector half retries exactly once without it.
+        if enabled && let Some(notice) = found.as_ref().err().and_then(|e| vector_failure(&**e)) {
+            degraded = true;
+            notices.push(notice.into());
+            found = es.search(query, k, scopes, history, None, None);
+        }
+        match found {
+            Err(e) if e.is::<rusqlite::Error>() => return Err(e),
+            // Only a scope that is no valid pattern is left: it matches nothing.
+            found => found.unwrap_or_default(),
         }
     };
     let (mut chunks, mut seen) = (Vec::new(), Vec::new());
     for hit in hits {
-        let data = std::fs::read(Path::new(&hit.root).join(&hit.relative_path));
-        let data = match data {
-            Ok(data) if crate::digest::sha256(&data) == hit.file_hash => data,
+        let text = external_store::ExternalStore::read_inside(&hit.root, &hit.relative_path);
+        let data = match text {
+            Ok((text, hash, _)) if hash == hit.file_hash => text.into_bytes(),
             _ => {
                 notices.push("[stale] index entry skipped \u{2014} run 'mir context sync'".into());
                 continue;

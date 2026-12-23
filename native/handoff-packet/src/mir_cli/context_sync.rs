@@ -276,6 +276,10 @@ fn console_parent(
                 String::from_utf8_lossy(&err).into(),
             ),
             Err(e) => {
+                let e = match e.downcast::<rusqlite::Error>() {
+                    Ok(e) => store::Error::Sql(*e).into(),
+                    Err(e) => e,
+                };
                 let message = if let Some(error) = e.downcast_ref::<store::Error>() {
                     format!("{}: {error}\n", error.python_class())
                 } else {

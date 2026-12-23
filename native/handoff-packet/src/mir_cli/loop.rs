@@ -5,7 +5,7 @@ use crate::tools::{
     plan_archive::archiver::{self, STEP_STATUS_VOCAB, Section},
 };
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 pub const PLAN_PATH: &str = "tasks/plan.md";
 pub const MARK_STATUSES: [&str; 5] = STEP_STATUS_VOCAB;
 pub const DONE_STATUSES: [&str; 2] = ["DONE", "CLOSED"];
@@ -70,7 +70,10 @@ fn result(status: &'static str, step: Option<&PlanStep>, reason: Option<&str>) -
 pub fn active_task_section(text: &str) -> Option<Section> {
     archiver::parse_sections(text)
         .into_iter()
-        .find(|s| !s.heading.is_empty() && !s.heading.contains("Pinned Tracker Policies"))
+        .find(|s| is_task_heading(&s.heading))
+}
+fn is_task_heading(heading: &str) -> bool {
+    !heading.is_empty() && !heading.contains("Pinned Tracker Policies")
 }
 pub fn parse_fields(line: &str) -> BTreeMap<String, String> {
     line.trim_end_matches(['\r', '\n'])
@@ -103,8 +106,11 @@ pub fn section_steps(section: &Section) -> Result<Vec<PlanStep>, Error> {
     Ok(steps)
 }
 fn read_plan(path: &Path) -> Result<String, Error> {
+    Ok(read_raw(path)?.replace("\r\n", "\n").replace('\r', "\n"))
+}
+fn read_raw(path: &Path) -> Result<String, Error> {
     match fs::read_to_string(path) {
-        Ok(s) => Ok(s.replace("\r\n", "\n").replace('\r', "\n")),
+        Ok(s) => Ok(s),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::named(
             "FileNotFoundError",
             "[Errno 2] No such file or directory: 'tasks/plan.md'",
@@ -215,6 +221,42 @@ pub fn rewrite_step_line(
     let changed = updated != line;
     Ok((updated, changed))
 }
+/// The place of step `id` in the file, without its line end. In the section that
+/// `next_step` reads it is the line that `next_step` names; elsewhere the only one.
+fn step_place(text: &str, id: u64) -> Result<Option<Range<usize>>, Error> {
+    let (mut found, mut active) = (false, false);
+    let (mut open, mut done, mut others) = (None, None, Vec::new());
+    // The two halves of a CRLF end two lines here. The second is empty: no heading, no step.
+    for whole in text.split_inclusive(['\r', '\n']) {
+        if let Some(heading) = whole.strip_prefix("## ") {
+            active = !found && is_task_heading(heading.trim_end_matches(['\r', '\n']));
+            found |= active;
+            continue;
+        }
+        for line in crate::lines(whole) {
+            let Some(step) = parse_step_line(line)?.filter(|step| step.step_id == id) else {
+                continue;
+            };
+            let start = line.as_ptr() as usize - text.as_ptr() as usize;
+            let place = start..start + line.len();
+            if !active {
+                others.push(place);
+            } else if DONE_STATUSES.contains(&step.status.as_str()) {
+                done.get_or_insert(place);
+            } else {
+                open.get_or_insert(place);
+            }
+        }
+    }
+    if let Some(place) = open.or(done) {
+        return Ok(Some(place));
+    }
+    if others.len() > 1 {
+        let message = format!("step {id} is in more than one section");
+        return Err(Error::named("LoopError", message));
+    }
+    Ok(others.pop())
+}
 pub fn mark_step(id: u64, status: &str, reason: Option<&str>, path: &Path) -> Result<Value, Error> {
     mark_step_with(id, status, reason, path, |path, text| {
         atomic_write(path, text, |_, _| Ok(()))
@@ -233,26 +275,21 @@ fn mark_step_with(
             format!("unsupported status: {status}"),
         ));
     }
-    let text = read_plan(path)?;
-    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
-    for index in 0..lines.len() {
-        let Some(step) = parse_step_line(&lines[index])? else {
-            continue;
-        };
-        if step.step_id != id {
-            continue;
-        }
-        let (updated, changed) = rewrite_step_line(&lines[index], status, reason)?;
-        if changed {
-            lines[index] = updated;
-            write(path, &lines.concat())?;
-        }
-        return Ok(
-            json!({"status":"OK", "step_id":id, "previous_status":step.status,
-            "new_status":status, "changed":changed}),
-        );
+    let text = read_raw(path)?;
+    let Some(place) = step_place(&text, id)? else {
+        return Err(Error::named("LoopError", format!("step not found: {id}")));
+    };
+    let line = &text[place.clone()];
+    let previous = parse_step_line(line)?.map(|step| step.status);
+    let (updated, changed) = rewrite_step_line(line, status, reason)?;
+    if changed {
+        let (before, after) = (&text[..place.start], &text[place.end..]);
+        write(path, &[before, &updated, after].concat())?;
     }
-    Err(Error::named("LoopError", format!("step not found: {id}")))
+    Ok(
+        json!({"status":"OK", "step_id":id, "previous_status":previous,
+        "new_status":status, "changed":changed}),
+    )
 }
 pub fn json_text(value: &Value) -> String {
     // Python json.dumps(sort_keys=True), with default comma/colon spacing.

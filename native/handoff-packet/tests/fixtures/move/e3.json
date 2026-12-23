@@ -1,0 +1,243 @@
+{
+  "sources": [
+    "Yoke@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/memory.rs:30-60,80-95,113-126"
+  ],
+  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_e3.",
+  "recipe": "Apply the embedded migrations and run seed. rows are the map's rows without the option, in order; a case names the paths that its prefixes leave out. The last document has no recorded path, so its row shows the slug.",
+  "baseline": "rows, head, empty and lessons are the console's answer before the option existed. usage, help and the errors are what argparse of Python 3.12 prints for the same parser with action='append', metavar='PREFIX'.",
+  "effects": "Only the map loses rows. The lessons, the markers and the text around them stay.",
+  "files": {
+    "harness_a.toml": "[memory]\n"
+  },
+  "seed": "INSERT INTO entities(id,slug) VALUES (1,'d01'); INSERT INTO content_items(id,source,metadata_json) VALUES (1,'self_ingest_md','{\"path\": \"archive/plan.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (1,'title','Title 1','active',1); INSERT INTO entities(id,slug) VALUES (2,'d02'); INSERT INTO content_items(id,source,metadata_json) VALUES (2,'self_ingest_md','{\"path\": \"build/report.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (2,'title','Title 2','active',2); INSERT INTO entities(id,slug) VALUES (3,'d03'); INSERT INTO content_items(id,source,metadata_json) VALUES (3,'self_ingest_md','{\"path\": \"drafts/idea.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (3,'title','Title 3','active',3); INSERT INTO entities(id,slug) VALUES (4,'d04'); INSERT INTO content_items(id,source,metadata_json) VALUES (4,'self_ingest_md','{\"path\": \"generated/index.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (4,'title','Title 4','active',4); INSERT INTO entities(id,slug) VALUES (5,'d05'); INSERT INTO content_items(id,source,metadata_json) VALUES (5,'self_ingest_md','{\"path\": \"logs/day.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (5,'title','Title 5','active',5); INSERT INTO entities(id,slug) VALUES (6,'d06'); INSERT INTO content_items(id,source,metadata_json) VALUES (6,'self_ingest_md','{\"path\": \"notes/private-key.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (6,'title','Title 6','active',6); INSERT INTO entities(id,slug) VALUES (7,'d07'); INSERT INTO content_items(id,source,metadata_json) VALUES (7,'self_ingest_md','{\"path\": \"old/plan.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (7,'title','Title 7','active',7); INSERT INTO entities(id,slug) VALUES (8,'d08'); INSERT INTO content_items(id,source,metadata_json) VALUES (8,'self_ingest_md','{\"path\": \"scratch/pad.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (8,'title','Title 8','active',8); INSERT INTO entities(id,slug) VALUES (9,'d09'); INSERT INTO content_items(id,source,metadata_json) VALUES (9,'self_ingest_md','{\"path\": \"vendor/readme.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (9,'title','Title 9','active',9); INSERT INTO entities(id,slug) VALUES (10,'d10'); INSERT INTO content_items(id,source,metadata_json) VALUES (10,'self_ingest_md','{\"path\": \"archived/plan.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (10,'title','Title 10','active',10); INSERT INTO entities(id,slug) VALUES (11,'d11'); INSERT INTO content_items(id,source,metadata_json) VALUES (11,'self_ingest_md','{\"path\": \"docs/vendor/readme.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (11,'title','Title 11','active',11); INSERT INTO entities(id,slug) VALUES (12,'d12'); INSERT INTO content_items(id,source,metadata_json) VALUES (12,'self_ingest_md','{\"path\": \"notes/privately.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (12,'title','Title 12','active',12); INSERT INTO entities(id,slug) VALUES (13,'d13'); INSERT INTO content_items(id,source,metadata_json) VALUES (13,'self_ingest_md','{\"path\": \"Vendor/readme.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (13,'title','Title 13','active',13); INSERT INTO entities(id,slug) VALUES (14,'d14'); INSERT INTO content_items(id,source,metadata_json) VALUES (14,'self_ingest_md','{\"path\": \"vendor.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (14,'title','Title 14','active',14); INSERT INTO entities(id,slug) VALUES (15,'d15'); INSERT INTO content_items(id,source,metadata_json) VALUES (15,'self_ingest_md','{\"path\": \"glob/*.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (15,'title','Title 15','active',15); INSERT INTO entities(id,slug) VALUES (16,'d16'); INSERT INTO content_items(id,source,metadata_json) VALUES (16,'self_ingest_md','{\"path\": \"glob/one.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (16,'title','Title 16','active',16); INSERT INTO entities(id,slug) VALUES (17,'d17'); INSERT INTO content_items(id,source,metadata_json) VALUES (17,'self_ingest_md','{\"path\": \"mark/?.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (17,'title','Title 17','active',17); INSERT INTO entities(id,slug) VALUES (18,'d18'); INSERT INTO content_items(id,source,metadata_json) VALUES (18,'self_ingest_md','{\"path\": \"mark/a.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (18,'title','Title 18','active',18); INSERT INTO entities(id,slug) VALUES (19,'d19'); INSERT INTO content_items(id,source,metadata_json) VALUES (19,'self_ingest_md','{\"path\": \"set/[ab].md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (19,'title','Title 19','active',19); INSERT INTO entities(id,slug) VALUES (20,'d20'); INSERT INTO content_items(id,source,metadata_json) VALUES (20,'self_ingest_md','{\"path\": \"set/a.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (20,'title','Title 20','active',20); INSERT INTO entities(id,slug) VALUES (21,'d21'); INSERT INTO content_items(id,source,metadata_json) VALUES (21,'self_ingest_md','{\"path\": \"like/%.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (21,'title','Title 21','active',21); INSERT INTO entities(id,slug) VALUES (22,'d22'); INSERT INTO content_items(id,source,metadata_json) VALUES (22,'self_ingest_md','{\"path\": \"like/one.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (22,'title','Title 22','active',22); INSERT INTO entities(id,slug) VALUES (23,'d23'); INSERT INTO content_items(id,source,metadata_json) VALUES (23,'self_ingest_md','{\"path\": \"under/_x.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (23,'title','Title 23','active',23); INSERT INTO entities(id,slug) VALUES (24,'d24'); INSERT INTO content_items(id,source,metadata_json) VALUES (24,'self_ingest_md','{\"path\": \"under/ax.md\"}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (24,'title','Title 24','active',24); INSERT INTO entities(id,slug) VALUES (25,'d25'); INSERT INTO content_items(id,source,metadata_json) VALUES (25,'self_ingest_md','{}'); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (25,'title','Title 25','active',25); INSERT INTO facts(subject_entity_id,predicate,object_literal,status,created_from) VALUES (9,'lesson','a lesson of an omitted document','active',9);",
+  "head": "## Keyword → File Index (DB projection)\n\n| Keyword | File | Title |\n|---|---|---|\n",
+  "rows": [
+    "| — | archive/plan.md | Title 1 |",
+    "| — | build/report.md | Title 2 |",
+    "| — | drafts/idea.md | Title 3 |",
+    "| — | generated/index.md | Title 4 |",
+    "| — | logs/day.md | Title 5 |",
+    "| — | notes/private-key.md | Title 6 |",
+    "| — | old/plan.md | Title 7 |",
+    "| — | scratch/pad.md | Title 8 |",
+    "| — | vendor/readme.md | Title 9 |",
+    "| — | archived/plan.md | Title 10 |",
+    "| — | docs/vendor/readme.md | Title 11 |",
+    "| — | notes/privately.md | Title 12 |",
+    "| — | Vendor/readme.md | Title 13 |",
+    "| — | vendor.md | Title 14 |",
+    "| — | glob/*.md | Title 15 |",
+    "| — | glob/one.md | Title 16 |",
+    "| — | mark/?.md | Title 17 |",
+    "| — | mark/a.md | Title 18 |",
+    "| — | set/[ab].md | Title 19 |",
+    "| — | set/a.md | Title 20 |",
+    "| — | like/%.md | Title 21 |",
+    "| — | like/one.md | Title 22 |",
+    "| — | under/_x.md | Title 23 |",
+    "| — | under/ax.md | Title 24 |",
+    "| — | d25 | Title 25 |"
+  ],
+  "empty": "| (no ingested documents) | — | — |",
+  "lessons": "## Active Lessons (DB projection)\n\n- **d09**: a lesson of an omitted document",
+  "nine": [
+    "archive/",
+    "build/",
+    "drafts/",
+    "generated/",
+    "logs/",
+    "notes/private-",
+    "old/",
+    "scratch/",
+    "vendor/"
+  ],
+  "nine_out": [
+    "archive/plan.md",
+    "build/report.md",
+    "drafts/idea.md",
+    "generated/index.md",
+    "logs/day.md",
+    "notes/private-key.md",
+    "old/plan.md",
+    "scratch/pad.md",
+    "vendor/readme.md"
+  ],
+  "cases": [
+    {
+      "id": "none",
+      "argv": [],
+      "out": []
+    },
+    {
+      "id": "similar-names",
+      "argv": [
+        "--exclude-path",
+        "archive/",
+        "--exclude-path",
+        "vendor/"
+      ],
+      "out": [
+        "archive/plan.md",
+        "vendor/readme.md"
+      ]
+    },
+    {
+      "id": "part-of-a-name",
+      "argv": [
+        "--exclude-path",
+        "archive"
+      ],
+      "out": [
+        "archive/plan.md",
+        "archived/plan.md"
+      ]
+    },
+    {
+      "id": "star",
+      "argv": [
+        "--exclude-path",
+        "glob/*"
+      ],
+      "out": [
+        "glob/*.md"
+      ]
+    },
+    {
+      "id": "question-mark",
+      "argv": [
+        "--exclude-path",
+        "mark/?"
+      ],
+      "out": [
+        "mark/?.md"
+      ]
+    },
+    {
+      "id": "bracket",
+      "argv": [
+        "--exclude-path",
+        "set/[ab]"
+      ],
+      "out": [
+        "set/[ab].md"
+      ]
+    },
+    {
+      "id": "open-bracket",
+      "argv": [
+        "--exclude-path",
+        "set/["
+      ],
+      "out": [
+        "set/[ab].md"
+      ]
+    },
+    {
+      "id": "percent",
+      "argv": [
+        "--exclude-path",
+        "like/%"
+      ],
+      "out": [
+        "like/%.md"
+      ]
+    },
+    {
+      "id": "underscore",
+      "argv": [
+        "--exclude-path",
+        "under/_"
+      ],
+      "out": [
+        "under/_x.md"
+      ]
+    },
+    {
+      "id": "no-match",
+      "argv": [
+        "--exclude-path",
+        "absent/"
+      ],
+      "out": []
+    },
+    {
+      "id": "shown-slug-is-no-path",
+      "argv": [
+        "--exclude-path",
+        "d"
+      ],
+      "out": [
+        "drafts/idea.md",
+        "docs/vendor/readme.md"
+      ]
+    },
+    {
+      "id": "abbreviated-and-attached",
+      "argv": [
+        "--ex",
+        "old/",
+        "--exclude-path=logs/"
+      ],
+      "out": [
+        "old/plan.md",
+        "logs/day.md"
+      ]
+    },
+    {
+      "id": "empty-prefix",
+      "argv": [
+        "--exclude-path",
+        ""
+      ],
+      "out": "all"
+    },
+    {
+      "id": "empty-attached-prefix",
+      "argv": [
+        "--exclude-path=",
+        "--exclude-path",
+        "old/"
+      ],
+      "out": "all"
+    }
+  ],
+  "help": [
+    0,
+    "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\n\noptions:\n  -h, --help            show this help message and exit\n  --target {memory-map,lessons,all}\n                        which projection to render (default: all)\n  --output-path OUTPUT_PATH\n                        target file path for --apply (default: none = stdout\n                        only)\n  --apply               write projection into the output file (default: dry-\n                        run stdout)\n  --db DB\n  --exclude-path PREFIX\n                        omit paths with this prefix from the map (repeatable)\n",
+    ""
+  ],
+  "errors": [
+    {
+      "argv": [
+        "--exclude-path"
+      ],
+      "want": [
+        2,
+        "",
+        "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --exclude-path: expected one argument\n"
+      ]
+    },
+    {
+      "argv": [
+        "--exclude-path",
+        "--apply"
+      ],
+      "want": [
+        2,
+        "",
+        "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --exclude-path: expected one argument\n"
+      ]
+    },
+    {
+      "argv": [
+        "--exclude-path",
+        "-x"
+      ],
+      "want": [
+        2,
+        "",
+        "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n                         [--output-path OUTPUT_PATH] [--apply] [--db DB]\n                         [--exclude-path PREFIX]\nmir memory render: error: argument --exclude-path: expected one argument\n"
+      ]
+    }
+  ]
+}

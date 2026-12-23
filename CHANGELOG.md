@@ -48,6 +48,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The executor takes `operation.review`, `operation.implement`,
   `operation.plan` and `operation.test` as dispatch targets. A review is always
   read-only.
+- `mir memory render --exclude-path PREFIX` leaves every document whose recorded
+  path starts with the prefix out of the memory map. The option can be repeated.
 
 ### Changed
 
@@ -77,6 +79,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   removal, so late or hidden work is kept.
 - Memory commands resolve the folders above a supplied directory, so a project
   behind a linked folder keeps one registration.
+- `mir loop mark` changes the step that `mir loop next` names and keeps every other
+  byte of the plan, line ends included. It refuses a number that the active section
+  does not have and that several other places have.
+- `mir context pull` ends with exit 1 and the database error when the text index is
+  damaged. It gave an empty result before. A damaged vector index has its own notice,
+  and a file that now lies outside its archive is skipped as stale.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
