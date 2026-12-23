@@ -79,6 +79,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `post_edit_memory_sync.fact_scope` in `harness/project-policy.json` turns an edited
   decision record into facts, through `mir memory ingest-md` before the sync. It is `off`
   by default. What is not stored is named with the command that repeats it.
+- `mir loop` reads step lines with the status behind the text (`Step 8: read it | TODO |
+  brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
+  first section with an open step instead of the first one. `mir loop next --json` also
+  prints `task_heading` and `step_summary`.
 
 ### Changed
 
