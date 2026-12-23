@@ -3,6 +3,8 @@
 //!
 //! The gates catch slips, they are no sandbox: `echo ... | bash`, `bash <(...)`, `find -exec` and
 //! `ssh` are not read.
+//!
+//! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
 use std::ops::Range;
 
 /// The longest spelling first.
@@ -21,6 +23,14 @@ pub enum Search {
     CodexExec,
     /// `gh pr merge`
     Merge,
+    /// `git commit`
+    Commit,
+    /// `git push` with force to `main`, `master` or a release
+    ForcePush,
+    /// `git` that writes the history of a shared branch anew
+    Rewrite,
+    /// One of these programs
+    Program(&'static [&'static str]),
 }
 
 impl Search {
@@ -40,8 +50,51 @@ impl Search {
                         .iter()
                         .all(|v| words.next().is_some_and(|w| w == v))
             }
+            Self::Commit => git(name, args).first().is_some_and(|v| v == "commit"),
+            Self::ForcePush => {
+                let words = git(name, args);
+                words.first().is_some_and(|v| v == "push")
+                    && words
+                        .iter()
+                        .any(|v| v == "-f" || v.starts_with("--force") || v.starts_with('+'))
+                    && words
+                        .iter()
+                        .any(|v| ["main", "master", "release"].iter().any(|b| v.contains(b)))
+            }
+            Self::Rewrite => match git(name, args) {
+                [reset, hard, to, ..] if reset == "reset" && hard == "--hard" => {
+                    to.starts_with("origin")
+                }
+                [rebase, to @ ..] if rebase == "rebase" => to.iter().any(|v| v.contains("main")),
+                [first, ..] => ["filter-branch", "filter-repo"].contains(&first.as_str()),
+                [] => false,
+            },
+            Self::Program(names) => names.contains(&name),
         }
     }
+}
+
+/// The words of `git` from its subcommand on, without the options that stand before it.
+fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
+    if name != "git" {
+        return &[];
+    }
+    let mut i = 0;
+    while let Some(option) = args.get(i).filter(|v| v.starts_with('-')) {
+        // These take the next word as their value.
+        let value = [
+            "-C",
+            "-c",
+            "--git-dir",
+            "--work-tree",
+            "--namespace",
+            "--super-prefix",
+            "--config-env",
+            "--attr-source",
+        ];
+        i += 1 + usize::from(value.contains(&option.as_str()));
+    }
+    args.get(i..).unwrap_or(&[])
 }
 
 /// Whether the command runs the program, also in a substitution, in a text that a shell, `eval` or
@@ -413,7 +466,7 @@ fn read(command: &str) -> Read {
                 out.operator(operator);
                 if c == '\n' {
                     for (at, label) in labels.drain(..) {
-                        let (body, end) = body(&chars, i, &label);
+                        let (body, end) = body(&chars, i, &label, false);
                         // Bash runs the substitutions in the text when its label has no quotes.
                         if !label.quoted {
                             out.inner.push(Inner::Data(body.clone()));
@@ -548,9 +601,10 @@ fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
     if depth > DEPTH {
         return None;
     }
-    let arithmetic = chars.get(i) == Some(&'(');
     let mut labels = Vec::new();
     let mut open = 1;
+    // The number of open brackets in a `((`, where a `<<` is a shift; 0 outside of it.
+    let mut arithmetic = i32::from(chars.get(i) == Some(&'('));
     loop {
         let c = *chars.get(i)?;
         let before = chars[i - 1];
@@ -571,7 +625,7 @@ fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
                 }
             },
             '#' if before.is_whitespace() || ";&|()".contains(before) => i = find(chars, i, '\n')?,
-            '<' if !arithmetic && chars.get(i) == Some(&'<') => {
+            '<' if arithmetic == 0 && chars.get(i) == Some(&'<') => {
                 if chars.get(i + 1) == Some(&'<') {
                     i += 2;
                 } else if let Some((label, end)) = label(chars, i + 1) {
@@ -581,14 +635,22 @@ fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
             }
             '\n' => {
                 for label in labels.drain(..) {
-                    i = body(chars, i, &label).1;
+                    i = body(chars, i, &label, true).1;
                 }
             }
-            '(' => open += 1,
+            '(' => {
+                open += 1;
+                if arithmetic == 0 && chars.get(i) == Some(&'(') {
+                    arithmetic = open;
+                }
+            }
             ')' => {
                 open -= 1;
                 if open == 0 {
                     return Some(i);
+                }
+                if open < arithmetic {
+                    arithmetic = 0;
                 }
             }
             _ => {}
@@ -622,8 +684,9 @@ fn label(chars: &[char], mut i: usize) -> Option<(Label, usize)> {
     (i > start).then_some((Label { text, tabs, quoted }, i))
 }
 
-/// The text of a heredoc that begins at `i`, and the place behind its last line.
-fn body(chars: &[char], mut i: usize, label: &Label) -> (String, usize) {
+/// The text of a heredoc that begins at `i`, and the place behind its last line. In a `$(` the
+/// bracket that ends it can stand behind the label.
+fn body(chars: &[char], mut i: usize, label: &Label, inner: bool) -> (String, usize) {
     let mut text = String::new();
     while i < chars.len() {
         let end = find(chars, i, '\n').map_or(chars.len(), |n| n + 1);
@@ -632,6 +695,13 @@ fn body(chars: &[char], mut i: usize, label: &Label) -> (String, usize) {
             line = line.trim_start_matches('\t').into();
         }
         i = end;
+        let rest = line
+            .strip_prefix(&label.text)
+            .map(|v| v.trim_start_matches([' ', '\t']));
+        if let Some(rest) = rest.filter(|v| inner && v.starts_with(')')) {
+            i -= rest.chars().count();
+            break;
+        }
         if line.trim_end_matches(['\r', '\n']) == label.text {
             break;
         }
@@ -644,12 +714,15 @@ fn body(chars: &[char], mut i: usize, label: &Label) -> (String, usize) {
 mod tests {
     use super::*;
 
-    /// Each row for both programs, which stand for the `%`.
+    /// Each row for every program, which stands for the `%`.
     fn all(rows: &[&str], expected: Option<bool>) {
         for row in rows {
             for (program, search) in [
                 ("codex exec x", Search::CodexExec),
                 ("gh pr merge 42", Search::Merge),
+                ("git push -f origin main", Search::ForcePush),
+                ("git reset --hard origin/main", Search::Rewrite),
+                ("rm x", Search::Program(&["shred", "rm"])),
             ] {
                 let command = row.replace('%', program);
                 assert_eq!(runs(&command, search), expected, "{command}");
@@ -695,6 +768,8 @@ mod tests {
             "echo \"$(echo \"it's\")\"; %",
             "echo \"$(echo \\\")\"; %",
             "echo \"$( (date); echo 'a\"b' )\"\ncat <<EOF\nit's\nEOF\n%",
+            "git commit -m \"$(cat <<'EOF'\n5\" it's\nEOF)\"; %",
+            "git commit -m \"$(cat <<'EOF'\n5\" it's EOF) (\nEOFx)\nEOF\n)\"; %",
             "bash -c $'true\\n%'",
         ];
         all(&rows, Some(true));
@@ -716,6 +791,11 @@ mod tests {
             "\"$(cat <<<x\n%)\"",
             "\"$(echo \"$(echo \")\")\"; %)\"",
             "\"$((1<<2\n+ $(%)))\"",
+            "\"$(echo $((1<<2))\n%)\"",
+            "\"$( ((1<<(2)<<3))\n%)\"",
+            "\"$(echo $((1<<2)); cat <<EOF\nit's\nEOF\n%)\"",
+            "\"$(bash <<EOF\n%\nEOF)\"",
+            "\"$(cat <<-EOF\n\t$(%)\n\tEOF )\"",
             "cat <<EOF\n$(%)\nEOF",
             "echo $(( $(%) + 1 ))",
             "echo $((%);true)",
@@ -827,6 +907,8 @@ mod tests {
             "cat <<EOF\n$((%))\nEOF",
             "cat <<\\EOF\n$(%)\nEOF",
             "cat <<EOF\n%\nEOF",
+            "\"$(cat <<EOF\n%\nEOF)\"",
+            "cat <<'EOF'\nEOF)\n%\nEOF",
             "cat <<EOF | cat\n%\nEOF",
             "cat <<EOF | cat; bash\n%\nEOF",
             "cat <<EOF | bash x.sh\n%\nEOF",
@@ -909,6 +991,62 @@ mod tests {
             ("gh pr;merge 42", Search::Merge, false),
             ("gh pr view 42 --json merged;true", Search::Merge, false),
             ("gh pr -R o/r view 42 --json merged", Search::Merge, false),
+            ("git commit", Search::Commit, true),
+            ("git\tcommit -m x", Search::Commit, true),
+            ("git commit;true", Search::Commit, true),
+            ("git -C x commit", Search::Commit, true),
+            ("git -c a=b commit", Search::Commit, true),
+            ("git -c a=b -C 'x y' commit", Search::Commit, true),
+            ("git --no-pager commit", Search::Commit, true),
+            ("git --git-dir=x --work-tree y commit", Search::Commit, true),
+            ("git --git-dir x --work-tree=y commit", Search::Commit, true),
+            ("git --namespace x commit", Search::Commit, true),
+            ("git --super-prefix x/ commit", Search::Commit, true),
+            ("git --config-env a.b=C commit", Search::Commit, true),
+            ("git --attr-source HEAD commit", Search::Commit, true),
+            ("git -C commit status", Search::Commit, false),
+            ("git add commit", Search::Commit, false),
+            ("git add x;echo 'a;git commit'", Search::Commit, false),
+            ("git log --grep commit", Search::Commit, false),
+            ("git commit-tree x", Search::Commit, false),
+            ("git commits", Search::Commit, false),
+            ("git\ncommit -m x", Search::Commit, false),
+            ("gitk commit", Search::Commit, false),
+            ("git -C", Search::Commit, false),
+            ("git", Search::Commit, false),
+            ("git push origin main --force", Search::ForcePush, true),
+            (
+                "git push --force-with-lease origin 'master'",
+                Search::ForcePush,
+                true,
+            ),
+            ("git push origin +HEAD:release/1.0", Search::ForcePush, true),
+            ("git push +main", Search::ForcePush, true),
+            ("git -C x push -f origin main", Search::ForcePush, true),
+            ("git push origin main", Search::ForcePush, false),
+            ("git push -f origin dev", Search::ForcePush, false),
+            ("git push -f origin dev;echo main", Search::ForcePush, false),
+            ("git push origin main;echo -f", Search::ForcePush, false),
+            ("git stash push -f main", Search::ForcePush, false),
+            ("git -C main push -f origin dev", Search::ForcePush, false),
+            ("git -C x reset --hard origin/main", Search::Rewrite, true),
+            ("git -c a=b rebase --onto main x", Search::Rewrite, true),
+            ("git -C x filter-branch --all", Search::Rewrite, true),
+            ("git --no-pager filter-repo", Search::Rewrite, true),
+            ("git reset --hard HEAD", Search::Rewrite, false),
+            ("git reset --soft origin/main", Search::Rewrite, false),
+            ("git rebase dev;echo main", Search::Rewrite, false),
+            ("git -C main rebase dev", Search::Rewrite, false),
+            ("git log main", Search::Rewrite, false),
+            ("git", Search::Rewrite, false),
+            ("/bin/rm x", Search::Program(&["rm"]), true),
+            ("rm", Search::Program(&["mv", "rm"]), true),
+            // A program that starts another one can be the one that is looked for.
+            ("sudo true", Search::Program(&["sudo"]), true),
+            ("sudo rm x", Search::Program(&["rm"]), true),
+            ("rmdir x", Search::Program(&["rm"]), false),
+            ("ls rm", Search::Program(&["rm"]), false),
+            ("rm=1 ls", Search::Program(&["rm"]), false),
         ] {
             assert_eq!(runs(command, search), Some(expected), "{command}");
         }
