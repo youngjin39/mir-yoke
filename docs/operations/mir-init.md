@@ -371,7 +371,8 @@ default behavior byte for byte, and a key that is absent keeps its default.
   counts as no policy.
 - With an invalid policy the job writes nothing and prints one line of hook output,
   `{"continue": true, "systemMessage": "harness/project-policy.json (<family>): <reason>"}`.
-  It declines visibly instead of running with defaults that would undo a restriction.
+  It declines visibly instead of running with defaults that would undo a restriction. Family
+  `delegation` is the exception: the line is printed and the account-wide mode applies.
 
 `mir-init` writes no policy file; add a key only once the installed plugin reads it. When the
 file exists, `plan` prints `policy: <family> valid`, `invalid` or `unknown` per family, in table
@@ -451,6 +452,23 @@ exits 0.
 | `mode` | `off`, `pr_gate` | `off` | With `pr_gate` the job checks merge commands run through Bash. With `off` it reads no input and allows every call. |
 | `missing_sanitize_list` | `warn`, `silent` | `warn` | With `silent`, the job does not warn when no restricted-string list is configured. |
 
+Family `delegation` is read by the delegation check of the plugin's `PreToolUse` hook, by the
+direct `delegation-gate` and by the executor.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | the account-wide mode | This repository's own delegation mode. Only `force_codex` blocks Claude sub-agents. |
+
+The account-wide mode is `delegation.mode` in `.mir/model-routing/sub-agent-policy.json` under the
+home of the account (never `HOME`). One change there reaches every project that sets no mode of its
+own, without a new file in any of them. When neither file sets a mode, it is `unrestricted`.
+`config/model-routing.lock.json` and `config/sub-agent-policy.json` do not decide it.
+
+The family cannot let a Claude sub-agent start Codex. Only the account file can, with
+`"claude_sub_agent_codex_launch": "allowed"` in its `delegation`; without a readable account file
+that says so, the launch is refused. An invalid account file is named in one line, like an invalid
+family, and the default mode applies.
+
 ### Asking for a setting from inside a repository
 
 The runtime-continuity skill of the account plugin ships `references/settings-catalog.json` and
@@ -459,11 +477,12 @@ keys and deny-list row forms of the installed release, the file each is set in
 (`harness/project-hooks.json`, `harness/project-policy.json` or `.ai-harness/deny-list.yaml`)
 and its class in the member `agent`: an agent writes an `apply` row, writes a `confirm` row only
 after the person agrees, and never writes a `never` row, such as the guard exception or a
-weakened deny-list row. The shipped catalogue has 27 rows: 9 `apply`, 16 `confirm` and 2
+weakened deny-list row. The shipped catalogue has 28 rows: 9 `apply`, 17 `confirm` and 2
 `never`. Every job exception except the guard's is `confirm`, as is adding a deny-list row and
 each policy key with a `loosens` value that switches a check off: `stop_audit.review` (`off`),
-`pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`) and
-`merge_gate.missing_sanitize_list` (`silent`). So `pre_compact.handoff = preserve` needs
+`pre_compact.handoff` (`preserve`), `merge_gate.mode` (`off`),
+`merge_gate.missing_sanitize_list` (`silent`) and `delegation.mode` (every mode but
+`force_codex`). So `pre_compact.handoff = preserve` needs
 confirmation, while `session_end.handoff` is `apply`. A `never` request, or one the catalogue does not cover, becomes one line in
 `harness/requests.jsonl` for the control plane to answer. Plugin switches are not catalogue
 rows; they follow the [repository kind](#repository-kinds).

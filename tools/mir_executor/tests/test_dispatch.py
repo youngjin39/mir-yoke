@@ -18,6 +18,7 @@ import pytest
 
 from tools.mir_executor import cli
 from tools.mir_executor import dispatch as dispatch_module
+from tools.mir_executor import policy as policy_module
 from tools.mir_executor.codex_mcp_client import (
     CodexMcpProcessError,
     CodexMcpResult,
@@ -147,12 +148,15 @@ def _write_sub_agent_policy(
     mode: str,
     per_project: dict[str, str] | None = None,
 ) -> None:
+    # The account sets the mode (conftest names its file); the repository's file only routes.
+    policy_module.default_global_policy_path().write_text(
+        json.dumps({"mode": mode}), encoding="utf-8"
+    )
     policy_path = repo / "config" / "sub-agent-policy.json"
     policy_path.parent.mkdir(parents=True, exist_ok=True)
     policy_path.write_text(
         json.dumps(
             {
-                "mode": mode,
                 "per_project": per_project or {},
                 "routing": {
                     "default": {"model": "test-model", "reasoning_effort": "high"}

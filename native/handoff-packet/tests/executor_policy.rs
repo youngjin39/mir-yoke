@@ -61,7 +61,8 @@ fn merged_lock_and_explicit_account_home_ignore_home_environment() {
     )
     .unwrap();
     let policy = load(&root, &root.join("account"), &env);
-    assert_eq!(policy.mode(), "force_codex");
+    // The routes come from the lock; the mode in it decides nothing.
+    assert_eq!(policy.mode(), "force_claude");
     assert_eq!(policy.snapshot()["monitoring"], json!({"a":1,"b":2}));
     assert_eq!(
         merge(&json!({"routing":{"a":1}}), &json!({"routing":{"b":2}}))["routing"],
@@ -74,7 +75,7 @@ fn merged_lock_and_explicit_account_home_ignore_home_environment() {
     .unwrap();
     assert_eq!(
         load(&root, &root.join("account"), &env).warning,
-        "[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using select defaults\n"
+        "[mir policy] unreadable sub-agent policy (model-routing lock `policy` must be a JSON object); using default routes\n"
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -184,7 +185,10 @@ fn python_policy_loading_goldens() {
         .unwrap_or_else(std::env::temp_dir)
         .join(format!("load-{}", std::process::id()));
     fs::create_dir_all(root.join("config")).unwrap();
-    fs::create_dir_all(root.join("account/.mir/model-routing")).unwrap();
+    fs::create_dir_all(root.join("harness")).unwrap();
+    let account = root.join("account").join(".mir").join("model-routing");
+    fs::create_dir_all(&account).unwrap();
+    let account = account.join("sub-agent-policy.json");
     let cases: Value =
         serde_json::from_str(include_str!("fixtures/executor_policy_load.json")).unwrap();
     for case in cases.as_array().unwrap() {
@@ -195,6 +199,7 @@ fn python_policy_loading_goldens() {
                 "overlay",
                 "account/.mir/model-routing/sub-agent-policy.json",
             ),
+            ("project", "harness/project-policy.json"),
         ] {
             let path = root.join(path);
             if let Some(text) = case[key].as_str() {
@@ -203,11 +208,11 @@ fn python_policy_loading_goldens() {
                 let _ = fs::remove_file(path);
             }
         }
-        assert_eq!(
-            load(&root, &root.join("account"), &BTreeMap::new()).snapshot(),
-            case["expected"],
-            "{case}"
-        );
+        let mut actual = load(&root, &root.join("account"), &BTreeMap::new()).snapshot();
+        let warning = actual["warning"].as_str().unwrap();
+        actual["warning"] =
+            json!(warning.replace(&account.display().to_string(), "${ACCOUNT_FILE}"));
+        assert_eq!(actual, case["expected"], "{case}");
     }
     fs::remove_dir_all(root).unwrap();
 }

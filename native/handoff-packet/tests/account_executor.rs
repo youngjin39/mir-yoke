@@ -4099,7 +4099,10 @@ mod dispatch_gate {
             // The legacy native route's plain brief path accepts this v2 file
             // and feeds the stripped goal to both rendering and transport.
             let routing = fixture.root.join("routing.json");
-            let policy_warning = "[mir policy] unresolved mode: sample-parity-policy; using select";
+            let policy_warning = format!(
+                "[mir policy] {} (delegation): invalid mode",
+                routing.display()
+            );
             fs::write(&routing, r#"{"mode":"sample-parity-policy"}"#).unwrap();
             assert_eq!(routing.canonicalize().unwrap(), routing);
             assert!(fs::symlink_metadata(&routing).unwrap().is_file());

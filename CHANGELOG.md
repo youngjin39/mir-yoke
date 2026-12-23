@@ -22,6 +22,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Bootstrap refuses before its first write when a selected role file is missing
   or unsafe, when a pack alias is not a string, or when two selected entries are
   one physical file.
+- The delegation mode is a global setting. `delegation.mode` in the account file
+  `.mir/model-routing/sub-agent-policy.json` reaches every project at once, and the
+  new family `delegation` of `harness/project-policy.json` sets a project's own. The
+  mode in `config/model-routing.lock.json` and `config/sub-agent-policy.json` decides
+  nothing any more, for the hook and the executor. Only the account file can allow a
+  Claude sub-agent to start Codex. When nothing sets a mode it is `unrestricted`; it
+  was `force_codex` for the hook and `select` for the executor before. An invalid file
+  is named in one line and the next layer decides.
 
 ### Added
 

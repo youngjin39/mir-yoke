@@ -22,7 +22,8 @@
       "tests/test_policy_resolve_native_parity.py": "94f30aadbecc0c26c95402a2cf5df53504259111cb035d4728ffbf5f0be1ab28"
     },
     "normalization": "Only the pytest temporary root and repository root are replaced by ${TMP} and ${REPO}. Delegation NUL interpreter noise is retained separately.",
-    "pytest_exit": 0
+    "pytest_exit": 0,
+    "policy_file": "The policy of a case is the file that MIR_SUB_AGENT_POLICY names, written as ${POLICY_FILE}. The expected bytes that name it, and those of a case whose mode the lock or the local file once set, follow the rule of the native gate; they were not captured from Bash."
   },
   "cases": {
     "deny": {
@@ -46,11 +47,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -75,7 +77,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -102,11 +105,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -129,7 +133,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -158,7 +163,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -187,7 +193,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -216,7 +223,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -245,7 +253,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -274,7 +283,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -303,7 +313,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -315,7 +326,7 @@
     "missing": {
       "input": {
         "name": "missing",
-        "code": 2,
+        "code": 0,
         "mode": null,
         "payload": {
           "tool_name": "Agent",
@@ -332,20 +343,52 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
     "unknown": {
       "input": {
         "name": "unknown",
-        "code": 2,
+        "code": 0,
         "mode": "mystery",
+        "payload": {
+          "tool_name": "Agent",
+          "tool_input": {
+            "subagent_type": "reviewer"
+          }
+        },
+        "warning": "invalid mode"
+      },
+      "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {\"subagent_type\": \"reviewer\"}}",
+      "argv": [
+        "bash",
+        ".claude/hooks/sub-agent-policy-gate.sh"
+      ],
+      "environment": {
+        "CLAUDE_PROJECT_DIR": "${TMP}",
+        "MIR_CODEX_MAIN": "0",
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
+      },
+      "expected": {
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
+        "stderr": "",
+        "exit": 0
+      },
+      "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
+    },
+    "account_nested_block": {
+      "input": {
+        "name": "account_nested_block",
+        "code": 2,
+        "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {
@@ -361,48 +404,19 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "local_nested": {
+    "account_flat_block": {
       "input": {
-        "name": "local_nested",
-        "code": 2,
-        "mode": "force_codex",
-        "payload": {
-          "tool_name": "Agent",
-          "tool_input": {
-            "subagent_type": "reviewer"
-          }
-        },
-        "source": "local"
-      },
-      "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {\"subagent_type\": \"reviewer\"}}",
-      "argv": [
-        "bash",
-        ".claude/hooks/sub-agent-policy-gate.sh"
-      ],
-      "environment": {
-        "CLAUDE_PROJECT_DIR": "${TMP}",
-        "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
-      },
-      "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
-      },
-      "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
-    },
-    "local_flat": {
-      "input": {
-        "name": "local_flat",
+        "name": "account_flat_block",
         "code": 2,
         "mode": "force_codex",
         "payload": {
@@ -421,18 +435,19 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "lock_precedence": {
+    "account_precedence": {
       "input": {
-        "name": "lock_precedence",
+        "name": "account_precedence",
         "code": 2,
         "mode": "force_codex",
         "payload": {
@@ -451,19 +466,20 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "fallback": {
+    "local_file_decides_nothing": {
       "input": {
-        "name": "fallback",
-        "code": 2,
+        "name": "local_file_decides_nothing",
+        "code": 0,
         "mode": null,
         "payload": {
           "tool_name": "Agent",
@@ -481,12 +497,13 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
@@ -512,7 +529,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -540,7 +558,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -570,7 +589,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -601,7 +621,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -632,7 +653,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -658,7 +680,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -684,7 +707,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -709,7 +733,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -734,7 +759,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -760,7 +786,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -786,7 +813,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -812,11 +840,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -843,7 +872,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -852,10 +882,10 @@
       },
       "raw_stderr": "[PreToolUse BLOCK] Malformed PreToolUse payload for filter: .tool_name\n"
     },
-    "invalid_policy": {
+    "invalid_account_file": {
       "input": {
-        "name": "invalid_policy",
-        "code": 2,
+        "name": "invalid_account_file",
+        "code": 0,
         "mode": null,
         "payload": {
           "tool_name": "Agent",
@@ -863,7 +893,8 @@
             "subagent_type": "reviewer"
           }
         },
-        "raw_policy": "{"
+        "raw_policy": "{",
+        "warning": "invalid JSON object"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {\"subagent_type\": \"reviewer\"}}",
       "argv": [
@@ -873,12 +904,13 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid JSON object\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
@@ -902,11 +934,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -927,7 +960,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -954,24 +988,26 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "unknown_lock_wins": {
+    "unknown_account_mode_skips_local_file": {
       "input": {
-        "code": 2,
+        "code": 0,
         "mode": "unknown",
-        "name": "unknown_lock_wins",
+        "name": "unknown_account_mode_skips_local_file",
         "local_mode": "force_codex",
         "payload": {
           "tool_name": "Agent"
-        }
+        },
+        "warning": "invalid mode"
       },
       "stdin": "{\"tool_name\": \"Agent\"}",
       "argv": [
@@ -981,12 +1017,13 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
@@ -1010,7 +1047,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "1"
+        "MIR_R3_FALLBACK": "1",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1038,11 +1076,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "true"
+        "MIR_R3_FALLBACK": "true",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -1068,7 +1107,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "1"
+        "MIR_R3_FALLBACK": "1",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1096,11 +1136,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "1",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -1114,7 +1155,6 @@
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "source": "local",
         "overlay": {
           "mode": "obey_user"
         }
@@ -1127,7 +1167,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1145,7 +1186,6 @@
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "source": "local",
         "local_mode": "obey_user",
         "overlay": {
           "mode": "force_codex"
@@ -1159,11 +1199,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -1171,15 +1212,15 @@
     "overlay_invalid": {
       "input": {
         "name": "overlay_invalid",
-        "code": 2,
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "source": "local",
         "local_mode": "obey_user",
-        "raw_overlay": "{"
+        "raw_overlay": "{",
+        "warning": "invalid JSON object"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1189,28 +1230,29 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid JSON object\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
     "overlay_unknown": {
       "input": {
         "name": "overlay_unknown",
-        "code": 2,
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "source": "local",
         "overlay": {
           "mode": "unknown"
-        }
+        },
+        "warning": "invalid mode"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1220,12 +1262,13 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
@@ -1238,7 +1281,6 @@
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "source": "local",
         "missing_overlay": true
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
@@ -1249,11 +1291,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -1261,7 +1304,7 @@
     "overlay_no_base": {
       "input": {
         "name": "overlay_no_base",
-        "code": 2,
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
@@ -1281,19 +1324,20 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "bad_lock_exclusive": {
+    "named_file_over_bad_account_file": {
       "input": {
-        "name": "bad_lock_exclusive",
-        "code": 2,
+        "name": "named_file_over_bad_account_file",
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
@@ -1313,19 +1357,20 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "lock_ignores_overlay": {
+    "named_file_over_account_file": {
       "input": {
-        "name": "lock_ignores_overlay",
-        "code": 2,
+        "name": "named_file_over_account_file",
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
@@ -1343,19 +1388,20 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "lock_allow_ignores_overlay": {
+    "named_file_blocks_over_account_file": {
       "input": {
-        "name": "lock_allow_ignores_overlay",
-        "code": 0,
+        "name": "named_file_blocks_over_account_file",
+        "code": 2,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
@@ -1374,18 +1420,19 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "",
-        "exit": 0
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
+        "exit": 2
       },
       "raw_stderr": ""
     },
-    "lock_flat": {
+    "account_flat": {
       "input": {
-        "name": "lock_flat",
+        "name": "account_flat",
         "code": 0,
         "mode": "force_codex",
         "payload": {
@@ -1402,7 +1449,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1411,9 +1459,9 @@
       },
       "raw_stderr": ""
     },
-    "lock_nested_without_policy": {
+    "account_nested": {
       "input": {
-        "name": "lock_nested_without_policy",
+        "name": "account_nested",
         "code": 0,
         "mode": "force_codex",
         "payload": {
@@ -1430,7 +1478,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1458,7 +1507,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1476,7 +1526,8 @@
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "raw_policy": "{\"delegation\":{\"mode\":false},\"mode\":\"select\"}"
+        "raw_policy": "{\"delegation\":{\"mode\":false},\"mode\":\"select\"}",
+        "warning": "invalid mode"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1486,10 +1537,11 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
         "stderr": "",
         "exit": 0
       },
@@ -1498,13 +1550,14 @@
     "empty_mode": {
       "input": {
         "name": "empty_mode",
-        "code": 2,
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "raw_policy": "{\"mode\":\"\"}"
+        "raw_policy": "{\"mode\":\"\"}",
+        "warning": "invalid mode"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1514,25 +1567,27 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
     "nonstring_mode": {
       "input": {
         "name": "nonstring_mode",
-        "code": 2,
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "raw_policy": "{\"mode\":3}"
+        "raw_policy": "{\"mode\":3}",
+        "warning": "invalid mode"
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1542,19 +1597,20 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): invalid mode\"}\n",
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "unreadable_policy": {
+    "absent_account_file": {
       "input": {
-        "name": "unreadable_policy",
-        "code": 2,
+        "name": "absent_account_file",
+        "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
@@ -1570,26 +1626,28 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
-        "exit": 2
+        "stderr": "",
+        "exit": 0
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
     },
-    "directory_lock": {
+    "directory_account_file": {
       "input": {
-        "name": "directory_lock",
+        "name": "directory_account_file",
         "code": 0,
         "mode": "force_codex",
         "payload": {
           "tool_name": "Agent",
           "tool_input": {}
         },
-        "directory_lock": true,
-        "local_mode": "select"
+        "local_mode": "select",
+        "warning": "file is not a regular file",
+        "directory_policy": true
       },
       "stdin": "{\"tool_name\": \"Agent\", \"tool_input\": {}}",
       "argv": [
@@ -1599,10 +1657,11 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
-        "stdout": "",
+        "stdout": "{\"continue\": true, \"systemMessage\": \"${POLICY_FILE} (delegation): file is not a regular file\"}\n",
         "stderr": "",
         "exit": 0
       },
@@ -1628,7 +1687,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1657,7 +1717,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1685,7 +1746,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1713,7 +1775,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1742,7 +1805,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1771,7 +1835,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1800,7 +1865,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1828,7 +1894,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1856,11 +1923,12 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
-        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n",
+        "stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: A Claude sub-agent is not a delegation backend. Start Codex directly from the shell tool: node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ... (with policy --model/--effort) or use 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode is set in ${POLICY_FILE} (delegation.mode); change it there.\n",
         "exit": 2
       },
       "raw_stderr": "[mir BLOCKED] sub-agent-policy mode=force_codex: Claude Agent/Task sub-agent spawn is blocked. Use the user-scope Codex plugin (codex:codex-rescue or /codex:rescue, with policy --model/--effort) or 'python -m tools.mir_executor execute --dispatch --dispatch-brief <brief.json> --background' (codex app-server) for in-repo code/TDD/review writes. Raw codex exec is banned by ADR-69. To temporarily allow a Claude sub-agent set MIR_R3_FALLBACK=1. The mode comes from the Harness-generated config/model-routing.lock.json policy.delegation.mode (never edit it); change it in Mir Harness config/model-routing and redeploy.\n"
@@ -1885,7 +1953,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",
@@ -1914,7 +1983,8 @@
       "environment": {
         "CLAUDE_PROJECT_DIR": "${TMP}",
         "MIR_CODEX_MAIN": "0",
-        "MIR_R3_FALLBACK": "0"
+        "MIR_R3_FALLBACK": "0",
+        "MIR_SUB_AGENT_POLICY": "${POLICY_FILE}"
       },
       "expected": {
         "stdout": "",

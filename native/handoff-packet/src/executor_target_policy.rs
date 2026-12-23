@@ -1079,9 +1079,10 @@ pub(crate) fn inspect_account_dispatch(
     profile: Option<&toml::Value>,
 ) -> Result<AccountDispatchForm, DispatchGateError> {
     use crate::{
+        delegation_policy::{account_file, delegation},
         executor_dispatch_cli::project_from_profile,
         executor_dispatch_provider::account_agent_route_with_lock,
-        executor_policy::{Policy, StagedAgentCriteria, merge},
+        executor_policy::{Policy, StagedAgentCriteria, delegation_warning, merge},
     };
     let compatibility = DispatchGateError::Compatibility;
     let brief = prepare_account_brief(root, cwd, args, local)?;
@@ -1142,11 +1143,14 @@ pub(crate) fn inspect_account_dispatch(
             })
         })
         .transpose()?;
-    let policy = Policy::resolve(
+    let decided = delegation(root, account_file().as_deref(), false);
+    let mut policy = Policy::with_mode(
         &lock
             .as_ref()
             .map_or(source.clone(), |lock| merge(&source, &lock["policy"])),
+        decided.mode,
     );
+    policy.warning.insert_str(0, &delegation_warning(&decided));
     let snapshot = policy.snapshot();
     let spec = &snapshot["delegation"]["project_declaration"];
     if spec["path"]

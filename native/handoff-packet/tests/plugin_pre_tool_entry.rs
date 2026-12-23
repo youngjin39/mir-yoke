@@ -2,9 +2,12 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/account_home.rs"]
+mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
 
+use account_home::{AccountHome, STALE_LOCK};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -25,6 +28,7 @@ const BASELINE: &str = "plugin-pre-tool-entry-baseline";
 const PLUGIN: &str = "pre-tool-use";
 const DECLARATION: &str = "harness/project-hooks.json";
 const LOCK: &str = "config/model-routing.lock.json";
+const POLICY: &str = "harness/project-policy.json";
 const INVOCATIONS: &str = ".mir/runtime/hook-invocations.jsonl";
 const BYPASS: &str = "tasks/audit/suggest_bypass.jsonl";
 const ALLOW: &[u8] = br#"{"tool_name":"Read","tool_input":{}}"#;
@@ -375,6 +379,13 @@ fn admit(protocol: &Protocol, root: &Path) {
     }
 }
 
+/// An admitted project without a mode of its own, whose old lock must decide nothing.
+fn admit_without_mode(protocol: &Protocol, root: &Path) {
+    admit(protocol, root);
+    fs::remove_file(root.join(POLICY)).unwrap();
+    write(&root.join(LOCK), STALE_LOCK);
+}
+
 fn check_admission_and_read(compare: &mut Compare, protocol: &Protocol, job: &str) {
     let valid = &protocol.admitted_setup[Path::new(DECLARATION)];
     for (name, declaration) in [
@@ -476,7 +487,7 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
     let (table, _) = table.split_once("\"###;").unwrap();
     let table: Value = serde_json::from_str(table).unwrap();
     for case in table["cases"].as_array().unwrap() {
-        let (name, payload, lock, escape, status, _): (
+        let (name, payload, policy, escape, status, _): (
             String,
             String,
             Option<String>,
@@ -484,13 +495,12 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
             i32,
             usize,
         ) = serde_json::from_value(case.clone()).unwrap();
+        let account = AccountHome::new();
+        account.set(policy.as_deref());
         compare.replay(
             &format!("{job}/shared delegation/{name}"),
             |binary, root| {
-                admit(protocol, root);
-                if let Some(lock) = &lock {
-                    write(&root.join(LOCK), lock);
-                }
+                admit_without_mode(protocol, root);
                 if status != 0 && name != "malformed event" {
                     fs::remove_file(root.join(".mir/runtime")).unwrap();
                 }
@@ -499,7 +509,8 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
                 if escape {
                     child.env("MIR_R3_FALLBACK", "1");
                 }
-                (invoke(&mut child, payload.as_bytes()), snapshot(root))
+                let output = invoke(account.apply(&mut child), payload.as_bytes());
+                (output, snapshot(root))
             },
         );
     }
@@ -508,39 +519,30 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
         serde_json::from_str(include_str!("fixtures/delegation-gate.json")).unwrap();
     for case in cases {
         let name = case["name"].as_str().unwrap();
+        let account = AccountHome::new();
+        let mode = &case["mode"];
+        if let Some(raw) = case["raw_policy"].as_str() {
+            account.set(Some(raw));
+        } else if !mode.is_null() && case["no_policy"] != true && case["broken_policy"] != true {
+            let data = if case["source"] == "flat" {
+                json!({"mode":mode})
+            } else {
+                json!({"delegation":{"mode":mode}})
+            };
+            account.set(Some(&data.to_string()));
+        }
+        if case["directory_policy"] == true {
+            account.set(None);
+            fs::create_dir(account.file()).unwrap();
+        }
         compare.replay(
             &format!("{job}/delegation fixture/{name}"),
             |binary, root| {
-                admit(protocol, root);
-                let config = root.join("config");
-                let local = config.join("sub-agent-policy.json");
-                let lock = root.join(LOCK);
+                admit_without_mode(protocol, root);
+                let local = root.join("config/sub-agent-policy.json");
                 let overlay = root.join("overlay.json");
-                let mode = &case["mode"];
-                if !mode.is_null() && case["no_policy"] != true {
-                    match case["source"].as_str() {
-                        Some("local") => {
-                            write(&local, json!({"delegation":{"mode":mode}}).to_string())
-                        }
-                        Some("flat") => write(&local, json!({"mode":mode}).to_string()),
-                        _ => write(
-                            &lock,
-                            json!({"policy":{"delegation":{"mode":mode}}}).to_string(),
-                        ),
-                    }
-                }
                 if let Some(local_mode) = case.get("local_mode") {
                     write(&local, json!({"mode":local_mode}).to_string());
-                }
-                if let Some(raw) = case["raw_policy"].as_str() {
-                    write(&lock, raw);
-                }
-                if case["broken_policy"] == true {
-                    fs::remove_file(&lock).unwrap();
-                }
-                if case["directory_lock"] == true {
-                    fs::remove_file(&lock).unwrap();
-                    fs::create_dir(&lock).unwrap();
                 }
                 if let Some(data) = case.get("overlay") {
                     write(&overlay, data.to_string());
@@ -561,13 +563,18 @@ fn check_delegation(compare: &mut Compare, protocol: &Protocol, job: &str) {
                     .as_str()
                     .map(str::to_owned)
                     .unwrap_or_else(|| case["payload"].to_string());
-                (invoke(&mut child, input.as_bytes()), snapshot(root))
+                let output = invoke(account.apply(&mut child), input.as_bytes());
+                (output, snapshot(root))
             },
         );
     }
 }
 
 fn check_streams(compare: &mut Compare, protocol: &Protocol, job: &str) {
+    let account = AccountHome::new();
+    account.set(Some(
+        r#"{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}"#,
+    ));
     for subagent in ["codex:codex-rescue", "reviewer"] {
         for tool in ["Agent", "Task", "Bash"] {
             let object = |name| {
@@ -599,19 +606,20 @@ fn check_streams(compare: &mut Compare, protocol: &Protocol, job: &str) {
                 ),
                 ("object inside array", format!("[{event}]").into_bytes()),
             ] {
-                compare.replay(&format!("{job}/streams/{tool}/{subagent}/{case}"), |binary, root| {
-                    admit(protocol, root);
-                    fs::remove_file(root.join(".mir/runtime")).unwrap();
-                    write(&root.join(LOCK), r#"{"policy":{"delegation":{"mode":"select","claude_sub_agent_codex_launch":"forbidden"}}}"#);
-                    let before = snapshot(root);
-                    let output = invoke(
-                        command(binary, root, root, job).env("CLAUDE_PROJECT_DIR", root),
-                        &input,
-                    );
-                    let mut after = snapshot(root);
-                    normalize(Path::new(""), &[], &before, &mut after);
-                    (output, after)
-                });
+                compare.replay(
+                    &format!("{job}/streams/{tool}/{subagent}/{case}"),
+                    |binary, root| {
+                        admit_without_mode(protocol, root);
+                        fs::remove_file(root.join(".mir/runtime")).unwrap();
+                        let before = snapshot(root);
+                        let mut child = command(binary, root, root, job);
+                        account.apply(child.env("CLAUDE_PROJECT_DIR", root));
+                        let output = invoke(&mut child, &input);
+                        let mut after = snapshot(root);
+                        normalize(Path::new(""), &[], &before, &mut after);
+                        (output, after)
+                    },
+                );
             }
         }
     }

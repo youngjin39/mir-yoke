@@ -1858,10 +1858,10 @@ fn account_dispatch_codex_fallback_warning_matches_legacy() {
         .unwrap();
         fs::create_dir_all(root.join(".codex/agents")).unwrap();
         fs::write(root.join(".codex/agents/worker.toml"), "developer_instructions = 'Codex fixture instructions.'\nsandbox_mode = 'workspace-write'\n").unwrap();
-        fs::create_dir(root.join("config")).unwrap();
+        fs::create_dir(root.join("harness")).unwrap();
         fs::write(
-            root.join("config/sub-agent-policy.json"),
-            r#"{"mode":"fixture-invalid"}"#,
+            root.join("harness/project-policy.json"),
+            r#"{"schema_version":1,"delegation":{"mode":"fixture-invalid"}}"#,
         )
         .unwrap();
         let (seed, scope, target) =
@@ -1901,7 +1901,7 @@ fn account_dispatch_codex_fallback_warning_matches_legacy() {
             .collect::<Vec<_>>()
     };
     let legacy = compare(false);
-    let warning = b"[mir policy] unresolved mode: fixture-invalid; using select\n".to_vec();
+    let warning = b"[mir policy] harness/project-policy.json (delegation): invalid mode\n".to_vec();
     assert_eq!(legacy, [(true, warning.clone()), (true, warning)]);
     assert_eq!(compare(true), legacy);
 }
@@ -2517,8 +2517,7 @@ fn account_resume_matches_pin_for_modern_python_row() {
                         ] {
                             fs::write(tmp.join(flag), []).unwrap();
                         }
-                        crate::account_home::FIXTURE_HOME.replace(Some(fixture.home.clone()));
-                        let code = crate::executor_resume_cli::run_with_environment(
+                        crate::executor_resume_cli::run_with_environment(
                             &["resume", "--job-id", "saved", "--timeout", "7"].map(OsString::from),
                             &seed.root,
                             &seed.root,
@@ -2544,9 +2543,7 @@ fn account_resume_matches_pin_for_modern_python_row() {
                                     ),
                                 ])
                             },
-                        );
-                        crate::account_home::FIXTURE_HOME.replace(None);
-                        code
+                        )
                     }
                 });
                 let frames = DISPATCH_FRAMES.take().unwrap();

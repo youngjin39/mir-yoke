@@ -34,22 +34,23 @@ def _run_gate(project: Path, env_policy: Path | None = None) -> subprocess.Compl
     )
 
 
-def test_gate_reads_the_deployed_lock_mode_before_the_env_policy(tmp_path: Path, gate) -> None:  # noqa: F811
+def test_gate_reads_the_named_policy_and_not_the_deployed_lock(tmp_path: Path, gate) -> None:  # noqa: F811
     binary = tmp_path / ".mir/bin" / gate.name
     binary.parent.mkdir(parents=True)
     shutil.copy2(gate, binary)
     _write(tmp_path / "config" / "sub-agent-policy.json", {"per_project": {}})
     lock = tmp_path / "config" / "model-routing.lock.json"
-    overlay = _write(tmp_path / "overlay.json", {"mode": "force_codex"})
-
-    _write(lock, {"policy": {"delegation": {"mode": "user_command_priority"}}})
-    assert _run_gate(tmp_path, overlay).returncode == 0
 
     _write(lock, {"policy": {"delegation": {"mode": "force_codex"}}})
-    blocked = _run_gate(tmp_path)
+    named = _write(tmp_path / "overlay.json", {"mode": "user_command_priority"})
+    assert _run_gate(tmp_path, named).returncode == 0
+
+    _write(lock, {"policy": {"delegation": {"mode": "user_command_priority"}}})
+    _write(named, {"mode": "force_codex"})
+    blocked = _run_gate(tmp_path, named)
     assert blocked.returncode == 2
-    assert "config/model-routing.lock.json" in blocked.stderr
-    assert "edit config/sub-agent-policy.json" not in blocked.stderr
+    assert f"The mode is set in {named} (delegation.mode)" in blocked.stderr
+    assert "config/model-routing.lock.json" not in blocked.stderr
 
 
 @pytest.mark.parametrize("status", [64, 7, 126, 127])

@@ -1,7 +1,12 @@
 //! Library-only policy resolution. Unknown external fields are retained like Python.
+use crate::delegation_policy::{Delegation, account_file_in, delegation};
 use crate::executor_local::{Error, LocalConfig};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn object(value: &Value) -> Value {
     if value.is_object() {
@@ -87,6 +92,20 @@ impl Policy {
             }),
             warning,
         }
+    }
+    /// Everything but the mode comes from `data`; `delegation_policy::delegation` decided the mode.
+    pub(crate) fn with_mode(data: &Value, mode: &str) -> Self {
+        let mut data = object(data);
+        data["delegation"] = object(&data["delegation"]);
+        data["delegation"]["mode"] = json!(mode);
+        let mut policy = Self::resolve(&data);
+        if !policy.data["unresolved_mode"].is_null() {
+            // Only a malformed `per_project` is left to refuse a decided mode; it alone is lost.
+            policy.data["mode"] = json!(mode);
+            policy.data["unresolved_mode"] = Value::Null;
+            policy.warning = "[mir policy] per_project must be a JSON object; ignored\n".into();
+        }
+        policy
     }
     pub fn snapshot(&self) -> Value {
         let mut value = self.data.clone();
@@ -233,8 +252,8 @@ fn read(path: &Path) -> Result<Value, String> {
 /// or fail before calling this library if that account identity cannot be established.
 pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, String>) -> Policy {
     let mut warning = String::new();
-    let result = load_data(root, account_home, environment, &mut warning, read, |s| {
-        Ok(if s == "~" || s.starts_with("~/") {
+    let named = named_policy(environment).map(|s| {
+        if s == "~" || s.starts_with("~/") {
             Path::new(
                 environment
                     .get("HOME")
@@ -244,35 +263,55 @@ pub fn load(root: &Path, account_home: &Path, environment: &BTreeMap<String, Str
             .join(s.trim_start_matches('~').trim_start_matches('/'))
         } else {
             s.into()
-        })
-    })
-    .map(|data| Policy::resolve(&data));
-    match result {
-        Ok(mut policy) => {
-            warning.push_str(&policy.warning);
-            policy.warning = warning;
-            policy
         }
-        Err(error) => {
-            let mut policy = Policy::resolve(&json!({}));
-            warning.push_str(&format!(
-                "[mir policy] unreadable sub-agent policy ({error}); using select defaults\n"
-            ));
-            policy.warning = warning;
-            policy
-        }
-    }
+    });
+    let account = account_policy_file(account_home, named, &mut warning);
+    let decided = delegation(root, Some(&account), false);
+    warning.push_str(&delegation_warning(&decided));
+    let data = load_data(root, || Ok(account), read).unwrap_or_else(|error| {
+        warning.push_str(&format!(
+            "[mir policy] unreadable sub-agent policy ({error}); using default routes\n"
+        ));
+        json!({})
+    });
+    let mut policy = Policy::with_mode(&data, decided.mode);
+    warning.push_str(&policy.warning);
+    policy.warning = warning;
+    policy
 }
 
-/// One precedence/merge implementation; query admission supplies stricter readers
-/// and path expansion without changing mutation-library diagnostics.
+/// The executor's line for each skipped layer of the mode.
+pub(crate) fn delegation_warning(decided: &Delegation) -> String {
+    let lines = decided.warnings.iter();
+    lines.map(|line| format!("[mir policy] {line}\n")).collect()
+}
+
+pub(crate) fn named_policy(environment: &BTreeMap<String, String>) -> Option<&str> {
+    let named = environment.get("MIR_SUB_AGENT_POLICY")?;
+    (!named.is_empty()).then_some(named)
+}
+
+/// The file in the account file's place: the one the environment names while it exists.
+pub(crate) fn account_policy_file(
+    account_home: &Path,
+    named: Option<PathBuf>,
+    warning: &mut String,
+) -> PathBuf {
+    match named {
+        Some(path) if path.exists() => return path,
+        Some(path) => warning.push_str(&format!("[mir policy] MIR_SUB_AGENT_POLICY names a missing file: {}; falling back to the rendered policy\n", path.display())),
+        None => {}
+    }
+    account_file_in(account_home)
+}
+
+/// One precedence/merge implementation for the routes; query admission supplies a stricter
+/// reader and path expansion without changing mutation-library diagnostics. `account` is asked
+/// for only when the repository has no lock. The mode in these files decides nothing.
 pub(crate) fn load_data(
     root: &Path,
-    account_home: &Path,
-    environment: &BTreeMap<String, String>,
-    warning: &mut String,
+    account: impl FnOnce() -> Result<PathBuf, String>,
     read: impl Fn(&Path) -> Result<Value, String>,
-    expand: impl Fn(&str) -> Result<std::path::PathBuf, String>,
 ) -> Result<Value, String> {
     let lock_path = root.join("config").join("model-routing.lock.json");
     let local_path = root.join("config").join("sub-agent-policy.json");
@@ -293,23 +332,7 @@ pub(crate) fn load_data(
         }
         Some(lock["policy"].clone())
     } else {
-        let global = account_home
-            .join(".mir")
-            .join("model-routing")
-            .join("sub-agent-policy.json");
-        let named = environment
-            .get("MIR_SUB_AGENT_POLICY")
-            .filter(|s| !s.is_empty())
-            .map(|s| expand(s))
-            .transpose()?;
-        let path = match named {
-            Some(path) if path.exists() => path,
-            Some(path) => {
-                warning.push_str(&format!("[mir policy] MIR_SUB_AGENT_POLICY names a missing file: {}; falling back to the rendered policy\n", path.display()));
-                global
-            }
-            None => global,
-        };
+        let path = account()?;
         if path.exists() {
             Some(read(&path)?)
         } else {

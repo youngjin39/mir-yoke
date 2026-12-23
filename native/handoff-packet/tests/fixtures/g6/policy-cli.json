@@ -6252,7 +6252,7 @@
         }
       }
     ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_malformed_json_resolves_to_select": [
+    "tests/test_policy_resolve_native_parity.py::test_replay_malformed_json_resolves_to_unrestricted": [
       {
         "argv": [
           "--category",
@@ -6410,7 +6410,7 @@
         }
       }
     ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_missing_config_file_resolves_to_select": [
+    "tests/test_policy_resolve_native_parity.py::test_replay_missing_config_file_resolves_to_unrestricted": [
       {
         "argv": [
           "--category",
@@ -9588,7 +9588,7 @@
         }
       }
     ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[mode_data0-None-]": [
+    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[absent]": [
       {
         "argv": [
           "--category",
@@ -9746,7 +9746,7 @@
         }
       }
     ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[mode_data1-unknown-[mir policy] unresolved mode: unknown; using select\\n]": [
+    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[unknown]": [
       {
         "argv": [
           "--category",
@@ -9764,164 +9764,6 @@
         "cwd": "${TMP}/provider home",
         "files": {
           "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      },
-      {
-        "argv": [
-          "--category",
-          "unit",
-          "--format",
-          "text",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "model=test-model\nreasoning_effort=high\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      },
-      {
-        "argv": [
-          "--category",
-          "architecture",
-          "--format",
-          "json",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      },
-      {
-        "argv": [
-          "--category",
-          "architecture",
-          "--format",
-          "text",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "model=test-model\nreasoning_effort=high\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      },
-      {
-        "argv": [
-          "--category",
-          "missing",
-          "--format",
-          "json",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      },
-      {
-        "argv": [
-          "--category",
-          "missing",
-          "--format",
-          "text",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
-          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
-          "provider home/empty.json": "{}"
-        },
-        "expected": {
-          "stdout": "model=test-model\nreasoning_effort=high\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
-          "exit": 0
-        }
-      }
-    ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[mode_data2-per_project-[mir policy] unresolved mode: per_project; using select\\n]": [
-      {
-        "argv": [
-          "--category",
-          "unit",
-          "--format",
-          "json",
-          "--repo-root",
-          "${TMP}"
-        ],
-        "environment": {
-          "HOME": "${TMP}/provider home/account-home",
-          "USERPROFILE": "${TMP}/provider home/account-home",
-          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
-        },
-        "cwd": "${TMP}/provider home",
-        "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -9947,7 +9789,7 @@
         },
         "cwd": "${TMP}/provider home",
         "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -9973,7 +9815,7 @@
         },
         "cwd": "${TMP}/provider home",
         "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -9999,7 +9841,7 @@
         },
         "cwd": "${TMP}/provider home",
         "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -10025,7 +9867,7 @@
         },
         "cwd": "${TMP}/provider home",
         "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -10051,7 +9893,7 @@
         },
         "cwd": "${TMP}/provider home",
         "files": {
-          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "config/sub-agent-policy.json": "{\"mode\": \"unknown\", \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
           "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
           "provider home/empty.json": "{}"
         },
@@ -10062,7 +9904,165 @@
         }
       }
     ],
-    "tests/test_policy_resolve_native_parity.py::test_replay_unknown_mode_value_resolves_to_select": [
+    "tests/test_policy_resolve_native_parity.py::test_replay_should_return_routing_and_monitoring_when_mode_falls_back[per-project-list]": [
+      {
+        "argv": [
+          "--category",
+          "unit",
+          "--format",
+          "json",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
+          "stderr": "",
+          "exit": 0
+        }
+      },
+      {
+        "argv": [
+          "--category",
+          "unit",
+          "--format",
+          "text",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "model=test-model\nreasoning_effort=high\n",
+          "stderr": "",
+          "exit": 0
+        }
+      },
+      {
+        "argv": [
+          "--category",
+          "architecture",
+          "--format",
+          "json",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
+          "stderr": "",
+          "exit": 0
+        }
+      },
+      {
+        "argv": [
+          "--category",
+          "architecture",
+          "--format",
+          "text",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "model=test-model\nreasoning_effort=high\n",
+          "stderr": "",
+          "exit": 0
+        }
+      },
+      {
+        "argv": [
+          "--category",
+          "missing",
+          "--format",
+          "json",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "{\"model\": \"test-model\", \"reasoning_effort\": \"high\"}\n",
+          "stderr": "",
+          "exit": 0
+        }
+      },
+      {
+        "argv": [
+          "--category",
+          "missing",
+          "--format",
+          "text",
+          "--repo-root",
+          "${TMP}"
+        ],
+        "environment": {
+          "HOME": "${TMP}/provider home/account-home",
+          "USERPROFILE": "${TMP}/provider home/account-home",
+          "MIR_SUB_AGENT_POLICY": "${TMP}/provider home/empty.json"
+        },
+        "cwd": "${TMP}/provider home",
+        "files": {
+          "config/sub-agent-policy.json": "{\"mode\": \"per_project\", \"per_project\": [], \"routing\": {\"default\": {\"model\": \"test-model\", \"reasoning_effort\": \"high\"}}, \"monitoring\": {\"stall_timeout_seconds\": 42}}",
+          "provider home/account-home/.mir/model-routing/sub-agent-policy.json": "{\"routing\": {\"default\": {\"model\": \"account-model\", \"reasoning_effort\": \"high\"}}}",
+          "provider home/empty.json": "{}"
+        },
+        "expected": {
+          "stdout": "model=test-model\nreasoning_effort=high\n",
+          "stderr": "",
+          "exit": 0
+        }
+      }
+    ],
+    "tests/test_policy_resolve_native_parity.py::test_replay_unknown_mode_value_resolves_to_unrestricted": [
       {
         "argv": [
           "--category",
@@ -10085,7 +10085,7 @@
         },
         "expected": {
           "stdout": "{\"model\": null, \"reasoning_effort\": null}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       },
@@ -10111,7 +10111,7 @@
         },
         "expected": {
           "stdout": "model=\nreasoning_effort=\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       },
@@ -10137,7 +10137,7 @@
         },
         "expected": {
           "stdout": "{\"model\": null, \"reasoning_effort\": null}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       },
@@ -10163,7 +10163,7 @@
         },
         "expected": {
           "stdout": "model=\nreasoning_effort=\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       },
@@ -10189,7 +10189,7 @@
         },
         "expected": {
           "stdout": "{\"model\": null, \"reasoning_effort\": null}\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       },
@@ -10215,7 +10215,7 @@
         },
         "expected": {
           "stdout": "model=\nreasoning_effort=\n",
-          "stderr": "[mir policy] unresolved mode: unknown; using select\n",
+          "stderr": "",
           "exit": 0
         }
       }

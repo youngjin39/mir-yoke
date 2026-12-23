@@ -1424,6 +1424,8 @@ pub(crate) mod account_verifier_tests {
             ] {
                 fs::create_dir_all(path).unwrap();
             }
+            // Also the account home, so that no test reads the real account's files.
+            crate::account_home::FIXTURE_HOME.set(Some(home.clone()));
             Self {
                 tree,
                 home,

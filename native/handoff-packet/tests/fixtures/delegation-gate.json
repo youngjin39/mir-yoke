@@ -109,7 +109,7 @@
   },
   {
     "name": "missing",
-    "code": 2,
+    "code": 0,
     "mode": null,
     "payload": {
       "tool_name": "Agent",
@@ -120,8 +120,20 @@
   },
   {
     "name": "unknown",
-    "code": 2,
+    "code": 0,
     "mode": "mystery",
+    "payload": {
+      "tool_name": "Agent",
+      "tool_input": {
+        "subagent_type": "reviewer"
+      }
+    },
+    "warning": "invalid mode"
+  },
+  {
+    "name": "account_nested_block",
+    "code": 2,
+    "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {
@@ -130,19 +142,7 @@
     }
   },
   {
-    "name": "local_nested",
-    "code": 2,
-    "mode": "force_codex",
-    "payload": {
-      "tool_name": "Agent",
-      "tool_input": {
-        "subagent_type": "reviewer"
-      }
-    },
-    "source": "local"
-  },
-  {
-    "name": "local_flat",
+    "name": "account_flat_block",
     "code": 2,
     "mode": "force_codex",
     "payload": {
@@ -154,7 +154,7 @@
     "source": "flat"
   },
   {
-    "name": "lock_precedence",
+    "name": "account_precedence",
     "code": 2,
     "mode": "force_codex",
     "payload": {
@@ -166,8 +166,8 @@
     "local_mode": "unrestricted"
   },
   {
-    "name": "fallback",
-    "code": 2,
+    "name": "local_file_decides_nothing",
+    "code": 0,
     "mode": null,
     "payload": {
       "tool_name": "Agent",
@@ -306,8 +306,8 @@
     "malformed": true
   },
   {
-    "name": "invalid_policy",
-    "code": 2,
+    "name": "invalid_account_file",
+    "code": 0,
     "mode": null,
     "payload": {
       "tool_name": "Agent",
@@ -315,7 +315,8 @@
         "subagent_type": "reviewer"
       }
     },
-    "raw_policy": "{"
+    "raw_policy": "{",
+    "warning": "invalid JSON object"
   },
   {
     "code": 2,
@@ -345,13 +346,14 @@
     }
   },
   {
-    "code": 2,
+    "code": 0,
     "mode": "unknown",
-    "name": "unknown_lock_wins",
+    "name": "unknown_account_mode_skips_local_file",
     "local_mode": "force_codex",
     "payload": {
       "tool_name": "Agent"
-    }
+    },
+    "warning": "invalid mode"
   },
   {
     "name": "r3_escape",
@@ -405,7 +407,6 @@
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "source": "local",
     "overlay": {
       "mode": "obey_user"
     }
@@ -418,7 +419,6 @@
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "source": "local",
     "local_mode": "obey_user",
     "overlay": {
       "mode": "force_codex"
@@ -426,28 +426,28 @@
   },
   {
     "name": "overlay_invalid",
-    "code": 2,
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "source": "local",
     "local_mode": "obey_user",
-    "raw_overlay": "{"
+    "raw_overlay": "{",
+    "warning": "invalid JSON object"
   },
   {
     "name": "overlay_unknown",
-    "code": 2,
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "source": "local",
     "overlay": {
       "mode": "unknown"
-    }
+    },
+    "warning": "invalid mode"
   },
   {
     "name": "overlay_missing",
@@ -457,12 +457,11 @@
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "source": "local",
     "missing_overlay": true
   },
   {
     "name": "overlay_no_base",
-    "code": 2,
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -475,8 +474,8 @@
     }
   },
   {
-    "name": "bad_lock_exclusive",
-    "code": 2,
+    "name": "named_file_over_bad_account_file",
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -489,8 +488,8 @@
     }
   },
   {
-    "name": "lock_ignores_overlay",
-    "code": 2,
+    "name": "named_file_over_account_file",
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -501,8 +500,8 @@
     }
   },
   {
-    "name": "lock_allow_ignores_overlay",
-    "code": 0,
+    "name": "named_file_blocks_over_account_file",
+    "code": 2,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -514,7 +513,7 @@
     }
   },
   {
-    "name": "lock_flat",
+    "name": "account_flat",
     "code": 0,
     "mode": "force_codex",
     "payload": {
@@ -524,7 +523,7 @@
     "raw_policy": "{\"mode\":\"select\"}"
   },
   {
-    "name": "lock_nested_without_policy",
+    "name": "account_nested",
     "code": 0,
     "mode": "force_codex",
     "payload": {
@@ -551,31 +550,34 @@
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "raw_policy": "{\"delegation\":{\"mode\":false},\"mode\":\"select\"}"
+    "raw_policy": "{\"delegation\":{\"mode\":false},\"mode\":\"select\"}",
+    "warning": "invalid mode"
   },
   {
     "name": "empty_mode",
-    "code": 2,
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "raw_policy": "{\"mode\":\"\"}"
+    "raw_policy": "{\"mode\":\"\"}",
+    "warning": "invalid mode"
   },
   {
     "name": "nonstring_mode",
-    "code": 2,
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "raw_policy": "{\"mode\":3}"
+    "raw_policy": "{\"mode\":3}",
+    "warning": "invalid mode"
   },
   {
-    "name": "unreadable_policy",
-    "code": 2,
+    "name": "absent_account_file",
+    "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
@@ -584,15 +586,16 @@
     "broken_policy": true
   },
   {
-    "name": "directory_lock",
+    "name": "directory_account_file",
     "code": 0,
     "mode": "force_codex",
     "payload": {
       "tool_name": "Agent",
       "tool_input": {}
     },
-    "directory_lock": true,
-    "local_mode": "select"
+    "local_mode": "select",
+    "warning": "file is not a regular file",
+    "directory_policy": true
   },
   {
     "name": "false_tool",

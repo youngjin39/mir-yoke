@@ -215,7 +215,14 @@ fn account_dispatch_refuses_late_python_and_root_redirect() {
             "result" => {
                 native["result_policy"] = json!({"provider_output":"sanitize_persisted_text"})
             }
-            "backend" => route = json!({"policy":{"delegation":{"mode":"force_claude"}}}),
+            "backend" => {
+                fs::create_dir(root.join("harness")).unwrap();
+                fs::write(
+                    root.join("harness/project-policy.json"),
+                    r#"{"schema_version":1,"delegation":{"mode":"force_claude"}}"#,
+                )
+                .unwrap();
+            }
             "sandbox" => config["codex_sandbox_default"] = json!("danger-full-access"),
             "approvals" => args["approval_policy"] = json!("on-request"),
             "async" => args["use_async"] = json!(true),

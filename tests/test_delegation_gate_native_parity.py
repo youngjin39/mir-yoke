@@ -10,7 +10,23 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / 'native/handoff-packet'
 GOLDEN = json.loads((CRATE / 'tests/fixtures/g6/delegation.json').read_text())
-CASES = [record['input'] for name, record in GOLDEN['cases'].items() if name != 'without_jq']
+# These need the account file itself, and a gate behind the shell launcher can be given only a
+# named file. tests/delegation_gate.rs runs them with a fixture account home.
+ACCOUNT_ONLY = {'overlay_missing', 'directory_account_file'}
+CASES = [record['input'] for name, record in GOLDEN['cases'].items()
+         if name not in {'without_jq', *ACCOUNT_ONLY}]
+
+
+def policy_text(case):
+    if 'overlay' in case:
+        return json.dumps(case['overlay'])
+    for key in ('raw_overlay', 'raw_policy'):
+        if case.get(key) is not None:
+            return case[key]
+    if case['mode'] is None or case.get('no_policy') or case.get('broken_policy'):
+        return '{}'  # An absent file sets nothing either, but the real account's would be read.
+    mode = {'mode': case['mode']}
+    return json.dumps(mode if case.get('source') == 'flat' else {'delegation': mode})
 
 
 @pytest.fixture(scope='module')
@@ -31,35 +47,16 @@ def gate():
 def test_gate_parity(gate, tmp_path, case):
     config = tmp_path / 'config'
     config.mkdir()
-    if case['mode'] is not None and not case.get('no_policy'):
-        mode = case['mode']
-        source = case.get('source', 'lock')
-        path, data = (('model-routing.lock.json', {'policy': {'delegation': {'mode': mode}}})
-                      if source == 'lock' else ('sub-agent-policy.json',
-                          {'mode': mode} if source == 'flat' else {'delegation': {'mode': mode}}))
-        (config / path).write_text(json.dumps(data))
+    # Neither file of the older contract decides anything any more.
+    (config / 'model-routing.lock.json').write_text(json.dumps({'policy': {'delegation': {
+        'mode': 'force_codex', 'claude_sub_agent_codex_launch': 'allowed'}}}))
     if 'local_mode' in case:
         (config / 'sub-agent-policy.json').write_text(json.dumps({'mode': case['local_mode']}))
-    lock = config / 'model-routing.lock.json'
-    if case.get('raw_policy') is not None:
-        lock.write_text(case['raw_policy'])
-    if case.get('broken_policy'):
-        lock.unlink()
-        lock.symlink_to(tmp_path / 'absent')
-    if case.get('directory_lock'):
-        lock.unlink()
-        lock.mkdir()
+    policy = tmp_path / 'policy.json'
+    policy.write_text(policy_text(case))
     env = {**os.environ, 'CLAUDE_PROJECT_DIR': str(tmp_path),
            'MIR_CODEX_MAIN': '1' if case.get('main') else '0',
-           'MIR_R3_FALLBACK': case.get('r3', '0')}
-    env.pop('MIR_SUB_AGENT_POLICY', None)
-    if any(k in case for k in ('overlay', 'raw_overlay', 'missing_overlay')):
-        overlay = tmp_path / 'overlay.json'
-        env['MIR_SUB_AGENT_POLICY'] = str(overlay)
-        if 'overlay' in case:
-            overlay.write_text(json.dumps(case['overlay']))
-        elif 'raw_overlay' in case:
-            overlay.write_text(case['raw_overlay'])
+           'MIR_R3_FALLBACK': case.get('r3', '0'), 'MIR_SUB_AGENT_POLICY': str(policy)}
     payload = case.get('raw', json.dumps(case['payload']))
     # The raw Bash capture remains historical where ADR-85 changes the expected result.
     expected = GOLDEN['cases'][case['name']]
@@ -71,9 +68,11 @@ def test_gate_parity(gate, tmp_path, case):
                ['bash', str(ROOT / '.claude/hooks/sub-agent-policy-gate.sh')])
     native = subprocess.run(command,
                             input=payload.encode(), capture_output=True, env=env)
+    stdout = expected['expected']['stdout'].replace(
+        '${POLICY_FILE}', json.dumps(str(policy))[1:-1])
+    stderr = expected['expected']['stderr'].replace('${POLICY_FILE}', str(policy))
     assert (native.returncode, native.stdout, native.stderr) == (
-        expected['expected']['exit'], expected['expected']['stdout'].encode(),
-        expected['expected']['stderr'].encode())
+        expected['expected']['exit'], stdout.encode(), stderr.encode())
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX wrapper')
