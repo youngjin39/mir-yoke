@@ -7883,7 +7883,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/move/cp.json",
-      "sha256": "ef107a35787db8c5b8130ee57ddec3c970e6e3973653e02ef3d2d08132cc9973"
+      "sha256": "a2fc08296aa75967611ec3029702b842a66b6e97a9fa80a9a2b21278b9bacbf7"
     },
     {
       "classification": "template-maintainer-tool",
