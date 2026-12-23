@@ -9,9 +9,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import build_binary
 from support_hooks import _isolated_guard, _run_pre_tool_use
 
-ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX hook cutover")
 
 
@@ -20,11 +20,7 @@ def native():
     supplied = os.environ.get("W1_PROJECT_HOOKS_NATIVE")
     if supplied:
         return Path(supplied)
-    crate = ROOT / "native/handoff-packet"
-    target = Path(os.environ.get("CARGO_TARGET_DIR") or crate / "target")
-    subprocess.run(["cargo", "build", "--offline", "--locked", "--bin", "project-hooks"],
-                   cwd=crate, check=True, capture_output=True)
-    return target / "debug/project-hooks"
+    return build_binary("project-hooks")
 
 
 @pytest.mark.parametrize("route", ["shell", "native"])

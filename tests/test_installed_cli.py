@@ -13,6 +13,7 @@ from pathlib import Path
 from select import select
 
 import pytest
+from e02a_binary import build_binary
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_SUBCOMMANDS = (
@@ -36,9 +37,7 @@ PUBLIC_SUBCOMMANDS = (
 def mac_asset():
     if sys.platform != "darwin":
         pytest.skip("requires a Darwin console asset")
-    crate = ROOT / "native/handoff-packet"
-    subprocess.run(["cargo", "build", "--locked", "--bin", "mir"], cwd=crate, check=True)
-    return crate / os.environ.get("CARGO_TARGET_DIR", "target") / "debug/mir"
+    return build_binary("mir")
 
 
 @pytest.fixture

@@ -623,7 +623,12 @@ fn blocked(value: &Value) -> Result<Option<String>> {
     Ok(Some(word.to_owned()))
 }
 fn status(args: &Args, db: &Path) -> Result<(Vec<String>, String, i32)> {
-    let registry = JobRegistry::open(db).map_err(|e| registry_error(e, db))?;
+    let registry = if args.cancel {
+        JobRegistry::open(db)
+    } else {
+        JobRegistry::read(db)
+    };
+    let registry = registry.map_err(|e| registry_error(e, db))?;
     let connection = registry.connection();
     if args.list {
         let sql = if args.filter.is_some() {

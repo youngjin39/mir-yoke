@@ -1,4 +1,5 @@
 """Test that all markdown internal links resolve to existing files."""
+import json
 import re
 import shutil
 import subprocess
@@ -47,6 +48,30 @@ def test_context_paths_check_the_file_of_a_link_to_a_section(tmp_path):
     assert result.stdout.splitlines() == [
         "FAIL: context path validation",
         "- README.md:1: missing path reference `docs/gone.md`",
+    ]
+
+
+def test_context_paths_know_the_files_of_a_project_of_its_own(tmp_path):
+    """The settings page names files that a project makes. This checkout does not have them all."""
+    catalog = json.loads(
+        (
+            ROOT / "plugins/mir-lifecycle-hooks/skills/runtime-continuity/references"
+            "/settings-catalog.json"
+        ).read_text(encoding="utf-8")
+    )
+    named = [name for name in catalog["files"].values() if not name.startswith(".")]
+    assert "harness/project-policy.json" in named
+    script = tmp_path / "scripts/verify_context_paths.py"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "scripts/verify_context_paths.py", script)
+    lines = [f"`{name}`" for name in [*named, "harness/project-kind.json", "harness/gone.json"]]
+    (tmp_path / "README.md").write_text("\n".join(lines), encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(script), "README.md"], capture_output=True, text=True
+    )
+    assert result.stdout.splitlines() == [
+        "FAIL: context path validation",
+        f"- README.md:{len(lines)}: missing path reference `harness/gone.json`",
     ]
 
 

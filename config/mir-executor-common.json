@@ -7,7 +7,7 @@
     "tools/mir_executor/cli_parser.py": "347b8739ee4ee455e8bbfb5790f2abb39a59149df2831c51f676602bc39f2e3c",
     "tools/mir_executor/codex_mcp_client.py": "7691639b4211cd1a371acdd7ba673dfb2669bf4029150b81b23a4b30fd5f442b",
     "tools/mir_executor/dispatch.py": "1cca81d3dba83b93a575ecc566ce598ed7bc8288dc38d17bedd993176d6ef697",
-    "tools/mir_executor/entrypoint.py": "4c5909a3540c8e6353553205bb2ac957996a6c2cf020cdf1554a2ed40058dd9d",
+    "tools/mir_executor/entrypoint.py": "e9305fdd005a5caa9115469c8169bf3a16cfa06cc65d736a4468c213c66794d1",
     "tools/mir_executor/executor.py": "cb0afc82651cd2d20ee4ec1293daa6b662d4d2fee64255be9dca45d543329e94",
     "tools/mir_executor/jobs.py": "daa7dd5d0dc0136fc8ae8fc23ef057d33e56e5ffd3e5ee36cdff36bce379121c",
     "tools/mir_executor/local_bridge.py": "39581386cbc4a79be10c3ebe4347c66e9c96dc5581045f189bdb79d0d9630c5d",

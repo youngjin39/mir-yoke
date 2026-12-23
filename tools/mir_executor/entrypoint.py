@@ -74,15 +74,21 @@ def _safe_path(root: pathlib.Path, relative: str) -> pathlib.Path:
     return path
 
 
-def _pinned_query(root: pathlib.Path, pin: object) -> pathlib.Path | None:
-    if not isinstance(pin, dict) or set(pin) != {'path', 'sha256'}:
-        return None
-    relative, digest = pin['path'], pin['sha256']
-    if (relative not in {'.mir/bin/executor-query', '.mir/bin/executor-query.exe'}
-            or not isinstance(digest, str) or re.fullmatch('[0-9a-f]{64}', digest) is None):
-        return None
-    executable = _safe_path(root, relative)
-    if not executable.is_file() or hashlib.sha256(executable.read_bytes()).hexdigest() != digest:
+def _pinned_query(root: pathlib.Path) -> pathlib.Path | None:
+    """The program that the pin file names; none for every pin that names it badly."""
+    try:
+        pin = json.loads(_safe_path(root, QUERY_PIN).read_bytes())
+        if not isinstance(pin, dict) or set(pin) != {'path', 'sha256'}:
+            return None
+        relative, digest = pin['path'], pin['sha256']
+        if (relative not in {'.mir/bin/executor-query', '.mir/bin/executor-query.exe'}
+                or not isinstance(digest, str) or re.fullmatch('[0-9a-f]{64}', digest) is None):
+            return None
+        executable = _safe_path(root, relative)
+        if (not executable.is_file()
+                or hashlib.sha256(executable.read_bytes()).hexdigest() != digest):
+            return None
+    except (OSError, ValueError, TypeError, RecursionError):
         return None
     return executable
 
@@ -102,8 +108,7 @@ def _native_query(argv: list[str]) -> int | None:
         root = _query_root(argv)
         if root is None:
             return None
-        pin = json.loads(_safe_path(_HOME_ROOT, QUERY_PIN).read_bytes())
-        executable = _pinned_query(_HOME_ROOT, pin)
+        executable = _pinned_query(_HOME_ROOT)
         if executable is None:
             return None
         result = subprocess.run(
@@ -182,15 +187,10 @@ def _native_command(argv: list[str], *, required: bool = False) -> int | None:
         if not required and any(codecs.lookup(stream.encoding or '').name != 'utf-8'
                                 for stream in (sys.stdout, sys.stderr)):
             return None
-        pin = json.loads(_safe_path(_HOME_ROOT, QUERY_PIN).read_bytes())
-        executable = _pinned_query(_HOME_ROOT, pin)
+        executable = _pinned_query(_HOME_ROOT)
         if executable is None:
             return None
         directory = tempfile.TemporaryDirectory(prefix='mir-executor-')
-    except RecursionError:
-        if not required:
-            raise
-        return None
     except (OSError, ValueError, TypeError, AttributeError, LookupError):
         return None
     with directory:
@@ -321,8 +321,7 @@ def _native_status(argv: list[str]) -> int:
     command = next(name for name in ("status", "result", "list-jobs", "cancel")
                    if _status_requested(argv, name))
     try:
-        pin = json.loads(_safe_path(_HOME_ROOT, QUERY_PIN).read_bytes())
-        executable = _pinned_query(_HOME_ROOT, pin)
+        executable = _pinned_query(_HOME_ROOT)
         if executable is not None:
             environment = dict(os.environ)
             environment['MIR_EXECUTOR_ARGPARSE_PROG'] = os.path.basename(sys.argv[0])
@@ -342,9 +341,6 @@ def _native_status(argv: list[str]) -> int:
                 _write_output(sys.stdout, result.stdout)
                 _write_output(sys.stderr, result.stderr)
                 return result.returncode if result.returncode >= 0 else 128 - result.returncode
-    except RecursionError:
-        if command not in {'list-jobs', 'cancel'}:
-            raise
     except (OSError, ValueError, TypeError, AttributeError, LookupError):
         pass
     print(f'[mir_executor] pinned native {command} unavailable or incompatible; '

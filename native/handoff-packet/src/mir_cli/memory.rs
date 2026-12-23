@@ -636,7 +636,7 @@ impl<'a> Caller<'a> {
     }
 }
 
-fn missing(shown: &Path) -> Output {
+pub(super) fn missing(shown: &Path) -> Output {
     let shown = shown.display();
     let line = format!("no memory.db at {shown} \u{2014} run `mir migrate up` first\n");
     (2, line.into_bytes(), vec![])

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import build_binary, cargo
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/handoff-packet"
@@ -67,19 +68,11 @@ def tree(root):
 
 @pytest.fixture(scope="module")
 def binary():
-    cargo = shutil.which("cargo")
-    if cargo is None:
+    if shutil.which("cargo") is None:
         pytest.skip("cargo unavailable")
-    target = CRATE / Path(os.environ.get("CARGO_TARGET_DIR", "target"))
     for suite in ("generate_derivatives", "generate_derivatives_in_place"):
-        subprocess.run(
-            ["perl", "-e", "alarm 2400; exec @ARGV", cargo,
-             "test", "--offline", "--locked", "--test", suite],
-            cwd=CRATE, check=True, umask=0o022,
-            env={**os.environ, "CARGO_TARGET_DIR": str(target), "CARGO_NET_OFFLINE": "true",
-                 "CARGO_BUILD_JOBS": "3", "MIR_HANDOFF_CARGO_OFFLINE": "1"},
-        )
-    return target / "debug/mir"
+        cargo("test", "--test", suite, umask=0o022, timeout=2400)
+    return build_binary("mir")
 
 
 def test_fixture_inventory():

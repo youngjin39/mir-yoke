@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import stat
 import subprocess
@@ -12,6 +11,7 @@ import textwrap
 
 import pytest
 
+from tests.e02a_binary import build_binary
 from tools.mir_executor.codex_mcp_client import CodexMcpResult
 from tools.mir_executor.jobs import JobRecord
 
@@ -281,27 +281,9 @@ def make_job(**overrides):
     )
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
-CRATE = ROOT / "native/handoff-packet"
-
-
 @pytest.fixture(scope="module")
 def native_sweep() -> pathlib.Path:
-    target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", CRATE / "target"))
-    subprocess.run(
-        [
-            "cargo",
-            "build",
-            "--manifest-path",
-            str(CRATE / "Cargo.toml"),
-            "--locked",
-            "--bin",
-            "executor-query",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return target / "debug" / ("executor-query.exe" if os.name == "nt" else "executor-query")
+    return build_binary("executor-query")
 
 
 def _git(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:

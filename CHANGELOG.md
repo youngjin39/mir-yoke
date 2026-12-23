@@ -125,6 +125,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   it before wherever it led, the others when it led to a file in `.mir`. `mir migrate up` no
   longer makes the missing file of a link. A link outside `.mir` that `--db` names is
   treated as before.
+- `mir migrate status` without a database prints the line of `mir memory query` and ends with
+  exit 2. It ended with exit 1 and an error of SQLite. `status`, `result` and `list-jobs` of
+  the executor no longer make a `tasks/jobs.db` when there is none.
+- The wheel no longer has the entry point group `mir.embedding_backends`, and the schema
+  `agent_frontmatter.schema.json` is gone. Nothing read them.
 
 ### Fixed
 
@@ -167,7 +172,16 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The merge gate and the check for raw `codex exec` read a command as Bash does: quotes,
   substitutions, heredocs, the text of `bash -c`, `eval` or `trap`, and a program behind
   `timeout`, `nohup` and the like. A text that only names the program passes.
-- `scripts/verify_context_paths.py` checks the file of a link to a section.
+- `scripts/verify_context_paths.py` checks the file of a link to a section. It no longer
+  takes a file that a project writes for itself, such as `harness/project-policy.json`, for a
+  missing path.
+- No message about the embedding service shows the user, the password or the query of its
+  address or of a proxy. Only `mir memory doctor` hid them. A proxy address with a password
+  and without a port is no longer refused.
+- When another sync stores or removes a document while the embedding service works on it, the
+  first one leaves it for the next run and says so. It put the older text back before.
+- `status`, `result`, `sweep`, `resume` and a dispatch of the Python executor facade treat a
+  deeply nested `.mir/bin/executor-query.json` as every other bad pin. They ended in a traceback.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

@@ -10,18 +10,8 @@ pub(super) type Service = Option<Result<(), String>>;
 /// The service can be slow, so it answers before the inspection takes its lease.
 pub(super) fn ask(memory: &Value) -> Service {
     let settings = &memory["embedding"];
-    let answer = || match encode(settings, "mir memory doctor") {
-        Ok(_) => Ok(()),
-        Err(reason) => Err(without_secrets(&reason)),
-    };
+    let answer = || encode(settings, "mir memory doctor").map(|_| ());
     (settings["enabled"] == true).then(answer)
-}
-
-/// A report is stored and sent on: an address in it loses its user, password and query.
-fn without_secrets(reason: &str) -> String {
-    let secrets = regex::Regex::new(r"(://)\S*@|\?\S*");
-    let masked = secrets.map(|secrets| secrets.replace_all(reason, "$1").into_owned());
-    masked.unwrap_or_else(|e| e.to_string())
 }
 
 /// Fields and errors of the Python provider in its order, and the fields for missing vectors.

@@ -97,7 +97,7 @@ are in the [`mir-init` guide](docs/operations/mir-init.md).
 - **Executor common source** — `tools/mir_executor/` is a common runtime with an optional local
   hook adapter; `config/mir-executor-common.json` lists its files and explicit sync/drift checks
   are in `docs/operations/mir-executor-sync.md`. Routing reads the
-  [global settings](docs/operations/mir-init.md) of the account first, then the Mir
+  [global settings](docs/operations/mir-init.md#global-settings) of the account first, then the Mir
   Harness-deployed `config/model-routing.lock.json`; sync acts only on an explicit target and writes
   neither policy file.
 - **Upgrade guide** — `docs/operations/harness-engineering-upgrade.md` routes existing repositories

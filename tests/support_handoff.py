@@ -5,11 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+
+from tests.e02a_binary import build, program
 
 HANDLER_PYTHON = os.environ.get("MIR_HANDOFF_TEST_PYTHON", sys.executable)
 PROMPT = (
@@ -82,19 +82,6 @@ def packet(pins=PINS):
     )
 
 
-ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "native/handoff-packet"
-
-
 @pytest.fixture(scope="module")
 def binary():
-    env = dict(os.environ)
-    command = ["cargo", "build", "--release", "--locked"]
-    if env.get("MIR_HANDOFF_CARGO_OFFLINE") == "1":
-        command.append("--offline")
-    subprocess.run(command, cwd=CRATE, env=env, check=True)
-    target = Path(env.get("CARGO_TARGET_DIR", "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    executable = "handoff-packet.exe" if os.name == "nt" else "handoff-packet"
-    return target / "release" / executable
+    return program(build(release=True), "handoff-packet")

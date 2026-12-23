@@ -633,6 +633,19 @@ impl JobRegistry {
         registry.protect()?;
         Ok(registry)
     }
+    /// The registry for a question. A question creates none, so without a file it gets an
+    /// empty one that lives as long as this value.
+    pub fn read(path: &Path) -> Result<Self> {
+        if !fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+            return Self::open(path);
+        }
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(DDL)?;
+        Ok(Self {
+            db,
+            path: path.to_owned(),
+        })
+    }
     pub fn connection(&self) -> &Connection {
         &self.db
     }

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import subprocess
 from pathlib import Path, PurePath
 
-from tests.support_handoff import CRATE, binary
+from tests.e02a_binary import CRATE
+from tests.support_handoff import binary
 
 ROOT = Path(__file__).resolve().parents[1]
 LOADERS = {
@@ -54,6 +56,24 @@ def test_no_test_file_is_loaded_by_another_file() -> None:
         for name in sorted(_borrowed(tree, test_modules)):
             offenders.append(f"{path.relative_to(ROOT).as_posix()} loads {name}")
     assert not offenders, "Move the shared code to a support_*.py module:\n" + "\n".join(offenders)
+
+
+# Each keeps its own build for the reason beside it. Every other file asks `e02a_binary`.
+OWN_BUILD = {
+    "tests/e02a_binary.py": "the helper",
+    "tests/support_executor_policy.py": "leaves with the Python tests of the policy",
+    "tests/test_executor_hooks_native_parity.py": "leaves with the Python tests of the hooks",
+}
+
+
+def test_only_the_helper_starts_cargo() -> None:
+    """A test that builds by itself fills a folder of its own, and that takes minutes."""
+    listing = subprocess.run(["git", "ls-files", "-z", "--", "tests/*.py", "tools/*.py"],
+                             cwd=ROOT, check=True, capture_output=True)
+    files = [name for name in listing.stdout.decode().split("\0") if (ROOT / name).is_file()]
+    start = re.compile(r"""\bcargo["']?,\s*["'](?:build|run|test)["']""")
+    builders = {name for name in files if start.search((ROOT / name).read_text(encoding="utf-8"))}
+    assert builders - set(OWN_BUILD) == set()
 
 
 def test_build_environment(monkeypatch, tmp_path):

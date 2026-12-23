@@ -248,6 +248,19 @@ fn check_family(family: &str) {
                 .unwrap()
                 .replace(root.to_str().unwrap(), "@ROOT@")
         };
+        let mut r = r.clone();
+        // The reference created an empty database for this refusal and then failed on it. A
+        // read creates none, and says so since 2026-12-24.
+        if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
+            let line = "no memory.db at memory.db \u{2014} run `mir migrate up` first\n";
+            for (key, value) in [
+                ("exit", 2.into()),
+                ("stdout", line.into()),
+                ("stderr", "".into()),
+            ] {
+                r[key] = value;
+            }
+        }
         assert_eq!(
             output.status.code(),
             Some(r["exit"].as_i64().unwrap() as i32),
@@ -277,7 +290,6 @@ fn check_family(family: &str) {
                 "018"
             );
         }
-        // The reference created an empty database for this refusal; a read creates none.
         if r["argv"][0] == "migrate" && r["argv"][1] == "status" && r["setup"] == false {
             assert!(!root.join("memory.db").exists(), "{}", r["argv"]);
         }

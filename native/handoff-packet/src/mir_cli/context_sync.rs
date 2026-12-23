@@ -664,14 +664,28 @@ pub(super) fn short_help_error(token: &str) -> Option<&str> {
         .or_else(|| tail.starts_with('-').then_some(tail))
 }
 
-pub(super) fn backend(
-    emb: &serde_json::Value,
-) -> Result<
-    omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>,
-    external_store::HelperError,
-> {
+type Client = omlx_http::OmlxHttpBackend<super::embedding_http::HttpTransport>;
+
+/// The client of the embedding service, or why there is none, without a secret of an address.
+pub(super) fn backend(emb: &serde_json::Value) -> Result<Client, external_store::HelperError> {
+    client(emb).map_err(|mut e| {
+        e.message = omlx_http::without_secrets(&e.message);
+        e
+    })
+}
+
+fn client(emb: &serde_json::Value) -> Result<Client, external_store::HelperError> {
     let error = |kind, message| external_store::HelperError { kind, message };
     let url = emb["base_url"].as_str().unwrap_or_default();
+    // A `/` in a password puts a piece of it where the host and the port are read.
+    let invalid = |address: &str, name: &str, part: &str| {
+        let part = if address.contains('@') {
+            String::new()
+        } else {
+            format!(": {}", repr(part))
+        };
+        error("InvalidURL", format!("Invalid {name}{part}"))
+    };
     if url.chars().count() > 65536 {
         return Err(error("InvalidURL", "URL too long".into()));
     }
@@ -697,10 +711,7 @@ pub(super) fn backend(
                 .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
             && hostname.parse::<std::net::Ipv4Addr>().is_err()
         {
-            return Err(error(
-                "InvalidURL",
-                format!("Invalid IPv4 address: {}", repr(hostname)),
-            ));
+            return Err(invalid(url, "IPv4 address", hostname));
         }
         if host.starts_with('[')
             && let Some((address, _)) = host.split_once(']')
@@ -709,17 +720,14 @@ pub(super) fn backend(
             if ip.parse::<std::net::Ipv6Addr>().is_err()
                 || (address.contains('%') && (scope.is_empty() || scope.contains('%')))
             {
-                return Err(error(
-                    "InvalidURL",
-                    format!("Invalid IPv6 address: {}", repr(&format!("{address}]"))),
-                ));
+                return Err(invalid(url, "IPv6 address", &format!("{address}]")));
             }
         }
         if let Some((_, port)) = host.rsplit_once(':').filter(|_| !host.ends_with(']'))
             && !port.is_empty()
             && super::context::python_k(port).is_none()
         {
-            return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
+            return Err(invalid(url, "port", port));
         }
     }
     let key = std::env::var_os(emb["api_key_env"].as_str().unwrap_or_default()).unwrap_or_default();
@@ -797,6 +805,7 @@ pub(super) fn backend(
             .unwrap_or(&proxy)
             .split('/')
             .next()
+            .and_then(|authority| authority.rsplit('@').next())
             .unwrap_or("");
         if let Some((_, port)) = authority.rsplit_once(':')
             && name != "ALL_PROXY"
@@ -804,7 +813,7 @@ pub(super) fn backend(
             && !port.is_empty()
             && super::context::python_k(port).is_none()
         {
-            return Err(error("InvalidURL", format!("Invalid port: {}", repr(port))));
+            return Err(invalid(&proxy, "port", port));
         }
     }
     // Last, so that the file is read only for a connection that nothing else refuses.

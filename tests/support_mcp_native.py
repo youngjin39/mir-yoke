@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import build, program
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "plugins/mir-mcp/mir_mcp.py"
@@ -36,23 +37,14 @@ def wire(value):
 
 
 @pytest.fixture(scope="session")
-def native(tmp_path_factory):
+def native():
     configured = os.environ.get("MIR_MCP_NATIVE_BINARY")
     if configured:
         binary = Path(configured)
     else:
         if shutil.which("cargo") is None:
             pytest.skip("cargo unavailable")
-        target = tmp_path_factory.mktemp("mcp-target")
-        env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
-        subprocess.run(
-            ["cargo", "build", "--offline", "--locked"],
-            cwd=ROOT / "native/mir-mcp",
-            env=env,
-            check=True,
-            timeout=120,
-        )
-        binary = target / "debug" / ("mir-mcp.exe" if os.name == "nt" else "mir-mcp")
+        binary = program(build(crate=ROOT / "native/mir-mcp"), "mir-mcp")
     assert binary.is_file(), "Build the native server before running this oracle"
     return [str(binary), "--reference-python", sys.executable, "--reference-script", str(SCRIPT)]
 

@@ -7,13 +7,12 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+from e02a_binary import build
 from support_executor_status import database as database
 from support_executor_status import install_package
 
-CRATE = Path(__file__).resolve().parents[1] / "native/handoff-packet"
 PLUGIN = "mir-lifecycle-hooks"
 
 
@@ -21,13 +20,7 @@ PLUGIN = "mir-lifecycle-hooks"
 def debug_binaries():
     if shutil.which("cargo") is None:
         pytest.skip("cargo unavailable")
-    environment = dict(
-        os.environ, CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "4"),
-        CARGO_TARGET_DIR=str(CRATE / "target"),
-    )
-    command = ["cargo", "build", "--offline", "--locked", "--bin", "mir", "--bin", "executor-query"]
-    subprocess.run(command, cwd=CRATE, env=environment, check=True)
-    return CRATE / "target/debug"
+    return build("mir", "executor-query")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="account console uses Unix file resolution")

@@ -220,15 +220,28 @@ fn leftovers_beside_the_registry_do_not_change_the_answer() {
     }
 }
 
-#[cfg(unix)]
 #[test]
-fn a_registry_behind_a_dangling_link_is_made_at_its_target() {
-    let home = Home::new();
-    fs::remove_dir_all(home.root.join("tasks")).unwrap();
-    std::os::unix::fs::symlink(home.root.join("absent"), home.root.join("tasks")).unwrap();
-    let answer = home.run(&["list-jobs"]);
-    assert_eq!(answer, ("[LIST] no jobs found\n".into(), String::new(), 0));
-    assert!(home.root.join("absent").join("jobs.db").exists());
+fn a_question_makes_no_registry_and_a_request_makes_one() {
+    let unknown = "[mir_executor] job_id not found: 'x'\n".to_owned();
+    let none = ("[LIST] no jobs found\n".into(), String::new(), 0);
+    let unknown = (String::new(), unknown, 1);
+    for linked in [false, cfg!(unix)] {
+        let home = Home::new();
+        let tasks = home.root.join("tasks");
+        fs::remove_dir_all(&tasks).unwrap();
+        // A folder that is a dangling link gets the registry at the target of the link.
+        #[cfg(unix)]
+        if linked {
+            std::os::unix::fs::symlink(home.root.join("absent"), &tasks).unwrap();
+        }
+        let made = home.root.join(["tasks", "absent"][usize::from(linked)]);
+        assert_eq!(home.run(&["list-jobs"]), none);
+        assert_eq!(home.run(&["status", "--job-id", "x"]), unknown);
+        assert_eq!(home.run(&["result", "--job-id", "x"]), unknown);
+        assert!(!made.exists(), "a question made {}", made.display());
+        assert_eq!(home.run(&["cancel", "--job-id", "x"]), unknown);
+        assert!(made.join("jobs.db").exists());
+    }
 }
 
 #[test]

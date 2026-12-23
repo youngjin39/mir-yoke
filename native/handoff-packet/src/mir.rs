@@ -200,7 +200,7 @@ fn run(argv: &[OsString]) -> (i32, String, String) {
         err.extend_from_slice(failure.as_bytes());
         return (
             code,
-            String::from_utf8_lossy(&out).into(),
+            restore(String::from_utf8_lossy(&out).into(), &replacements),
             restore(String::from_utf8_lossy(&err).into(), &replacements),
         );
     }

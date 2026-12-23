@@ -131,7 +131,6 @@ ENTRIES_WITH_SOURCE = set(
     " memory-evaluation verify".split()
 )
 UNLINKED = {
-    "bluebricks/references/selective-relations.md",  # For older callers; nothing leads here.
     "runtime-continuity/references/handoff-design.md",  # Linked from handoff-packet.md.
     "runtime-continuity/references/settings-catalog.json",  # Named as a path, for programs.
 }

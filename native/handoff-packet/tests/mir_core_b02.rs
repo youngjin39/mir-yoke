@@ -2,8 +2,7 @@ use handoff_packet::mir_core::config::{defaults::*, loader::*};
 use serde_json::{Value, json};
 
 use std::{fs, path::Path};
-const R4: &str =
-    "R4: Python importlib.metadata entry points have no native counterpart; owner decision open.";
+const R4: &str = "R4: Python importlib.metadata entry points have no native counterpart, and no package here declares one.";
 const EXEMPT: &[(&str, &str)] = &[
     ("provider.create-allowed", R4),
     ("provider.create-default", R4),
@@ -26,7 +25,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("registry.SkillRegistry.unknown", R4),
     ("registry.base", R4),
 ];
-// R4: Python importlib.metadata entry points have no native counterpart; owner decision open.
+// R4: Python importlib.metadata entry points have no native counterpart, and no package here declares one.
 fn observed(result: Result<Value, ConfigLoadError>) -> Value {
     match result {
         Ok(v) => json!({"value":v}),

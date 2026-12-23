@@ -84,6 +84,15 @@ impl std::fmt::Display for HttpError {
 
 impl std::error::Error for HttpError {}
 
+/// An address in a message loses its user, its password and its query, for a message is
+/// stored and sent on. If an `@` follows the first `?`, either may belong to a password, so
+/// the whole address goes.
+pub(crate) fn without_secrets(message: &str) -> String {
+    let secrets = regex::Regex::new(r"(://)[^?\n]*(?:\?.*@.*|@)|\?.*");
+    let masked = secrets.map(|secrets| secrets.replace_all(message, "$1").into_owned());
+    masked.unwrap_or_else(|e| e.to_string())
+}
+
 /// The caller owns transport, connection policy and any real network authority.
 pub trait Transport {
     fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, HttpError>;
@@ -135,6 +144,13 @@ impl<T: Transport> OmlxHttpBackend<T> {
     }
 
     pub fn encode(&mut self, texts: &[String]) -> Result<Vec<Vec<f64>>, HttpError> {
+        self.request(texts).map_err(|mut e| {
+            e.message = without_secrets(&e.message);
+            e
+        })
+    }
+
+    fn request(&mut self, texts: &[String]) -> Result<Vec<Vec<f64>>, HttpError> {
         if self.closed {
             return Err(HttpError::new(
                 "RuntimeError",

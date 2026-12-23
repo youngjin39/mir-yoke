@@ -4,28 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "native/handoff-packet"
+from e02a_binary import build_binary
 
 
 @pytest.fixture(scope="module")
 def binary():
-    command = ["cargo", "build", "--release", "--locked", "--bin", "executor-query"]
-    if os.environ.get("MIR_HANDOFF_CARGO_OFFLINE") == "1":
-        command.append("--offline")
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    suffix = ".exe" if os.name == "nt" else ""
-    return target / "release" / ("executor-query" + suffix)
+    return build_binary("executor-query", release=True)
 
 
 def install_pin(binary, home):

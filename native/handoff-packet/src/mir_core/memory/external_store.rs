@@ -524,6 +524,10 @@ fn store_error(message: impl Into<String>) -> HelperError {
         message: message.into(),
     }
 }
+/// Why a document is left alone that another sync stored or removed since it was read. The
+/// service can take seconds for its vectors, and nothing is locked meanwhile.
+pub(crate) const CHANGED_MEANWHILE: &str =
+    "another run changed it meanwhile; left for the next run";
 /// One write transaction and the lease that covers it. The transaction ends first.
 struct Write<'c> {
     tx: rusqlite::Transaction<'c>,
@@ -1228,6 +1232,16 @@ impl<'a> ExternalStore<'a> {
         };
         self.reindex_with_vectors(a, rel, refresh, None, None)
     }
+    /// Id and hash of the stored document.
+    fn stored_document(&self, a: &ArchiveRow, rel: &str) -> Result<Option<(i64, String)>> {
+        use rusqlite::OptionalExtension;
+        let row = self.connection.conn.query_row(
+            "SELECT id,file_hash FROM external_documents WHERE archive_id=? AND relative_path=?",
+            rusqlite::params![a.id, rel],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        Ok(row.optional()?)
+    }
     fn reindex_with_vectors(
         &self,
         a: &ArchiveRow,
@@ -1236,12 +1250,9 @@ impl<'a> ExternalStore<'a> {
         embed_fn: Option<&mut EmbedFn<'_>>,
         batch_size: Option<usize>,
     ) -> Result<bool> {
-        use rusqlite::{OptionalExtension, params};
+        use rusqlite::params;
         let (text, hash, len) = self.read_file(a, rel)?;
-        let row = self.connection.conn.query_row(
-            "SELECT id,file_hash FROM external_documents WHERE archive_id=? AND relative_path=?",
-            params![a.id,rel],|r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?;
-        let Some((doc, old_hash)) = row else {
+        let Some((doc, old_hash)) = self.stored_document(a, rel)? else {
             self.index_file_with_vectors(a, rel, embed_fn, None)?;
             return Ok(true);
         };
@@ -1268,6 +1279,10 @@ impl<'a> ExternalStore<'a> {
         };
         let (vectors, complete) = self.vectors(Some(doc), &chunks, embed_fn, batch_size)?;
         let tx = self.begin(a.id)?;
+        let now = self.stored_document(a, rel)?;
+        if !now.is_some_and(|(id, stored)| id == doc && (stored == old_hash || stored == hash)) {
+            return Err(store_error(CHANGED_MEANWHILE));
+        }
         tx.execute(
             "UPDATE external_documents SET source_slug=?1 WHERE id=?2 AND source_slug IS NOT ?1",
             params![m[0], doc],
@@ -1517,7 +1532,16 @@ impl<'a> ExternalStore<'a> {
             ) {
                 Ok(_) => result.inserted += 1,
                 Err(e) if self.ends_scan(&e) => return Err(e),
-                Err(e) => result.failed.push((rel.clone(), format!("insert: {e}"))),
+                Err(e) => {
+                    let reason = match self.stored_document(&archive, rel)? {
+                        // The table takes a path once, so the other one is first.
+                        Some(_) => CHANGED_MEANWHILE.into(),
+                        None => e.to_string(),
+                    };
+                    result
+                        .failed
+                        .push((rel.clone(), format!("insert: {reason}")));
+                }
             }
         }
         for rel in fs.intersection(&stored) {

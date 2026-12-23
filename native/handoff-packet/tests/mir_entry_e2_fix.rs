@@ -54,7 +54,16 @@ fn linux_records_preserve_exact_bytes_and_raw_path() {
 }
 
 fn check(indices: &[usize]) {
-    let records = expected_records(cfg!(target_os = "linux"));
+    let mut records = expected_records(cfg!(target_os = "linux"));
+    // Both ask `migrate status` for a database that is not there. The records have the error of
+    // SQLite; since 2026-12-24 the answer is the line of the other commands.
+    for i in [1, 2] {
+        let line = "no memory.db at raw-\\udcff.db \u{2014} run `mir migrate up` first\n";
+        let hex: String = line.bytes().map(|b| format!("{b:02x}")).collect();
+        records[i]["exit"] = 2.into();
+        records[i]["stdout"] = hex.into();
+        records[i]["stderr"] = "".into();
+    }
     for &i in indices {
         let r = &records[i];
         let temp = tempfile::tempdir().unwrap();

@@ -83,11 +83,11 @@
     "native/handoff-packet/src/executor_protocol.rs": "e1403c3e857a1506194e3923f777530fea9961c6ad10a4c0e95204f54fa4cfdb",
     "native/handoff-packet/src/executor_hooks_windows.rs": "cc93ee0d39d027fe76d8513a0330577afd478586087d7703a98e7fa4897d3c6b",
     "native/handoff-packet/src/supply.rs": "8b5763e550da3117be594a409ce0899dbe247573bdf3338048d44e64d0154acb",
-    "native/handoff-packet/src/executor_registry.rs": "7a547a4aa71a7c5f2db9215be7b3b689c7354316dfa447028747b661d759247d",
+    "native/handoff-packet/src/executor_registry.rs": "9b3d1cc4411b2d97e0aa0f9f94b0350689d6f8b6d9538e6c1682e4501934157c",
     "native/handoff-packet/src/adoption.rs": "c9a3cb00e4dbbd701769507464c7325b7f8b6aedc71ab514d9f610f6b5bc00a3",
     "native/handoff-packet/src/executor_admission.rs": "b53251fdb4b8382baa2c1c0c0753b2b6641c3f2dbea353ffef94289c39eee722",
     "native/handoff-packet/src/executor_dispatch.rs": "1f624f729eb9302ea82288e62ed8b9cf1eb6bfe12586014f5ff4c3c3ccbdf99a",
-    "native/handoff-packet/src/executor_query.rs": "c11200eb87ce7aae99eb7d9321ed7cecde80077f448e4c53e7eba164e89f9754",
+    "native/handoff-packet/src/executor_query.rs": "1bfe498e31b04d586b0c1459e99a9c03c4e6fb222fc5042f65b823521f123318",
     "native/handoff-packet/Cargo.toml": "6f467f0dc1a7f4eeaa62134e14f9104e12a6b8e33285ec604b60429cc1991773",
     "native/handoff-packet/Cargo.lock": "4f3d1fb64b4760fd61b3230133a5ed44385b85816bb0c13806a16882288fd953"
   },

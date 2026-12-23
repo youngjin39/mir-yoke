@@ -368,7 +368,7 @@
     "mir-code": {
       "package_kind": "skills",
       "path": "plugins/mir-code",
-      "sha256": "1d2055575d7d34c4c37070d417254ad8cd3f5f672b8a117a014ecc4efd23d7c4"
+      "sha256": "b75e978690da1cbe83ec27e7d49841f0b61ac2b469bf9789c9f733c40edd830c"
     },
     "mir-content": {
       "package_kind": "skills",

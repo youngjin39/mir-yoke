@@ -31,3 +31,24 @@ pub fn python_float(value: f64) -> Result<String, FloatError> {
     };
     Ok(format!("{sign}{body}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::python_float;
+
+    #[test]
+    fn python_float_boundaries() {
+        for (value, expected) in [
+            (0.0, "0.0"),
+            (-0.0, "-0.0"),
+            (1e-4, "0.0001"),
+            (1e-5, "1e-05"),
+            (1e15, "1000000000000000.0"),
+            (1e16, "1e+16"),
+            (1.25, "1.25"),
+            (1e100, "1e+100"),
+        ] {
+            assert_eq!(python_float(value).unwrap(), expected);
+        }
+    }
+}

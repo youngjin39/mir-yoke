@@ -372,7 +372,8 @@ fn others_read_and_write_while_the_service_works() {
     }
 }
 
-/// While the service works, another sync removes the document or stores a newer text.
+/// While the service works, another sync removes the document or stores a newer text. The
+/// slow one leaves it to the next run and says so, and calls no vectors broken.
 #[test]
 fn what_another_sync_did_meanwhile_stays() {
     let data = fixture();
@@ -380,16 +381,24 @@ fn what_another_sync_did_meanwhile_stays() {
     let state = "SELECT (SELECT count(*) FROM external_chunks_vec_rowids) || ' ' ||
         count(*) || ' ' || coalesce(group_concat(file_hash || text_hash), '')
         FROM external_chunks LEFT JOIN external_documents d ON d.id=document_id";
-    for (flag, newer, reason) in [
-        (None, None, "reindex: FOREIGN KEY constraint failed"),
-        (
-            Some(BACKFILL),
-            Some("# Apple\n\nnewer note\n"),
-            "source changed; run 'mir context sync' before vector backfill",
-        ),
-    ] {
+    let newer = Some("# Apple\n\nnewer note\n");
+    let left = "another run changed it meanwhile; left for the next run";
+    let backfill = "source changed; run 'mir context sync' before vector backfill";
+    let known = [
+        (None, None, format!("reindex: {left}")),
+        (None, newer, format!("reindex: {left}")),
+        (Some(BACKFILL), newer, backfill.into()),
+    ];
+    let known = known.map(|case| (true, case));
+    let new = (false, (None, newer, format!("insert: {left}")));
+    let cases = known.into_iter().chain([new]);
+    for ((stored, (flag, newer, reason)), mode) in
+        cases.flat_map(|case| ["required", "optional"].map(|mode| (case.clone(), mode)))
+    {
         let t = case(&json!({}));
-        assert_eq!(t.run(sync)[0], 0);
+        if stored {
+            assert_eq!(t.run(sync)[0], 0);
+        }
         if flag.is_none() {
             note(&t, "apple.md", "# Apple\n\nedited note\n");
         }
@@ -410,13 +419,22 @@ fn what_another_sync_did_meanwhile_stays() {
                 .unwrap();
             true
         });
+        let config = t.project().join("harness_a.toml");
+        let text = fs::read_to_string(&config).unwrap();
+        let text = text.replace("vector_mode='required'", &format!("vector_mode='{mode}'"));
+        let required = format!("required={}", mode == "required");
+        fs::write(&config, text.replace("required=true", &required)).unwrap();
         let out = sync_with_service(&t, flag);
         let (other, stored) = seen.recv().unwrap();
         let other = t.outcome(other);
         assert_eq!(other[0], 0, "{other}");
         let line = format!("  [failed] apple.md: {reason}\n");
-        assert_eq!(out[0], 1, "{out}");
-        assert!(out[1].as_str().unwrap().contains(&line), "{out}");
+        assert_eq!(out[0], 1, "{mode}: {out}");
+        let text = out[1].as_str().unwrap();
+        assert!(
+            text.contains(&line) && !text.contains("[degraded]"),
+            "{mode}: {out}"
+        );
         assert_eq!(ask(&t.db, state), stored, "{reason}");
     }
 }

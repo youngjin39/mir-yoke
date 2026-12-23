@@ -10,11 +10,11 @@ from itertools import zip_longest
 from pathlib import Path
 
 import pytest
+from e02a_binary import build_binary
 
 from mir.core.adoption.runtime import create_runtime_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "native/handoff-packet"
 META = {"source_url": "https://example.invalid/provider.git", "source_commit": "a" * 40,
         "constraints_sha256": "b" * 64}
 pytestmark = pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
@@ -22,18 +22,7 @@ pytestmark = pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo una
 
 @pytest.fixture(scope="module")
 def binary():
-    return build_binary("runtime-verify")
-
-
-def build_binary(name):
-    command = ["cargo", "build", "--release", "--locked", "--bin", name]
-    if os.environ.get("MIR_HANDOFF_CARGO_OFFLINE") == "1":
-        command.append("--offline")
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    return target / "release" / (name + ".exe" if os.name == "nt" else name)
+    return build_binary("runtime-verify", release=True)
 
 
 def new_closure(folder):
@@ -259,7 +248,7 @@ def describe_closure_difference(root, manifest):
     original = manifest.read_bytes()
     python_entries = json.loads(original)["entries"]
     try:
-        native_creator = build_binary("runtime-manifest")
+        native_creator = build_binary("runtime-manifest", release=True)
         result = subprocess.run(
             [str(native_creator), "create", *runtime_args(root, manifest, META)],
             capture_output=True, timeout=15, check=True,

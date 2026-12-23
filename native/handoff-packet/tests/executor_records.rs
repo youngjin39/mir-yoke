@@ -48,8 +48,11 @@ const STATUS: Rows = &[
     ("nonutf8-id", "an argument that is no text"),
     ("stream-ascii-strict", "output that the stream cannot spell"),
     ("stream-utf-16-strict", "a wide stream starts with its mark"),
-    ("missing-db", "a missing database is created private"),
-    ("nested-db", "missing folders of the database are created"),
+    (
+        "missing-db",
+        "a missing database has no job and stays missing",
+    ),
+    ("nested-db", "missing folders of the database stay missing"),
     ("parent-file", "a file where a folder must be"),
     ("database-directory", "a folder where the database must be"),
     ("bad-db", "a file that is no database"),
@@ -1197,7 +1200,19 @@ fn status_records() {
         "status",
         &load(STATUS_RECORD, 1),
         STATUS,
-        |case, scratch| query_row(&["status", "--job-id", "fixture"], case, scratch),
+        |case, scratch| {
+            let (mut expected, actual) =
+                query_row(&["status", "--job-id", "fixture"], case, scratch);
+            // Exempt since 2026-12-24: Python made the missing database for the question, and
+            // the record holds it. A question makes no file now; the answer is the same.
+            if ["missing-db", "nested-db"].contains(&case["name"].as_str().unwrap()) {
+                let storage = expected["storage"].as_object_mut().unwrap();
+                let recorded = storage.len();
+                storage.retain(|name, _| name != "tasks/jobs.db" && !name.starts_with("nested"));
+                assert!(storage.len() < recorded, "the exemption has no use");
+            }
+            (expected, actual)
+        },
     );
 }
 #[test]

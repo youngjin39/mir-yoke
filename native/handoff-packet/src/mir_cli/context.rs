@@ -437,7 +437,7 @@ fn sync_archives<'e>(
                 continue;
             }
             Ok(result)
-                if !result.failed.is_empty()
+                if vectors_failed(&result)
                     && embed_fn.is_some()
                     && cfg["memory"]["vector_mode"] == "optional" =>
             {
@@ -469,6 +469,11 @@ fn sync_archives<'e>(
         output.push('\n');
     }
     Ok((i32::from(failed), output))
+}
+/// Whether a document failed for its vectors, not for another run that changed it.
+fn vectors_failed(result: &external_store::ScanResult) -> bool {
+    let mut reasons = result.failed.iter().map(|(_, reason)| reason);
+    reasons.any(|reason| !reason.ends_with(external_store::CHANGED_MEANWHILE))
 }
 /// Frozen FTS fixture factory result; the console uses the configured provider.
 #[derive(Clone, Copy)]

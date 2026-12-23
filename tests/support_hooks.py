@@ -10,23 +10,16 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import build_binary
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "native/handoff-packet"
 
 
 @pytest.fixture(scope="module")
 def gate():
     if shutil.which("cargo") is None:
         pytest.skip("cargo unavailable")
-    command = ["cargo", "build", "--locked", "--bin", "delegation-gate"]
-    if os.environ.get("MIR_HANDOFF_CARGO_OFFLINE") == "1":
-        command.append("--offline")
-    subprocess.run(command, cwd=CRATE, check=True)
-    target = Path(os.environ.get("CARGO_TARGET_DIR", CRATE / "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    return target / "debug" / ("delegation-gate.exe" if os.name == "nt" else "delegation-gate")
+    return build_binary("delegation-gate")
 
 
 def _run_pre_tool_use(

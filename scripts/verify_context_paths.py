@@ -30,6 +30,17 @@ ROOT_DOC_NAMES = {
     "UI_GUIDE.md",
     "README.md",
 }
+# Files that a project writes for itself, as the settings page names them. A project without
+# one uses the default, so an absent one is no missing path.
+PROJECT_FILES = {
+    "harness/local-hooks.json",
+    "harness/project-agent-kit.json",
+    "harness/project-hooks.json",
+    "harness/project-kind.json",
+    "harness/project-policy.json",
+    "harness/project-tests.json",
+    "harness/requests.jsonl",
+}
 KNOWN_PREFIXES = (
     "./",
     "../",
@@ -216,7 +227,7 @@ def validate_target(spec: TargetSpec) -> tuple[list[str], int]:
             except ValueError:
                 errors.append(f"{rel}:{lineno}: {token} escapes repository root")
                 continue
-            if not target.exists():
+            if not target.exists() and token not in PROJECT_FILES:
                 errors.append(f"{rel}:{lineno}: missing path reference `{token}`")
     return errors, checked
 

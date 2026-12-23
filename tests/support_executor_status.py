@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from e02a_binary import build_binary
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "native/handoff-packet"
 
 GOLDEN = json.loads((ROOT / "tests/fixtures/executor_status.json").read_text(encoding="ascii"))
 
@@ -21,17 +19,7 @@ GOLDEN = json.loads((ROOT / "tests/fixtures/executor_status.json").read_text(enc
 def binary():
     if shutil.which("cargo") is None:
         pytest.skip("cargo unavailable")
-    environment = dict(
-        os.environ,
-        CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "4"),
-        CARGO_TARGET_DIR=str(CRATE / "target"),
-    )
-    command = ["cargo", "build", "--release", "--offline", "--locked", "--bin", "executor-query"]
-    subprocess.run(command, cwd=CRATE, env=environment, check=True)
-    target = Path(environment.get("CARGO_TARGET_DIR", "target"))
-    if not target.is_absolute():
-        target = CRATE / target
-    return target / "release" / ("executor-query.exe" if os.name == "nt" else "executor-query")
+    return build_binary("executor-query", release=True)
 
 
 @pytest.fixture(scope="module")

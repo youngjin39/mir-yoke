@@ -1,6 +1,8 @@
 """Direct execution retains live mutation transport and has only named declines."""
 import runpy
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,14 +55,28 @@ def test_dispatch_after_option_terminator_is_owned_direct(launcher, monkeypatch)
     assert calls == [{'required': True}]
 
 
-def test_direct_deep_pin_is_owned_unavailable_error(launcher, capsys):
+@pytest.fixture(params=['{"path": 1}', '[' * 20000 + '0' + ']' * 20000], ids=['bad', 'deep'])
+def refused_pin(launcher, request):
+    """A pin file that names no program. The parser gives up on the nested one."""
     pin = launcher['_HOME_ROOT'] / '.mir/bin/executor-query.json'
     pin.parent.mkdir(parents=True)
-    pin.write_text('[' * 20000 + '0' + ']' * 20000, encoding='ascii')
-    assert launcher['main'](['execute']) == 2
-    assert capsys.readouterr().err == (
-        '[mir_executor] pinned native execute unavailable or incompatible; '
-        'Python execute is retired\n')
+    pin.write_text(request.param, encoding='ascii')
+
+
+@pytest.mark.parametrize('command', ['status', 'result', 'list-jobs', 'cancel', 'sweep', 'execute'])
+def test_refused_pin_ends_a_native_command(launcher, refused_pin, capsys, command):
+    assert launcher['main']([command]) == 2
+    out, err = capsys.readouterr()
+    assert (out, err) == ('', (
+        f'[mir_executor] pinned native {command} unavailable or incompatible; '
+        f'Python {command} is retired\n'))
+
+
+@pytest.mark.parametrize('argv', [['resume'], ['execute', '--dispatch'], ['policy-resolve']])
+def test_refused_pin_leaves_the_rest_to_python(launcher, refused_pin, monkeypatch, argv):
+    cli = SimpleNamespace(main=lambda arguments: (arguments, 'python'))
+    monkeypatch.setitem(sys.modules, 'tools.mir_executor.cli', cli)
+    assert launcher['main'](argv) == (argv, 'python')
 
 
 def test_global_terminator_preserves_optional_dispatch(launcher, monkeypatch):

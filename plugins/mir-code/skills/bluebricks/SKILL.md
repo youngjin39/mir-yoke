@@ -22,7 +22,8 @@ Inspired by drona23/claude-token-efficient at 0d30a6d.
 
 For unresolved implementation, verification, or direct-dependency questions with a known anchor,
 apply `mir-core:selective-relations` when that namespaced skill and maintained evidence are available.
-Do not add relationship retrieval as a preflight to every code task. Otherwise use ordinary source search. The relation adapter and graph
+Do not add relationship retrieval as a preflight to every code task. Without that skill follow
+[the relation pointer](references/selective-relations.md). The relation adapter and graph
 are optional; use direct search when the answer location is already known or the question is outside
 the supported declared relationships.
 
