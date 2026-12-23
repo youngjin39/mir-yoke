@@ -321,7 +321,11 @@ fn parity(apply: bool) {
     if apply {
         args.push("--apply");
     }
+    let ledger = fs::read(&db).unwrap();
     let native = fixture.native(&args);
+    if !apply {
+        assert_eq!(fs::read(&db).unwrap(), ledger, "a dry run wrote its ledger");
+    }
     assert_eq!(
         native.status.code(),
         expected["status"].as_i64().map(|v| v as i32),

@@ -25,8 +25,9 @@ Payload placeholders are expanded before execution; only temporary root and
 repository path substitutions are normalized afterward. No clocks or diagnostic
 text are normalized. No existing frozen expected bytes are changed.
 
-Two missing-jq records preserve the retired shell dependency diagnostic. Both
-replay suites explicitly identify these records; all remaining native records
-run without jq or any POSIX utility on PATH. The private fake Git and the pinned
-CLI are still executable for repository/runtime checks. This proves neither
-real Windows execution nor removal of the shell adoption source.
+Two missing-jq records preserve the retired shell dependency diagnostic.
+`native/handoff-packet/tests/bootstrap_enforce.rs` identifies and counts them;
+all remaining native records run without jq or any POSIX utility on PATH. The
+private fake Git and the pinned CLI are still executable for repository/runtime
+checks. This proves neither real Windows execution nor removal of the shell
+adoption source.

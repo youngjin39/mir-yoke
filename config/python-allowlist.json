@@ -184,7 +184,6 @@
       "e02a_binary.py",
       "lifecycle_golden.py",
       "mir_mcp_interpreters.py",
-      "run_python_startup_capture.py",
       "runtime_manifest_verify_capture.py",
       "test_adopter_slim.py",
       "test_adoption_move_races.py",
@@ -197,7 +196,6 @@
       "test_autonomous_loop.py",
       "test_bootstrap_adoption_cli.py",
       "test_bootstrap_cli.py",
-      "test_bootstrap_enforce.py",
       "test_bootstrap_native.py",
       "test_bootstrap_native_caller.py",
       "test_bootstrap_native_delivery.py",
@@ -220,7 +218,6 @@
       "test_common_skill_contracts.py",
       "test_compact_lifecycle_hooks.py",
       "test_decision_authority.py",
-      "test_delegation_gate_native_parity.py",
       "test_deny_list.py",
       "test_executor_agent_native_parity.py",
       "test_executor_agent_route_policy_native_parity.py",
@@ -297,7 +294,6 @@
       "test_plugin_skill_packages.py",
       "test_policy_resolve_native_parity.py",
       "test_post_edit_check_redaction.py",
-      "test_pre_tool_use_native.py",
       "test_private_file.py",
       "test_project_agent_kit.py",
       "test_project_agent_kit_release_evidence.py",
@@ -312,10 +308,7 @@
       "test_release_readiness.py",
       "test_run_python_cli.py",
       "test_run_python_native_parity.py",
-      "test_run_python_startup.py",
       "test_runtime_manifest.py",
-      "test_runtime_manifest_args_e02a.py",
-      "test_runtime_manifest_native_e02a.py",
       "test_runtime_verify_native_parity.py",
       "test_schema_validity.py",
       "test_selective_relations_skill.py",
@@ -327,8 +320,6 @@
       "test_srr_purpose_defaults.py",
       "test_srr_snapshot_guard.py",
       "test_srr_sql_neighborhood.py",
-      "test_stage_e01_core_adoption.py",
-      "test_stage_e02b_native_install.py",
       "test_stop_hook_mktemp.py",
       "test_sub_agent_policy_gate.py",
       "test_template_asset_classification.py",
@@ -379,7 +370,6 @@
       "test_writing_skills.py",
       "test_yoke_local_brief.py",
       "w1_golden.py",
-      "w1_pretool_golden.py",
       "write_bootstrap_evidence_fixture.py"
     ],
     "tests/fixtures": [
@@ -400,9 +390,6 @@
       "generate_executor_status.py",
       "generate_yoke_local_brief.py",
       "ontology_mcp_server.py"
-    ],
-    "tests/fixtures/runtime_manifest_e02a": [
-      "capture.py"
     ],
     "tests/support": [
       "executor_decline_trace.py"

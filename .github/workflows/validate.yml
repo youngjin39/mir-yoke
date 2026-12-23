@@ -79,7 +79,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: >-
           uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider
-          tests/test_delegation_gate_native_parity.py tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py
+          tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py
           tests/test_lifecycle_native_commands.py tests/test_windows_parity_adapters.py
           tests/test_line_endings.py
       # These oracles use Python 3.12 argparse, Unicode and pathlib behavior.
@@ -357,7 +357,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target
       - name: Native parity (Python 3.14)
         if: ${{ !cancelled() }}
-        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_delegation_gate_native_parity.py tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py tests/test_lifecycle_native_commands.py tests/test_windows_parity_adapters.py
+        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_policy_resolve_native_parity.py tests/test_handoff_packet_native_parity.py tests/test_executor_target_policy_native_parity.py tests/test_executor_verifier_policy_native_parity.py tests/test_executor_agent_route_policy_native_parity.py tests/test_executor_hooks_config_native_parity.py tests/test_executor_hooks_native_parity.py tests/test_lifecycle_native_commands.py tests/test_windows_parity_adapters.py
         env:
           PYTHONUTF8: '1'
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target

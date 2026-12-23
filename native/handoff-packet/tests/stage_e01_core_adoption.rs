@@ -1,6 +1,8 @@
 //! Replay the pinned Python core-adoption oracle, including bytes, modes and order.
 #![forbid(unsafe_code)]
 #![cfg(unix)]
+#[path = "../src/digest.rs"]
+mod digest;
 use handoff_packet::mir_cli::bootstrap::{self as m, CommandOutput, CommandRequest, Error, Host};
 use serde_json::{Value, json};
 use std::{
@@ -385,15 +387,15 @@ fn make_accessible(path: &Path) {
         make_accessible(&entry.unwrap().path());
     }
 }
+/// The provider that wrote the records; `scripts/ci_preflight.py` proves it reachable.
+const PIN: &str = "9ce2c2efcf10862b907f7c801b8ff40a9dbfb04f";
+
 #[test]
 fn pinned_core_adoption_records() {
     // Run with the capture runner's umask 022 to replay frozen file modes.
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/stage-e01-core-adoption.json")).unwrap();
-    assert_eq!(
-        fixture["reference"],
-        "9ce2c2efcf10862b907f7c801b8ff40a9dbfb04f"
-    );
+    assert_eq!(fixture["reference"], PIN);
     assert_eq!(
         fixture["reference_patch"],
         json!({
@@ -402,6 +404,12 @@ fn pinned_core_adoption_records() {
             "src/mir/core/adoption/slim.py": "e9d8479dd3ac87cb6f02fb5391976cc031f87c3834231eb38ff955a8255eb8c3"
         })
     );
+    // The Python provider still ships; a change there needs records captured again.
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (name, expected) in fixture["reference_patch"].as_object().unwrap() {
+        let source = fs::read(repository.join(name)).unwrap();
+        assert_eq!(digest::sha256(&source), *expected, "{name}");
+    }
     let scratch = std::env::var_os("E01_SCRATCH").map_or_else(
         || Path::new(env!("CARGO_MANIFEST_DIR")).join("target/mig-scratch/stage-e01"),
         PathBuf::from,
@@ -413,7 +421,9 @@ fn pinned_core_adoption_records() {
         .unwrap();
     let mut failures = Vec::new();
     let filter = std::env::var("E01_CASE").unwrap_or_default();
-    for case in fixture["records"].as_array().unwrap() {
+    let records = fixture["records"].as_array().unwrap();
+    assert_eq!(records.len(), 221);
+    for case in records {
         let name = case["name"].as_str().unwrap();
         if !filter.is_empty() && !name.contains(&filter) {
             continue;
@@ -459,6 +469,11 @@ fn pinned_core_adoption_records() {
             journal_calls: 0,
             swapped: false,
         };
+        assert_eq!(
+            case["steps"].as_array().unwrap().len(),
+            case["expected"].as_array().unwrap().len(),
+            "{name}"
+        );
         let initial_tree = snapshot(&root);
         let outside_tree = snapshot(&root.parent().unwrap().join("outside"));
         for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
@@ -517,6 +532,52 @@ fn pinned_core_adoption_records() {
         "{} mismatches:\n{}",
         failures.len(),
         failures.join("\n\n")
+    );
+}
+
+/// Admission reads the schema a document declares, never the schema which that one declares.
+#[test]
+fn a_declared_schema_is_loaded_once() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/stage-e01-core-adoption.json")).unwrap();
+    let mut records = fixture["records"].as_array().unwrap().iter();
+    let case = records
+        .find(|case| case["name"] == "schema.payload_valid")
+        .unwrap();
+    let temp = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let root = temp.path().join("project");
+    populate(&root, &case["initial"]);
+    let external = temp.path().join("external-cli");
+    fs::write(&external, "synthetic cli").unwrap();
+    fs::set_permissions(&external, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        root.join("config/adopter-schema.json"),
+        r#"{"$schema":"nested.json"}"#,
+    )
+    .unwrap();
+    // A value that admission declines wherever it reads one.
+    fs::write(root.join("config/nested.json"), "NaN").unwrap();
+    let release = [
+        "config/adopter-boundary.json",
+        "config/adopter-payload.json",
+    ]
+    .map(|name| (name.to_owned(), fs::read(root.join(name)).unwrap()));
+    let mut host = Observer {
+        root: root.clone(),
+        external: external.clone(),
+        options: case["options"].clone(),
+        release: release.into(),
+        events: vec![],
+        fd_counts: BTreeMap::new(),
+        journal_calls: 0,
+        swapped: false,
+    };
+    let input = json!({"external_cli": external});
+    let result = m::core_adoption_operation(&root, "apply", &input, &mut host);
+    let result = json!({"value": result.unwrap()});
+    assert_eq!(
+        rewrite(&result, &root, &external, false),
+        case["expected"][0]["result"]
     );
 }
 

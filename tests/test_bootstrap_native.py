@@ -64,24 +64,6 @@ def test_adoption_native_differential(tmp_path: Path, native: Path, case: str) -
     _compare(baseline, _dispatch(tmp_path))
 
 
-@pytest.mark.parametrize('case', CASES)
-def test_each_family_rejects_mutated_native_verdict(tmp_path: Path, case: str) -> None:
-    _fixture(tmp_path, case)
-    baseline = _shell(tmp_path)
-    # An actual executable mutation, routed through the same dispatcher.
-    wrong = 'invalid' if baseline.stdout == b'ready\n' else 'ready'
-    code = 1 if wrong == 'invalid' else 0
-    executable = tmp_path / '.mir/bin/bootstrap-gate'
-    executable.write_text(
-        '#!/bin/sh\nif [ "$1" = --version ]; then '
-        'printf "bootstrap-gate 0.1.0\\n"; exit 0; fi\n'
-        f'printf "{wrong}\\n"\nexit {code}\n'
-    )
-    executable.chmod(0o755)
-    with pytest.raises(AssertionError):
-        _compare(baseline, _dispatch(tmp_path))
-
-
 def test_native_version(native: Path) -> None:
     result = subprocess.run([str(native), '--version'], capture_output=True, check=False)
     assert _signature(result) == (0, b'bootstrap-gate 0.1.0\n', b'')

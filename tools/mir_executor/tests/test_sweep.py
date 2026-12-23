@@ -1,26 +1,10 @@
-"""Native sweep comparisons against independently frozen Python results and effects."""
+"""The registry's own rule for a stale job."""
 from __future__ import annotations
 
 import datetime
-import importlib.util
-import json
 import pathlib
-import subprocess
-
-import pytest
 
 from tools.mir_executor.jobs import JobRecord, JobRegistry
-from tools.mir_executor.tests.support_executor import native_sweep as native_sweep
-
-ROOT = pathlib.Path(__file__).resolve().parents[3]
-CRATE = ROOT / "native/handoff-packet"
-CORPUS = json.loads((CRATE / "tests/fixtures/g6/sweep.json").read_text())
-_spec = importlib.util.spec_from_file_location(
-    "sweep_fixture", CRATE / "tests/fixtures/generate_executor_sweep.py"
-)
-assert _spec is not None and _spec.loader is not None
-fixture = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fixture)
 
 
 def test_find_stale_uses_strict_timeout_boundary(tmp_path: pathlib.Path) -> None:
@@ -38,29 +22,3 @@ def test_find_stale_uses_strict_timeout_boundary(tmp_path: pathlib.Path) -> None
         )] == ["boundary"]
     finally:
         registry.close()
-
-
-@pytest.mark.parametrize("apply", [False, True])
-def test_native_cli_matches_frozen_results_and_durable_effects(
-    tmp_path: pathlib.Path, native_sweep: pathlib.Path, apply: bool
-) -> None:
-    fixture.setup(tmp_path, "artifact")
-    before = fixture.snapshot(tmp_path, raw=True)
-    command = [str(native_sweep), "--home-root", str(tmp_path / "repo"),
-               "sweep", "--jobs-db", str(tmp_path / "jobs.db")]
-    if apply:
-        command.append("--apply")
-    result = subprocess.run(command, cwd=tmp_path / "repo", capture_output=True)
-    expected = CORPUS["cli"][str(apply).lower()]
-    assert result.returncode == expected["status"], result.stderr.decode()
-    assert result.stderr == expected["stderr"].encode()
-    escaped_root = str(tmp_path).replace("\\", "\\\\").encode()
-    assert result.stdout.replace(escaped_root, b"$ROOT") == expected["stdout"].encode()
-    assert len(result.stdout.splitlines()) == 1
-    assert fixture.normalize(json.loads(result.stdout), tmp_path) == expected["result"]
-    state = fixture.snapshot(tmp_path)
-    for row in state["rows"].get("artifact_sweeps", []):
-        row["swept_at"] = "$NOW"
-    assert state == expected["state"]
-    if not apply:
-        assert fixture.snapshot(tmp_path, raw=True) == before
