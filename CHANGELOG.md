@@ -99,6 +99,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   record yet, while nothing else differs.
 - Project sync and the account installers keep an edited retired file, name it
   once and go on.
+- A review without a role file takes model and effort from the category `final_review`
+  of the settings. `--model` and `--reasoning-effort` still win.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was

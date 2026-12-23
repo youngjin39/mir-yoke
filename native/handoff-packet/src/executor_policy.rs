@@ -137,6 +137,19 @@ impl Policy {
         };
         json!({"model":field("model", "default_model"), "reasoning_effort":field("reasoning_effort", "default_reasoning_effort")})
     }
+    /// The built-in review takes the category `final_review` where the settings hold one. Without
+    /// it, and for the other built-in operations, the route names nothing and the default applies.
+    pub(crate) fn review_route(&self, mut route: Value) -> Value {
+        let held = &self.data["routing"]["by_category"]["final_review"];
+        if route["definition_path"] == "builtin:operation.review"
+            && held.as_object().is_some_and(|held| !held.is_empty())
+        {
+            let review = self.category("final_review");
+            route["model"] = review["model"].clone();
+            route["reasoning_effort"] = review["reasoning_effort"].clone();
+        }
+        route
+    }
     pub fn backend(
         &self,
         requested: Option<&str>,
@@ -627,7 +640,8 @@ pub(crate) fn require_agent_definition_with_reader(
     Ok(())
 }
 
-/// Local routes win, while repository read-only constraints still apply.
+/// Local routes win, while repository read-only constraints still apply. A built-in operation comes
+/// back without model and effort: the caller passes it to `Policy::review_route`.
 pub fn narrow_agent_route(root: &Path, name: &str, route: Value) -> Result<Value, String> {
     narrow_agent_route_with_reader(root, name, route, AgentReader::Legacy)
         .map_err(AgentReadError::legacy_message)
@@ -681,14 +695,14 @@ pub(crate) fn agent_route_with_reader(
 ) -> Result<(Option<Value>, String), AgentReadError> {
     let operation = validate_agent_name(name)?;
     if let Some(op) = operation.filter(|op| name == op.target()) {
-        return Ok((Some(op.builtin(name)), String::new()));
+        return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
     }
     let mut definition = std::path::PathBuf::from(".claude")
         .join("agents")
         .join(format!("{name}.md"));
     let Some((mut text, mut raw_hash)) = reader.text(&root.join(&definition))? else {
         if let Some(op) = operation {
-            return Ok((Some(op.builtin(name)), String::new()));
+            return Ok((Some(policy.review_route(op.builtin(name))), String::new()));
         }
         return Err(format!("no definition for target agent {}", python_repr(name)).into());
     };

@@ -12,7 +12,11 @@ def main():
     sys.path[:0] = [str(ROOT), str(ROOT / "src")]
     from mir.core.capabilities.config import CapabilityConfigError, load_capability_config
     from mir.core.capabilities.manager import CapabilityManager
+    from tools.mir_executor import policy
     from tools.mir_executor.dispatch import agent_route_expects_changes, resolve_agent_route
+
+    # A route reads the settings; these checks stay off the account file of the machine.
+    policy.default_global_policy_path = lambda: ROOT / "absent-account-policy.json"
 
     name = sys.argv[1]
     case = json.loads(

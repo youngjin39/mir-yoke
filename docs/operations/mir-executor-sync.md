@@ -987,5 +987,8 @@ with `mir-project-hooks-plugin-v2`. Do not register the same job locally and thr
 
 Mir Yoke delivers no common role definitions. Use `operation.review` for built-in read-only
 review dispatch. The legacy `codex-final-reviewer` alias still maps to that operation without
-a role file. Other retired names have no built-in restriction: define an explicit project-local
+a role file. Such a review takes model and effort from the category `final_review` in the layer
+that supplies the project's routes ([Global settings](mir-init.md#global-settings)); without that
+category it is routed like any other dispatch. `--model` and `--reasoning-effort` win, each alone.
+Other retired names have no built-in restriction: define an explicit project-local
 role before using one as a dispatch target; a name without a definition is refused.
