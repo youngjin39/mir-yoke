@@ -18,6 +18,9 @@ pub(crate) fn unusable(c: &Connection, encoder: &str) -> Result<Option<&'static 
 
 /// Measures every eligible fact, so that a retired one takes no place. Ties go by id.
 pub(crate) fn nearest(c: &Connection, vector: &[f64], limit: i64) -> Result<Vec<i64>> {
+    // The table keeps 1,024 vectors in one block of 4 MB, and the join goes through it for
+    // every fact. The default page cache of 2 MB would read it from the disk each time.
+    c.pragma_update(None, "cache_size", -8192)?;
     c.prepare(&format!(
         "SELECT f.id FROM facts f JOIN facts_vec v ON v.rowid=f.id WHERE {ELIGIBLE}
          ORDER BY vec_distance_l2(v.embedding,?), f.id LIMIT ?"
