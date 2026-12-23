@@ -113,6 +113,8 @@ fn remote_evaluator() {
             let start = Instant::now();
             while start.elapsed() < Duration::from_secs(3) {
                 if let Ok((mut stream, _)) = listener.accept() {
+                    // macOS: an accepted socket inherits the listener's non-blocking mode.
+                    stream.set_nonblocking(false).unwrap();
                     stream
                         .set_read_timeout(Some(Duration::from_secs(2)))
                         .unwrap();
