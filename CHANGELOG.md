@@ -50,6 +50,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   read-only.
 - `mir memory render --exclude-path PREFIX` leaves every document whose recorded
   path starts with the prefix out of the memory map. The option can be repeated.
+- `mir memory backfill-vec` stores a vector for every current fact, and
+  `mir memory query --semantic` / `--hybrid` search with them. The vectors of an unknown
+  or another encoder are never used; the next backfill replaces them.
 
 ### Changed
 

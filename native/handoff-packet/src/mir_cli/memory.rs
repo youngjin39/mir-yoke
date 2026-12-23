@@ -3,6 +3,9 @@ use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
 
+mod ranked;
+mod vector;
+
 const START: &str = "<!-- mir:generated:start -->";
 const END: &str = "<!-- mir:generated:end -->";
 const RENDER_USAGE: &str = concat!(
@@ -525,6 +528,10 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
             true,
         ));
     };
+    // Frozen cases pin the list of the other actions in the usage and in its errors.
+    if action == "backfill-vec" {
+        return Ok(vector::backfill(argv, Caller::Console(&unknown)).unwrap_or_else(|out| out));
+    }
     if !matches!(
         action,
         "insert" | "query" | "ingest-md" | "render" | "reconcile-missing" | "doctor" | "gc"
@@ -696,12 +703,14 @@ struct Query<'a> {
     db: Option<&'a str>,
     limit: Option<i64>,
     history: bool,
+    rank: Option<ranked::Rank>,
 }
 fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
     let (mut keyword, mut db, mut limit, mut history) = (None, None, Some(10), false);
     let mut unknown = caller.unknown();
     let mut options = true;
     let mut keyword_end = None;
+    let mut rank = None;
     let mut i = usize::from(argv.first() == Some(&"query"));
     while let Some(&token) = argv.get(i) {
         i += 1;
@@ -713,6 +722,12 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
             continue;
         }
         if options && option_like(token) {
+            if let Some(next) = ranked::Rank::named(token, caller) {
+                if rank.replace(next).is_some_and(|first| first != next) {
+                    return Err(diagnostic(next.conflict(), false));
+                }
+                continue;
+            }
             let (name, explicit) = token
                 .split_once('=')
                 .map_or((token, None), |(n, v)| (n, Some(v)));
@@ -818,6 +833,7 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
         db,
         limit,
         history,
+        rank,
     })
 }
 
@@ -844,6 +860,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         db,
         limit,
         history,
+        rank,
     } = match parse(argv, caller) {
         Ok(query) => query,
         Err(output) => return Ok(output),
@@ -856,6 +873,15 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             format!("no memory.db at {db} \u{2014} run `mir migrate up` first\n").into_bytes(),
             vec![],
         ));
+    }
+    if let Some(rank) = rank {
+        let search = ranked::Search {
+            keyword,
+            limit,
+            history,
+            rank,
+        };
+        return Ok(search.run(&path).unwrap_or_else(|out| out));
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         let Some(limit) = limit else {
