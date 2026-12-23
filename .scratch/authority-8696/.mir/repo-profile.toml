@@ -1,6 +1,0 @@
-[paths]
-code_paths = ["code.txt", "src/"]
-protected_paths = [".env*", "src/private/"]
-[execution]
-codex_allowed_modes = ["bounded_review", "edit"]
-codex_blocked_modes = ["blocked"]
