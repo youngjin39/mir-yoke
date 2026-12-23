@@ -329,6 +329,8 @@ fn unittest(text: &str, report: &mut Report) {
 
 pub(super) struct Verdict {
     pub status: &'static str,
+    /// A test ran and failed. An error of an import, a build or a fixture alone is no failure.
+    pub tested: bool,
     pub observed: &'static str,
     pub counts: Option<Counts>,
     pub failures: Vec<Failure>,
@@ -386,6 +388,9 @@ pub(super) fn judge(adapter: &str, ended: &Ended) -> Verdict {
     };
     let red = report.count("failed") + report.count("errors");
     let mut failures = report.failures;
+    let phase = |name: &str| failures.iter().any(|f| f.phase == name);
+    let unnamed = failures.is_empty() && report.counts["failed"] > Some(0);
+    let tested = read.is_none() || (phase("call") || unnamed) && !phase("collect");
     let known = red.max(failures.len() as u64);
     failures.truncate(NAMED);
     let more = known - failures.len() as u64;
@@ -399,6 +404,7 @@ pub(super) fn judge(adapter: &str, ended: &Ended) -> Verdict {
     }
     Verdict {
         status,
+        tested,
         observed: match (read, complete) {
             (None, _) => "exit-code",
             (_, true) => "report",
@@ -412,8 +418,8 @@ pub(super) fn judge(adapter: &str, ended: &Ended) -> Verdict {
 
 pub(super) fn code(status: &str) -> i32 {
     match status {
-        "passed" => 0,
-        "failed" | "exit-hides-failure" | "exit-without-failure" => 1,
+        "passed" | "caught" => 0,
+        "not-caught" | "failed" | "exit-hides-failure" | "exit-without-failure" => 1,
         _ => 4,
     }
 }

@@ -680,7 +680,7 @@ with `::`, a cargo test path or a dotted unittest name. It is refused with `no-e
 when the declaration already selects tests or hides the framework behind a wrapper.
 `auto` runs. `approval` and `off` are refused, and the request cannot override them. The
 adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
-`run` and no `show` yet.
+`run`, `show` or `prove` yet.
 
 The child gets a closed stdin, its own process group, the declared deadline and the
 caller's environment without variables whose names look like credentials; `env_removed`
@@ -711,12 +711,67 @@ of the message, with credentials redacted.
 
 Each run leaves `result.json`, `stdout.log` and `stderr.log` under
 `<temp dir>/mir-test-runs/<project>/<run>/`, readable by the owner only. The logs are not
-redacted. The newest 20 runs of a project stay. Nothing is written into the project or the
+redacted. The newest 20 runs of a project stay. `run` writes nothing into the project or the
 account. `show` reads one run by its ID, or the newest of this checkout with null, compares
 the logs with the digests of the record, reports `contract_changed`, and never runs
 anything. The record is a local note, not proof against someone who can edit it.
 
-For all three verbs, exit 2 reports invalid input, 3 a refused request (including a
+### Ask whether a check notices a defect
+
+```sh
+printf '%s\n' '{"v":1,"kind":"prove","project":"demo","contract":"<contract of the view>","input":null,"policy":null,"source":{"working":true,"add":[]},"level":"unit","ids":["demo.unit"],"test":null,"break":{"revert":["src/price.py"],"base":null}}' | "$MIR_CONSOLE" test prove
+```
+
+`prove` takes the request of `run` with exactly one ID and a `break`, one of
+
+- `{"revert":[<path>,...],"base":null}`: the files get the bytes that a checkout of `HEAD`,
+  or of the commit in `base`, would write. A file that the commit does not have is absent.
+- `{"patch":"<unified diff>"}`: a diff with `a/` and `b/` paths from the project root, as
+  `git diff --relative` prints it. It applies at its stated lines, without offset or fuzz.
+  This needs the `git` program but no repository.
+
+It runs the check, which has to pass, breaks the files in the working tree itself, runs the
+same check again and puts the files back. The deadline counts for each of the two runs. The
+answer has the fields of a `run`, taken from the broken tree, and besides them `first` (the
+status and counts of the first run), `broken` (the status of the second run, or why it did
+not start), `break` (with the full commit ID or the digest of the patch) and `files`.
+
+| Status | Exit | Meaning |
+| --- | --- | --- |
+| `caught` | 0 | A test ran in the broken tree and failed. |
+| `not-caught` | 1 | The check still passed. |
+| `already-red` | 4 | The check did not pass before the break. Nothing was touched. |
+| `not-a-test-failure` | 4 | A compile, import, collection or fixture error, no tests, a deadline, a signal or a cut report. A broken build proves nothing. |
+| `changed-meanwhile` | 4 | Somebody else changed a file. The newer bytes stay, and `saved` names a copy of the earlier ones. |
+| `not-restored` | 4 | A file could not be written back. The next call tries again. |
+
+Read the failure before you rely on `caught`: a test that imports the product in its own body
+also fails on a syntax error. For a `validator` a non-zero exit is all that can be seen, and
+`gaps` holds `exit-code-only`.
+
+The saved bytes and modes are in the record before the first write. After SIGINT and SIGTERM
+the files are put back before the exit. When the console is killed in another way, the next
+`mir test` call in the same checkout and with the same temporary directory puts them back,
+whatever it asks for, and its answer lists them in `restored`. `mir` does not remove a record
+that still holds the only copy of a file, but the system may empty its temporary directory
+after a restart. Restored files are new files with the old bytes and mode and a later
+modification time, so build tools take them for changed. Extended attributes and access
+lists are not kept.
+
+A `prove` works alone in its checkout: it is refused with `check-running` while another check
+runs there, and `run` is refused with `prove-running` while it works. Other worktrees of the
+project are not affected. On a volume without file locks it is refused with
+`lock-unavailable`. When a running service or another session uses the working tree, do this
+in a separate worktree.
+
+Refused before anything is touched, with the path in `field`: `unsafe-path` (outside of the
+project, a link, a directory, a file with a second hard link, a missing directory),
+`protected-path` (Git's own files, credentials by name or by the profile's
+`boundaries.secrets`, the declaration, the Kit record), `empty-break` (the bytes of a named
+file would not change), `repeated-path`, `too-large` (over 1 MiB), `too-many-files` (over
+20), `unknown-base`, `binary-patch`, `invalid-patch` and `patch-mismatch`.
+
+For all four verbs, exit 2 reports invalid input, 3 a refused request (including a
 missing declaration) and 4 an error. `show` ends with 0 for any record that it can read,
 whatever its status.
 

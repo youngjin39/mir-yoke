@@ -1,7 +1,10 @@
-//! Project tests: what is declared, one bounded run of a declared check, and its record.
+//! Project tests: what is declared, one bounded run of a declared check, its record, and
+//! whether the check notices a defect.
 #![forbid(unsafe_code)]
 pub(crate) mod contract;
 pub(crate) mod files;
+#[cfg(unix)]
+mod prove;
 #[cfg(unix)]
 mod record;
 pub(crate) mod resolver;
@@ -36,9 +39,8 @@ const GAPS: [&str; 3] = ["no-snapshot", "no-host-policy", "backend-unavailable"]
 
 fn refusal(op: &str, reason: &str, gaps: Vec<String>) -> Reply {
     let (code, status) = match reason {
-        "invalid-request" | "invalid-test" | "invalid-contract" | "invalid-kit" | "too-large" => {
-            (2, "invalid")
-        }
+        "invalid-request" | "invalid-test" | "invalid-contract" | "invalid-kit" | "too-large"
+        | "invalid-patch" => (2, "invalid"),
         "unreadable" | "output-limit" | "spawn-failed" | "record-unavailable"
         | "unfinished-run" | "unreadable-record" | "log-changed" => (4, "error"),
         _ => (3, "blocked"),
@@ -193,13 +195,22 @@ pub fn console(args: &[OsString]) -> i32 {
         "run" => (op, Some(run::run)),
         #[cfg(unix)]
         "show" => (op, Some(record::show)),
+        #[cfg(unix)]
+        "prove" => (op, Some(prove::prove)),
         #[cfg(not(unix))]
-        "run" | "show" => (op, Some(|_| Err("platform-not-built"))),
+        "run" | "show" | "prove" => (op, Some(|_| Err("platform-not-built"))),
         _ => ("inspect", None),
     };
     let verb = verb.filter(|_| args.len() == 1).ok_or("invalid-request");
+    #[cfg(unix)]
+    let restored = prove::recover();
     let reply = verb.and_then(|verb| verb(&input()?));
-    let (code, reply) = reply.unwrap_or_else(|reason| refusal(op, reason, vec![]));
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let (code, mut reply) = reply.unwrap_or_else(|reason| refusal(op, reason, vec![]));
+    #[cfg(unix)]
+    if let Some(restored) = restored {
+        reply["restored"] = restored;
+    }
     let body = reply.to_string();
     let (code, body) = if body.len() >= 2 * 1024 * 1024 {
         let (code, error) = refusal("inspect", "output-limit", vec![]);

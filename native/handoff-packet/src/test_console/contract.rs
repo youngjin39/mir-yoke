@@ -43,7 +43,7 @@ pub(crate) fn id(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
-fn relative(path: &str) -> bool {
+pub(super) fn relative(path: &str) -> bool {
     path.chars().count() <= 512
         && !path.contains(['\\', ':'])
         && !path.chars().any(char::is_control)

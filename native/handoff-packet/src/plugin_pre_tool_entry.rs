@@ -152,6 +152,15 @@ pub fn read_event(reader: impl Read) -> Result<Vec<u8>, (u8, &'static str)> {
     Ok(input)
 }
 
+/// The name of a file that holds a credential.
+#[doc(hidden)]
+pub fn secret(name: &str) -> bool {
+    matches!(name, ".env" | "credentials" | "id_rsa" | "id_ed25519")
+        || name.starts_with(".env.")
+        || name.starts_with("credentials.")
+        || [".pem", ".key", ".p12"].iter().any(|s| name.ends_with(s))
+}
+
 // jq processes JSON document streams and keeps the final input's status.
 #[doc(hidden)]
 pub fn stream_extract(documents: &[Value], nested: bool, keys: &[&str]) -> Option<String> {

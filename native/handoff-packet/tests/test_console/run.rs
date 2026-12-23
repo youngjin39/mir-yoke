@@ -1,6 +1,6 @@
 //! `mir test run` and `mir test show` against fake tools that print a recorded report.
 #[path = "../support/executable.rs"]
-mod executable;
+pub mod executable;
 
 use serde_json::{Value, json};
 use std::{
@@ -16,12 +16,12 @@ use std::{
 const FAKE: &str =
     "#!/bin/sh\nprintf '%s\\n' \"$@\" > ../ran\n/bin/cat ../out\n/bin/cat ../err >&2\n";
 
-fn cases() -> Value {
+pub fn cases() -> Value {
     serde_json::from_str(include_str!("../fixtures/test_console/run.json")).unwrap()
 }
 
 /// Literal text, `@name` for a recorded report, `@name<text` for its part before that text.
-fn stream(cases: &Value, parts: &Value) -> String {
+pub fn stream(cases: &Value, parts: &Value) -> String {
     let part = |part: &Value| {
         let part = part.as_str().unwrap();
         let Some(name) = part.strip_prefix('@') else {
@@ -37,20 +37,20 @@ fn stream(cases: &Value, parts: &Value) -> String {
     parts.as_array().unwrap().iter().map(part).collect()
 }
 
-fn merge(value: &mut Value, change: &Value) {
+pub fn merge(value: &mut Value, change: &Value) {
     for (key, item) in change.as_object().unwrap() {
         value[key] = item.clone();
     }
 }
 
 /// One project, one temporary directory and one fake tool under several names.
-struct Case {
-    _tree: tempfile::TempDir,
-    root: PathBuf,
+pub struct Case {
+    pub _tree: tempfile::TempDir,
+    pub root: PathBuf,
 }
 
 impl Case {
-    fn new(adapter: &str) -> Self {
+    pub fn new(adapter: &str) -> Self {
         let tree = tempfile::tempdir().unwrap();
         let base = tree.path().canonicalize().unwrap();
         let root = base.join("demo");
@@ -63,7 +63,7 @@ impl Case {
         case
     }
 
-    fn declare(&self, change: &Value) {
+    pub fn declare(&self, change: &Value) {
         let adapter = change["adapter"].as_str().unwrap_or("pytest");
         let argv = match adapter {
             "cargo" => json!(["cargo", "test"]),
@@ -84,11 +84,11 @@ impl Case {
         .unwrap();
     }
 
-    fn at(&self, name: &str) -> PathBuf {
+    pub fn at(&self, name: &str) -> PathBuf {
         self.root.with_file_name(name)
     }
 
-    fn tool(&self, out: &str, err: &str, end: &str) {
+    pub fn tool(&self, out: &str, err: &str, end: &str) {
         fs::write(self.at("out"), out).unwrap();
         fs::write(self.at("err"), err).unwrap();
         for name in ["pytest", "cargo", "python3", "tool"] {
@@ -98,7 +98,7 @@ impl Case {
         }
     }
 
-    fn start(&self, op: &str, request: &Value, env: &[(&str, &str)]) -> Child {
+    pub fn start(&self, op: &str, request: &Value, env: &[(&str, &str)]) -> Child {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mir"))
             .args(["test", op])
             .current_dir(&self.root)
@@ -115,11 +115,11 @@ impl Case {
         child
     }
 
-    fn call(&self, op: &str, request: &Value, code: i32) -> Value {
+    pub fn call(&self, op: &str, request: &Value, code: i32) -> Value {
         reply(self.start(op, request, &[]), code)
     }
 
-    fn view(&self) -> Value {
+    pub fn view(&self) -> Value {
         let source = json!({"working":true,"add":[]});
         self.call(
             "inspect",
@@ -128,22 +128,22 @@ impl Case {
         )
     }
 
-    fn request(&self) -> Value {
+    pub fn request(&self) -> Value {
         let view = self.view();
         json!({"v":1,"kind":"run","project":view["project"],"contract":view["contract"],
             "input":view["input"],"policy":view["policy"],"source":view["source"],
             "level":"unit","ids":["demo.unit"],"test":null})
     }
 
-    fn run(&self, code: i32) -> Value {
+    pub fn run(&self, code: i32) -> Value {
         self.call("run", &self.request(), code)
     }
 
-    fn show(&self, run: &Value, code: i32) -> Value {
+    pub fn show(&self, run: &Value, code: i32) -> Value {
         self.call("show", &json!({"v":1,"kind":"show","run":run}), code)
     }
 
-    fn runs(&self) -> PathBuf {
+    pub fn runs(&self) -> PathBuf {
         self.at("tmp").join("mir-test-runs/demo")
     }
 
@@ -155,23 +155,23 @@ impl Case {
     }
 }
 
-fn reply(child: Child, code: i32) -> Value {
+pub fn reply(child: Child, code: i32) -> Value {
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(code), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-fn names(dir: &Path) -> BTreeSet<String> {
+pub fn names(dir: &Path) -> BTreeSet<String> {
     let name = |entry: std::io::Result<fs::DirEntry>| entry.unwrap().file_name();
     let entries = dir.read_dir().unwrap();
     entries.map(|e| name(e).into_string().unwrap()).collect()
 }
 
-fn mode(path: &Path) -> u32 {
+pub fn mode(path: &Path) -> u32 {
     path.symlink_metadata().unwrap().permissions().mode() & 0o777
 }
 
-fn wait_for(path: &Path) -> String {
+pub fn wait_for(path: &Path) -> String {
     let limit = Instant::now() + Duration::from_secs(30);
     loop {
         match fs::read_to_string(path) {
@@ -182,7 +182,7 @@ fn wait_for(path: &Path) -> String {
     }
 }
 
-fn signal(kind: &str, pid: &str) -> bool {
+pub fn signal(kind: &str, pid: &str) -> bool {
     let mut kill = Command::new("/bin/kill");
     kill.args([kind, pid]).stderr(Stdio::null());
     kill.status().unwrap().success()

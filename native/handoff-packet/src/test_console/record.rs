@@ -1,9 +1,9 @@
 //! Private records of finished runs, outside of the project and the account.
-use super::{Reply, contract::id, run::Ended};
+use super::{Reply, contract::id, run::Ended, verdict};
 use crate::{digest::sha256, mir_core::capabilities::mcp::closed_json_bytes};
 use serde_json::{Value, json};
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, DirBuilder, File, OpenOptions, TryLockError},
     io::{self, ErrorKind, Read, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -30,7 +30,7 @@ fn run_id(name: &str) -> bool {
 
 /// `<temp dir>/mir-test-runs/<project id>`. Nobody else may be able to write there; a
 /// directory of another user fails the mode here or the creation in it.
-fn directory(project: &str, create: bool) -> Result<PathBuf, &'static str> {
+pub(super) fn directory(project: &str, create: bool) -> Result<PathBuf, &'static str> {
     debug_assert!(id(project));
     let mut path = std::env::temp_dir()
         .canonicalize()
@@ -54,8 +54,25 @@ fn directory(project: &str, create: bool) -> Result<PathBuf, &'static str> {
     Ok(path)
 }
 
+/// Runs of a checkout share this lock on its root and a `prove` holds it alone. The system
+/// frees it when the console dies.
+pub(super) fn lock(root: &Path, alone: bool) -> Result<File, &'static str> {
+    let root = File::open(root).map_err(|_| "unreadable")?;
+    let (locked, busy) = if alone {
+        (root.try_lock(), "check-running")
+    } else {
+        (root.try_lock_shared(), "prove-running")
+    };
+    match locked {
+        Err(TryLockError::WouldBlock) => Err(busy),
+        // Without locks on this volume no `prove` works, so a run needs none.
+        Err(TryLockError::Error(_)) if alone => Err("lock-unavailable"),
+        _ => Ok(root),
+    }
+}
+
 /// Every directory with the name of a run, the newest first.
-fn ids(base: &Path) -> io::Result<Vec<String>> {
+pub(super) fn ids(base: &Path) -> io::Result<Vec<String>> {
     let mut ids = Vec::new();
     for entry in base.read_dir()? {
         let entry = entry?;
@@ -70,7 +87,8 @@ fn ids(base: &Path) -> io::Result<Vec<String>> {
     Ok(ids)
 }
 
-/// Removes one run. A directory that holds anything else was not made here and stays.
+/// Removes one run. A directory that holds anything else stays: it was not made here, or it
+/// has the only copy of a file that a `prove` could not put back.
 fn remove(dir: &Path) -> io::Result<()> {
     let mut files = Vec::new();
     for entry in dir.read_dir()? {
@@ -84,7 +102,7 @@ fn remove(dir: &Path) -> io::Result<()> {
     fs::remove_dir(dir)
 }
 
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut options = OpenOptions::new();
     let mut file = options
         .write(true)
@@ -125,12 +143,21 @@ impl Run {
         let _ = fs::remove_dir(&self.dir);
     }
 
-    pub fn save(&self, ended: &Ended, result: &Value) -> io::Result<()> {
+    fn save(&self, ended: &Ended, result: &Value) -> io::Result<()> {
         write(&self.dir.join("stdout.log"), &ended.stdout.bytes)?;
         write(&self.dir.join("stderr.log"), &ended.stderr.bytes)?;
         let partial = self.dir.join("result.tmp");
         write(&partial, result.to_string().as_bytes())?;
         fs::rename(partial, self.dir.join("result.json"))
+    }
+
+    pub fn finish(&self, ended: &Ended, mut status: &'static str, mut result: Value) -> Reply {
+        if self.save(ended, &result).is_err() {
+            // The observation stands, but `show` could not repeat it.
+            status = "not-recorded";
+            result["status"] = json!(status);
+        }
+        (verdict::code(status), result)
     }
 
     /// Keeps the newest runs. A run of another console that may still write is left alone.

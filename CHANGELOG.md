@@ -44,6 +44,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir test run` runs one declared check in the working tree and answers with a verdict
   from the exit code and the framework's own report (pytest, cargo, unittest, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
+- `mir test prove` answers whether a declared check notices a defect. It reverts files or
+  applies a patch in the working tree, runs the check again and puts the files back. A
+  compile or collection error does not count as caught. The next `mir test` call repairs
+  what a killed `prove` left.
 - An install brings the global settings. The first session of a project that serves
   `session-start` writes the defaults of the release to the account file
   `.mir/model-routing/sub-agent-policy.json` when there is none, and a later release renews

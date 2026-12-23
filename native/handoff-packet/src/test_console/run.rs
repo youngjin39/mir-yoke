@@ -1,8 +1,8 @@
 //! One bounded child of this host. Only the declared argv runs, in the project itself.
 use super::{
-    Reply,
+    Project, Reply,
     contract::{self, Check},
-    record::Run,
+    record::{Run, lock},
     resolver, verdict,
 };
 use crate::{
@@ -35,25 +35,41 @@ const TICK: Duration = Duration::from_millis(5);
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+pub(super) struct Request {
     v: u8,
     kind: String,
-    project: String,
+    pub project: String,
     contract: String,
     // Null as in the view: there is no snapshot and no host policy to name.
     input: (),
     policy: (),
     source: Value,
     level: String,
-    ids: Vec<String>,
+    pub ids: Vec<String>,
     test: Option<String>,
+    /// Only and always in a `prove`.
+    #[serde(rename = "break", default, skip_serializing_if = "Option::is_none")]
+    pub defect: Option<Defect>,
 }
 
-fn parse(input: &[u8]) -> Option<Request> {
+#[derive(Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Defect {
+    Revert {
+        revert: Vec<String>,
+        base: Option<String>,
+    },
+    Patch {
+        patch: String,
+    },
+}
+
+pub(super) fn parse(input: &[u8], kind: &str) -> Option<Request> {
     let value = closed_json_bytes(input)?;
     let request: Request = serde_json::from_value(value.clone()).ok()?;
     (request.v == 1
-        && request.kind == "run"
+        && request.kind == kind
+        && request.defect.is_some() == (kind == "prove")
         && contract::valid_source(&request.source)
         && serde_json::to_value(&request).ok()? == value)
         .then_some(request)
@@ -212,10 +228,30 @@ fn wait(mut child: Child, limit: Duration) -> Ended {
     }
 }
 
+/// What one start of the check showed. Nothing of it is saved yet.
+pub(super) struct Seen {
+    pub ended: Ended,
+    pub status: &'static str,
+    pub tested: bool,
+    pub result: Value,
+}
+
 pub(super) fn run(input: &[u8]) -> Result<Reply, &'static str> {
-    let request = parse(input).ok_or("invalid-request")?;
-    contract::working(&request.source)?;
+    let request = parse(input, "run").ok_or("invalid-request")?;
     let project = super::project()?;
+    let start = admit(&request, &project)?;
+    let _shared = lock(&project.root, false)?;
+    let record = Run::create(&request.project)?;
+    let seen = start(&record).inspect_err(|_| record.discard())?;
+    Ok(record.finish(&seen.ended, seen.status, seen.result))
+}
+
+/// Admits the one check that a request names. The answer starts it once per call.
+pub(super) fn admit<'a>(
+    request: &'a Request,
+    project: &'a Project,
+) -> Result<impl Fn(&Run) -> Result<Seen, &'static str> + 'a, &'static str> {
+    contract::working(&request.source)?;
     let contract = project.contract.as_ref().ok_or("missing-contract")?;
     if contract.project != request.project {
         return Err("project-mismatch");
@@ -235,58 +271,55 @@ pub(super) fn run(input: &[u8]) -> Result<Reply, &'static str> {
     if let Some(name) = &request.test {
         exact(check, &cwd, &mut argv, name)?;
     }
-    let removed: Vec<OsString> = std::env::vars_os()
-        .map(|(name, _)| name)
-        .filter(|name| credential(&name.to_string_lossy()))
-        .collect();
-    let mut command = Command::new(&tool);
-    command
-        .args(&argv[1..])
-        .current_dir(&cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
-    for name in &removed {
-        command.env_remove(name);
-    }
-    let record = Run::create(&contract.project)?;
-    install_interrupts();
-    let started = Instant::now();
-    let Ok(child) = command.spawn() else {
-        record.discard();
-        return Err("spawn-failed");
-    };
-    let ended = wait(child, Duration::from_secs(check.timeout_s.into()));
-    let duration = started.elapsed().as_millis() as u64;
-    let verdict = verdict::judge(&check.adapter, &ended);
-    let mut gaps = super::GAPS.to_vec();
-    if !argv[0].contains('/') {
-        gaps.push("tool-unpinned");
-    }
-    if !record.prune() {
-        gaps.push("old-runs-kept");
-    }
-    let mut removed: Vec<_> = removed.iter().map(|n| n.to_string_lossy()).collect();
-    removed.sort_unstable();
-    let mut status = verdict.status;
-    let mut result = json!({
-        "v":1,"kind":"result","run":record.id,"project":contract.project,"root":project.root.to_string_lossy(),
-        "contract":project.hash,"input":null,"policy":null,"backend":null,"source":request.source,
-        "check":check.id,"level":check.level,"claim":check.claim,"adapter":check.adapter,"test":request.test,
-        "argv":argv,"tool":tool.to_string_lossy(),"cwd":check.cwd,"env_removed":removed,
-        "status":status,"observed":verdict.observed,"exit":ended.exit,"signal":ended.signal,
-        "ended_by":ended.by,"group_ended":ended.group_ended,"timeout_s":check.timeout_s,
-        "start_ms":record.start_ms,"duration_ms":duration,"counts":verdict.counts,
-        "failures":verdict.failures,"more_failures":verdict.more,
-        "logs":{"stdout":ended.stdout.log(&record.dir.join("stdout.log")),
-            "stderr":ended.stderr.log(&record.dir.join("stderr.log"))},
-        "gaps":gaps
-    });
-    if record.save(&ended, &result).is_err() {
-        // The observation stands, but `show` could not repeat it.
-        status = "not-recorded";
-        result["status"] = json!(status);
-    }
-    Ok((verdict::code(status), result))
+    Ok(move |record: &Run| {
+        let removed: Vec<OsString> = std::env::vars_os()
+            .map(|(name, _)| name)
+            .filter(|name| credential(&name.to_string_lossy()))
+            .collect();
+        let mut command = Command::new(&tool);
+        command
+            .args(&argv[1..])
+            .current_dir(&cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        for name in &removed {
+            command.env_remove(name);
+        }
+        install_interrupts();
+        let started = Instant::now();
+        let child = command.spawn().map_err(|_| "spawn-failed")?;
+        let ended = wait(child, Duration::from_secs(check.timeout_s.into()));
+        let duration = started.elapsed().as_millis() as u64;
+        let verdict = verdict::judge(&check.adapter, &ended);
+        let mut gaps = super::GAPS.to_vec();
+        if !argv[0].contains('/') {
+            gaps.push("tool-unpinned");
+        }
+        if !record.prune() {
+            gaps.push("old-runs-kept");
+        }
+        let mut removed: Vec<_> = removed.iter().map(|n| n.to_string_lossy()).collect();
+        removed.sort_unstable();
+        let result = json!({
+            "v":1,"kind":"result","run":record.id,"project":contract.project,"root":project.root.to_string_lossy(),
+            "contract":project.hash,"input":null,"policy":null,"backend":null,"source":request.source,
+            "check":check.id,"level":check.level,"claim":check.claim,"adapter":check.adapter,"test":request.test,
+            "argv":argv,"tool":tool.to_string_lossy(),"cwd":check.cwd,"env_removed":removed,
+            "status":verdict.status,"observed":verdict.observed,"exit":ended.exit,"signal":ended.signal,
+            "ended_by":ended.by,"group_ended":ended.group_ended,"timeout_s":check.timeout_s,
+            "start_ms":record.start_ms,"duration_ms":duration,"counts":verdict.counts,
+            "failures":verdict.failures,"more_failures":verdict.more,
+            "logs":{"stdout":ended.stdout.log(&record.dir.join("stdout.log")),
+                "stderr":ended.stderr.log(&record.dir.join("stderr.log"))},
+            "gaps":gaps
+        });
+        Ok(Seen {
+            ended,
+            status: verdict.status,
+            tested: verdict.tested,
+            result,
+        })
+    })
 }
