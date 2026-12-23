@@ -26,6 +26,9 @@ NATIVE_MATCHER_OUTCOMES = {
     ),
 }
 
+# Bash ends a comment at the line end: `codex` and `exec task` are two commands.
+NATIVE_READER_OUTCOMES = {"pre-tool-use:codex-comment-newline": (0, b"")}
+
 RETIRED_VALIDATOR_CASES = {
     "commit-then-validator",
     "contract-missing-field",
@@ -87,9 +90,10 @@ def with_reference_helpers(record: dict) -> dict:
 
 
 def with_native_matcher_outcome(record: dict, expected: dict) -> dict:
-    if record["id"] not in NATIVE_MATCHER_OUTCOMES:
+    outcomes = NATIVE_MATCHER_OUTCOMES | NATIVE_READER_OUTCOMES
+    if record["id"] not in outcomes:
         return expected
-    exit_code, stderr = NATIVE_MATCHER_OUTCOMES[record["id"]]
+    exit_code, stderr = outcomes[record["id"]]
     result = copy.deepcopy(expected)
     result["stderr"] = base64.b64encode(stderr).decode()
     if exit_code != expected["exit"]:

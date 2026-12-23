@@ -9,6 +9,7 @@
 .claude/hooks/_lib/bootstrap-gate.sh	6b37496382cae45744bc0704ce82f39abc614361b20e7e88378fc284ac638f0a
 .claude/hooks/_lib/bootstrap-gate.sh	7d668c5cc8f204a4552e4e753375c288d1684869ea34aa2cc1c744ba050dffec
 .claude/hooks/_lib/bootstrap-gate.sh	9d17d5094ba3ccce0122c5da70d88e6dadcf3a81d7a32fdd26a5c9314471e445
+.claude/hooks/_lib/bootstrap-gate.sh	c23c97dba4d3bfb4c58e2bd0355c4c11b37782591ceafa538e69f8dc80d7a47c
 .claude/hooks/_lib/bootstrap-gate.sh	dbe7c5fbd01e62be1928412058e46015ad7ce161f3128a12b63207c334fa6d75
 .claude/hooks/_lib/bootstrap-gate.sh	df74291e9119c5e17a62a2f59e365d94070a915a4df516a867b26dbd55db0821
 .claude/hooks/_lib/bootstrap-gate.sh	e3872b3f8110c3cfbf3d5a710961496e907717232bff364f4942ec9768dda972
@@ -66,5 +67,6 @@
 .claude/hooks/tdd-guard.sh	7cb0b5c5d83e62eb24d7d3a4d691421253cfb764fe9a4f61af21fdb14dc03915
 .claude/hooks/tdd-guard.sh	8240fda73a4d4421c21fcf804a2429fceace16aa8dcf2ab7b0d71c93e2b6a936
 .claude/hooks/tdd-guard.sh	988da2606cf98451472648d2794f74217af21cba501581d27c2f80fb7b13d51a
+.claude/hooks/tdd-guard.sh	a71c5060ab3d9a2d5ea3eec65e7fb426e261aa97014964932a70d2c23f945c4e
 .claude/hooks/tdd-guard.sh	c962b29f6aa2498f956c20f00c53c2d413651a4256ccba08d7def24d0f9c391b
 .claude/hooks/tdd-guard.sh	f62d57250d7ed84067bfc6f78a081b75dda41e8108a19658d8d5a204d99b3f6c

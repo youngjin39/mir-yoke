@@ -183,6 +183,76 @@ fn incomplete_evidence_warns_on_edit_and_blocks_commit() {
 }
 
 #[test]
+fn a_file_of_the_project_warns_however_the_project_path_is_written() {
+    let fixture = Fixture::new();
+    fixture.install_native();
+    let project = fixture.project.to_str().unwrap();
+    for (written, target, expected) in [
+        (
+            format!("{project}/"),
+            format!("{project}/{TARGET}"),
+            INCOMPLETE,
+        ),
+        (
+            format!("{project}//"),
+            format!("{project}/{TARGET}"),
+            INCOMPLETE,
+        ),
+        (
+            format!("{project}/./"),
+            format!("{project}/{TARGET}"),
+            INCOMPLETE,
+        ),
+        (project.into(), format!("{project}//{TARGET}"), INCOMPLETE),
+        (project.into(), format!("{project}s/{TARGET}"), ""),
+        ("/".into(), format!("/{TARGET}"), INCOMPLETE),
+    ] {
+        // The shell looks for its validator below the project, and there is none below `/`.
+        let unavailable = format!("[TddGuard WARN] {UNAVAILABLE} (advisory only)\n");
+        let in_shell = if written == "/" {
+            unavailable.as_str()
+        } else {
+            expected
+        };
+        let native = fixture.native.to_str().unwrap();
+        let guard = fixture.repository.join(GUARD).display().to_string();
+        for (label, program, arguments, expected) in [
+            (
+                "native",
+                native,
+                ["tdd-guard".into(), target.clone()],
+                expected,
+            ),
+            ("shell", "/bin/bash", [guard, target.clone()], in_shell),
+        ] {
+            let output = fixture
+                .command(program)
+                .env("CLAUDE_PROJECT_DIR", &written)
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert_guard(
+                &format!("{label}: {target} in {written}"),
+                &output,
+                expected,
+            );
+        }
+    }
+    // The check of the ledger finds the record of such a file, too. It asks for the real path.
+    fixture.write_ledger(json!({"status":"planned"}));
+    let project = fixture.project.canonicalize().unwrap();
+    let project = project.to_str().unwrap();
+    let native = fixture.native.to_str().unwrap();
+    let output = fixture
+        .command(native)
+        .args(["tdd-matrix", "prewrite", &format!("{project}/")])
+        .arg(format!("{project}//{TARGET}"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn missing_and_malformed_ledgers_warn_on_edit_and_block_commit() {
     let fixture = Fixture::new();
     fixture.install_native();

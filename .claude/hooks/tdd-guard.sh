@@ -3,15 +3,32 @@
 # tier: warn — invoke directly when ledger guidance is useful.
 _MIR_HOOK_TIER="warn"
 
-PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
+# One spelling for /p, /p/, /p//, //p and /p/./; links and .. stay as written.
+# Git Bash keeps the path as it is: //host names another machine there.
+clean_path() {
+  local path="$1/"
+  case "${OSTYPE:-}" in msys*|cygwin*) printf '%s\n' "$1"; return ;; esac
+  while :; do
+    case "$path" in
+      *//*) path="${path//\/\///}" ;;
+      */./*) path="${path//\/.\///}" ;;
+      *) break ;;
+    esac
+  done
+  [ "$path" = / ] || path="${path%/}"
+  printf '%s\n' "$path"
+}
+
+PROJECT_DIR="$(clean_path "${CLAUDE_PROJECT_DIR:-.}")"
 TARGET_PATH="${1:-}"
 native="$PROJECT_DIR/.mir/bin/project-hooks"
 
 normalize_path() {
   local path="$1"
   path="${path#./}"
-  if [[ "$path" == "$PROJECT_DIR/"* ]]; then
-    path="${path#"$PROJECT_DIR"/}"
+  if [[ "$path" == "${PROJECT_DIR%/}/"* ]]; then
+    path="${path#"${PROJECT_DIR%/}"/}"
+    path="${path#"${path%%[!/]*}"}"
   fi
   printf '%s' "$path"
 }

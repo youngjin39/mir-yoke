@@ -2,7 +2,7 @@
   "schema": "mir.w1-y6a-replay@1",
   "source": {
     "path": ".claude/hooks/_lib/bootstrap-gate.sh",
-    "sha256": "0417a7f5128d98ee2a01fbd5088b301aa0e4403f5fa2d71569d99028de15602f"
+    "sha256": "c23c97dba4d3bfb4c58e2bd0355c4c11b37782591ceafa538e69f8dc80d7a47c"
   },
   "reused": [
     {

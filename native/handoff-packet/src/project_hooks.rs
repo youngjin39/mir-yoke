@@ -18,7 +18,7 @@ mod tool_contract_hook;
 
 use handoff_packet::plugin_declaration::{PLUGIN_JOBS, PluginDeclaration};
 use handoff_packet::plugin_pre_tool_entry::{
-    self, plugin_opted_in, plugin_project, read_harness_object,
+    self, direct_project, plugin_opted_in, plugin_project, read_harness_object,
 };
 use std::{
     env,
@@ -99,13 +99,7 @@ fn plugin_write_path_error(project: &Path) -> Option<(&'static str, &'static str
 
 fn run_compact_job(job: &str, plugin_project: Option<PathBuf>) -> ExitCode {
     let plugin_delivery = plugin_project.is_some();
-    let project = plugin_project.unwrap_or_else(|| {
-        PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|path| !path.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        )
-    });
+    let project = plugin_project.unwrap_or_else(direct_project);
     let session_end = job == "session-end";
     let started = std::time::Instant::now();
     let policy = if job == "compact-resume" {
@@ -308,12 +302,7 @@ fn main() -> ExitCode {
     };
     if args.len() == 1 && args[0] == "post-edit-memory-sync" {
         let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into())
-                .into()
-        });
+        let project = plugin_project.unwrap_or_else(direct_project);
         // A declared project without a harness configuration has no memory to index.
         if plugin_delivery
             && fs::symlink_metadata(project.join("harness_a.toml"))
@@ -367,11 +356,7 @@ fn main() -> ExitCode {
         return ExitCode::from(pre_merge_gate::run());
     }
     if args.len() == 1 && args[0] == "session-start" {
-        let project = std::path::PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|path| !path.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+        let project = direct_project();
         return match io::stdout().write_all(handoff_packet::session_start::run(&project).as_bytes())
         {
             Ok(()) => ExitCode::SUCCESS,
@@ -388,14 +373,12 @@ fn main() -> ExitCode {
     }
     if args.len() == 1 && args[0] == "prompt-submit" {
         let plugin_root = plugin_project.as_deref();
-        let direct_project;
+        let direct;
         let project = match plugin_root {
             Some(project) => project,
             None => {
-                direct_project = env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| ".".into());
-                Path::new(&direct_project)
+                direct = direct_project();
+                &direct
             }
         };
         let policy = read_harness_object(project, stop_audit::POLICY_FILE);
@@ -411,12 +394,7 @@ fn main() -> ExitCode {
     }
     if args.len() == 1 && args[0] == "post-edit-check" {
         let plugin_delivery = plugin_project.is_some();
-        let project = plugin_project.unwrap_or_else(|| {
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into())
-                .into()
-        });
+        let project = plugin_project.unwrap_or_else(direct_project);
         let policy = read_harness_object(&project, stop_audit::POLICY_FILE);
         let detail = match post_edit_check::policy(policy) {
             Ok(detail) => detail,
@@ -452,12 +430,10 @@ fn main() -> ExitCode {
         let (code, stdout, stderr) = if args[0] == "tdd-matrix" {
             tdd_ledger::matrix(&strings)
         } else {
-            let project = std::path::PathBuf::from(
-                env::var_os("CLAUDE_PROJECT_DIR")
-                    .filter(|p| !p.is_empty())
-                    .unwrap_or_else(|| ".".into()),
-            );
-            tdd_ledger::guard(&project, strings.first().map(String::as_str).unwrap_or(""))
+            tdd_ledger::guard(
+                &direct_project(),
+                strings.first().map(String::as_str).unwrap_or(""),
+            )
         };
         // tdd-matrix: match Python text streams, including the final exception
         // line. tdd-guard replaces a Bash `echo`, which writes LF.
@@ -483,11 +459,7 @@ fn main() -> ExitCode {
         return run_compact_job(job, plugin_project);
     }
     if args.len() == 3 && args[0] == "invocation-log" {
-        let project = PathBuf::from(
-            env::var_os("CLAUDE_PROJECT_DIR")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| ".".into()),
-        );
+        let project = direct_project();
         let Some(name) = args[1].to_str() else {
             return ExitCode::from(64);
         };

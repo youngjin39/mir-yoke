@@ -159,6 +159,13 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A sync says in one line which changed documents it stored without vectors, how many
   vectors went with the old text, and that `mir context backfill-vectors` makes them again.
   The edit hook passes the line on. Exit codes stay.
+- A project path with more slashes, with `/./` or of `/` names the same project everywhere.
+  The bootstrap check accepted a program inside such a project, and the TDD notice stayed
+  silent. A receipt without its manifest no longer prints the complaint of the hash program.
+- The merge gate and the check for raw `codex exec` read a command as Bash does: quotes,
+  substitutions, heredocs, the text of `bash -c`, `eval` or `trap`, and a program behind
+  `timeout`, `nohup` and the like. A text that only names the program passes.
+- `scripts/verify_context_paths.py` checks the file of a link to a section.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

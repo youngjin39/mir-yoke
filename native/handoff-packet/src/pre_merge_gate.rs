@@ -2,14 +2,14 @@
 //! sanitizer (step 4), TDD closure (step 5), consistency check (step 6) and review notice
 //! (step 7) of the merge gate.
 use crate::{pre_merge_checks, pre_merge_classify};
-use handoff_packet::plugin_pre_tool_entry::{read_event, read_harness_object};
+use handoff_packet::plugin_pre_tool_entry::{direct_project, read_event, read_harness_object};
 use handoff_packet::project_policy::{Family, read_family};
 use serde_json::Value;
 use std::{
     env,
     ffi::OsStr,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 const POLICY_FILE: &str = "project-policy.json";
@@ -76,10 +76,7 @@ fn refuse(line: &str) -> u8 {
 /// Runs the job against the root (`CLAUDE_PROJECT_DIR` when nonempty, else the current
 /// directory) and stdin; returns the exit status.
 pub fn run() -> u8 {
-    let root = env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|path| !path.is_empty())
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    run_for(&root)
+    run_for(&direct_project())
 }
 
 /// Runs the job against `root` and stdin; returns the exit status.

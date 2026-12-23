@@ -122,6 +122,32 @@ fn presence_preserves_debug_lines_and_emits_one_credential_advisory() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn check_shows_a_project_file_below_the_project_however_its_path_is_written() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir(&root).unwrap();
+    project(&root);
+    let written = root.to_str().unwrap();
+    let advisory = format!("{DEBUG}\n{CREDENTIAL} at line(s) 2,5,6{REDACTION}\n");
+    for (selected, file) in [
+        (format!("{written}/"), format!("{written}/{CHECK_INPUT}")),
+        (format!("{written}//"), format!("{written}/{CHECK_INPUT}")),
+        (format!("{written}/./"), format!("{written}/{CHECK_INPUT}")),
+        (written.into(), format!("{written}//{CHECK_INPUT}")),
+    ] {
+        for (plugin, expected) in [
+            (false, advisory.clone()),
+            (true, hook_json(advisory.trim_end())),
+        ] {
+            let file = json!({"file_path": file});
+            let output = invoke_at(&root, Path::new(&selected), plugin, CHECK, file);
+            assert_output(output, &expected);
+        }
+    }
+}
+
 #[test]
 fn check_ignores_invalid_sync_family() {
     let scratch = tempfile::tempdir().unwrap();

@@ -556,6 +556,90 @@
     {
       "cwd": "@TMP@/project",
       "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-slashes",
+      "omit": [],
+      "root": "@TMP@/project//",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/project/spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-dot",
+      "omit": [],
+      "root": "@TMP@/project/./",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/project//spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "bootstrap",
+      "id": "bootstrap-project-path-sibling",
+      "omit": [],
+      "root": "@TMP@/project/",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"status\":\"pending\"}"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {},
+        "exit": 2,
+        "stderr": "[BootstrapGate BLOCK] bootstrap is pending; normal work must wait for Phase 2 ready receipt\n[BootstrapGate BLOCK] only setup/adoption, memory/spec verification, and declared evidence edits are allowed\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"@TMP@/projects/spec/note.md\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
       "family": "invocation log",
       "id": "log-allow",
       "omit": [],
@@ -2430,6 +2514,114 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf 'unclosed\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "Bash token screening",
+      "id": "token-shell-text",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] raw codex exec/e is banned \u2014 use the Codex plugin or mir_executor (app-server)\n"
+      },
+      "native_differs": "Native reads the text that a shell runs, as Bash does; the shell splits the words of the command only.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"bash -c 'codex exec x'\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {},
+      "family": "Bash token screening",
+      "id": "token-ansi-quote",
+      "native": {
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": ""
+      },
+      "native_differs": "Native reads a $'...' quote as Bash does; the shell's word splitter takes its escaped quote for an open one.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":2,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 2,
+        "stderr": "[PreToolUse BLOCK] Bash command screening failed\n",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"printf '%s' $'don\\\\'t'\"}}"
     },
     {
       "cwd": "@TMP@/project",
@@ -6608,6 +6800,55 @@
         "stdout": ""
       },
       "stdin": "{\"tool_name\":\"NotebookEdit\",\"tool_input\":{\"file_path\":\"docs/note.txt\"}}"
+    },
+    {
+      "cwd": "@TMP@/project",
+      "env": {
+        "PWD": "@TMP@/project//"
+      },
+      "family": "bluebrick advisory",
+      "id": "bluebrick-pwd-slash",
+      "native": {
+        "stderr": "[PreToolUse WARN] [bluebrick] read docs/bluebricks/guide.md before changing @TMP@/project/docs/note.txt\n"
+      },
+      "native_differs": "The shell compares PWD as written. Native finds the file below a folder written with slashes at its end.",
+      "omit": [],
+      "root": "@TMP@/project",
+      "setup": {
+        "project/.mir/bootstrap-receipt.json": {
+          "mode": 420,
+          "text": "{\"mode\":\"existing_repository_adoption\",\"status\":\"ready\",\"manifest\":{\"sha256\":\"8f04f65fb10928585f0204a9cbc0bec0ee4cba7459ca880ae0da26f5938ee869\"},\"source\":{\"mir_yoke_commit\":\"1111111111111111111111111111111111111111\"},\"evidence\":[{\"path\":\"docs/evidence.md\",\"sha256\":\"aaf9ff488e0767da5ea1d56118e6f65a16c5633b0cefc1fa089bd3ab1810613d\"}]}"
+        },
+        "project/config/bluebrick-paths.json": {
+          "mode": 420,
+          "text": "{\"docs/\":\"guide\"}"
+        },
+        "project/config/bootstrap-adoption.json": {
+          "mode": 420,
+          "text": "{\"mir_yoke_source_commit\":\"1111111111111111111111111111111111111111\",\"surfaces\":[{\"evidence_paths\":[\"docs/evidence.md\"]}]}"
+        },
+        "project/docs/evidence.md": {
+          "mode": 420,
+          "text": "sample\n"
+        }
+      },
+      "shell": {
+        "deleted": [],
+        "delta": {
+          ".mir/runtime": {
+            "directory": true,
+            "mode": 493
+          },
+          ".mir/runtime/hook-invocations.jsonl": {
+            "mode": 420,
+            "text": "{\"ts\":\"@UTC@\",\"kind\":\"hook\",\"name\":\"pre-tool-use\",\"exit_code\":0,\"duration_ms\":\"@DURATION_MS@\"}\n"
+          }
+        },
+        "exit": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "stdin": "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"@TMP@/project/docs/note.txt\"}}"
     },
     {
       "cwd": "@TMP@/project",

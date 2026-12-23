@@ -3,6 +3,7 @@
 
 use crate::delegation_policy::{Answer, MALFORMED, account_file, decide, is_delegation_tool};
 use crate::plugin_declaration::{MAX_DECLARATION_BYTES, PluginDeclaration, starts_with_object};
+use crate::project_path::clean;
 use serde_json::Value;
 use std::{
     env,
@@ -33,13 +34,20 @@ pub fn plugin_project() -> Option<PathBuf> {
     })
 }
 
+/// The project of a job that is called directly: `CLAUDE_PROJECT_DIR`, else the current directory.
+#[doc(hidden)]
+pub fn direct_project() -> PathBuf {
+    project_root(env::var_os("CLAUDE_PROJECT_DIR").as_deref(), || None)
+        .unwrap_or_else(|| ".".into())
+}
+
 fn project_root(
     override_dir: Option<&OsStr>,
     cwd: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     override_dir
         .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+        .map(clean)
         .or_else(|| find_git_root(&cwd()?))
 }
 

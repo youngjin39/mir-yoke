@@ -1,6 +1,8 @@
 """Test that all markdown internal links resolve to existing files."""
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,24 @@ def test_all_links_resolve():
             if not target.exists():
                 broken.append((str(md.relative_to(ROOT)), link))
     assert not broken, f"Broken links: {broken[:10]}"
+
+
+def test_context_paths_check_the_file_of_a_link_to_a_section(tmp_path):
+    script = tmp_path / "scripts/verify_context_paths.py"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "scripts/verify_context_paths.py", script)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/page.md").write_text("# Part\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "[here](docs/page.md#part) [gone](docs/gone.md#part)\n", encoding="utf-8"
+    )
+    result = subprocess.run(
+        [sys.executable, str(script), "README.md"], capture_output=True, text=True
+    )
+    assert result.stdout.splitlines() == [
+        "FAIL: context path validation",
+        "- README.md:1: missing path reference `docs/gone.md`",
+    ]
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
     "sources": {
       ".claude/hooks/pre-tool-use.sh": "e93feeed8af3682e6207983446206195cc54e9b95bb036cbd62c5761070bbaaa",
       ".claude/hooks/pre-commit-verification.sh": "14e17a3676f7784174fec180b9a6fa025353659c483753603bf81fe1c4881ca2",
-      ".claude/hooks/_lib/bootstrap-gate.sh": "0417a7f5128d98ee2a01fbd5088b301aa0e4403f5fa2d71569d99028de15602f",
+      ".claude/hooks/_lib/bootstrap-gate.sh": "c23c97dba4d3bfb4c58e2bd0355c4c11b37782591ceafa538e69f8dc80d7a47c",
       ".claude/hooks/_lib/tier_dispatch.sh": "a44bffd977f75c34194572f74d0be2da86c8e4aefd9995485ef0baa6c8de5fa8"
     },
     "launcher": "Fixture interpreter stub; source hook and bootstrap helper are unchanged.",

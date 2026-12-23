@@ -122,6 +122,8 @@ def normalize_token(token: str) -> str | None:
         return None
     if token.startswith(("http://", "https://", "mailto:", "#", "data:", "obsidian://")):
         return None
+    # The mark names a section of the file: `page.md#part`.
+    token = token.split("#", 1)[0]
     if token.startswith("~"):
         return None
     if any(part in token for part in ("*", "{", "}", "$(", " | ", "<", ">")):

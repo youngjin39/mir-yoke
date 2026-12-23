@@ -87,6 +87,8 @@ pub mod init_plan;
 pub mod plugin_declaration;
 pub mod plugin_pre_tool_entry;
 #[forbid(unsafe_code)]
+pub mod project_path;
+#[forbid(unsafe_code)]
 pub mod project_policy;
 pub(crate) mod python_decimal;
 #[forbid(unsafe_code)]
@@ -103,6 +105,8 @@ pub mod session_start_memory;
 #[forbid(unsafe_code)]
 mod session_upfront;
 pub mod settings_catalog;
+#[forbid(unsafe_code)]
+pub mod shell_read;
 // Windows Job Objects must own a suspended child before target code can run.
 // The reviewed platform FFI boundary is isolated like account_home.
 #[cfg(windows)]

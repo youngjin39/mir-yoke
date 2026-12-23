@@ -8779,7 +8779,7 @@
     "expected": {
       "exit": 1,
       "stdout": "aW52YWxpZAo=",
-      "stderr": "c2hhc3VtOiBAVE1QQC9wcm9qZWN0L2NvbmZpZy9ib290c3RyYXAtYWRvcHRpb24uanNvbjogTm8gc3VjaCBmaWxlIG9yIGRpcmVjdG9yeQo=",
+      "stderr": "",
       "delta": {},
       "deleted": []
     }

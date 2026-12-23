@@ -2,8 +2,12 @@
 #![forbid(unsafe_code)]
 use handoff_packet::{
     plugin_declaration::PluginDeclaration,
-    plugin_pre_tool_entry::{read_harness_object, secret, stream_extract, tool_documents_and_name},
+    plugin_pre_tool_entry::{
+        direct_project, read_harness_object, secret, stream_extract, tool_documents_and_name,
+    },
     posix_ere,
+    project_path::{below, clean},
+    shell_read::{Search, runs},
 };
 use serde_json::Value;
 use std::{
@@ -412,129 +416,6 @@ fn screen_path(
     }
     Ok(())
 }
-// Python shlex tokenization without shell evaluation.
-fn shell_tokens(command: &str) -> Result<Vec<String>, ()> {
-    let chars: Vec<char> = command.chars().collect();
-    let mut i = 0;
-    let mut tokens = Vec::new();
-    let punct = ";&|()<>\n";
-    while i < chars.len() {
-        if " \t\r".contains(chars[i]) {
-            i += 1;
-            continue;
-        }
-        if chars[i] == '#' {
-            while i < chars.len() && chars[i] != '\n' {
-                i += 1;
-            }
-            if i < chars.len() {
-                i += 1;
-            }
-            continue;
-        }
-        let mut token = String::new();
-        let mut started = false;
-        if punct.contains(chars[i]) {
-            while i < chars.len() && punct.contains(chars[i]) {
-                token.push(chars[i]);
-                i += 1;
-            }
-            tokens.push(token);
-            continue;
-        }
-        while i < chars.len() && !" \t\r".contains(chars[i]) && !punct.contains(chars[i]) {
-            let c = chars[i];
-            i += 1;
-            started = true;
-            if c == '#' {
-                while i < chars.len() && chars[i] != '\n' {
-                    i += 1;
-                }
-                if i < chars.len() {
-                    i += 1;
-                }
-                break;
-            }
-            if c == '\\' {
-                if i == chars.len() {
-                    return Err(());
-                }
-                token.push(chars[i]);
-                i += 1;
-            } else if c == '\'' || c == '"' {
-                let quote = c;
-                let mut closed = false;
-                while i < chars.len() {
-                    let c = chars[i];
-                    i += 1;
-                    if c == quote {
-                        closed = true;
-                        break;
-                    }
-                    if c == '\\' && quote == '"' {
-                        if i == chars.len() {
-                            return Err(());
-                        }
-                        let next = chars[i];
-                        i += 1;
-                        if next != '"' && next != '\\' {
-                            token.push('\\');
-                        }
-                        token.push(next);
-                    } else {
-                        token.push(c);
-                    }
-                }
-                if !closed {
-                    return Err(());
-                }
-            } else {
-                token.push(c);
-            }
-        }
-        if started {
-            tokens.push(token);
-        }
-    }
-    Ok(tokens)
-}
-fn raw_codex(command: &str) -> Result<bool, ()> {
-    let tokens = shell_tokens(command)?;
-    let assignment = regex::Regex::new(r"(?s)^[A-Za-z_][A-Za-z0-9_]*=.*$").map_err(|_| ())?;
-    let basename = |s: &str| {
-        s.trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .unwrap_or("")
-            .to_owned()
-    };
-    for segment in tokens.split(|t| !t.is_empty() && t.chars().all(|c| ";&|()\n".contains(c))) {
-        let mut index = 0;
-        while index < segment.len() && assignment.is_match(&segment[index]) {
-            index += 1;
-        }
-        if index < segment.len() && basename(&segment[index]) == "env" {
-            index += 1;
-            while index < segment.len()
-                && (segment[index] == "--"
-                    || segment[index].starts_with('-')
-                    || assignment.is_match(&segment[index]))
-            {
-                index += 1;
-            }
-        }
-        if index < segment.len()
-            && basename(&segment[index]) == "codex"
-            && segment[index + 1..]
-                .iter()
-                .any(|a| matches!(a.as_str(), "exec" | "e"))
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn decimal_integer(text: &str) -> Option<String> {
     let text = text.trim();
     let (negative, digits) = if let Some(rest) = text.strip_prefix('-') {
@@ -688,14 +569,14 @@ fn policy(
                 return Err(block(message));
             }
         }
-        match raw_codex(&command) {
-            Ok(false) => (),
-            Ok(true) => {
+        match runs(&command, Search::CodexExec) {
+            Some(false) => (),
+            Some(true) => {
                 return Err(block(
                     "raw codex exec/e is banned — use the Codex plugin or mir_executor (app-server)",
                 ));
             }
-            Err(()) => return Err(block("Bash command screening failed")),
+            None => return Err(block("Bash command screening failed")),
         }
         if enabled("MIR_PRE_COMMIT_VERIFY")
             && safety(
@@ -758,10 +639,9 @@ fn policy(
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         {
             Some(Value::Object(mapping)) => {
-                let pwd = env::var("PWD").unwrap_or_default();
-                let relative = path
-                    .strip_prefix(&format!("{pwd}/"))
-                    .filter(|_| !pwd.is_empty());
+                let pwd = clean(env::var("PWD").unwrap_or_default());
+                let relative =
+                    below(&pwd.to_string_lossy(), &path).filter(|_| !pwd.as_os_str().is_empty());
                 // serde_json's default map is sorted; recover insertion order from raw pairs below.
                 let ordered = fs::read(root.join("config/bluebrick-paths.json"))
                     .ok()
@@ -907,11 +787,7 @@ fn ordered_mapping(bytes: &[u8]) -> Result<Vec<(String, Value)>, serde_json::Err
 }
 
 pub fn run() -> u8 {
-    let root = PathBuf::from(
-        env::var_os("CLAUDE_PROJECT_DIR")
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| ".".into()),
-    );
+    let root = direct_project();
     let mut input = Vec::new();
     let _ = io::stdin().read_to_end(&mut input);
     run_for_project(&root, &root, input, crate::pre_commit_verification::run)

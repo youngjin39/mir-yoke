@@ -77,10 +77,7 @@ fn record_bypass(project: &Path) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 pub fn run() -> u8 {
-    let project = env::var_os("CLAUDE_PROJECT_DIR")
-        .filter(|p| !p.is_empty())
-        .unwrap_or_else(|| ".".into());
-    let project = Path::new(&project);
+    let project = &handoff_packet::plugin_pre_tool_entry::direct_project();
     if git(project, &["rev-parse", "--is-inside-work-tree"]).is_none() {
         return 0;
     }
