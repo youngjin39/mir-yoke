@@ -492,6 +492,11 @@ fn frozen_brief_loop_records() {
         // Match fs_resolve for mock cwd containment and error root substitution.
         let root = handoff_packet::supply::plain(temp.path().to_path_buf());
         let actual = observed(replay(name, &root), &root);
+        // Named exemption: the reference does not print these two fields; move_lp checks them.
+        let fields = r#"\\"step_summary\\": .*?, \\"task_heading\\": .*?, (\\"tdd_category\\")"#;
+        let fields = regex::Regex::new(fields).unwrap();
+        let actual = actual.to_string();
+        let actual: Value = serde_json::from_str(&fields.replace_all(&actual, "$1")).unwrap();
         if actual != *expected {
             failures.push(name.clone());
             eprintln!("{name}\nactual: {actual}\nexpected: {expected}");
