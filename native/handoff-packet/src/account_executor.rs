@@ -1271,11 +1271,7 @@ pub fn compatibility(action: &str) -> i32 {
     2
 }
 
-pub(crate) fn compatibility_text(action: &str) -> String {
-    format!(
-        "mir executor: {action} requires Python compatibility; use the existing project executor\n"
-    )
-}
+pub(crate) use crate::executor_protocol::compatibility_text;
 
 /// Use the native execute parser to distinguish the dispatch form.
 pub fn execute_action(raw: &[OsString], cwd: &Path) -> &'static str {

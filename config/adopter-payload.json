@@ -2831,7 +2831,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/account_executor.rs",
-      "sha256": "c78a1a22e665943a722eb7f5dd60f91c3b80f441df289e7ac9005567c1cc026f"
+      "sha256": "545e6f1ac88aace133701e236084f9e1d05db3193d67a4d4252c7c969093167d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3155,7 +3155,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_protocol.rs",
-      "sha256": "b594fe7bc4f8927caca9067058543ae3011931f55e8e3a94eb2faadc8f6f1ef7"
+      "sha256": "e1403c3e857a1506194e3923f777530fea9961c6ad10a4c0e95204f54fa4cfdb"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3197,7 +3197,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/executor_resume_cli.rs",
-      "sha256": "d6aa29ab2f1e895605750591ea20b9c0ca172cbaf51d7e24f3492a64a7ce1127"
+      "sha256": "b751bd5174397e1b90d8037e250612e6128b73623c1ba886d2a97133aae7bd17"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3305,7 +3305,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/mod.rs",
-      "sha256": "6c6ec32b4199114eef032571ffd501c4fc0620d1f93ece563ab3cb0cc8a8b034"
+      "sha256": "e78316f47073a3e2e2d201abc46eda7a3c1e244bbe1cf555daa6c73ac732fa13"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3347,7 +3347,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/skills.rs",
-      "sha256": "3ea8cf8c896e0958493437f8b7a3cf499f37ae1d1ac0775a542bf26820cf2ccc"
+      "sha256": "fcd7085907780a183949caab04e746bb21ad7f023aa21ee2a99edd9695f0f061"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4151,7 +4151,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/python_json.rs",
-      "sha256": "9df91e1109d09b6dd7ab6c5590a45cf225f565697ecec4ec17dfdae7291243fe"
+      "sha256": "f171ab657c14fcf0cf3225196afb1f48c0495909facdb94cad680a51f27d622a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4433,7 +4433,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/account_executor/dispatch_activation.rs",
-      "sha256": "56d54c2cbad9ff067ae6ae027a081fc728953eea392466c9cf85c41233c86a2f"
+      "sha256": "59203440cbe4e3794e90cd6b9ee2c6daf1192127654f99938bb4324eebcb32aa"
     },
     {
       "classification": "template-maintainer-tool",
@@ -8705,7 +8705,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "ac21f6889b1cddc43207fa0ff94d5e31784158d2d3d272ed57926f49a8fc17e9"
+      "sha256": "2671ee45f6298937099cded4e18933118f30da965099606dc52bd2e8268aaa55"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9983,7 +9983,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/mir_entry.rs",
-      "sha256": "46eedc67c7f5ea436b2eaa2472db379ca9eaca9613cb8feb355def8871bcc826"
+      "sha256": "c0be2b03020ffa2d3af34001d8e4b6bb48e9caaca78204f277248f094455c248"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10121,7 +10121,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/move_b1.rs",
-      "sha256": "35e43309441c0f6a494021ef0886213a70b4865f0dc5195eca4b4dde84f07336"
+      "sha256": "9e411df3a6df311034d359995213de251ccbf392b2fe77255ab85aae2f229c4b"
     },
     {
       "classification": "template-maintainer-tool",

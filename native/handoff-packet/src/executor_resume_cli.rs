@@ -490,7 +490,10 @@ pub(crate) fn run_with_environment(
     {
         // Match the account importer's Compatibility refusal before any provider.
         crate::executor_protocol::claim();
-        let _ = execute::emit(&crate::account_executor::compatibility_text("resume"), true);
+        let _ = execute::emit(
+            &crate::executor_protocol::compatibility_text("resume"),
+            true,
+        );
         return 2;
     }
     if let (Ok(Some(policy)), Some(row)) = (&target_policy, &row)

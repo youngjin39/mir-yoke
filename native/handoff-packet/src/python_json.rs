@@ -861,6 +861,7 @@ pub fn parse_codepoints(codepoints: Vec<u32>) -> Result<Value, Error> {
 
 /// Record object hooks run at closure, before later syntax or trailing-data errors.
 /// Duplicate keys signal `DuplicateRecordKey`; other errors retain normal parsing semantics.
+#[cfg(any(unix, test))]
 pub(crate) fn parse_record_codepoints(codepoints: Vec<u32>) -> Result<Value, Error> {
     parse_codes_for_record(codepoints, true)
 }

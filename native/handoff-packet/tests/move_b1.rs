@@ -24,7 +24,7 @@ fn fixture() -> Value {
 }
 
 fn case(data: &Value) -> (tempfile::TempDir, PathBuf, PathBuf) {
-    let dir = tempfile::tempdir_in(std::env::var_os("TMPDIR").unwrap()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
     let root = base.join("locks");
     let parent = base.join(data["folder"].as_str().unwrap());
