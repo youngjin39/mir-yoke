@@ -764,11 +764,11 @@ also fails on a syntax error. For a `validator` a non-zero exit is all that can 
 The saved bytes and modes are in the record before the first write. After SIGINT and SIGTERM
 the files are put back before the exit. When the console is killed in another way, the next
 `mir test` call in the same checkout and with the same temporary directory puts them back,
-whatever it asks for, and its answer lists them in `restored`. `mir` does not remove a record
-that still holds the only copy of a file, but the system may empty its temporary directory
-after a restart. Restored files are new files with the old bytes and mode and a later
-modification time, so build tools take them for changed. Extended attributes and access
-lists are not kept.
+whatever it asks for except `--help`, and its answer lists them in `restored`. `mir` does not
+remove a record that still holds the only copy of a file, but the system may empty its
+temporary directory after a restart. Restored files are new files with the old bytes and mode
+and a later modification time, so build tools take them for changed. Extended attributes and
+access lists are not kept.
 
 A `prove` works alone in its checkout: it is refused with `check-running` while another check
 runs there, and `run` is refused with `prove-running` while it works. Other worktrees of the

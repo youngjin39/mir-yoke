@@ -5,6 +5,9 @@ use crate::mir_cli::context_sync;
 use crate::mir_core::memory::{fact_search, fact_vectors::validate, store};
 use std::path::Path;
 
+pub(super) const HELP: &str = "  --semantic     search the stored vectors
+  --hybrid       merge the text search with the stored vectors\n";
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Rank {
     Semantic,

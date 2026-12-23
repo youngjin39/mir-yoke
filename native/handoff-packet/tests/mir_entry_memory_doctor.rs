@@ -1,5 +1,7 @@
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/parent_help.rs"]
+mod parent_help;
 
 use handoff_packet::mir_core::memory::store;
 use rusqlite::Connection;
@@ -62,7 +64,7 @@ impl Project {
 fn b14_command(case: &str) -> Value {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b14-gc-doctor.json")).unwrap();
-    records[case]["value"]["command"].clone()
+    parent_help::current(&records[case]["value"]["command"])
 }
 
 fn assert_output(out: &Output, code: i32, stdout: &str, stderr: &str) {

@@ -13,6 +13,7 @@ mod run;
 #[cfg(unix)]
 mod verdict;
 
+use crate::mir_cli::argparse::{names, parent_help};
 use crate::{adoption_fs, digest::Sha256};
 use contract::{Check, Contract, KEYS};
 use files::{FILE, KIT, read};
@@ -35,6 +36,21 @@ pub(crate) fn digest(fields: &[&[u8]]) -> String {
 
 type Reply = (i32, Value);
 type Verb = fn(&[u8]) -> Result<Reply, &'static str>;
+/// Every command with its line in the help, and in the same order what answers it.
+const COMMANDS: [(&str, &str); 4] = [
+    ("inspect", "show the declared checks"),
+    ("run", "run one declared check in the working tree"),
+    ("show", "read the record of a run again"),
+    ("prove", "say whether a check notices a defect"),
+];
+#[cfg(unix)]
+const VERBS: [Verb; COMMANDS.len()] = [inspect, run::run, record::show, prove::prove];
+#[cfg(not(unix))]
+const VERBS: [Verb; COMMANDS.len()] = {
+    const NOT_BUILT: Verb = |_| Err("platform-not-built");
+    [inspect, NOT_BUILT, NOT_BUILT, NOT_BUILT]
+};
+const ABOUT: &str = "Reads one JSON request from standard input and answers with one line of JSON.";
 const GAPS: [&str; 3] = ["no-snapshot", "no-host-policy", "backend-unavailable"];
 
 fn refusal(op: &str, reason: &str, gaps: Vec<String>) -> Reply {
@@ -189,18 +205,14 @@ fn inspect(input: &[u8]) -> Result<Reply, &'static str> {
 
 pub fn console(args: &[OsString]) -> i32 {
     let op = args.first().and_then(|a| a.to_str()).unwrap_or("");
-    let (op, verb): (_, Option<Verb>) = match op {
-        "inspect" => (op, Some(inspect)),
-        #[cfg(unix)]
-        "run" => (op, Some(run::run)),
-        #[cfg(unix)]
-        "show" => (op, Some(record::show)),
-        #[cfg(unix)]
-        "prove" => (op, Some(prove::prove)),
-        #[cfg(not(unix))]
-        "run" | "show" | "prove" => (op, Some(|_| Err("platform-not-built"))),
-        _ => ("inspect", None),
-    };
+    if ["-h", "--help"].contains(&op) {
+        let (names, commands) = (names(&COMMANDS, ","), parent_help(&COMMANDS));
+        let text = format!("usage: mir test [-h] {{{names}}} ...\n\n{ABOUT}\n{commands}");
+        let written = io::stdout().write_all(text.as_bytes());
+        return if written.is_err() { 4 } else { 0 };
+    }
+    let verb = COMMANDS.iter().position(|command| command.0 == op);
+    let (op, verb) = verb.map_or(("inspect", None), |i| (op, Some(VERBS[i])));
     let verb = verb.filter(|_| args.len() == 1).ok_or("invalid-request");
     #[cfg(unix)]
     let restored = prove::recover();

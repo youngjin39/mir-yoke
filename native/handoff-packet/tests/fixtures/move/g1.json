@@ -6,7 +6,7 @@
  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_g1.",
  "recipe": "Build the project as in b3.json and write config with the address of a synthetic service and its encoder. vectors names the facts that have a vector of an older program, encoder is what it recorded; after runs last. The service puts each text on the axis of its length, an older vector lies on the first axis.",
  "stored": "The recorded encoder, the facts with a vector, those of them with the vector of their own text, and the stamped facts.",
- "new": "replaced, removed, every use of skipped, the lower bound of --batch-size, every refusal and the choice of the facts are new. The reference has no replaced or removed, prints reset instead, always skipped=0, and leaves out facts with valid_to and facts of an archived subject.",
+ "new": "replaced, removed, every use of skipped, the lower bound of --batch-size, every refusal and the choice of the facts are new. The reference has no replaced or removed, prints reset instead, always skipped=0, and leaves out facts with valid_to and facts of an archived subject. The usage of `mir memory` names the commands that came later.",
  "files": {},
  "config": "[memory]\nvector_mode='optional'\n[memory.embedding]\nenabled=true\nfingerprint='@ENCODER@'\nbase_url='@URL@'\nmodel='synthetic-model'\napi_key_env='SYNTHETIC_KEY'\n",
  "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'),(2,'plant'); INSERT INTO facts(id,subject_entity_id,predicate,object_literal,object_entity_id,polarity,status,valid_to) VALUES (1,1,'lesson','apple',NULL,'asserted','active',NULL),(2,1,'lesson','old apple',NULL,'asserted','active','2001-01-01'),(3,1,'status','archived',NULL,'asserted','active',NULL),(4,2,'lesson','expired apple',NULL,'asserted','expired','2001-01-01'),(5,2,'lesson','rejected apple',NULL,'asserted','rejected',NULL),(6,1,'apple_of',NULL,2,'asserted','active',NULL),(7,2,'lesson','superseded apple',NULL,'asserted','superseded',NULL);",
@@ -980,7 +980,7 @@
    "out": [
     2,
     "",
-    "usage: mir memory [-h]\n                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n                  ...\nmir memory: error: unrecognized arguments: --dry-run=yes\n"
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --dry-run=yes\n"
    ]
   },
   {
@@ -1005,7 +1005,7 @@
    "out": [
     2,
     "",
-    "usage: mir memory [-h]\n                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n                  ...\nmir memory: error: unrecognized arguments: --reset now\n"
+    "usage: mir memory [-h]\n                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n                  ...\nmir memory: error: unrecognized arguments: --reset now\n"
    ]
   },
   {

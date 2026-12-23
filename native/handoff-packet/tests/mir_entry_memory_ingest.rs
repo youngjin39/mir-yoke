@@ -225,7 +225,7 @@ fn argument_errors_match_python_argparse() {
         "",
         concat!(
             "usage: mir memory [-h]\n",
-            "                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
+            "                  {insert,inspect,replace,retire,query,ingest-md,render,reconcile-missing,doctor,gc,backfill-vec}\n",
             "                  ...\n",
             "mir memory: error: unrecognized arguments: --unknown\n",
         ),

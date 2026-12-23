@@ -1,4 +1,5 @@
 //! Console and library branches of cli/memory.py.
+use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
 use crate::mir_core::memory::{distill, store};
 use std::{fmt, path::Path};
@@ -472,27 +473,37 @@ impl std::error::Error for Error {
 }
 const WARNING: &str = "sqlite-vec unavailable, FTS5-only mode: sqlite-vec package not installed: \
     import of sqlite_vec halted; None in sys.modules\n";
-const USAGE: &str = concat!(
-    "usage: mir memory [-h]\n",
-    "                  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
-    "                  ...\n"
-);
-
-const PARENT_HELP: &str = concat!(
-    "\npositional arguments:\n",
-    "  {insert,query,ingest-md,render,reconcile-missing,doctor,gc}\n",
-    "    insert              insert a minimal triple\n",
-    "    query               FTS5 keyword search\n",
-    "    ingest-md           ADR-05 S1: ingest a whitelisted markdown file\n",
-    "                        frontmatter\n",
-    "    render              P50-B: project DB contents into markdown (dry-run by\n",
-    "                        default)\n",
-    "    reconcile-missing   B2-FOLLOWUP: expire active facts whose source doc no\n",
-    "                        longer exists\n",
-    "    doctor              verify the required memory baseline\n",
-    "    gc                  expire facts whose valid_to date has passed\n",
-    "\noptions:\n  -h, --help            show this help message and exit\n"
-);
+/// Every command with its line in the help. The console refuses all others before it
+/// dispatches one, so a command that is missing here cannot run.
+const COMMANDS: &[(&str, &str)] = &[
+    ("insert", "insert a minimal triple"),
+    ("inspect", "show one fact and where it came from"),
+    ("replace", "put a new value in the place of an active fact"),
+    ("retire", "end facts with a reason"),
+    ("query", "FTS5 keyword search"),
+    (
+        "ingest-md",
+        "ADR-05 S1: ingest a whitelisted markdown file\nfrontmatter",
+    ),
+    (
+        "render",
+        "P50-B: project DB contents into markdown (dry-run by\ndefault)",
+    ),
+    (
+        "reconcile-missing",
+        "B2-FOLLOWUP: expire active facts whose source doc no\nlonger exists",
+    ),
+    ("doctor", "verify the required memory baseline"),
+    ("gc", "expire facts whose valid_to date has passed"),
+    (
+        "backfill-vec",
+        "store a vector for every fact that a query can show",
+    ),
+];
+fn usage() -> String {
+    let names = names(COMMANDS, ",");
+    format!("usage: mir memory [-h]\n                  {{{names}}}\n                  ...\n")
+}
 
 /// Only the source files in reconcile-missing use --project-root.
 /// Python's default_db_path() always uses the working directory here.
@@ -519,7 +530,7 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
                     true,
                 ));
             }
-            return Ok((0, format!("{USAGE}{PARENT_HELP}").into_bytes(), vec![]));
+            return Ok((0, (usage() + &parent_help(COMMANDS)).into_bytes(), vec![]));
         }
         unknown.push(token);
     }
@@ -529,22 +540,18 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
             true,
         ));
     };
-    // Frozen cases pin the list of the other actions in the usage and in its errors.
-    if action == "backfill-vec" {
-        return Ok(vector::backfill(argv, Caller::Console(&unknown)).unwrap_or_else(|out| out));
-    }
-    if !matches!(
-        action,
-        "insert" | "query" | "ingest-md" | "render" | "reconcile-missing" | "doctor" | "gc"
-    ) && fact::COMMANDS.iter().all(|command| command.0 != action)
-    {
+    if COMMANDS.iter().all(|command| command.0 != action) {
         return Ok(diagnostic(
             &format!(
-                "argument action: invalid choice: {} (choose from insert, query, ingest-md, render, reconcile-missing, doctor, gc)",
-                crate::executor_execute::repr(action)
+                "argument action: invalid choice: {} (choose from {})",
+                crate::executor_execute::repr(action),
+                names(COMMANDS, ", ")
             ),
             true,
         ));
+    }
+    if action == "backfill-vec" {
+        return Ok(vector::backfill(argv, Caller::Console(&unknown)).unwrap_or_else(|out| out));
     }
     let root = std::env::current_dir().map_err(|e| Error(Box::new(e)))?;
     let db = root.join(".mir/memory.db");
@@ -634,8 +641,9 @@ fn missing(shown: &Path) -> Output {
     (2, line.into_bytes(), vec![])
 }
 
-const QUERY_USAGE: &str =
-    "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB] keyword\n";
+const QUERY_USAGE: &str = "usage: mir memory query [-h] [--limit LIMIT] [--history] [--db DB]
+                        [--semantic | --hybrid]
+                        keyword\n";
 enum Action {
     Help,
     Limit,
@@ -676,9 +684,9 @@ const OPTIONS: &[OptionSpec] = &[
 ];
 fn diagnostic(message: &str, parent: bool) -> Output {
     let (usage, prog) = if parent {
-        (USAGE, "mir memory")
+        (usage(), "mir memory")
     } else {
-        (QUERY_USAGE, "mir memory query")
+        (QUERY_USAGE.to_owned(), "mir memory query")
     };
     (
         2,
@@ -700,6 +708,7 @@ fn help() -> Output {
             text.push_str(&format!("  {label:15}{}\n", option.help));
         }
     }
+    text.push_str(ranked::HELP);
     (0, text.into_bytes(), vec![])
 }
 fn option_like(token: &str) -> bool {

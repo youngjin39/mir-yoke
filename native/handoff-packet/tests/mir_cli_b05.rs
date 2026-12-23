@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "support/parent_help.rs"]
+mod parent_help;
 use handoff_packet::{mir_cli::memory, mir_core::memory::store};
 use rusqlite::{Connection, types::ValueRef};
 use serde_json::{Value, json};
@@ -149,7 +151,8 @@ fn frozen_query_records() {
             continue;
         }
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(replay(name, tmp.path()), *expected, "{name}");
+        let expected = parent_help::current(expected);
+        assert_eq!(replay(name, tmp.path()), expected, "{name}");
         replayed += 1;
     }
     assert_eq!(

@@ -991,7 +991,9 @@ fn main_inner(
     };
     unknown.splice(0..0, parent_unknown.iter().copied());
     if !unknown.is_empty() {
-        return Ok((2, Vec::new(), format!("usage: mir context [-h] {{pull,sync}} ...\nmir context: error: unrecognized arguments: {}\n", unknown.join(" ")).into_bytes()));
+        let (usage, unknown) = (super::context_sync::usage(), unknown.join(" "));
+        let text = format!("{usage}mir context: error: unrecognized arguments: {unknown}\n");
+        return Ok((2, Vec::new(), text.into_bytes()));
     }
     let actual_cwd;
     let needs_cwd = db.is_none()

@@ -1,4 +1,5 @@
 //! Console admission for context sync with configured oMLX embedding.
+use super::argparse::{names, parent_help};
 use crate::{
     executor_execute::repr,
     mir_core::{
@@ -15,8 +16,20 @@ use crate::{
 use std::path::{Path, PathBuf};
 mod chunks;
 const UNVERIFIED: &str = "archive sync refused: unverified memory.db schema\n";
-const TOP: &str = "usage: mir context [-h] {pull,sync} ...\n";
-const SYNC: &str = "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT]\n";
+/// Every command with its line in the help. The console refuses all others before it
+/// dispatches one, so a command that is missing here cannot run.
+const COMMANDS: &[(&str, &str)] = &[
+    ("pull", "ADR-53 D2: hybrid context retrieval"),
+    ("sync", "ADR-53 D2: scan all configured archives"),
+    (
+        chunks::COMMAND,
+        "embed every document again that has a chunk without a\nvector",
+    ),
+];
+pub(super) fn usage() -> String {
+    format!("usage: mir context [-h] {{{}}} ...\n", names(COMMANDS, ","))
+}
+const SYNC: &str = "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT] [--embed-batch-size N]\n                        [--scan-approval FILE]\n";
 const OPTIONS: &[&str] = &[
     "--help",
     "--reindex-missing-vectors",
@@ -173,22 +186,24 @@ fn diag(sync: bool, message: &str) -> Output {
         String::new(),
         format!(
             "{}mir context{}: error: {message}\n",
-            if sync { SYNC } else { TOP },
+            if sync { SYNC.to_owned() } else { usage() },
             if sync { " sync" } else { "" }
         ),
     )
 }
+fn invalid(action: &str) -> Output {
+    let (action, names) = (repr(action), names(COMMANDS, ", "));
+    let message = format!("argument action: invalid choice: {action} (choose from {names})");
+    diag(false, &message)
+}
 fn help(sync: bool) -> Output {
-    let body = if sync {
-        "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n"
+    let text = if sync {
+        SYNC.to_owned()
+            + "\noptions:\n  -h, --help            show this help message and exit\n  --reindex-missing-vectors\n                        explicitly backfill missing vector rows; never falls\n                        back to FTS-only\n  --db DB\n  --project-root PROJECT_ROOT\n  --embed-batch-size N  texts in one request (default: a whole document)\n  --scan-approval FILE  apply a reviewed archive plan\n"
     } else {
-        "\npositional arguments:\n  {pull,sync}\n    pull       ADR-53 D2: hybrid context retrieval\n    sync       ADR-53 D2: scan all configured archives\n\noptions:\n  -h, --help   show this help message and exit\n"
+        usage() + &parent_help(COMMANDS)
     };
-    (
-        0,
-        format!("{}{body}", if sync { SYNC } else { TOP }),
-        String::new(),
-    )
+    (0, text, String::new())
 }
 pub(super) fn python_path(raw: &Path) -> PathBuf {
     let normalized: PathBuf = raw
@@ -269,6 +284,10 @@ fn console_parent(
     let Some(&action) = argv.first() else {
         return diag(false, "the following arguments are required: action");
     };
+    let known = |token: &str| COMMANDS.iter().any(|command| command.0 == token);
+    if !known(action) && !option_like(action) {
+        return invalid(action);
+    }
     let mut sync = false;
     if action == "pull" {
         return match super::context::console_parent(argv, Path::new("/"), &path, parent_unknown) {
@@ -304,7 +323,7 @@ fn console_parent(
     }
     while let Some(&token) = argv.get(i) {
         i += 1;
-        if !sync && token == "pull" {
+        if !sync && i > 1 && known(token) {
             return console_parent(&argv[i - 1..], path, &unknown);
         }
         if !sync && token == "sync" {
@@ -315,13 +334,7 @@ fn console_parent(
             && !sync
             && let Some(next) = argv.get(i)
         {
-            return diag(
-                false,
-                &format!(
-                    "argument action: invalid choice: {} (choose from pull, sync)",
-                    repr(next)
-                ),
-            );
+            return invalid(next);
         }
         if token == "--" {
             unknown.extend_from_slice(&argv[i - 1..]);
@@ -355,13 +368,7 @@ fn console_parent(
             [o] if sync || **o == "--help" => **o,
             [] | [_] => {
                 if !sync && !option_like(token) {
-                    return diag(
-                        false,
-                        &format!(
-                            "argument action: invalid choice: {} (choose from pull, sync)",
-                            repr(token)
-                        ),
-                    );
+                    return invalid(token);
                 }
                 unknown.push(token);
                 continue;

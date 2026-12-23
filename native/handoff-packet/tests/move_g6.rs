@@ -372,7 +372,7 @@ fn other_numbers_are_usage_errors() {
         assert_eq!(p.mir(argv), json!([2, "", error]));
     }
     // An abbreviation of the new option stays unknown, as in the released `sync`.
-    let error = "usage: mir context [-h] {pull,sync} ...\nmir context: error: unrecognized arguments: --embed 4\n";
+    let error = "usage: mir context [-h] {pull,sync,backfill-vectors} ...\nmir context: error: unrecognized arguments: --embed 4\n";
     let short = json!(["sync", "--embed", "4"]);
     assert_eq!(p.mir(&short), json!([2, "", error]));
     assert!(p.service.requests().is_empty() && p.case.files() == before);

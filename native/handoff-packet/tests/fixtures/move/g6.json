@@ -6,7 +6,7 @@
   ],
   "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_g6.",
   "recipe": "Each case starts from the files after one sync without a service (synced), then gets the service of the test. A step edits files (write; null removes), runs sql, names the word on which the service fails (down), and runs `mir context` with argv. requests is the number of texts of each request that the service saw. A dry run and a refusal must leave the database, its sidecars and the project's files as they were, unless may_write is set.",
-  "baseline": "The lines of a repair, of a changed file, of a disabled service and of an older schema are the released ones. backfill-vectors, --embed-batch-size and the lines of the dry run are new: their values were written by hand.",
+  "baseline": "The lines of a repair, of a changed file, of a disabled service and of an older schema are the released ones. backfill-vectors, --embed-batch-size and the lines of the dry run are new: their values were written by hand. The usage of sync names its later options.",
   "vectors": "SELECT group_concat(line, ', ') FROM (SELECT relative_path || ' ' || count(v.rowid) || '/' || count(f.rowid) || '/' || count(c.id) line FROM external_documents d JOIN external_chunks c ON c.document_id=d.id LEFT JOIN external_chunks_vec v ON v.rowid=c.id LEFT JOIN (SELECT rowid FROM external_chunks_fts WHERE external_chunks_fts MATCH 'note OR plan') f ON f.rowid=c.id GROUP BY d.id ORDER BY archive_id, relative_path)",
   "files": {
     "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\nchunk_size = 50\nchunk_overlap = 0\n[[memory.external_archives]]\nslug = \"plans\"\nroot = \"plans\"\nchunk_size = 50\nchunk_overlap = 0\n",
@@ -121,5 +121,5 @@
     [["sync", "--embed-batch-size=many"], "argument --embed-batch-size: 'many' is not a whole number of at least 1"],
     [["sync", "--embed-batch-size"], "argument --embed-batch-size: expected one argument"]
   ],
-  "sync usage": "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT]\n"
+  "sync usage": "usage: mir context sync [-h] [--reindex-missing-vectors] [--db DB]\n                        [--project-root PROJECT_ROOT] [--embed-batch-size N]\n                        [--scan-approval FILE]\n"
 }

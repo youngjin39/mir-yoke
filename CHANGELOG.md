@@ -83,6 +83,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
   first section with an open step instead of the first one. `mir loop next --json` also
   prints `task_heading` and `step_summary`.
+- The help and the usage of `mir memory`, `mir memory query`, `mir context` and
+  `mir context sync` name every command and option they have. `mir test --help` lists the
+  commands of `mir test`.
 
 ### Changed
 
