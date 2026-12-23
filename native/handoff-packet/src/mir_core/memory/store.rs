@@ -1,6 +1,11 @@
 //! Connection and migration parity with memory/store.py (explicit bundled vec loading).
 use rusqlite::{Connection as Sqlite, OpenFlags};
-use std::{ffi::CString, fmt, path::Path, time::Duration};
+use std::{
+    ffi::CString,
+    fmt,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 mod access;
 pub mod ledger;
@@ -539,7 +544,7 @@ fn check_snapshot(current: &SnapshotState, expected: &SnapshotState) -> Result<(
     }
     Ok(())
 }
-fn resolved(path: &Path) -> Result<std::path::PathBuf, Error> {
+fn resolved(path: &Path) -> Result<PathBuf, Error> {
     match path.canonicalize() {
         Ok(path) => Ok(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(std::path::absolute(path)?),
@@ -606,14 +611,105 @@ pub fn read_under_lease<T>(
     vec_loading: VecLoading,
     body: impl FnOnce(&Connection) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let path = lease.database();
+    read_unchanged(lease.database(), Some(lease), vec_loading, body)
+}
+
+fn read_unchanged<T>(
+    path: &Path,
+    lease: Option<&MemoryLease>,
+    vec_loading: VecLoading,
+    body: impl FnOnce(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
     let before = guarded_state(path)?;
     check_snapshot(&before, &before)?;
     let result = open_immutable(path).and_then(|conn| body(&with_vectors(conn, vec_loading)));
     let after = guarded_state(path).map_err(|_| CHANGED)?;
     check_snapshot(&after, &before)?;
-    lease.verify().map_err(|_| CHANGED)?;
+    if let Some(lease) = lease {
+        lease.verify().map_err(|_| CHANGED)?;
+    }
     result
+}
+
+/// The lock directory of an ordinary command: the temp directory of its process, where
+/// the Hub engine puts the same lock. `std::env::temp_dir` has another rule on macOS.
+pub fn lock_root() -> PathBuf {
+    let root = std::env::var_os("TMPDIR").filter(|root| !root.is_empty());
+    let root = PathBuf::from(root.unwrap_or_else(|| "/tmp".into()));
+    root.canonicalize().unwrap_or(root)
+}
+
+/// The read of an ordinary command. A quiet database is read as `guarded_read` does. One
+/// with data in its WAL or journal, or one that changed meanwhile, is read by SQLite's own
+/// reader instead: `body` then runs a second time, so it must only return its result.
+///
+/// An exclusive lease held for the whole wait refuses. A lock directory that cannot be
+/// used does not: the same read goes on without a lease.
+pub fn read<T>(
+    path: &Path,
+    lock_root: &Path,
+    options: impl Into<ConnectOptions>,
+    body: impl Fn(&Connection) -> Result<T, Error>,
+) -> Result<T, Error> {
+    use std::io::ErrorKind::{InvalidData, TimedOut};
+    let ConnectOptions {
+        timeout,
+        vec_loading,
+    } = options.into();
+    let path = resolved(path)?;
+    let lease = MemoryLock::open(&path, lock_root, MemoryMode::Read)
+        .and_then(|lock| lock.acquire(wait(timeout)));
+    let lease = match lease {
+        Ok(lease) => Some(lease),
+        Err(e) if access::directory_is_unusable(&e) => None,
+        Err(e) if e.kind() == TimedOut => {
+            let busy = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY);
+            let text = Some("database is locked".into());
+            return Err(rusqlite::Error::SqliteFailure(busy, text).into());
+        }
+        Err(e) if e.kind() == InvalidData => {
+            let text = "the database or its lock is not a plain trusted file, or it changed";
+            return Err(std::io::Error::new(InvalidData, text).into());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    // Every reader reports an unreadable file here, before its own work.
+    let body = |c: &Connection| {
+        c.conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        body(c)
+    };
+    match read_unchanged(&path, lease.as_ref(), vec_loading, body) {
+        Err(Error::Snapshot(_)) => {
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+            let conn = Sqlite::open_with_flags(crate::supply::plain(path), flags)?;
+            conn.busy_timeout(wait(timeout))?;
+            let conn = with_vectors(conn, vec_loading);
+            // One transaction: other connections can commit between two statements.
+            conn.conn.execute_batch("PRAGMA query_only=ON; BEGIN")?;
+            body(&conn)
+        }
+        result => result,
+    }
+}
+
+/// True for the database, a sidecar or another name of one of them. An absent sidecar
+/// counts by its name: a file created there would become part of the database.
+pub fn is_database_file(database: &Path, other: &Path) -> bool {
+    let database = resolved(database).unwrap_or_else(|_| database.to_owned());
+    let identity = |path: &Path| {
+        let state = snapshot_file_state(path).ok().flatten()?;
+        Some((state.device, state.inode))
+    };
+    let (file, directory) = (identity(other), other.parent().map(resolved));
+    let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);
+    ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
+        let mut member = database.clone().into_os_string();
+        member.push(suffix);
+        let member = Path::new(&member);
+        let same_name = name(member) == name(other)
+            && matches!(&directory, Some(Ok(dir)) if Some(dir.as_path()) == member.parent());
+        same_name || (file.is_some() && identity(member) == file)
+    })
 }
 
 /// Released callers compare the three keys of `immutable_snapshot_state`. A guarded

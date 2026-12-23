@@ -125,6 +125,7 @@ fn frozen_memory_console() {
             )
             .env_clear()
             .env("HOME", &root)
+            .env("TMPDIR", &bin)
             .env("PATH", &bin)
             .current_dir(&root)
             .output()
@@ -164,7 +165,11 @@ fn frozen_memory_console() {
                 || (key == "mode"
                     && matches!(
                         name.as_str(),
-                        "query.delete" | "gc.delete" | "render.delete" | "reconcile-missing.delete"
+                        "query.delete"
+                            | "gc.delete"
+                            | "render.delete"
+                            | "render-write.delete"
+                            | "reconcile-missing.delete"
                     ))
             {
                 continue;

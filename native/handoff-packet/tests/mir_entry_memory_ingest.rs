@@ -53,6 +53,7 @@ impl Project {
             .args(args)
             .env_clear()
             .env("HOME", &self.root)
+            .env("TMPDIR", self.mir.parent().unwrap())
             .env("PATH", self.mir.parent().unwrap())
             .current_dir(&self.root)
             .output()

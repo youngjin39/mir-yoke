@@ -362,6 +362,7 @@ fn linked_database_leaf_keeps_context_and_memory_routes() {
         let output = Command::new(env!("CARGO_BIN_EXE_mir"))
             .env_clear()
             .env("HOME", lib.tmp.path().join("home"))
+            .env("TMPDIR", lib.tmp.path())
             .current_dir(lib.tmp.path())
             .args(&args)
             .output()

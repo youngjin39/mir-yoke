@@ -101,47 +101,92 @@ pub fn render(
     apply: bool,
     output: Option<&Path>,
 ) -> Result<Output, Error> {
-    let run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let mut sections = Vec::new();
-        if matches!(target, "memory-map" | "all") {
-            sections.push(render_memory_map_section(conn)?);
-        }
-        if matches!(target, "lessons" | "all") {
-            sections.push(render_lessons_section(conn)?);
-        }
-        let body = sections.join("\n\n");
-        let Some(path) = output.filter(|_| apply) else {
-            return Ok((0, format!("{START}\n{body}\n{END}\n").into_bytes(), vec![]));
-        };
-        let existing = if path.is_file() {
-            // Path.read_text uses universal newlines.
-            std::fs::read_to_string(path)?
-                .replace("\r\n", "\n")
-                .replace('\r', "\n")
-        } else {
-            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)?;
-            }
-            String::new()
-        };
-        let updated = inject_markers(&existing, &body);
-        #[cfg(windows)]
-        let updated = updated.replace('\n', "\r\n");
-        // Path.write_text writes in place: it keeps the mode bits and follows a symlink.
-        std::fs::write(path, updated).map_err(|error| -> Box<dyn std::error::Error> {
-            if path.is_dir() {
-                Box::new(DirectoryError(path.to_owned()))
-            } else {
-                Box::new(error)
-            }
-        })?;
-        Ok((
-            0,
-            format!("render applied \u{2192} {}\n", path.display()).into_bytes(),
-            vec![],
-        ))
+    render_sections(conn, target)
+        .and_then(|body| {
+            // Path.write_text writes in place: it keeps the mode bits and follows a symlink.
+            publish(&body, output.filter(|_| apply), |path, text| {
+                std::fs::write(path, text)
+            })
+        })
+        .map_err(Error)
+}
+fn render_sections(
+    conn: &rusqlite::Connection,
+    target: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut sections = Vec::new();
+    if matches!(target, "memory-map" | "all") {
+        sections.push(render_memory_map_section(conn)?);
+    }
+    if matches!(target, "lessons" | "all") {
+        sections.push(render_lessons_section(conn)?);
+    }
+    Ok(sections.join("\n\n"))
+}
+fn publish(
+    body: &str,
+    output: Option<&Path>,
+    write: impl FnOnce(&Path, &str) -> std::io::Result<()>,
+) -> Result<Output, Box<dyn std::error::Error>> {
+    let Some(path) = output else {
+        return Ok((0, format!("{START}\n{body}\n{END}\n").into_bytes(), vec![]));
     };
-    run().map_err(Error)
+    let existing = if path.is_file() {
+        // Path.read_text uses universal newlines.
+        std::fs::read_to_string(path)?
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+    } else {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        String::new()
+    };
+    let updated = inject_markers(&existing, body);
+    #[cfg(windows)]
+    let updated = updated.replace('\n', "\r\n");
+    write(path, &updated).map_err(|error| -> Box<dyn std::error::Error> {
+        if path.is_dir() {
+            Box::new(DirectoryError(path.to_owned()))
+        } else {
+            Box::new(error)
+        }
+    })?;
+    Ok((
+        0,
+        format!("render applied \u{2192} {}\n", path.display()).into_bytes(),
+        vec![],
+    ))
+}
+/// The console's writer. The rename replaces the name `path` in one step: a link there is
+/// replaced itself, and the file behind it stays as it was.
+fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".mir-render-");
+    // A new file gets the mode that the process gives to every new file.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mode = match path.metadata() {
+        Ok(old) if !old.is_file() => {
+            return Err(std::io::Error::other(
+                "the output path is not a regular file",
+            ));
+        }
+        Ok(old) => {
+            // A file that refused a write still does.
+            std::fs::File::options().write(true).open(path)?;
+            Some(old.permissions())
+        }
+        Err(_) => None,
+    };
+    let mut staged = builder.tempfile_in(path.parent().unwrap_or(Path::new("")))?;
+    staged.write_all(text.as_bytes())?;
+    if let Some(mode) = mode {
+        staged.as_file().set_permissions(mode)?;
+    }
+    staged.persist(path)?;
+    Ok(())
 }
 #[derive(Clone, Copy)]
 enum RenderAction {
@@ -322,11 +367,24 @@ fn render_main(
             vec![],
         ));
     }
-    let conn = caller.open_db(&db, apply).map_err(|e| Error(Box::new(e)))?;
-    let output = output.map(python_path);
+    let output = output.filter(|_| apply).map(python_path);
     let resolved_output = output.as_ref().map(|p| root.join(p));
-    let mut result = render(&conn, target, apply, resolved_output.as_deref())?;
-    if let Some(label) = output.filter(|_| apply) {
+    if let Some(path) = &resolved_output
+        && store::is_database_file(&db, path)
+    {
+        return Ok(fail(
+            "argument --output-path: names the memory database or one of its files".into(),
+        ));
+    }
+    let write: fn(&Path, &str) -> std::io::Result<()> = match caller {
+        Caller::Console(_) => replace_file,
+        Caller::Library => |path, text| std::fs::write(path, text),
+    };
+    let mut result = caller
+        .with_db(&db, false, |conn| render_sections(conn, target))
+        .and_then(|body| publish(&body, resolved_output.as_deref(), write))
+        .map_err(Error)?;
+    if let Some(label) = output {
         result.1 = format!("render applied \u{2192} {}\n", label.display()).into_bytes();
     }
     Ok(result)
@@ -456,7 +514,7 @@ pub fn console(mut argv: &[&str]) -> Result<Output, Error> {
             true,
         ));
     }
-    if unknown.is_empty() && matches!(action, "doctor" | "ingest-md") {
+    if unknown.is_empty() && action == "ingest-md" {
         return main(argv, Path::new(""));
     }
     let root = std::env::current_dir().map_err(|e| Error(Box::new(e)))?;
@@ -494,23 +552,18 @@ impl<'a> Caller<'a> {
         }
     }
 
-    fn open_db(self, path: &Path, write: bool) -> Result<rusqlite::Connection, store::Error> {
+    /// Runs `body` on the database. For the console everything but a write is a read
+    /// that changes nothing, and `body` can run twice.
+    fn with_db<T>(
+        self,
+        path: &Path,
+        write: bool,
+        body: impl Fn(&rusqlite::Connection) -> Result<T, Box<dyn std::error::Error>>,
+    ) -> Result<T, Box<dyn std::error::Error>> {
         if write || matches!(self, Self::Library) {
-            return Ok(store::connect(path, None)?.conn);
+            return body(&store::connect(path, None)?.conn);
         }
-        // Avoid creating sidecars for a quiet DB. Read a live WAL through
-        // SQLite's locking reader when a static snapshot is unavailable.
-        let conn = match store::connect_read_only(path) {
-            Ok(db) => db.conn,
-            Err(store::Error::Snapshot(_)) => rusqlite::Connection::open_with_flags(
-                path,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-            )?,
-            Err(e) => return Err(e),
-        };
-        // Validate the header here so all read actions report the same database error.
-        conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-        Ok(conn)
+        store::read(path, &store::lock_root(), None, |db| Ok(body(&db.conn)))?
     }
 }
 
@@ -751,8 +804,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             vec![],
         ));
     }
-    let run = || -> Result<Output, Box<dyn std::error::Error>> {
-        let conn = caller.open_db(&path, false)?;
+    let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
         let Some(limit) = limit else {
             return Ok((
                 1,
@@ -760,7 +812,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
                 b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
             ));
         };
-        let rows = distill::fts_search(&conn, keyword, limit, history)?;
+        let rows = distill::fts_search(conn, keyword, limit, history)?;
         let mut out = String::new();
         if rows.is_empty() {
             out = format!(
@@ -786,7 +838,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         }
         Ok((0, out.into_bytes(), caller.warning(WARNING)))
     };
-    run().map_err(Error)
+    caller.with_db(&path, false, run).map_err(Error)
 }
 
 /// Explicit root and clock keep the port isolated from process-global cwd changes.
@@ -1257,7 +1309,7 @@ fn check_main(
             std::path::absolute(cwd.join(project.unwrap_or(""))).map_err(|e| Error(Box::new(e)))?;
         let root = crate::supply::resolve(&root)
             .map_err(|e| Error(Box::new(std::io::Error::other(format!("{e:?}")))))?;
-        return doctor_main(&root, as_json, clock);
+        return doctor_main(&root, as_json, clock, caller);
     }
     let shown = python_path(db);
     let db = &cwd.join(&shown);
@@ -1272,13 +1324,15 @@ fn check_main(
             vec![],
         ));
     }
-    let conn = caller
-        .open_db(db, if reconcile { !dry_run } else { apply })
-        .map_err(|e| Error(Box::new(e)))?;
     if reconcile {
-        let count =
-            distill::reconcile_missing_source(&conn, project.map(Path::new), cwd, dry_run, clock)
-                .map_err(|e| Error(Box::new(e)))?;
+        let project = project.map(Path::new);
+        let count = caller
+            .with_db(db, !dry_run, |conn| {
+                Ok(distill::reconcile_missing_source(
+                    conn, project, cwd, dry_run, &clock,
+                )?)
+            })
+            .map_err(Error)?;
         let prefix = if dry_run {
             "dry_run: would_expire"
         } else {
@@ -1287,12 +1341,16 @@ fn check_main(
         // The frozen CLI disables the optional vector loader's logger.
         return Ok((0, format!("{prefix}={count}\n").into_bytes(), vec![]));
     }
-    let result = crate::mir_core::audit_log::AuditLog::with_clock(&conn, clock)
-        .gc_scan(!apply)
-        .map_err(|e| match caller {
-            Caller::Library => Error(Box::new(GcFailure(e))),
-            Caller::Console(_) => Error(Box::new(e)),
-        })?;
+    let result = caller
+        .with_db(db, apply, |conn| {
+            crate::mir_core::audit_log::AuditLog::with_clock(conn, &clock)
+                .gc_scan(!apply)
+                .map_err(|e| match caller {
+                    Caller::Library => GcFailure(e).into(),
+                    Caller::Console(_) => e.into(),
+                })
+        })
+        .map_err(Error)?;
     let text = if as_json {
         let mut payload = result.clone();
         payload["applied"] = serde_json::json!(apply);
@@ -1315,13 +1373,21 @@ fn doctor_main(
     root: &Path,
     as_json: bool,
     clock: impl Fn() -> std::time::SystemTime,
+    caller: Caller,
 ) -> Result<Output, Error> {
-    let mut stderr = String::new();
-    let (code, report) = run_doctor(root, None, root, clock, |path| {
-        let connection = store::connect(path, None)?;
-        stderr.push_str(GC_DOCTOR_WARNING);
-        Ok(connection)
+    // Only a database that opened gives the warning, and it gives it once.
+    let opened = std::cell::Cell::new(false);
+    let (code, report) = doctor(root, None, root, clock, |path, inspect| {
+        let run = |db: &store::Connection| {
+            opened.set(true);
+            Ok(inspect(db))
+        };
+        match caller {
+            Caller::Console(_) => store::read(path, &store::lock_root(), None, run),
+            Caller::Library => run(&store::connect(path, None)?),
+        }
     })?;
+    let stderr = if opened.get() { GC_DOCTOR_WARNING } else { "" };
     let errors = report["errors"].as_array().into_iter().flatten();
     let text = if as_json {
         format!("{}\n", ascii_json_text(&report.to_string()))
@@ -1350,7 +1416,7 @@ fn doctor_main(
         }
         text
     };
-    Ok((code, text.into_bytes(), stderr.into_bytes()))
+    Ok((code, text.into_bytes(), stderr.into()))
 }
 
 /// Library doctor boundary; reports the configured DB while inspecting a staged copy.
@@ -1360,6 +1426,23 @@ pub fn run_doctor(
     home: &Path,
     clock: impl Fn() -> std::time::SystemTime,
     mut connect: impl FnMut(&Path) -> Result<store::Connection, store::Error>,
+) -> Result<(i32, serde_json::Value), Error> {
+    doctor(root, db_override, home, clock, |db, inspect| {
+        Ok(inspect(&connect(db)?))
+    })
+}
+
+/// The report and its errors after one inspection of the database.
+type Findings = (serde_json::Value, Vec<String>);
+
+/// `read` runs the inspection. Each run starts from the same report, so a second run
+/// replaces the first.
+fn doctor(
+    root: &Path,
+    db_override: Option<&Path>,
+    home: &Path,
+    clock: impl Fn() -> std::time::SystemTime,
+    read: impl FnOnce(&Path, &dyn Fn(&store::Connection) -> Findings) -> Result<Findings, store::Error>,
 ) -> Result<(i32, serde_json::Value), Error> {
     use crate::mir_core::config::loader;
     use serde_json::json;
@@ -1372,26 +1455,28 @@ pub fn run_doctor(
         "embedding":"disabled","status":"off"}});
     let mut errors = Vec::<String>::new();
     let mut code = 1;
-    let mut run = || -> Result<(), Box<dyn std::error::Error>> {
+    let failure = |e: &dyn fmt::Display| format!("memory doctor operational failure: {e}");
+    type Configured = Option<(std::path::PathBuf, serde_json::Value)>;
+    let mut configure = || -> Result<Configured, Box<dyn std::error::Error>> {
         if !root.is_dir() {
             code = 2;
             errors.push(format!(
                 "project root is not a directory: {}",
                 crate::supply::plain(root.to_owned()).display()
             ));
-            return Ok(());
+            return Ok(None);
         }
         if !root.join("harness_a.toml").is_file() {
             code = 2;
             errors.push("active harness_a.toml is missing".into());
-            return Ok(());
+            return Ok(None);
         }
         let cfg = match loader::load_config(Some(root), home, root) {
             Ok(c) => c,
             Err(e) => {
                 code = 2;
                 errors.push(e.to_string());
-                return Ok(());
+                return Ok(None);
             }
         };
         let config = cfg.to_dict();
@@ -1436,10 +1521,20 @@ pub fn run_doctor(
                 "memory database is missing: {}",
                 crate::supply::plain(db.to_owned()).display()
             ));
-            return Ok(());
+            return Ok(None);
         }
-        let connection = connect(db)?;
+        Ok(Some((db.to_owned(), config)))
+    };
+    let inspect = |connection: &store::Connection,
+                   config: &serde_json::Value,
+                   report: &mut serde_json::Value,
+                   errors: &mut Vec<String>|
+     -> Result<(), Box<dyn std::error::Error>> {
         let conn = &connection.conn;
+        let memory = &config["memory"];
+        let archives = memory["external_archives"]
+            .as_array()
+            .ok_or_else(|| std::io::Error::other("invalid archive configuration"))?;
         report["vector"]["sqlite_vec"] = json!(if connection.vec_available {
             "available"
         } else {
@@ -1490,8 +1585,14 @@ pub fn run_doctor(
         .collect();
         if missing.is_empty() {
             report["memory"]["fts5"] = json!("ok");
+            // The probe writes, so it works on a copy in memory.
             let probe = || -> Result<(), Box<dyn std::error::Error>> {
-                conn.execute_batch("BEGIN")?;
+                use rusqlite::backup::{Backup, StepResult};
+                let mut copy = rusqlite::Connection::open_in_memory()?;
+                if Backup::new(conn, &mut copy)?.step(-1)? != StepResult::Done {
+                    return Err(std::io::Error::other("database is locked").into());
+                }
+                let conn = &copy;
                 let triple = distill::Triple::new(
                     "mir-memory-doctor",
                     "doctor_probe",
@@ -1505,9 +1606,7 @@ pub fn run_doctor(
                 }
                 Ok(())
             };
-            let result = probe();
-            conn.execute_batch("ROLLBACK")?;
-            match result {
+            match probe() {
                 Ok(()) => report["memory"]["round_trip"] = json!("ok"),
                 Err(e) => {
                     report["memory"]["round_trip"] = json!("failed");
@@ -1641,8 +1740,22 @@ pub fn run_doctor(
         }
         Ok(())
     };
-    if let Err(e) = run() {
-        errors.push(format!("memory doctor operational failure: {e}"));
+    match configure() {
+        Ok(Some((db, config))) => {
+            let found = read(&db, &|connection| {
+                let (mut report, mut errors) = (report.clone(), errors.clone());
+                if let Err(e) = inspect(connection, &config, &mut report, &mut errors) {
+                    errors.push(failure(&e));
+                }
+                (report, errors)
+            });
+            match found {
+                Ok(found) => (report, errors) = found,
+                Err(e) => errors.push(failure(&e)),
+            }
+        }
+        Ok(None) => (),
+        Err(e) => errors.push(failure(&e)),
     }
     if errors.is_empty() {
         code = 0;
