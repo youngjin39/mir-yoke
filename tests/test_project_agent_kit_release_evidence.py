@@ -131,30 +131,30 @@ def test_evidence_binds_to_the_published_prompt_and_recipe() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("path", "value"),
-    (
-        (("binding", "prompt_template_sha256"), "0" * 64),
-        (("binding", "rendered_prompt_sha256"), "0" * 64),
-        (("binding", "recipe_sha256"), "0" * 64),
-        (("observation", "before_empty"), False),
-        (("observation", "outside_existing_worktree"), False),
-        (("observation", "provider_after_sha256"), "0" * 64),
-        (("observation", "outside_after_sha256"), "0" * 64),
-        (("result", "read_only_reviewer"), "fail"),
-        (("result", "lint_exit_code"), 1),
-        (("result", "hook_commit_invocations"), 0),
-        (("result", "commit_count"), 2),
-        (("result", "remote_count"), 1),
-        (("result", "product_implementation_files"), 1),
-    ),
-)
-def test_evidence_rejects_unproven_clean_room_claims(
-    path: tuple[str, str], value: object
-) -> None:
+def test_evidence_rejects_unproven_clean_room_claims() -> None:
     prompt_template_sha256, purpose_sha256, rendered_prompt_sha256, recipe_sha256 = (
         content_hashes(ROOT)
     )
+    rows = {
+        ("binding", "prompt_template_sha256"): (
+            "0" * 64, f"prompt_template_sha256 must be {prompt_template_sha256!r}"),
+        ("binding", "rendered_prompt_sha256"): (
+            "0" * 64, f"rendered_prompt_sha256 must be {rendered_prompt_sha256!r}"),
+        ("binding", "recipe_sha256"): ("0" * 64, f"recipe_sha256 must be {recipe_sha256!r}"),
+        ("observation", "before_empty"): (False, "before_empty must be True"),
+        ("observation", "outside_existing_worktree"): (
+            False, "outside_existing_worktree must be True"),
+        ("observation", "provider_after_sha256"): (
+            "0" * 64, "provider state changed during the clean-room run"),
+        ("observation", "outside_after_sha256"): (
+            "0" * 64, "outside state changed during the clean-room run"),
+        ("result", "read_only_reviewer"): ("fail", "read_only_reviewer must be 'pass'"),
+        ("result", "lint_exit_code"): (1, "lint_exit_code must be 0"),
+        ("result", "hook_commit_invocations"): (0, "hook_commit_invocations must be 1"),
+        ("result", "commit_count"): (2, "commit_count must be 1"),
+        ("result", "remote_count"): (1, "remote_count must be 0"),
+        ("result", "product_implementation_files"): (1, "product_implementation_files must be 0"),
+    }
     payload = _evidence(
         "claude",
         prompt_template_sha256,
@@ -162,18 +162,23 @@ def test_evidence_rejects_unproven_clean_room_claims(
         rendered_prompt_sha256,
         recipe_sha256,
     )
-    changed = copy.deepcopy(payload)
-    changed[path[0]][path[1]] = value  # type: ignore[index]
-
-    with pytest.raises(ValueError):
-        validate_evidence_payload(
-            changed,
-            expected_runtime="claude",
-            prompt_template_sha256=prompt_template_sha256,
-            purpose_sha256=purpose_sha256,
-            rendered_prompt_sha256=rendered_prompt_sha256,
-            recipe_sha256=recipe_sha256,
-        )
+    said = {}
+    for (section, member), (value, _) in rows.items():
+        changed = copy.deepcopy(payload)
+        changed[section][member] = value  # type: ignore[index]
+        try:
+            validate_evidence_payload(
+                changed,
+                expected_runtime="claude",
+                prompt_template_sha256=prompt_template_sha256,
+                purpose_sha256=purpose_sha256,
+                rendered_prompt_sha256=rendered_prompt_sha256,
+                recipe_sha256=recipe_sha256,
+            )
+            said[section, member] = "accepted"
+        except ValueError as error:
+            said[section, member] = str(error)
+    assert said == {claim: message for claim, (_, message) in rows.items()}
 
 
 def test_release_evidence_requires_one_claude_and_one_codex_run(tmp_path: Path) -> None:
@@ -632,38 +637,37 @@ def test_central_reviewer_checkout_accepts_exact_surfaces(tmp_path: Path, root: 
     assert _product_file_count(tmp_path, kit) == 0
 
 
-@pytest.mark.parametrize("root", [False, True])
-@pytest.mark.parametrize("mutation", [
-    "order", "length", "form", "repository", "missing-record", "missing-wrapper",
-    "digest", "toml-key", "skill-prefix", "skill-footer", "frontmatter", "noop-adapter",
-])
-def test_central_reviewer_checkout_rejects_drift(
-    tmp_path: Path, root: bool, mutation: str
-) -> None:
-    kit = _central_reviewer_fixture(tmp_path, root)
-    _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
-    generation = kit["generation"]
-    agent = tmp_path / generation["canonical"][-1]
-    output = tmp_path / generation["generated"][-1]
-    skill = tmp_path / generation["generated"][-2]
-    record_path = tmp_path / "config/mir-derivatives.json"
+def _reviewer_drift(target: Path, kit: dict, mutation: str) -> None:
+    """Change one thing of a valid central reviewer checkout, before the change is committed."""
+    generation = copy.deepcopy(kit["generation"])
+    agent = target / generation["canonical"][-1]
+    output = target / generation["generated"][-1]
+    skill = target / generation["generated"][-2]
+    record_path = target / "config/mir-derivatives.json"
     if mutation in ("order", "length"):
         if mutation == "order":
             generation["canonical"].reverse()
         else:
             generation["generated"].pop()
-        (tmp_path / "harness/project-agent-kit.json").write_text(json.dumps(kit))
-    elif mutation in ("form", "repository"):
+        (target / "harness/project-agent-kit.json").write_text(
+            json.dumps(kit | {"generation": generation}))
+    elif mutation in ("form", "repository", "record-digest"):
         record = json.loads(record_path.read_bytes())
+        digest = record.pop("digest")
         if mutation == "form":
-            record["derivatives"]["only"] = "reviewer" if root else "reviewer-and-entrypoint"
-        else:
+            only = record["derivatives"]["only"]
+            record["derivatives"]["only"] = (
+                "reviewer" if only == "reviewer-and-entrypoint" else "reviewer-and-entrypoint")
+        elif mutation == "repository":
             record["repository"] = "other"
-        record_path.write_text(json.dumps(record))
+        # A changed record carries its own digest, so only the changed member can refuse it.
+        digest = "0" * 64 if mutation == "record-digest" else hashlib.sha256(
+            json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        record_path.write_text(json.dumps(record | {"digest": digest}))
     elif mutation == "missing-record":
         record_path.unlink()
     elif mutation == "missing-wrapper":
-        (tmp_path / "scripts/mir.sh").unlink()
+        (target / "scripts/mir.sh").unlink()
     elif mutation == "digest":
         output.write_text(re.sub(r"SHA-256: [a-f0-9]{64}", "SHA-256: " + "0" * 64,
                                  output.read_text()))
@@ -672,17 +676,56 @@ def test_central_reviewer_checkout_rejects_drift(
     elif mutation == "skill-prefix":
         skill.write_text(skill.read_text().replace("risk", "stale"))
     elif mutation == "skill-footer":
-        skill.write_bytes((tmp_path / generation["canonical"][-2]).read_bytes())
+        skill.write_bytes((target / generation["canonical"][-2]).read_bytes())
     elif mutation == "frontmatter":
         agent.write_text(agent.read_text().replace("tools:", "extra: refused\ntools:"))
     else:
-        adapter = tmp_path / "scripts/generate_agent_derivatives.sh"
+        adapter = target / "scripts/generate_agent_derivatives.sh"
         adapter.write_text("#!/bin/sh\nexit 0\n")
         adapter.chmod(0o755)
-        _git(tmp_path, "add", "scripts/generate_agent_derivatives.sh")
-    _seal_central_fixture(tmp_path)
-    with pytest.raises((ValueError, OSError)):
-        _verify_target_checkout(tmp_path, _checkout_payload(tmp_path))
+
+
+def test_central_reviewer_checkout_rejects_drift(tmp_path: Path) -> None:
+    schema = "target contract does not match the recipe schema"
+    record = "central reviewer composition record disagrees with kit"
+    missing = "bundled target is missing required artifacts"
+    skill = "bundled generated reviewer skill differs from its Claude source"
+    reviewer = {
+        "order": schema,
+        "length": schema,
+        "form": record,
+        "repository": record,
+        "record-digest": record,
+        "missing-record": f"{missing}: ['config/mir-derivatives.json']",
+        "missing-wrapper": f"{missing}: ['scripts/mir.sh']",
+        "digest": "bundled Codex reviewer is stale from its Claude source",
+        "toml-key": "bundled Codex reviewer contains unsupported top-level fields",
+        "skill-prefix": skill,
+        "skill-footer": skill,
+        "frontmatter": "bundled Claude reviewer agent frontmatter is not exact",
+        "noop-adapter": "bundled derivative adapter is a placeholder or no-op",
+    }
+    # The entry points of the root form touch only its lists and the form that its record names.
+    for root, rows in (
+        (False, reviewer), (True, {name: reviewer[name] for name in ("order", "length", "form")}),
+    ):
+        target = tmp_path / ("root" if root else "reviewer")
+        target.mkdir()
+        kit = _central_reviewer_fixture(target, root)
+        valid = _git(target, "rev-parse", "HEAD")
+        said = {}
+        for mutation in rows:
+            _reviewer_drift(target, kit, mutation)
+            _seal_central_fixture(target)
+            try:
+                _verify_target_checkout(target, _checkout_payload(target))
+                said[mutation] = "accepted"
+            except ValueError as error:
+                text = str(error)
+                said[mutation] = schema if text.startswith(schema) else text
+            _git(target, "reset", "--hard", "-q", valid)
+        assert said == rows, f"root={root}"
+        _verify_target_checkout(target, _checkout_payload(target))
 
 
 def test_central_reviewer_accepts_routing_metadata(tmp_path: Path) -> None:

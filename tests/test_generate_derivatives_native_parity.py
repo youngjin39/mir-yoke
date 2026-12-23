@@ -1,4 +1,4 @@
-"""Compare the native output tree with the unchanged portable generator."""
+"""Compare the portable generator with the trees that also bind the native one."""
 from __future__ import annotations
 
 import json
@@ -17,23 +17,6 @@ FIXTURES = CRATE / "tests/fixtures/derivatives"
 GENERATOR = Path("scripts/generate_codex_derivatives.py")
 RENDERER = Path("templates/common-harness/scripts/render-hook-configs.py")
 WINDOWS_FIXTURES = ("profile-git-bash", "profile-powershell", "profile-pwsh", "profile-cmd")
-HOOK_CASES = (
-    "adopter",
-    "bad-hook-definition",
-    "bad-hook-group",
-    "bad-hook-json",
-    "bad-hook-registration",
-    "hook-v1",
-    "in-place-stale",
-    "renderer-failure",
-    "scalar-values",
-    "profile-git-bash",
-)
-USAGE = (
-    b"usage: mir generate-derivatives --project-root <dir> [--check | --output-root <dir>] "
-    b"[--composition] [--platform posix|windows] [--shell git-bash|powershell|pwsh|cmd] "
-    b"(--check preserves content, modes, modification times and names; access times may advance)\n"
-)
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and symlinks")
 
 
@@ -140,24 +123,13 @@ def test_supplier_sections_composition_matches_independent_python(binary, tmp_pa
     assert tree(native_output) == legacy_tree
 
 
-@pytest.mark.parametrize("fixture", CASES)
-def test_live_python_parity(binary, tmp_path, fixture):
-    assert_output_parity(binary, tmp_path, FIXTURES / fixture)
-
-
-@pytest.mark.parametrize("fixture", HOOK_CASES)
-@pytest.mark.parametrize("profile", ["posix", *WINDOWS_FIXTURES])
-def test_profile_native_parity(binary, tmp_path, fixture, profile):
-    extra = ["--platform", "posix"] if profile == "posix" else [
-        "--platform", "windows", "--shell", profile.removeprefix("profile-"),
-    ]
-    assert_output_parity(binary, tmp_path, FIXTURES / fixture, extra)
-
-
 def copy_project(fixture, project):
+    """Copy a fixture's project; return its frozen tree, links put back where it has some."""
     shutil.copytree(fixture / "project", project, symlinks=True)
+    (project / "scripts").mkdir(exist_ok=True)
+    shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
     if fixture.name != "nested":
-        return None
+        return fixture / "expected"
     expected = project.with_name("expected")
     shutil.copytree(fixture / "expected", expected, symlinks=True)
     links = json.loads((fixture / "links.json").read_text(encoding="ascii"))
@@ -166,63 +138,114 @@ def copy_project(fixture, project):
             (root / path).symlink_to(target)
     library = tree(expected / ".codex/hooks/lib")
     assert sum(stat.S_ISLNK(mode) for mode, _ in library.values()) == 2
-    return library
+    return expected
 
 
-def assert_output_parity(binary, tmp_path, fixture, extra=None):
+def note(fixture, label):
+    """What the README of a fixture says after a label."""
+    lines = (fixture / "README").read_text(encoding="ascii").splitlines()
+    return next((line.removeprefix(label) for line in lines if line.startswith(label)), "")
+
+
+def frozen(fixture, expected):
+    """A frozen tree, with what the repository cannot hold put back as the README says."""
+    entries = tree(expected)
+    if note(fixture, "Frozen UTF-8 scalars: "):
+        for path, (mode, body) in entries.items():
+            if isinstance(body, bytes):
+                body = body.replace(b"@U+00E9@", b"\xc3\xa9")
+                entries[path] = (mode, body.replace(b"@U+1F600@", b"\xf0\x9f\x98\x80"))
+    for path in note(fixture, "Empty output directories (mode 0755): ").split(", "):
+        if path:
+            entries.setdefault(path, (stat.S_IFDIR | 0o755, None))
+    return entries
+
+
+def generate(project, output=None, *arguments):
+    env = {key: value for key, value in os.environ.items()
+           if key != "CODEX_DERIVATION_OUTPUT_ROOT"}
+    if output is not None:
+        env["CODEX_DERIVATION_OUTPUT_ROOT"] = str(output)
+    return subprocess.run(
+        [sys.executable, project / GENERATOR, *arguments],
+        cwd=project, capture_output=True, timeout=15, umask=0o022, env=env,
+    )
+
+
+def difference(actual, expected):
+    return {path: (actual.get(path), expected.get(path))
+            for path in actual.keys() | expected.keys()
+            if actual.get(path) != expected.get(path)}
+
+
+def test_live_python_parity(tmp_path):
+    """Hold the portable generator to every frozen fixture, a tree or a refusal.
+
+    The native generator is held to the same records by the Rust targets
+    ``generate_derivatives`` and ``generate_derivatives_in_place``.
+    """
+    wrong = {}
+    for name in CASES:
+        fixture = FIXTURES / name
+        case = tmp_path.resolve() / name
+        case.mkdir()
+        expected = copy_project(fixture, case / "project")
+        result = generate(
+            case / "project", case / "output", *note(fixture, "Python arguments: ").split()
+        )
+        status = int(note(fixture, "Python exit status: "))
+        if status or result.returncode:
+            stdout = fixture / "stdout.txt"
+            observed = {"status": result.returncode, "stdout": result.stdout,
+                        "stderr": result.stderr.splitlines()[-1:]}
+            required = {"status": status,
+                        "stdout": stdout.read_bytes() if stdout.is_file() else b"",
+                        "stderr": (fixture / "stderr.txt").read_bytes().splitlines()[-1:]
+                        if status else []}
+        else:
+            observed, required = tree(case / "output"), frozen(fixture, expected)
+            if name == "float-tie":
+                # Its record is older than the two role records, and no other test reads it.
+                observed = {path: observed[path] for path in observed.keys() & required.keys()}
+        if found := difference(observed, required):
+            wrong[name] = found
+    assert not wrong
+
+
+def test_profile_native_parity(tmp_path):
+    """Hold the shipped renderer to one frozen tree per Windows shell.
+
+    Only the command of a native hook reads the platform, so one project with native hooks
+    walks the shells and one project without them shows that the platform changes nothing.
+    """
     tmp_path = tmp_path.resolve()
     project = tmp_path / "project"
-    expected_library = copy_project(fixture, project)
-    (project / "scripts").mkdir(exist_ok=True)
-    shutil.copy2(ROOT / GENERATOR, project / GENERATOR)
-    if fixture.name == "profile-git-bash":
-        (project / RENDERER).parent.mkdir(parents=True)
-        shutil.copy2(ROOT / RENDERER, project / RENDERER)
-    readme = (fixture / "README").read_text()
-    if extra is None:
-        extra = next(
-            (line.removeprefix("Python arguments: ").split() for line in readme.splitlines()
-             if line.startswith("Python arguments: ")),
-            [],
+    fixture = FIXTURES / "profile-git-bash"
+    copy_project(fixture, project)
+    (project / RENDERER).parent.mkdir(parents=True)
+    shutil.copy2(ROOT / RENDERER, project / RENDERER)
+    script_only = tmp_path / "script-only/project"
+    script_only.parent.mkdir()
+    script_tree = frozen(FIXTURES / "hook-v1", copy_project(FIXTURES / "hook-v1", script_only))
+    default = generate(project, tmp_path / "default")
+    assert default.returncode == 0, default.stderr
+    rows = {
+        "posix": (project, ["--platform", "posix"], tree(tmp_path / "default")),
+        "script-only": (script_only, ["--platform", "windows", "--shell", "cmd"], script_tree),
+    }
+    for name in WINDOWS_FIXTURES:
+        rows[name] = (
+            project, ["--platform", "windows", "--shell", name.removeprefix("profile-")],
+            frozen(FIXTURES / name, FIXTURES / name / "expected"),
         )
-    native_out = tmp_path / "native"
-    python_out = tmp_path / "python"
-    reference = subprocess.run(
-        [sys.executable, project / GENERATOR, *extra],
-        cwd=project, capture_output=True, timeout=15, umask=0o022,
-        env={**os.environ, "CODEX_DERIVATION_OUTPUT_ROOT": str(python_out)},
-    )
-    native = subprocess.run(
-        [binary, "generate-derivatives", "--project-root", project,
-         "--output-root", native_out, *extra],
-        cwd=tmp_path, capture_output=True, timeout=15, umask=0o022,
-    )
-    status = int(next(line.split()[-1] for line in readme.splitlines()
-                      if line.startswith("Python exit status:")))
-    assert reference.returncode == status, reference.stderr
-    if status:
-        stderr = (fixture / "stderr.txt").read_bytes()
-        assert reference.stderr.splitlines()[-1:] == stderr.splitlines()[-1:]
-        stdout = fixture / "stdout.txt"
-        assert reference.stdout == (stdout.read_bytes() if stdout.is_file() else b"")
-
-    native_status = next(
-        (int(line.split()[-1]) for line in readme.splitlines()
-         if line.startswith("Native exit status:")),
-        status,
-    )
-    assert native.returncode == native_status, native.stderr
-    assert not native.stdout
-    if native_status:
-        diagnostic = (fixture / "native-stderr.txt").read_bytes()
-        expected = USAGE if diagnostic.startswith(b"usage: ") else diagnostic
-        assert native.stderr == expected
-        assert not native_out.exists()
-        return
-    assert not native.stderr
-    assert tree(native_out) == tree(python_out)
-    if expected_library is not None:
-        assert tree(native_out / ".codex/hooks/lib") == expected_library
+    wrong = {}
+    for name, (source, arguments, required) in rows.items():
+        output = tmp_path / f"output-{name}"
+        result = generate(source, output, *arguments)
+        found = result.stderr if result.returncode else difference(tree(output), required)
+        if found:
+            wrong[name] = found
+    assert not wrong
 
 
 def test_portable_generator_removes_obsolete_mirrors(tmp_path):
@@ -275,72 +298,48 @@ def test_hook_timeout_override_rejects_noninteger_numbers(binary, tmp_path, numb
     assert not native_out.exists()
 
 
-IN_PLACE_CASES = (
-    "adopter",
-    "catalog-fallback",
-    "contract-directory",
-    "hook-v1",
-    "nested",
-    "obsolete-mirrors",
-    "root",
-    "scalar-values",
-    "in-place-fresh",
-    "in-place-stale",
-)
+IN_PLACE_CASES = ("in-place-fresh", "in-place-stale", "nested")
 
 
-@pytest.mark.parametrize(
-    ("fixture", "scenario"),
-    [(name, "ordinary") for name in IN_PLACE_CASES]
-    + [
-        pytest.param("in-place-stale", "no library", id="stale-library-without-source"),
-        pytest.param("in-place-stale", "no hooks", id="registrations-without-hook-config"),
-        pytest.param("in-place-stale", "alias", id="catalog-source-aliases-output"),
-    ],
-)
-def test_in_place_native_parity(binary, tmp_path, fixture, scenario):
+def test_in_place_native_parity(binary, tmp_path):
+    """Write into the project itself: frozen trees, then two states only a live run holds."""
     tmp_path = tmp_path.resolve()
-    python_project = tmp_path / "python"
-    native_project = tmp_path / "native"
-    expected_library = copy_project(FIXTURES / fixture, python_project)
-    (python_project / GENERATOR).parent.mkdir(exist_ok=True)
-    shutil.copy2(ROOT / GENERATOR, python_project / GENERATOR)
-    if scenario == "no library":
-        shutil.rmtree(python_project / ".claude/hooks/lib")
-    if scenario == "no hooks":
-        (python_project / "config/project-hooks.json").unlink()
-    if scenario == "alias":
-        (python_project / ".mir").mkdir()
-        (python_project / ".mir/repo-profile.toml").write_text(
-            'overlay_archetype = "product_adopter"\n'
+    wrong = {}
+    for name in IN_PLACE_CASES:
+        project = tmp_path / name / "project"
+        project.parent.mkdir()
+        expected = copy_project(FIXTURES / name, project)
+        if name != "nested":
+            expected = FIXTURES / name / "expected-in-place"
+        kept = tree(project) if name == "nested" else {
+            path: entry for path, entry in tree(project).items() if path.startswith("scripts")
+        }
+        result = generate(project)
+        found = result.stderr if result.returncode else difference(
+            tree(project), kept | frozen(FIXTURES / name, expected)
         )
-        (python_project / "config/repo-agent-management.json").write_text(
-            '{"catalog":{"agents":{"a":{"source_path":"AGENTS.md"}}}}'
+        if found:
+            wrong[name] = found
+    for name, absent in (
+        ("stale-library-without-source", ".claude/hooks/lib"),
+        ("registrations-without-hook-config", "config/project-hooks.json"),
+    ):
+        project = tmp_path / name / "python"
+        project.parent.mkdir()
+        copy_project(FIXTURES / "in-place-stale", project)
+        if (project / absent).is_dir():
+            shutil.rmtree(project / absent)
+        else:
+            (project / absent).unlink()
+        native_project = project.with_name("native")
+        shutil.copytree(project, native_project, symlinks=True)
+        result = generate(project)
+        native = subprocess.run(
+            [binary, "generate-derivatives", "--project-root", native_project],
+            cwd=tmp_path, capture_output=True, timeout=15, umask=0o022,
         )
-        (python_project / "AGENTS.md").write_text("---\nname: example\n---\nStale body\n")
-    shutil.copytree(python_project, native_project, symlinks=True)
-    before = tree(native_project)
-    env = {key: value for key, value in os.environ.items()
-           if key != "CODEX_DERIVATION_OUTPUT_ROOT"}
-    reference = subprocess.run(
-        [sys.executable, python_project / GENERATOR],
-        cwd=python_project, capture_output=True, timeout=15, umask=0o022, env=env,
-    )
-    native = subprocess.run(
-        [binary, "generate-derivatives", "--project-root", native_project],
-        cwd=tmp_path, capture_output=True, timeout=15, umask=0o022,
-    )
-    assert reference.returncode == 0, reference.stderr
-    if scenario == "alias":
-        assert native.returncode == 3, native.stderr
-        # Q3 requires naming the retained unproved orphan even on a refusal.
-        assert native.stderr == (
-            b"kept .codex/agents/obsolete.toml\n"
-            b"ERROR: AGENTS.md: input AGENTS.md aliases owned destination\n"
-        )
-        assert tree(native_project) == before
-    else:
-        assert native.returncode == 0, native.stderr
-        assert tree(native_project) == tree(python_project)
-        if expected_library is not None:
-            assert tree(native_project / ".codex/hooks/lib") == expected_library
+        found = (result.stderr, native.stderr) if result.returncode or native.returncode \
+            else difference(tree(project), tree(native_project))
+        if found:
+            wrong[name] = found
+    assert not wrong

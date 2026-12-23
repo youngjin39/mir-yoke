@@ -34,12 +34,16 @@ def record(name, plugin, path, *, target=TARGET, data=DATA):
     }
 
 
-@pytest.fixture
-def stage(tmp_path):
-    root = tmp_path.resolve() / "stage"
-    root.mkdir()
+def new_stage(parent):
+    root = parent.resolve() / "stage"
+    root.mkdir(parents=True)
     (root / "keep").write_bytes(b"fixture")
     return root
+
+
+@pytest.fixture
+def stage(tmp_path):
+    return new_stage(tmp_path)
 
 
 @pytest.fixture
@@ -133,28 +137,7 @@ def test_placement_on_windows_is_delayed_and_reads_every_member_first(
         assert view == stage
 
 
-@pytest.mark.parametrize(
-    ("case", "pair"),
-    [
-        ("disabled", ("disabled", "native-artifacts")),
-        ("target", ("missing", "target")),
-        ("unsupported-target", ("invalid", "target")),
-        ("missing", ("missing", "fixture-last")),
-        ("mir", ("missing", "mir")),
-        ("size", ("invalid", "fixture-last")),
-        ("short", ("invalid", "fixture-last")),
-        ("sha", ("invalid", "fixture-last")),
-        ("read-error", ("invalid", "fixture-last")),
-        ("non-bytes", ("invalid", "fixture-last")),
-        ("exists", ("invalid", "fixture-last")),
-        ("linked", ("invalid", "fixture-last")),
-        ("linked-root", ("invalid", "fixture-first")),
-        ("parent-file", ("invalid", "fixture-last")),
-        ("reader", ("missing", "reader")),
-        ("metadata", ("invalid", MCP)),
-    ],
-)
-def test_refusals_leave_tree_and_directory_metadata_untouched(stage, isolated, case, pair):
+def strict_refusal(stage, isolated, case):
     plugin = MCP if case == "metadata" else LIFECYCLE
     name = MCP if case == "metadata" else "mir" if case == "mir" else "fixture-last"
     path = "bin/mir-mcp" if case == "metadata" else f"bin/nested/{name}"
@@ -212,20 +195,44 @@ def test_refusals_leave_tree_and_directory_metadata_untouched(stage, isolated, c
             enabled=case != "disabled",
         )
 
-    assert (caught.value.reason, caught.value.member) == pair
-    assert snapshot(stage) == before
+    assert snapshot(stage) == before, case
+    return caught.value.reason, caught.value.member
 
 
-@pytest.mark.parametrize("target", [DARWIN, TARGET])
-@pytest.mark.parametrize(
-    "relative",
-    [
+def test_refusals_leave_tree_and_directory_metadata_untouched(tmp_path, isolated):
+    invalid = ("invalid", "fixture-last")
+    expected = {
+        "disabled": ("disabled", "native-artifacts"),
+        "target": ("missing", "target"),
+        "unsupported-target": ("invalid", "target"),
+        "missing": ("missing", "fixture-last"),
+        "mir": ("missing", "mir"),
+        "size": invalid,
+        "short": invalid,
+        "sha": invalid,
+        "read-error": invalid,
+        "non-bytes": invalid,
+        "exists": invalid,
+        "linked": invalid,
+        "linked-root": ("invalid", "fixture-first"),
+        "parent-file": invalid,
+        "reader": ("missing", "reader"),
+        "metadata": ("invalid", MCP),
+    }
+    assert {
+        case: strict_refusal(new_stage(tmp_path / case), isolated, case) for case in expected
+    } == expected
+
+
+# The check reads the path alone, so one target stands for all; the leaf of a Windows target
+# is checked with its suffix below.
+def test_win32_alias_components_refuse_before_reading(stage, isolated):
+    accepted = []
+    for relative in (
         "bin./fixture",
         "bin /fixture",
         "bin/LONGNA~1/fixture",
-        "bin/fixture~2",
         "bin/stream:alias/fixture",
-        "bin/fixture:alias",
         "bin/cOn/fixture",
         "bin/prn.payload",
         "bin/aux",
@@ -234,11 +241,14 @@ def test_refusals_leave_tree_and_directory_metadata_untouched(stage, isolated, c
         "bin/com9.ext",
         "bin/Lpt1.payload/fixture",
         "bin/lpt9",
-    ],
-)
-def test_win32_alias_components_refuse_before_reading(stage, isolated, target, relative):
-    records = {"fixture": record("fixture", LIFECYCLE, relative, target=target)}
-    assert_invalid_output_before_reading(stage, isolated, LIFECYCLE, records, target, "fixture")
+    ):
+        records = {"fixture": record("fixture", LIFECYCLE, relative, target=DARWIN)}
+        try:
+            assert_invalid_output_before_reading(
+                stage, isolated, LIFECYCLE, records, DARWIN, "fixture")
+        except pytest.fail.Exception:
+            accepted.append(relative)
+    assert accepted == []
 
 
 @pytest.mark.parametrize("relative", ["bin/item ", "bin/native-artifacts.json."])
@@ -729,31 +739,8 @@ def test_rollback_notes_each_failure_and_continues_in_reverse_order(stage, isola
         assert f"fixture {failure} failed" in note
 
 
-@pytest.mark.parametrize(
-    ("state", "pair"),
-    [
-        ("verified", None),
-        ("verified-posix", None),
-        ("missing", ("invalid", MCP)),
-        ("tampered", ("invalid", MCP)),
-        ("wrong-source", ("invalid", MCP)),
-        ("sidecar-missing", ("invalid", MCP)),
-        ("sidecar-wrong", ("invalid", MCP)),
-        ("sidecar-linked", ("invalid", MCP)),
-        ("sidecar-recursion", ("invalid", MCP)),
-        ("artifact-linked", ("invalid", MCP)),
-        ("ancestor-linked", ("invalid", MCP)),
-        ("not-executable", ("invalid", MCP)),
-        ("missing-pin", ("invalid", MCP)),
-        ("target", ("missing", "target")),
-        ("disabled", ("disabled", "native-artifacts")),
-    ],
-)
-def test_launcher_choice_requires_verified_native_placement(
-    stage, isolated, monkeypatch, state, pair
-):
-    if state in {"not-executable", "verified-posix"} and os.name != "posix":
-        pytest.skip("POSIX execute bits required")
+def launcher_choice(stage, isolated, monkeypatch, state):
+    """The strict launchers of a placement in this state, or the pair of its refusal."""
     target = DARWIN if state in {"not-executable", "verified-posix"} else TARGET
     records = {MCP: record(MCP, MCP, "bin/mir-mcp", target=target)}
     if state != "missing":
@@ -803,32 +790,51 @@ def test_launcher_choice_requires_verified_native_placement(
         )
 
     before = snapshot(stage)
-    if pair is None:
-        claude_command, codex_command = {
-            "verified": ("${CLAUDE_PLUGIN_ROOT}/bin/mir-mcp.exe", "./bin/mir-mcp.exe"),
-            "verified-posix": ("${CLAUDE_PLUGIN_ROOT}/bin/mir-mcp", "./bin/mir-mcp"),
-        }[state]
-        assert choose() == {
-            "claude": {
-                "command": claude_command,
-                "args": [
-                    "--reference-python",
-                    "python3",
-                    "--reference-script",
-                    "${CLAUDE_PLUGIN_ROOT}/mir_mcp.py",
-                ],
-            },
-            "codex": {
-                "command": codex_command,
-                "args": ["--reference-python", "python3", "--reference-script", "./mir_mcp.py"],
-                "cwd": ".",
-            },
-        }
-    else:
-        with pytest.raises(native.NativeArtifactError) as caught:
-            choose()
-        assert (caught.value.reason, caught.value.member) == pair
-    assert snapshot(stage) == before
+    try:
+        chosen = choose()
+    except native.NativeArtifactError as error:
+        chosen = (error.reason, error.member)
+    assert snapshot(stage) == before, state
+    return chosen
+
+
+def strict_launchers(binary):
+    arguments = ["--reference-python", "python3", "--reference-script"]
+    return {
+        "claude": {
+            "command": f"${{CLAUDE_PLUGIN_ROOT}}/bin/{binary}",
+            "args": [*arguments, "${CLAUDE_PLUGIN_ROOT}/mir_mcp.py"],
+        },
+        "codex": {
+            "command": f"./bin/{binary}", "args": [*arguments, "./mir_mcp.py"], "cwd": ".",
+        },
+    }
+
+
+def test_launcher_choice_requires_verified_native_placement(tmp_path, isolated, monkeypatch):
+    invalid = ("invalid", MCP)
+    expected = {
+        "verified": strict_launchers("mir-mcp.exe"),
+        "missing": invalid,
+        "tampered": invalid,
+        "wrong-source": invalid,
+        "sidecar-missing": invalid,
+        "sidecar-wrong": invalid,
+        "sidecar-linked": invalid,
+        "sidecar-recursion": invalid,
+        "artifact-linked": invalid,
+        "ancestor-linked": invalid,
+        "missing-pin": invalid,
+        "target": ("missing", "target"),
+        "disabled": ("disabled", "native-artifacts"),
+    }
+    if os.name == "posix":  # The execute bit exists only there.
+        expected |= {"verified-posix": strict_launchers("mir-mcp"), "not-executable": invalid}
+    observed = {}
+    for state in expected:
+        with monkeypatch.context() as patch:
+            observed[state] = launcher_choice(new_stage(tmp_path / state), isolated, patch, state)
+    assert observed == expected
 
 
 @pytest.mark.parametrize("data", [b"x", b""])

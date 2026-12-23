@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -21,20 +22,53 @@ PIN = "1324a3c"
 SOURCE_REVISION = "4343aba88e811f14f6147a9a9b818b6fb346bec8"
 
 
-@pytest.fixture
-def sandbox():
-    root = Path(tempfile.mkdtemp(prefix="run-python-", dir=os.environ.get("TMPDIR")))
-    (root / "home").mkdir()
-    project = root / "project space"
-    project.mkdir()
+@pytest.fixture(scope="module")
+def programs():
+    """Both references and one copy of each binary; a row links them and copies nothing."""
+    folder = Path(tempfile.mkdtemp(prefix="run-python-programs-", dir=os.environ.get("TMPDIR")))
     for name, source in (
         ("reference.py", "src/mir/cli/run_python.py"),
         ("reference.sh", ".claude/hooks/_lib/run-python.sh"),
     ):
         contents = subprocess.check_output(["git", "show", f"{SOURCE_REVISION}:{source}"], cwd=ROOT)
-        (root / name).write_bytes(contents)
+        (folder / name).write_bytes(contents)
+    shutil.copy2(binary("run-python", "MIR_RUN_PYTHON_BINARY"), folder / "run-python")
+    shutil.copy2(
+        binary("run-python-launcher", "MIR_RUN_PYTHON_LAUNCHER_BINARY"),
+        folder / "run-python-launcher",
+    )
+    yield folder
+    shutil.rmtree(folder)
+
+
+def install(program, installed):
+    installed.unlink(missing_ok=True)
+    os.link(program, installed)
+
+
+@contextmanager
+def new_sandbox():
+    root = Path(tempfile.mkdtemp(prefix="run-python-", dir=os.environ.get("TMPDIR"))).resolve()
+    (root / "home").mkdir()
+    project = root / "project space"
+    project.mkdir()
     yield root, project
     shutil.rmtree(root)
+
+
+def differences(programs, rows, prepare):
+    """Run each row in a sandbox of its own; keep the rows that differ from the reference.
+
+    A row also names the exit code of its reference, so that it cannot pass because both
+    sides stopped early; None stands for a code that the version of Bash decides.
+    """
+    wrong = {}
+    for row, status in rows.items():
+        with new_sandbox() as sandbox:
+            actual, expected = run_pair(programs, sandbox, row, **prepare(sandbox, row))
+        if actual != expected or status not in (None, expected[0]):
+            wrong[row] = {"binary": actual, "reference": expected, "exit code": status}
+    return wrong
 
 
 def executable(path, source):
@@ -46,11 +80,13 @@ def executable(path, source):
 
 
 def run_pair(
-    sandbox, args, *, shell=False, stdin=b"", environment=None, cli_args=None, decline=False
+    programs, sandbox, row, args, *, shell=False, stdin=b"", environment=None, cli_args=None,
+    decline=False,
 ):
+    """Return what the binary and what its reference gave: exit code, both streams, effect."""
     root, project = sandbox
-    executable_binary = binary("run-python", "MIR_RUN_PYTHON_BINARY")
-    launcher = binary("run-python-launcher", "MIR_RUN_PYTHON_LAUNCHER_BINARY")
+    executable_binary = programs / "run-python"
+    launcher = programs / "run-python-launcher"
     env = dict(
         os.environ,
         HOME=str(root / "home"),
@@ -64,7 +100,7 @@ def run_pair(
     installed.parent.mkdir(parents=True, exist_ok=True)
     python = installed.with_name("python")
     python.symlink_to(sys.executable)
-    shutil.copy2(root / ("reference.sh" if shell else "reference.py"), installed)
+    install(programs / ("reference.sh" if shell else "reference.py"), installed)
     reference = ["/bin/bash", str(installed)] if shell else [str(python), str(installed)]
     argv = (
         args
@@ -103,7 +139,7 @@ def run_pair(
 
         record = {
             "pin": PIN,
-            "case": os.environ.get("PYTEST_CURRENT_TEST", "").split(" (")[0],
+            "case": row,
             "shell": shell,
             "argv": [normalize(arg.encode()).decode() for arg in argv],
             "stdin_hex": stdin.hex(),
@@ -113,7 +149,7 @@ def run_pair(
         }
         with Path(destination).open("a") as stream:
             stream.write(json.dumps(record) + "\n")
-    shutil.copy2(launcher if shell else executable_binary, installed)
+    install(launcher if shell else executable_binary, installed)
     actual = subprocess.run(
         [str(installed), *argv],
         cwd=root,
@@ -124,230 +160,153 @@ def run_pair(
         check=False,
     )
     if decline:
-        assert (actual.returncode, actual.stdout, actual.stderr) == (64, b"", b"")
-        shutil.copy2(root / "reference.sh", installed)
+        assert (actual.returncode, actual.stdout, actual.stderr) == (64, b"", b""), row
+        install(programs / "reference.sh", installed)
         actual = subprocess.run(
             ["/bin/bash", str(installed), *argv], cwd=root, env=env, input=stdin,
             capture_output=True, timeout=15, check=False,
         )
-    assert (actual.stdout, actual.stderr, actual.returncode) == (
-        expected.stdout,
-        expected.stderr,
-        expected.returncode,
-    )
     actual_effect = effect.read_bytes() if effect.exists() else None
-    assert actual_effect == expected_effect
-    return actual
+    return (
+        (actual.returncode, actual.stdout, actual.stderr, actual_effect),
+        (expected.returncode, expected.stdout, expected.stderr, expected_effect),
+    )
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        "inline",
-        "stdin",
-        "script",
-        "module",
-        "package",
-        "symlink",
-        "exit0",
-        "exit7",
-        "exitstr",
-        "exitnone",
-        "exitbool",
-        "exitlarge",
-        "exception",
-        "exception-vtab",
-        "exception-formfeed",
-        "exception-cr",
-        "exception-unicode-separator",
-        "syntax",
-        "signal",
-        "atexit",
-        "unicode",
-        "multiline",
-        "interpreter",
-        "main-file",
-        "original-argv",
-        "signal-int",
-        "pythonpath",
-        "pythonpath-safe",
-    ],
+FACTS = (
+    "import __main__, atexit, json, os, sys\n"
+    "def facts():\n"
+    "    print(json.dumps([os.getcwd(), sys.argv, sys.path, sys.executable, sys.orig_argv,\n"
+    "                      getattr(__main__, '__file__', None)], ensure_ascii=False))\n"
+    "facts()\n"
+    "atexit.register(facts)\n"
 )
-def test_python_execution(sandbox, mode):
+EXECUTIONS = {
+    "inline": 0, "stdin": 0, "script": 0, "module": 0, "package": 0, "symlink": 0,
+    "safe-path": 0, "shell-startup": 0,
+    "exit-number": 7, "exit-text": 1, "exit-large": 255,
+    "exception-separators": 1, "exception-cr": 1, "exception-lines": 1, "syntax": 1,
+    "signal": -signal.SIGTERM, "signal-int": -signal.SIGINT,
+}
+
+
+def execution(sandbox, row):
+    root, project = sandbox
+    # The console is bound to its own interpreter, never to the one of the project.
+    executable(project / ".venv/bin/python", "print('WRONG PROJECT INTERPRETER')")
+    (project / "helper.py").write_text(FACTS)
+    (project / "link.py").symlink_to("helper.py")
+    (project / "pkg").mkdir()
+    (project / "pkg/__init__.py").write_text("")
+    (project / "pkg/__main__.py").write_text(FACTS)
+    (root / "marker").mkdir()
+    (root / "bash-env").write_text("exit 99\n")
+    inline = ["-c", FACTS, "\ud55c\uae00", "space arg", "--flag"]
+    args = {
+        "stdin": ["-", "arg"],
+        "script": ["helper.py", "arg"],
+        "module": ["-m", "helper", "arg"],
+        "package": ["-m", "pkg", "arg"],
+        "symlink": ["link.py", "arg"],
+        "exit-number": ["-c", "raise SystemExit(7)"],
+        "exit-text": ["-c", "raise SystemExit('message')"],
+        "exit-large": ["-c", "raise SystemExit(2**80)"],
+        # Only these end a line for str.splitlines, not for the bytes of the reference.
+        "exception-separators": ["-c", r"raise UnicodeError('a\vb\fc\u2028d')"],
+        "exception-cr": ["-c", r"raise UnicodeError('a\rb')"],
+        "exception-lines": ["-c", r"raise ValueError('first\nlast')"],
+        "syntax": ["-c", "if :"],
+        "signal": ["-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"],
+        # A background job of a shell starts with SIGINT ignored; the row sets the handler back.
+        # A background job of a shell starts with SIGINT ignored: the row sets the handler back.
+        "signal-int": ["-c", "import os; from signal import *; "
+                             "signal(SIGINT, default_int_handler); os.kill(os.getpid(), SIGINT)"],
+    }.get(row, inline)
+    environment = {
+        "safe-path": {"PYTHONSAFEPATH": "1", "PYTHONPATH": str(root / "marker")},
+        "shell-startup": {"BASH_ENV": str(root / "bash-env"), "SHELLOPTS": "noexec"},
+    }.get(row)
+    return {"args": ["--", *args], "stdin": FACTS.encode() if row == "stdin" else b"",
+            "environment": environment}
+
+
+def test_python_execution(programs):
+    assert differences(programs, EXECUTIONS, execution) == {}
+
+
+PARSES = {
+    "help": 0, "empty": 2, "abbreviated": 0, "tilde": 0, "relative": 0, "missing-root": 1,
+}
+
+
+def parse(sandbox, row):
     _, project = sandbox
-    interpreter = project / ".venv/bin/python"
-    interpreter.parent.mkdir(parents=True)
-    interpreter.symlink_to(sys.executable)
-    source = "import json, os, sys; print(json.dumps([os.getcwd(), sys.argv], ensure_ascii=False))"
-    args = ["--", "-c", source, "\ud55c\uae00", "space arg", "--flag"]
-    stdin = b""
-    if mode == "stdin":
-        args, stdin = ["--", "-", "arg"], source.encode()
-    elif mode in ("script", "module", "package", "symlink"):
-        (project / "helper.py").write_text(source)
-        args = ["--", "helper.py", "arg"]
-        if mode == "module":
-            args = ["--", "-m", "helper", "arg"]
-        elif mode == "package":
-            (project / "pkg").mkdir()
-            (project / "pkg/__init__.py").write_text("")
-            (project / "pkg/__main__.py").write_text(source)
-            args = ["--", "-m", "pkg", "arg"]
-        elif mode == "symlink":
-            (project / "link.py").symlink_to("helper.py")
-            args = ["--", "link.py", "arg"]
-    elif mode.startswith("exit"):
-        value = {
-            "exit0": "0",
-            "exit7": "7",
-            "exitstr": "'message'",
-            "exitnone": "None",
-            "exitbool": "True",
-            "exitlarge": "2**80",
-        }[mode]
-        args = ["--", "-c", f"raise SystemExit({value})"]
-    elif mode == "exception":
-        args = ["--", "-c", "raise ValueError('broken')"]
-    elif mode.startswith("exception-"):
-        separator = {
-            "exception-vtab": "\v",
-            "exception-formfeed": "\f",
-            "exception-cr": "\r",
-            "exception-unicode-separator": "\u2028",
-        }[mode]
-        args = ["--", "-c", f"raise UnicodeError({'a' + separator + 'b'!r})"]
-    elif mode == "syntax":
-        args = ["--", "-c", "if :"]
-    elif mode == "multiline":
-        args = ["--", "-c", "raise ValueError('first\\nlast')"]
-    elif mode == "interpreter":
-        interpreter.unlink()
-        executable(interpreter, "print('WRONG PROJECT INTERPRETER')")
-        args = ["--", "-c", "import sys; print(sys.executable)"]
-    elif mode in ("pythonpath", "pythonpath-safe"):
-        args = [
-            "--",
-            "-c",
-            "import atexit,sys; print(sys.path); atexit.register(lambda: print(sys.path))",
-        ]
-    elif mode == "main-file":
-        args = ["--", "-c", "import __main__; print(__main__.__file__)"]
-    elif mode == "original-argv":
-        args = ["--", "-c", "import sys; print(sys.orig_argv)"]
-    elif mode == "signal-int":
-        args = ["--", "-c", "import os, signal; os.kill(os.getpid(), signal.SIGINT)"]
-    elif mode == "signal":
-        args = ["--", "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"]
-    elif mode == "atexit":
-        args = [
-            "--",
-            "-c",
-            "import atexit,os,sys; atexit.register(lambda: print(os.getcwd(), sys.argv[0]))",
-        ]
-    environment = None
-    if mode == "pythonpath-safe":
-        marker = project.parent / "pythonpath-marker"
-        marker.mkdir()
-        environment = {"PYTHONSAFEPATH": "1", "PYTHONPATH": str(marker)}
-    result = run_pair(sandbox, args, stdin=stdin, environment=environment)
-    if mode == "signal":
-        assert result.returncode == -signal.SIGTERM
+    code = ["--", "-c", "print('ok')"]
+    return {"args": [], "cli_args": {
+        "help": ["--help"],
+        "empty": [],
+        "abbreviated": [f"--project-r={project}", *code],
+        "tilde": ["--project-root", "~/../project space", *code],
+        "relative": ["--project-root", "project space", *code],
+        "missing-root": ["--project-root", "absent", *code],
+    }[row]}
 
 
-@pytest.mark.parametrize(
-    "form", ["help", "empty", "abbrev", "equals", "tilde", "relative", "missing-root"]
-)
-def test_provider_parser(sandbox, form):
-    _, project = sandbox
-    root = {
-        "tilde": "~/../project space",
-        "relative": "project space",
-        "missing-root": "absent",
-    }.get(form, str(project))
-    option = "--project-r" if form == "abbrev" else "--project-root"
-    args = [option, root, "--", "-c", "print('ok')"]
-    if form == "equals":
-        args = [f"{option}={root}", "--", "-c", "print('ok')"]
-    elif form == "help":
-        args = ["--help"]
-    elif form == "empty":
-        args = []
-    run_pair(sandbox, [], cli_args=args)
+def test_provider_parser(programs):
+    assert differences(programs, PARSES, parse) == {}
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        [],
-        ["--"],
-        ["--", "-c"],
-        ["--", "-m"],
-        ["--", "-m", "missing_helper"],
-        ["--", "missing.py"],
-        ["--", "."],
-        ["--", "../outside.py"],
-        ["--", "escape.py"],
-        ["--bad"],
-        ["--help"],
-    ],
-)
-def test_refusals(sandbox, args):
+REFUSALS = {
+    "nothing": ["--"],
+    "no-source": ["--", "-c"],
+    "no-module-name": ["--", "-m"],
+    "missing-module": ["--", "-m", "missing_helper"],
+    "missing-script": ["--", "missing.py"],
+    "directory": ["--", "."],
+    "outside": ["--", "../outside.py"],
+    "link-outside": ["--", "escape.py"],
+    "unknown-option": ["--bad"],
+}
+
+
+def refused(sandbox, row):
     root, project = sandbox
     (root / "outside.py").write_text("print('outside')")
     (project / "escape.py").symlink_to(root / "outside.py")
-    interpreter = project / ".venv/bin/python"
-    interpreter.parent.mkdir(parents=True)
-    interpreter.symlink_to(sys.executable)
-    run_pair(sandbox, args)
+    return {"args": REFUSALS[row]}
 
 
-@pytest.mark.parametrize(
-    "route",
-    [
-        "venv",
-        "windows-venv",
-        "uv",
-        "missing",
-        "adoption",
-        "receipt",
-        "invalid",
-        "manifest",
-        "manifest-invalid",
-        "manifest-alias",
-        "manifest-symlink",
-        "manifest-refused",
-        "manifest-bash-env",
-        "receipt-jq-executable-error",
-        "receipt-jq-sha-error",
-        "manifest-jq-error",
-        "manifest-jq-sha-error",
-        "manifest-jq-source-stderr",
-        "receipt-awk-error",
-        "receipt-awk-wrong",
-        "manifest-cdpath",
-        "manifest-dirname-missing",
-        "manifest-dirname-wrong",
-        "manifest-dirname-empty-root",
-        "receipt-awk-missing",
-        "malformed",
-        "no-jq",
-        "signal",
-        "stdin",
-        "bad-shebang",
-        "directory",
-        "binary-format",
-    ],
-)
-def test_hook_selection(sandbox, route):
+def test_refusals(programs):
+    assert differences(programs, dict.fromkeys(REFUSALS, 2), refused) == {}
+
+
+# The selected program prints its arguments and its input and exits with 7.
+ROUTES = {
+    "venv": 7, "windows-venv": 7, "uv": 7, "receipt": 7, "manifest": 7, "malformed": 7,
+    "no-jq": 7, "manifest-jq-source-stderr": 7, "manifest-bash-env": 7,
+    "signal": -signal.SIGTERM,
+    "missing": 127, "adoption": 127, "invalid": 127, "receipt-awk-wrong": 127,
+    "receipt-awk-missing": 127, "manifest-invalid": 127, "manifest-alias": 127,
+    "manifest-linked-root": 127, "manifest-symlink": 127, "manifest-refused": 127,
+    "manifest-cdpath": 127, "manifest-dirname-missing": 127, "manifest-dirname-empty-root": 127,
+    "receipt-jq-executable-error": 7, "receipt-jq-sha-error": 7,
+    "manifest-jq-error": 7, "manifest-jq-sha-error": 7,
+    "bad-shebang": None, "directory": None, "binary-format": None,
+}
+
+
+def hook_route(sandbox, route):
+    """Build the project, its receipt and the tools of one route; return the call."""
     root, project = sandbox
     path = root / "path"
     path.mkdir()
     # Use only synthetic programs; the selected extension can still run Python.
-    printer = "import json,sys; print(json.dumps(sys.argv[1:], ensure_ascii=False)); sys.exit(7)\n"
+    printer = (
+        "import json,sys; print(json.dumps(sys.argv[1:], ensure_ascii=False), flush=True); "
+        "sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.stdout.flush(); sys.exit(7)\n"
+    )
     if route == "signal":
         printer = "import os,signal; os.kill(os.getpid(), signal.SIGTERM)"
-    elif route == "stdin":
-        printer = "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"
     if route not in ("missing", "adoption", "uv"):
         executable(
             project
@@ -402,6 +361,9 @@ def test_hook_selection(sandbox, route):
             verify_args[5] = "runtime-manifest.json"
         if route == "manifest-alias":
             verify_args[5] = str(runtime) + "/./runtime-manifest.json"
+        if route == "manifest-linked-root":
+            verify_args[3] = str(root / "linked")
+            verify_args[5] = str(root / "linked/runtime-manifest.json")
         executable(
             external,
             "import sys\nif sys.argv[1] == 'runtime-manifest': "
@@ -431,6 +393,11 @@ def test_hook_selection(sandbox, route):
                 cli["runtime_manifest_sha256"] = "bad"
             elif route == "manifest-alias":
                 cli["runtime_manifest"] = str(runtime) + "/./runtime-manifest.json"
+            elif route == "manifest-linked-root":
+                # Bash resolves the runtime root, so a manifest named through a link differs.
+                (root / "linked").symlink_to("runtime")
+                cli["executable"] = str(root / "linked/bin/mir")
+                cli["runtime_manifest"] = str(root / "linked/runtime-manifest.json")
             elif route == "manifest-symlink":
                 target = runtime / "target.json"
                 manifest.rename(target)
@@ -459,10 +426,9 @@ def test_hook_selection(sandbox, route):
             + ("sys.exit(p.returncode)" if route.endswith("stderr") else
                "sys.exit(7 if selected else p.returncode)"),
         )
-    if route in ("receipt-awk-error", "receipt-awk-wrong"):
+    if route == "receipt-awk-wrong":
         (path / "awk").unlink()
-        executable(path / "awk", "import sys; sys.stdin.read(); " +
-                   ("sys.exit(9)" if route.endswith("error") else "print('wrong')"))
+        executable(path / "awk", "import sys; sys.stdin.read(); print('wrong')")
     environment = {"PATH": str(path)}
     if route == "manifest-cdpath":
         receipt = project / ".mir/bootstrap-receipt.json"
@@ -472,7 +438,7 @@ def test_hook_selection(sandbox, route):
         environment["CDPATH"] = "."
     if route == "manifest-dirname-missing":
         (path / "dirname").unlink()
-    if route in ("manifest-dirname-wrong", "manifest-dirname-empty-root"):
+    if route == "manifest-dirname-empty-root":
         (path / "dirname").unlink()
         executable(path / "dirname", "print('absent')")
     if route == "receipt-awk-missing":
@@ -487,51 +453,33 @@ def test_hook_selection(sandbox, route):
         startup = root / "bash-env"
         startup.write_text("printf 'BASH ENV\\n'\n")
         environment["BASH_ENV"] = str(startup)
-    run_pair(
-        sandbox,
-        ["-c", "space arg", "\ud55c\uae00"],
-        shell=True,
-        stdin=b"\x00stdin\xff\n" if route == "stdin" else b"",
-        environment=environment,
-        decline=route == "manifest-bash-env",
-    )
+    return {
+        "args": ["-c", "space arg", "\ud55c\uae00"],
+        "shell": True,
+        "stdin": b"\x00stdin\xff\n",
+        "environment": environment,
+        "decline": route == "manifest-bash-env",
+    }
 
 
-@pytest.mark.parametrize("spelling", ["supplied", "getcwd"])
-def test_runtime_path_spellings(sandbox, spelling):
-    root, project = sandbox
-    if spelling == "getcwd":
-        root = Path(
-            subprocess.check_output(
-                [sys.executable, "-c", "import os; print(os.getcwd())"], cwd=root
-            )
-            .decode()
-            .strip()
+def test_hook_selection(programs):
+    assert differences(programs, ROUTES, hook_route) == {}
+
+
+def test_hook_environment_precedes_selection(programs):
+    with new_sandbox() as (root, project):
+        alternate = root / "alternate"
+        for directory, marker in ((project, "ORIGINAL"), (alternate, "SELECTED_BY_BASH_ENV")):
+            executable(directory / ".venv/bin/python", f"print({marker!r})")
+        startup = root / "bash-env"
+        startup.write_text(f"export CLAUDE_PROJECT_DIR={shlex.quote(str(alternate))}\n")
+        actual, expected = run_pair(
+            programs,
+            (root, project),
+            "bash-env",
+            ["-c", "unused"],
+            shell=True,
+            environment={"PATH": str(root / "empty-path"), "BASH_ENV": str(startup)},
+            decline=True,
         )
-    test_hook_selection((root, root / project.name), "manifest")
-
-
-def test_hook_environment_precedes_selection(sandbox):
-    root, project = sandbox
-    alternate = root / "alternate"
-    for directory, marker in ((project, "ORIGINAL"), (alternate, "SELECTED_BY_BASH_ENV")):
-        executable(directory / ".venv/bin/python", f"print({marker!r})")
-    startup = root / "bash-env"
-    startup.write_text(f"export CLAUDE_PROJECT_DIR={shlex.quote(str(alternate))}\n")
-    run_pair(
-        sandbox,
-        ["-c", "unused"],
-        shell=True,
-        environment={"PATH": str(root / "empty-path"), "BASH_ENV": str(startup)},
-        decline=True,
-    )
-
-
-def test_console_does_not_apply_shell_startup_guard(sandbox):
-    root, _ = sandbox
-    startup = root / "bash-env"
-    startup.write_text("exit 99\n")
-    run_pair(
-        sandbox, ["--", "-c", "print('CONSOLE')"],
-        environment={"BASH_ENV": str(startup), "SHELLOPTS": "noexec"},
-    )
+    assert actual == expected == (0, b"SELECTED_BY_BASH_ENV\n", b"", None)

@@ -534,30 +534,54 @@ def test_republish_requires_existing_assets_in_publish_list(staged_publish, unex
         assert calls.read_text().splitlines() == ['view', 'view', 'edit', 'upload']
 
 
-@pytest.mark.parametrize('index', range(len(TARGETS) * (len(NAMES) + 1)))
-def test_checks_every_asset_size(assets, index):
+RELEASE_BINARIES = [f'{name}-{target}' + ('.exe' if 'windows' in target else '')
+                    for target in TARGETS for name in NAMES]
+
+
+def refusals(assets, names, damage):
+    """What the pinning tool says about each named asset while only that one is damaged."""
+    from tools import native_release
+
     directory, lock = assets
     release_path = directory / 'release.json'
-    release = json.loads(release_path.read_text())
-    release['assets'][index]['size'] += 1
-    release_path.write_text(json.dumps(release))
-    before = lock.read_bytes()
-    result = run_tool(directory, lock)
-    assert result.returncode == 1 and b'size mismatch' in result.stderr
-    assert lock.read_bytes() == before
+    original, before = release_path.read_text(), lock.read_bytes()
+    said = {}
+    for name in names:
+        path = directory / name
+        data = path.read_bytes()
+        release = json.loads(original)
+        damage(path, next(a for a in release['assets'] if a['name'] == name))
+        release_path.write_text(json.dumps(release))
+        try:
+            native_release.pin_release(directory, lock, SOURCE)
+            said[name] = 'pinned'
+        except ValueError as error:
+            said[name] = str(error)
+        assert lock.read_bytes() == before, name
+        path.write_bytes(data)
+    release_path.write_text(original)
+    native_release.pin_release(directory, lock, SOURCE)
+    assert lock.read_bytes() != before
+    return said
 
 
-@pytest.mark.parametrize('name', NAMES)
-@pytest.mark.parametrize('target', TARGETS)
-def test_checks_every_binary_digest(assets, name, target):
-    directory, lock = assets
-    filename = f'{name}-{target}' + ('.exe' if 'windows' in target else '')
-    path = directory / filename
-    path.write_bytes(b'x' * path.stat().st_size)
-    before = lock.read_bytes()
-    result = run_tool(directory, lock)
-    assert result.returncode == 1 and b'SHA256 mismatch' in result.stderr
-    assert lock.read_bytes() == before
+def test_checks_every_asset_size(assets):
+    def damage(path, record):
+        record['size'] += 1
+
+    names = [*RELEASE_BINARIES, *(f'SHA256-{target}.txt' for target in TARGETS)]
+    assert refusals(assets, names, damage) == {
+        name: f'asset size mismatch: {name}' for name in names
+    }
+
+
+def test_checks_every_binary_digest(assets):
+    def damage(path, record):
+        path.write_bytes(b'x' * record['size'])
+
+    assert refusals(assets, RELEASE_BINARIES, damage) == {
+        name: f'SHA256 mismatch: {name}' for name in RELEASE_BINARIES
+    }
 
 
 def test_workflow_digest_step_agrees_with_release_tool(assets, tmp_path):

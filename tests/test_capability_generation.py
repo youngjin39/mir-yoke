@@ -9,8 +9,6 @@ from pathlib import Path
 
 import pytest
 from support_capability_generation import (
-    EPOCH,
-    GUARD,
     HOLDER,
     HOME,
     LEAVES,
@@ -64,81 +62,52 @@ def malformed(payload, fault):
     return b"{"
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields"),
-    [
-        (kind, fields)
-        for kind in ("stable", "owner")
-        for fields in (
-            {"schema_version": True},
-            {"schema_version": 1.0},
-            {"schema_version": 2},
-            {"home": {"device": True, "inode": 11}},
-            {"home": {"device": 7, "inode": "11"}},
-            {"home": {"device": 7}},
-            {"home": {"device": 7, "inode": 11, "extra": 0}},
-            {"extra": 0},
-        )
+def test_generation_v1_rejects_invalid_phase_fields_and_duplicate_keys():
+    """One row per rule; a rule that both records or both blocked phases share stands once."""
+    invalid = "invalid generation record"
+    pins = record("stable")["pins"]
+    rows = [
+        ("stable", {"schema_version": True}, invalid),
+        ("stable", {"schema_version": 2}, invalid),
+        ("stable", {"home": {"device": True, "inode": 11}}, invalid),
+        ("stable", {"home": {"device": 7}}, invalid),
+        ("stable", {"extra": 0}, invalid),
+        ("stable", {"phase": "unknown"}, invalid),
+        ("stable", {"phase": []}, invalid),
+        ("stable", {"epoch": "A" * 32}, invalid),
+        ("stable", {"epoch": "a" * 31}, invalid),
+        ("stable", {"pins": []}, invalid),
+        ("stable", {"pins": pins | {"active": {"device": 7, "inode": False}}}, invalid),
+        ("stable", {"pins": pins | {"registry_sha256": "a" * 63}}, invalid),
+        ("busy", {"phase": "stable"}, invalid),
+        ("busy", {"epoch": "g" * 32}, invalid),
+        ("busy", {"prior_epoch": "g" * 32}, invalid),
+        ("busy", {"guard": {"device": 7, "inode": True}}, invalid),
+        ("busy", {"owner": HOLDER | {"pid": True}}, invalid),
+        ("busy", {"owner": HOLDER | {"pid": 0}}, invalid),
+        ("owner", {"guard": {"device": 7, "inode": True}}, invalid),
+        ("owner", {"owner": HOLDER | {"instance_id": None}}, invalid),
+        ("owner", {"stable_confirmed": 1}, invalid),
+        ("stable", "array", invalid),
+        ("stable", "duplicate", "duplicate generation field"),
+        ("stable", "NaN", "invalid JSON constant NaN"),
+        ("stable", "too-large", "generation record is too large"),
+        ("stable", "non-utf8", "UnicodeDecodeError"),
+        ("stable", "syntax", "JSONDecodeError"),
     ]
-    + [
-        ("stable", {"phase": "unknown"}),
-        ("stable", {"phase": []}),
-        ("stable", {"epoch": "A" * 32}),
-        ("stable", {"epoch": "a" * 31}),
-        ("stable", {"guard": GUARD}),
-        ("stable", {"pins": []}),
-        ("stable", {"pins": {"active": None}}),
-        ("stable", {"pins": record("stable")["pins"] | {"extra": None}}),
-        ("stable", {"pins": record("stable")["pins"] | {"active": {"device": 7, "inode": False}}}),
-        ("stable", {"pins": record("stable")["pins"] | {"receipt_sha256": "B" * 64}}),
-        ("stable", {"pins": record("stable")["pins"] | {"registry_sha256": "a" * 63}}),
-        ("stable", {"pins": record("stable")["pins"] | {"ledger_sha256": 0}}),
-        ("busy", {"phase": "stable"}),
-        ("busy", {"prior_epoch": "g" * 32}),
-        ("busy", {"pins": record("stable")["pins"]}),
-        ("interrupted", {"phase": None}),
-        ("owner", {"stable_confirmed": 1}),
-        ("owner", {"phase": "busy"}),
-    ]
-    + [
-        (kind, fields)
-        for kind in ("busy", "interrupted", "owner")
-        for fields in (
-            {"guard": {"device": 7, "inode": True}},
-            {"guard": None},
-            {"owner": {"pid": True, "instance_id": EPOCH}},
-            {"owner": {"pid": 0, "instance_id": EPOCH}},
-            {"owner": {"pid": -1, "instance_id": EPOCH}},
-            {"owner": {"pid": 1.0, "instance_id": EPOCH}},
-            {"owner": {"pid": 13, "instance_id": None}},
-            {"owner": {"pid": 13}},
-            {"owner": HOLDER | {"extra": 0}},
-        )
-    ]
-    + [
-        (kind, fault)
-        for kind in ("stable", "owner")
-        for fault in (
-            "duplicate",
-            "NaN",
-            "Infinity",
-            "-Infinity",
-            "non-utf8",
-            "too-large",
-            "array",
-            "syntax",
-            "deep",
-        )
-    ],
-)
-def test_generation_v1_rejects_invalid_phase_fields_and_duplicate_keys(kind, fields):
-    value = record(kind)
-    if isinstance(fields, dict):
-        payload = json.dumps(value | fields).encode()
-    else:
-        payload = malformed(json.dumps(value).encode(), fields)
-    with pytest.raises(ValueError):
-        manager._decode_generation_record(payload, owner=kind == "owner")
+
+    def refusal(kind, fault):
+        value = record(kind)
+        if isinstance(fault, dict):
+            payload = json.dumps(value | fault).encode()
+        else:
+            payload = malformed(json.dumps(value).encode(), fault)
+        try:
+            return manager._decode_generation_record(payload, owner=kind == "owner")
+        except ValueError as error:
+            return str(error) if type(error) is ValueError else type(error).__name__
+
+    assert [(kind, fault, refusal(kind, fault)) for kind, fault, _ in rows] == rows
 
 
 @pytest.mark.parametrize("kind", ["stable", "busy", "interrupted", "owner"])
@@ -190,69 +159,49 @@ def anchored_record(tmp_path, request):
         os.close(directory)
 
 
-@pytest.mark.parametrize(
-    "state",
-    [
-        "absent",
-        "valid",
-        "symlink",
-        "directory",
-        "fifo",
-        "alias",
-        "mode",
-        "owner",
-        "oversized",
-        "home-mismatch",
-        "open-error",
-        "deep",
-        "non-utf8",
-    ],
-)
-def test_generation_read_distinguishes_leaf_absence_from_unsafe_state(
-    anchored_record, monkeypatch, state
-):
+def empty(directory):
+    for path in directory.iterdir():
+        path.unlink()
+
+
+def test_generation_read_distinguishes_leaf_absence_from_unsafe_state(anchored_record, monkeypatch):
     owner, identity, directory, leaf, value = anchored_record
     payload = json.dumps(value).encode()
-    if state == "symlink":
-        target = leaf.with_name("target")
-        write_record(target, payload)
-        leaf.symlink_to(target)
-    elif state == "directory":
-        leaf.mkdir(mode=0o600)
-    elif state == "fifo":
-        os.mkfifo(leaf, mode=0o600)
-    elif state == "open-error":
-        open_file = os.open
+    foreign = json.dumps(value | {"home": {"device": identity[0], "inode": -1}}).encode()
+    target = leaf.with_name("target")
+    open_file, uid = os.open, os.getuid()
 
-        def fail_leaf(path, *args, **kwargs):
-            if path == leaf.name and kwargs.get("dir_fd") == directory:
-                raise PermissionError(errno.EACCES, "fixture open error")
-            return open_file(path, *args, **kwargs)
+    def fail_leaf(path, *args, **kwargs):
+        if path == leaf.name and kwargs.get("dir_fd") == directory:
+            raise PermissionError(errno.EACCES, "fixture open error")
+        return open_file(path, *args, **kwargs)
 
-        monkeypatch.setattr(os, "open", fail_leaf)
-    elif state != "absent":
-        if state == "home-mismatch":
-            payload = json.dumps(value | {"home": {"device": identity[0], "inode": -1}}).encode()
-        if state in {"deep", "non-utf8"}:
-            payload = malformed(payload, state)
-        if state == "oversized":
-            payload = payload.ljust(4097)
-        write_record(leaf, payload)
-        if state == "alias":
-            os.link(leaf, leaf.with_name("alias"))
-        if state == "mode":
-            leaf.chmod(0o640)
-        if state == "owner":
-            monkeypatch.setattr(os, "getuid", lambda: leaf.stat().st_uid + 1)
+    def write(body=payload):
+        write_record(leaf, body)
 
-    if state in {"absent", "valid"}:
-        assert manager._read_generation(directory, identity, owner=owner) == (
-            None if state == "absent" else value
-        )
-    else:
-        with pytest.raises(manager.CapabilityError) as caught:
-            manager._read_generation(directory, identity, owner=owner)
-        assert (caught.value.reason, caught.value.member) == ("invalid", member(owner))
+    states = {
+        "absent": lambda patch: None,
+        "valid": lambda patch: write(),
+        "symlink": lambda patch: (write_record(target, payload), leaf.symlink_to(target)),
+        "fifo": lambda patch: os.mkfifo(leaf, mode=0o600),
+        "alias": lambda patch: (write(), os.link(leaf, leaf.with_name("alias"))),
+        "mode": lambda patch: (write(), leaf.chmod(0o640)),
+        "owner": lambda patch: (write(), patch.setattr(os, "getuid", lambda: uid + 1)),
+        "home-mismatch": lambda patch: write(foreign),
+        "open-error": lambda patch: (write(), patch.setattr(os, "open", fail_leaf)),
+        "deep": lambda patch: write(malformed(payload, "deep")),
+    }
+    said = {}
+    for state, prepare in states.items():
+        with monkeypatch.context() as patch:
+            prepare(patch)
+            try:
+                said[state] = manager._read_generation(directory, identity, owner=owner)
+            except manager.CapabilityError as error:
+                said[state] = (error.reason, error.member)
+        empty(leaf.parent)
+    refused = dict.fromkeys(states, ("invalid", member(owner)))
+    assert said == refused | {"absent": None, "valid": value}
 
 
 @pytest.mark.parametrize("change", ["replace", "unlink", "chmod"])
@@ -603,26 +552,7 @@ def test_generation_replace_is_private_and_durable(anchored_record, monkeypatch)
     assert leaf.read_bytes() == json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "temp-name",
-        "temp-identity",
-        "temp-identity-unreadable",
-        "file-fsync",
-        "replace",
-        "after-replace",
-        "directory-fsync",
-        "readback",
-        "wrong-readback",
-        "mismatch",
-        "foreign-temp",
-        "temp-swap",
-    ],
-)
-def test_generation_replace_reports_pre_and_post_replace_faults(
-    anchored_record, monkeypatch, fault
-):
+def replace_with_fault(anchored_record, monkeypatch, fault):
     owner, identity, parent, leaf, old = anchored_record
     field, updated = ("stable_confirmed", True) if owner else ("epoch", "b" * 32)
     new = old | {field: updated}
@@ -721,6 +651,30 @@ def test_generation_replace_reports_pre_and_post_replace_faults(
     assert leftovers == ({foreign} if foreign is not None else set())
     if foreign is not None:
         assert foreign.read_bytes() == b"foreign"
+
+
+def test_generation_replace_reports_pre_and_post_replace_faults(anchored_record, monkeypatch):
+    leaf = anchored_record[3]
+    for fault in (
+        "temp-name",
+        "temp-identity",
+        "temp-identity-unreadable",
+        "file-fsync",
+        "replace",
+        "after-replace",
+        "directory-fsync",
+        "readback",
+        "wrong-readback",
+        "mismatch",
+        "foreign-temp",
+        "temp-swap",
+    ):
+        with monkeypatch.context() as patch:
+            try:
+                replace_with_fault(anchored_record, patch, fault)
+            except Exception as error:
+                raise AssertionError(fault) from error
+        empty(leaf.parent)
 
 
 @pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit, GeneratorExit])

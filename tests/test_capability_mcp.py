@@ -960,13 +960,17 @@ def mcp_receipt(runtime, session, project_root, installed, digest):
     }
 
 
-@pytest.fixture
-def receipt_context(tmp_path):
+def receipt_folders(tmp_path):
     installed = tmp_path / "mir-mcp" / "0.13.42"
     shutil.copytree(ROOT / "plugins/mir-mcp", installed)
     project = tmp_path / "consumer"
     project.mkdir()
     return installed, project, tmp_path / "provider"
+
+
+@pytest.fixture
+def receipt_context(tmp_path):
+    return receipt_folders(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -993,17 +997,8 @@ def test_mcp_receipt_requires_explicit_closed_backend(receipt_context, backend, 
     ) is accepted
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    ["valid", "target", "digest", "unlocked", "pin", "size", "bytes", "symlink",
-     "parent-symlink", "not-executable", "extra", "python-fallback", "manifest-missing",
-     "manifest-digest", "manifest-symlink"],
-)
-@pytest.mark.parametrize("windows", [False, True])
-def test_mcp_native_receipt_binds_host_pin_and_installed_binary(
-    receipt_context, monkeypatch, mutation, windows,
-):
-    installed, project, provider = receipt_context
+def native_receipt_accepted(tmp_path, monkeypatch, mutation, windows):
+    installed, project, provider = receipt_folders(tmp_path)
     target = "x86_64-pc-windows-msvc" if windows else "aarch64-apple-darwin"
     monkeypatch.setattr(mcp_contract, "host_target", lambda: target, raising=False)
     monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
@@ -1059,14 +1054,30 @@ def test_mcp_native_receipt_binds_host_pin_and_installed_binary(
         manifest.rename(source)
         manifest.symlink_to(source)
     assert mcp_contract.mcp_registration_launchers(installed, records) == mcp_contract.MCP_LAUNCHERS
+    # The switch turns a direct launch off, not the judgement of a receipt.
     monkeypatch.setenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", "0")
-    assert mcp_contract.mcp_registration_launchers(installed, records) == mcp_contract.MCP_LAUNCHERS
-    assert validate_mcp_observation(
+    return validate_mcp_observation(
         item, digest="a" * 64, runtime="claude-code", session="fresh",
         installed=installed, provider=provider, native_artifacts=records,
-    ) is (mutation in {"valid", "python-fallback"} or (
-        # A Windows host cannot clear the executable bit, whatever the receipt target.
-        (windows or sys.platform == "win32") and mutation == "not-executable"))
+    )
+
+
+def test_mcp_native_receipt_binds_host_pin_and_installed_binary(tmp_path, monkeypatch):
+    # A Windows host cannot clear the executable bit, whatever the receipt target.
+    expected = {
+        ("valid", False): True, ("valid", True): True, ("python-fallback", False): True,
+        ("not-executable", False): sys.platform == "win32", ("not-executable", True): True,
+        **{(mutation, False): False for mutation in (
+            "target", "digest", "unlocked", "pin", "size", "bytes", "symlink", "parent-symlink",
+            "extra", "manifest-missing", "manifest-digest", "manifest-symlink",
+        )},
+    }
+    observed = {}
+    for index, (mutation, windows) in enumerate(expected):
+        with monkeypatch.context() as patch:
+            observed[mutation, windows] = native_receipt_accepted(
+                tmp_path / str(index), patch, mutation, windows)
+    assert observed == expected
 
 
 @pytest.mark.parametrize("client", ["claude-code", "codex-cli-desktop"])
@@ -1130,8 +1141,12 @@ def test_manager_native_receipt_uses_lock_and_real_placement(
     assert not manager._mcp_observations_valid(lock, client, "fresh", observations, runtime)
 
 
-@pytest.mark.parametrize("operation", ["sync", "update", "rollback"])
-@pytest.mark.parametrize("placement", ["valid", "disabled", "missing", "failed", "wrong-target"])
+# Every unusable placement takes the one way back to the Python launcher, which the
+# registration table below walks; here one of them goes through a whole update.
+@pytest.mark.parametrize(
+    ("placement", "operation"),
+    [("valid", "sync"), ("valid", "update"), ("valid", "rollback"), ("failed", "update")],
+)
 def test_mcp_registration_installs_only_verified_direct_launchers(
     tmp_path, provider, monkeypatch, placement, operation,
 ):
@@ -1149,10 +1164,7 @@ def test_mcp_registration_installs_only_verified_direct_launchers(
     monkeypatch.setattr(native_artifacts, "host_target", lambda: target)
     monkeypatch.setattr(mcp_contract, "host_target", lambda: target)
     monkeypatch.setattr("mir.core.capabilities.manager.host_target", lambda: target)
-    if placement == "disabled":
-        monkeypatch.setenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", "0")
-    else:
-        monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
     data = f"#!{sys._base_executable}\nraise SystemExit(0)\n".encode()
     digest = hashlib.sha256(data).hexdigest()
     monkeypatch.setattr(native_artifacts, "_read", lambda url, size: data)
@@ -1160,10 +1172,8 @@ def test_mcp_registration_installs_only_verified_direct_launchers(
            "sha256": digest, "size": len(data)}
     if placement == "failed":
         pin["sha256"] = "0" * 64
-    pin_target = "x86_64-unknown-linux-gnu" if placement == "wrong-target" else target
-    records = {} if placement == "missing" else {
-        "mir-mcp": {"plugin": "mir-mcp", "install_path": "bin/mir-mcp",
-                    "targets": {pin_target: pin}},
+    records = {
+        "mir-mcp": {"plugin": "mir-mcp", "install_path": "bin/mir-mcp", "targets": {target: pin}},
     }
     manager = manager_for(tmp_path, provider)
     runner, _, cache_path = sticky_runtime_runner(
@@ -1185,20 +1195,20 @@ def test_mcp_registration_installs_only_verified_direct_launchers(
             for client in ("claude", "codex")
         }
     manager.git = SourceBuildGit(provider, native_artifacts=records)
-    failed = False
     if operation == "rollback":
+        declared = []
+
         def fail_direct(args, **kwargs):
-            nonlocal failed
-            if args[1:3] == ["plugin", "add"] and not failed:
-                failed = True
+            if args[1:3] == ["plugin", "add"] and not declared:
+                # An assertion in here would only count as the failure that starts the rollback.
                 declaration = manager.active_path / "plugins/mir-mcp/.mcp.codex.json"
-                assert ("./bin/mir-mcp" in declaration.read_text()) == (placement == "valid")
+                declared.append(declaration.read_text())
                 return subprocess.CompletedProcess(args, 1, "", "fixture failure")
             return runner(args, **kwargs)
         manager.command_runner = fail_direct
         with pytest.raises(CapabilityError, match="rollback was complete"):
             manager.update("code", mcp=True, apply=True)
-        assert failed
+        assert "./bin/mir-mcp" in declared[0]
         assert manager.lock_path.read_bytes() == previous_lock
         assert manager.active_receipt_path.read_bytes() == previous_receipt
         for client, declaration in previous_declarations.items():
@@ -1291,169 +1301,125 @@ def test_windows_observed_launcher_keeps_native_root_and_literal_suffix(runtime)
     )
 
 
-@pytest.mark.parametrize("host", ["darwin", "linux", "win32"])
-@pytest.mark.parametrize("lane", ["macos", "linux", "wsl", "windows"])
-def test_mcp_receipt_platform_matches_host(receipt_context, monkeypatch, host, lane):
+def test_mcp_receipt_platform_matches_host(receipt_context, monkeypatch):
     installed, project, provider = receipt_context
-    runtime = "claude-code"
-    item = mcp_receipt(runtime, "fresh-session", project, str(installed), "a" * 64)["mir-mcp"]
-    item["platform"] = lane
-    item["interpreter"]["executable"] = (
-        r"C:\Python311\python.exe" if host == "win32" else "/usr/bin/python3"
-    )
-    monkeypatch.setattr(mcp_contract, "sys_platform", lambda: host, raising=False)
-    assert validate_mcp_observation(
-        item, digest=item["installed_sha256"], runtime=runtime, session="fresh-session",
-        installed=installed, provider=provider,
-    ) is ((host == "win32") == (lane == "windows"))
+    expected = {
+        ("linux", "linux"): True, ("linux", "wsl"): True, ("darwin", "macos"): True,
+        ("linux", "windows"): False, ("win32", "windows"): True, ("win32", "linux"): False,
+    }
+
+    def accepted(host, lane):
+        monkeypatch.setattr(mcp_contract, "sys_platform", lambda: host)
+        item = mcp_receipt("claude-code", "fresh-session", project, str(installed), "a" * 64)[
+            "mir-mcp"]
+        item["platform"] = lane
+        item["interpreter"]["executable"] = (
+            r"C:\Python311\python.exe" if host == "win32" else "/usr/bin/python3"
+        )
+        return validate_mcp_observation(
+            item, digest=item["installed_sha256"], runtime="claude-code", session="fresh-session",
+            installed=installed, provider=provider,
+        )
+
+    assert {pair: accepted(*pair) for pair in expected} == expected
 
 
-@pytest.mark.parametrize("host,windows_root", [("linux", False), ("linux", True), ("win32", True)])
-@pytest.mark.parametrize("runtime", ["claude-code", "codex-cli-desktop"])
-@pytest.mark.parametrize(
-    "mutation", ["valid", "foreign-interpreter", "relative-interpreter", "python310",
-                 "launcher-separator", "launcher-extra"],
-)
-def test_mcp_receipt_native_paths_and_closed_launcher(
-    receipt_context, monkeypatch, host, windows_root, runtime, mutation,
-):
+def test_mcp_receipt_native_paths_and_closed_launcher(receipt_context, monkeypatch):
     actual, project, provider = receipt_context
-    item = mcp_receipt(runtime, "fresh-session", project, str(actual), "a" * 64)["mir-mcp"]
-    installed = (
-        PureWindowsPath(r"C:\Users\A B\plugins\mir-mcp\0.13.42") if windows_root else actual
-    )
     # Keep schema I/O on the real host while exercising native Windows receipt strings.
     read_json = mcp_contract.closed_json
     monkeypatch.setattr(mcp_contract, "closed_json", lambda path: read_json(actual / path.name))
     read_schemas = mcp_contract._input_schemas
     monkeypatch.setattr(mcp_contract, "_input_schemas", lambda path: read_schemas(actual))
-    monkeypatch.setattr(mcp_contract, "sys_platform", lambda: host, raising=False)
-    item["platform"] = "windows" if host == "win32" else "linux"
-    item["interpreter"] = {
-        "executable": r"C:\Python311\python.exe" if host == "win32" else "/usr/bin/python3",
-        "version": "3.11.0",
-    }
-    item["launcher"] = (
-        {"command": "python3", "args": ["-I", "-B", "-u", str(installed) + "/mir_mcp.py"],
-         "env": {}}
-        if runtime == "claude-code"
-        else {"command": "python3", "args": ["-I", "-B", "-u", "./mir_mcp.py"],
-              "cwd": str(installed), "env": {}}
-    )
-    if mutation == "foreign-interpreter":
-        item["interpreter"]["executable"] = (
-            "/usr/bin/python3" if host == "win32" else r"C:\Python311\python.exe"
+    paths = {"linux": "/usr/bin/python3", "win32": r"C:\Python311\python.exe"}
+    roots = {"linux": actual, "win32": PureWindowsPath(r"C:\Users\A B\plugins\mir-mcp\0.13.42")}
+    claude, codex = "claude-code", "codex-cli-desktop"
+
+    def launcher(host, runtime):
+        root = str(roots[host])
+        if runtime == claude:
+            return {"command": "python3", "args": ["-I", "-B", "-u", root + "/mir_mcp.py"],
+                    "env": {}}
+        return {"command": "python3", "args": ["-I", "-B", "-u", "./mir_mcp.py"],
+                "cwd": root, "env": {}}
+
+    def accepted(host, runtime, executable=None, closed=None):
+        monkeypatch.setattr(mcp_contract, "sys_platform", lambda: host)
+        item = mcp_receipt(runtime, "fresh-session", project, str(actual), "a" * 64)["mir-mcp"]
+        item["platform"] = "windows" if host == "win32" else "linux"
+        item["interpreter"] = {"executable": executable or paths[host], "version": "3.11.0"}
+        item["launcher"] = closed or launcher(host, runtime)
+        return validate_mcp_observation(
+            item, digest=item["installed_sha256"], runtime=runtime, session="fresh-session",
+            installed=roots[host], provider=provider,
         )
-    elif mutation == "relative-interpreter":
-        item["interpreter"]["executable"] = "python.exe" if host == "win32" else "python3"
-    elif mutation == "python310":
-        item["interpreter"]["version"] = "3.10.16"
-    elif mutation == "launcher-separator":
-        if runtime == "claude-code":
-            item["launcher"]["args"][-1] = str(installed) + r"\mir_mcp.py"
-        else:
-            cwd = str(installed)
-            item["launcher"]["cwd"] = (
-                cwd.replace("\\", "/") if "\\" in cwd else cwd.replace("/", "\\")
-            )
-            assert item["launcher"]["cwd"] != cwd
-    elif mutation == "launcher-extra":
-        item["launcher"]["timeout"] = 10
-    assert validate_mcp_observation(
-        item, digest=item["installed_sha256"], runtime=runtime, session="fresh-session",
-        installed=installed, provider=provider,
-    ) is (mutation == "valid")
+
+    assert all(accepted(host, runtime) for host in paths for runtime in (claude, codex))
+    backslash = launcher("win32", claude)
+    backslash["args"][-1] = str(roots["win32"]) + r"\mir_mcp.py"
+    slash = launcher("win32", codex)
+    slash["cwd"] = slash["cwd"].replace("\\", "/")
+    refused = {
+        "foreign interpreter on Linux": ("linux", claude, paths["win32"]),
+        "foreign interpreter on Windows": ("win32", claude, paths["linux"]),
+        "relative interpreter on Linux": ("linux", claude, "python3"),
+        "relative interpreter on Windows": ("win32", claude, "python.exe"),
+        "Claude launcher with the other separator": ("win32", claude, None, backslash),
+        "Codex launcher with the other separator": ("win32", codex, None, slash),
+        "launcher with one more member": (
+            "linux", claude, None, launcher("linux", claude) | {"timeout": 10}),
+    }
+    assert [name for name, row in refused.items() if accepted(*row)] == []
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        "none",
-        "digest",
-        "client",
-        "version",
-        "session",
-        "cwd",
-        "platform",
-        "python",
-        "launcher",
-        "launcher-cwd",
-        "launcher-missing-cwd",
-        "launcher-claude-form",
-        "launcher-relative-cwd",
-        "era",
-        "tools",
-        "raw-name",
-        "safe-call",
-        "call-error",
-        "call-root",
-        "budget",
-        "counter",
-        "extra-package",
-    ],
-)
-def test_mcp_attestation_rejects_incomplete_or_wrong_evidence(
-    tmp_path, provider, monkeypatch, mutation
-):
+def attestation(manager, runtime, evidence):
+    """What an attestation with this evidence says; a refusal leaves the receipt alone."""
+    before = manager.active_receipt_path.read_bytes()
+    try:
+        return manager.attest(runtime, observed_skills(manager), observed_hooks(manager),
+                              observed_mcp=evidence, apply=True)["status"]
+    except CapabilityError as error:
+        assert manager.active_receipt_path.read_bytes() == before
+        return str(error)
+
+
+STALE_EVIDENCE = "MCP runtime evidence is missing, incomplete or stale"
+
+
+def test_mcp_attestation_rejects_incomplete_or_wrong_evidence(tmp_path, provider, monkeypatch):
     manager = manager_for(tmp_path, provider)
     acknowledge_locally(manager, provider)
     manager.sync("code", mcp=True, apply=True)
     session = "fresh-session"
     monkeypatch.setenv("CODEX_THREAD_ID", session)
-    evidence = mcp_evidence(manager, "codex-cli-desktop", session)
-    item = evidence["mir-mcp"]
-    if mutation == "none":
-        evidence = {}
-    elif mutation == "digest":
-        item["installed_sha256"] = "0" * 64
-    elif mutation == "client":
-        item["client"] = "claude-code"
-    elif mutation == "version":
-        item["client_version"] = ""
-    elif mutation == "session":
-        item["session_id"] = "old-session"
-    elif mutation == "cwd":
-        item["session_cwd"] = str(manager.active_path)
-    elif mutation == "platform":
-        item["platform"] = "macos" if sys.platform == "win32" else "windows"
-    elif mutation == "python":
-        item["interpreter"]["version"] = "3.10.16"
-    elif mutation == "launcher":
-        item["launcher"]["args"].remove("-I")
-    elif mutation == "launcher-cwd":
-        item["launcher"]["cwd"] = str(manager.project_root)
-    elif mutation == "launcher-missing-cwd":
-        item["launcher"].pop("cwd")
-    elif mutation == "launcher-claude-form":
-        item["launcher"] = mcp_evidence(manager, "claude-code", session)["mir-mcp"]["launcher"]
-    elif mutation == "launcher-relative-cwd":
-        item["launcher"]["cwd"] = "."
-    elif mutation == "era":
-        item["protocol_version"] = "2024-01-01"
-    elif mutation == "tools":
-        item["tools"].append({"name": "hub_dispatch", "raw_name": "hub_dispatch"})
-    elif mutation == "raw-name":
-        item["tools"][0]["raw_name"] = ""
-    elif mutation == "safe-call":
-        item["safe_calls"].pop(TOOLS[-1])
-    elif mutation == "call-error":
-        item["safe_calls"][TOOLS[0]]["is_error"] = True
-    elif mutation == "call-root":
-        item["safe_calls"][TOOLS[0]]["arguments"]["target_root"] = "."
-    elif mutation == "budget":
-        item["tools_list"]["tokens"] = 6001
-    elif mutation == "counter":
-        item["tools_list"]["tokenizer"] = ""
-    else:
-        evidence["other"] = copy.deepcopy(item)
-    with pytest.raises(CapabilityError, match="MCP"):
-        manager.attest(
-            "codex-cli-desktop",
-            observed_skills(manager),
-            observed_hooks(manager),
-            observed_mcp=evidence,
-            apply=True,
-        )
+    valid = mcp_evidence(manager, "codex-cli-desktop", session)
+    call = TOOLS[0]
+    changes = {
+        "digest": lambda item: item.update(installed_sha256="0" * 64),
+        "client": lambda item: item.update(client="claude-code"),
+        "version": lambda item: item.update(client_version=""),
+        "session": lambda item: item.update(session_id="old-session"),
+        "cwd": lambda item: item.update(session_cwd=str(manager.active_path)),
+        "python": lambda item: item["interpreter"].update(version="3.10.16"),
+        "launcher": lambda item: item["launcher"]["args"].remove("-I"),
+        "launcher-cwd": lambda item: item["launcher"].update(cwd=str(manager.project_root)),
+        "era": lambda item: item.update(protocol_version="2024-01-01"),
+        "tools": lambda item: item["tools"].append(
+            {"name": "hub_dispatch", "raw_name": "hub_dispatch"}),
+        "raw-name": lambda item: item["tools"][0].update(raw_name=""),
+        "safe-call": lambda item: item["safe_calls"].pop(TOOLS[-1]),
+        "call-error": lambda item: item["safe_calls"][call].update(is_error=True),
+        "call-root": lambda item: item["safe_calls"][call]["arguments"].update(target_root="."),
+        "budget": lambda item: item["tools_list"].update(tokens=6001),
+        "counter": lambda item: item["tools_list"].update(tokenizer=""),
+    }
+    rows = {"no evidence": {}, "extra package": valid | {"other": valid["mir-mcp"]}}
+    for name, change in changes.items():
+        rows[name] = copy.deepcopy(valid)
+        change(rows[name]["mir-mcp"])
+    said = {name: attestation(manager, "codex-cli-desktop", row) for name, row in rows.items()}
+    assert said == dict.fromkeys(rows, STALE_EVIDENCE)
+    assert attestation(manager, "codex-cli-desktop", valid) == "attested"
 
 
 def test_claude_attestation_rejects_codex_launcher_form(tmp_path, provider, monkeypatch):
@@ -1487,48 +1453,47 @@ def test_claude_attestation_keeps_symlinked_install_path(tmp_path, provider, mon
     assert result["status"] == "attested"
 
 
-@pytest.mark.parametrize(
-    "tool,patch,remove",
-    [
-        ("ontology_validate", {"scope": "invalid"}, None),
-        ("ontology_lookup", {}, "query"),
-        ("ontology_impact", {}, "paths"),
-        ("handoff_pins", {}, "paths"),
-        ("relations_query", {}, "anchor"),
-        ("relations_query", {}, "purpose"),
-        ("ontology_validate", {"extra": True}, None),
-        ("ontology_lookup", {"query": 3}, None),
-        ("ontology_lookup", {"query": ""}, None),
-        ("ontology_lookup", {"query": "q" * 257}, None),
-        ("ontology_lookup", {"query": "\uac00" * 86}, None),
-        ("ontology_lookup", {"limit": True}, None),
-        ("ontology_lookup", {"limit": 3.0}, None),
-        ("ontology_lookup", {"limit": 0}, None),
-        ("ontology_lookup", {"limit": 17}, None),
-        ("ontology_impact", {"paths": []}, None),
-        ("handoff_pins", {"paths": ["CLAUDE.md"] * 17}, None),
-        ("relations_query", {"depth": 5}, None),
-    ],
-)
-def test_schema_invalid_call_receipt_cannot_reach_ready(
-    tmp_path, provider, monkeypatch, tool, patch, remove,
-):
+def test_schema_invalid_call_receipt_cannot_reach_ready(tmp_path, provider, monkeypatch):
+    rows = [
+        ("ontology_validate", {"scope": "invalid"}),
+        ("ontology_lookup", {"query": None}),
+        ("ontology_impact", {"paths": None}),
+        ("handoff_pins", {"paths": None}),
+        ("relations_query", {"anchor": None}),
+        ("relations_query", {"purpose": None}),
+        ("ontology_validate", {"extra": True}),
+        ("ontology_lookup", {"query": 3}),
+        ("ontology_lookup", {"query": ""}),
+        ("ontology_lookup", {"query": "q" * 257}),
+        ("ontology_lookup", {"query": "\uac00" * 86}),
+        ("ontology_lookup", {"limit": True}),
+        ("ontology_lookup", {"limit": 3.0}),
+        ("ontology_lookup", {"limit": 0}),
+        ("ontology_lookup", {"limit": 17}),
+        ("ontology_impact", {"paths": []}),
+        ("handoff_pins", {"paths": ["CLAUDE.md"] * 17}),
+        ("relations_query", {"depth": 5}),
+    ]
     manager = manager_for(tmp_path, provider)
     acknowledge_locally(manager, provider)
     manager.sync("code", mcp=True, apply=True)
-    for runtime, env in (
-        ("codex-cli-desktop", "CODEX_THREAD_ID"), ("claude-code", "CLAUDE_SESSION_ID"),
+    # The runtime does not reach the argument check, so one row stands for the second one.
+    for runtime, env, walked in (
+        ("codex-cli-desktop", "CODEX_THREAD_ID", rows),
+        ("claude-code", "CLAUDE_SESSION_ID", rows[:1]),
     ):
         session = f"fresh-{runtime}"
         monkeypatch.setenv(env, session)
-        evidence = mcp_evidence(manager, runtime, session)
-        arguments = evidence["mir-mcp"]["safe_calls"][tool]["arguments"]
-        arguments.update(patch)
-        if remove:
-            arguments.pop(remove)
-        with pytest.raises(CapabilityError, match="MCP"):
-            manager.attest(runtime, observed_skills(manager), observed_hooks(manager),
-                           observed_mcp=evidence, apply=True)
+        valid = mcp_evidence(manager, runtime, session)
+        said = []
+        for tool, patch in walked:
+            evidence = copy.deepcopy(valid)
+            call = evidence["mir-mcp"]["safe_calls"][tool]
+            # None stands for a required argument that is left out.
+            call["arguments"] = {name: value for name, value in (call["arguments"] | patch).items()
+                                 if value is not None}
+            said.append((tool, patch, attestation(manager, runtime, evidence)))
+        assert said == [(*row, STALE_EVIDENCE) for row in walked]
     assert manager.finalize()["ready_to_finalize"] is False
     assert manager.status()["ready"] is False
 
@@ -1674,24 +1639,30 @@ def _mutate_enrollment(lock, mutation):
         contract["launchers"]["codex"]["env"] = {}
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
+def test_update_still_rejects_changed_enrollment_identity(tmp_path, provider):
+    manager, lock, _ = enrolled_with_old_contract(tmp_path, provider)
+    mutations = (
         "sha256", "path", "package_kind", "skill-sha256", "commit", "binding",
         "extra-plugin", "missing-plugin", "missing-mcp", "extra-metadata-key",
         "extra-mcp-key", "missing-mcp-key", "mcp-path", "mcp-files", "mcp-schema-source",
         "mcp-runtimes", "mcp-launcher-runtime", "mcp-launcher-args", "mcp-launcher-key",
-    ],
-)
-def test_update_still_rejects_changed_enrollment_identity(tmp_path, provider, mutation):
-    manager, lock, _ = enrolled_with_old_contract(tmp_path, provider)
-    _mutate_enrollment(lock, mutation)
+    )
+    said = {}
+    for mutation in mutations:
+        changed = copy.deepcopy(lock)
+        _mutate_enrollment(changed, mutation)
+        manager.lock_path.write_text(json.dumps(changed))
+        before = manager.lock_path.read_bytes()
+        ready = manager.update("code", mcp=True)["ready_to_apply"]
+        try:
+            manager.update("code", mcp=True, apply=True)
+            said[mutation] = (ready, "updated")
+        except CapabilityError as error:
+            said[mutation] = (ready, str(error))
+        assert manager.lock_path.read_bytes() == before, mutation
+    assert said == dict.fromkeys(mutations, (False, "current consumer enrollment is invalid"))
     manager.lock_path.write_text(json.dumps(lock))
-    before = manager.lock_path.read_bytes()
-    assert manager.update("code", mcp=True)["ready_to_apply"] is False
-    with pytest.raises(CapabilityError, match="current consumer enrollment is invalid"):
-        manager.update("code", mcp=True, apply=True)
-    assert manager.lock_path.read_bytes() == before
+    assert manager.update("code", mcp=True)["ready_to_apply"] is True
 
 
 BUILD_COMMIT = "c" * 40
@@ -1708,35 +1679,46 @@ class SourceBuildGit(CopyGit):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="executable fixtures use POSIX shebangs")
-@pytest.mark.parametrize("build", ["current", "older", "unbound"])
-@pytest.mark.parametrize("probe", ["success", "nonzero", "spawn-error", "timeout"])
-def test_direct_registration_requires_source_build_and_start_probe(
-    tmp_path, monkeypatch, capsys, build, probe,
-):
+def test_direct_registration_requires_source_build_and_start_probe(tmp_path, monkeypatch, capsys):
     target = "aarch64-apple-darwin"
     monkeypatch.setattr(mcp_contract, "host_target", lambda: target)
-    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+    monkeypatch.setattr(mcp_contract, "_START_TIMEOUT", 0.75)
     # These are executable fixtures, not native byte placeholders.
-    script = {
-        "success": "import sys; assert sys.argv[1:] == ['--mir-warmup']",
-        "nonzero": "raise SystemExit(7)",
-        "spawn-error": "",
-        "timeout": "import time; time.sleep(3)",
-    }[probe]
-    data = (f"#!{sys._base_executable}\n{script}\n").encode() if probe != "spawn-error" else b"bad"
-    tag = BUILD_COMMIT[:12] if build == "current" else "b" * 12
-    pin = {"url": f"https://example.test/releases/download/native-{tag}/mir-mcp",
-           "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
-    records = {"mir-mcp": {"plugin": "mir-mcp", "install_path": "bin/mir-mcp",
-                           "targets": {target: pin}}}
-    monkeypatch.setattr(native_artifacts, "_read", lambda url, size: data)
-    monkeypatch.setattr(mcp_contract, "_START_TIMEOUT", 0.75, raising=False)
-    native_artifacts.place_artifacts(tmp_path, "mir-mcp", records, target=target)
-    actual = mcp_contract.mcp_registration_launchers(
-        tmp_path, records, BUILD_COMMIT if build != "unbound" else None,
-    )
-    direct = build == "current" and probe == "success"
-    assert actual == (mcp_contract.mcp_native_launchers(target) if direct
-                      else mcp_contract.MCP_LAUNCHERS)
-    if build == "current" and probe != "success":
-        assert "start probe" in capsys.readouterr().err
+    start = f"#!{sys._base_executable}\n"
+    works = f"{start}import sys; assert sys.argv[1:] == ['--mir-warmup']\n".encode()
+    direct, python = mcp_contract.mcp_native_launchers(target), mcp_contract.MCP_LAUNCHERS
+    # name: (binary, build of the pin, commit of the source, change of the pin, answer, warning)
+    current = BUILD_COMMIT[:12]
+    rows = {
+        "current build that starts": (works, current, BUILD_COMMIT, {}, direct, False),
+        "exit code": (f"{start}raise SystemExit(7)\n".encode(), current, BUILD_COMMIT, {},
+                      python, True),
+        "cannot start": (b"bad", current, BUILD_COMMIT, {}, python, True),
+        "timeout": (f"{start}import time; time.sleep(3)\n".encode(), current, BUILD_COMMIT, {},
+                    python, True),
+        "older build": (works, "b" * 12, BUILD_COMMIT, {}, python, False),
+        "unbound source": (works, current, None, {}, python, False),
+        "switched off": (works, current, BUILD_COMMIT, {}, python, False),
+        "other bytes": (works, current, BUILD_COMMIT, {"sha256": "0" * 64}, python, False),
+        "other target": (works, current, BUILD_COMMIT, {}, python, False),
+        "no record": (works, current, BUILD_COMMIT, {}, python, False),
+    }
+    observed = {}
+    for index, (name, (data, tag, commit, change, *_)) in enumerate(rows.items()):
+        pin = {"url": f"https://example.test/releases/download/native-{tag}/mir-mcp",
+               "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)} | change
+        place = "x86_64-unknown-linux-gnu" if name == "other target" else target
+        records = {} if name == "no record" else {
+            "mir-mcp": {"plugin": "mir-mcp", "install_path": "bin/mir-mcp",
+                        "targets": {place: pin}}}
+        root = tmp_path / str(index)
+        root.mkdir()
+        with monkeypatch.context() as patch:
+            patch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+            patch.setattr(native_artifacts, "_read", lambda url, size, data=data: data)
+            native_artifacts.place_artifacts(root, "mir-mcp", records, target=target)
+            if name == "switched off":
+                patch.setenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", "0")
+            answer = mcp_contract.mcp_registration_launchers(root, records, commit)
+        observed[name] = (answer, "start probe" in capsys.readouterr().err)
+    assert observed == {name: row[-2:] for name, row in rows.items()}

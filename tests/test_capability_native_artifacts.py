@@ -481,36 +481,42 @@ def mcp_manifest(url="artifact"):
     return {"mir-mcp": record}
 
 
-@pytest.mark.parametrize("failure", [None, "digest", "target", "source", "opt-out"])
-@pytest.mark.parametrize("target", ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])
-def test_mcp_placement_records_only_successful_installs(tmp_path, monkeypatch, failure, target):
-    source = tmp_path / "artifact"
-    source.write_bytes(DATA)
-    records = mcp_manifest(str(source))
-    pin = records["mir-mcp"]["targets"].pop("aarch64-apple-darwin")
-    records["mir-mcp"]["targets"][target] = pin
-    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
-    if failure == "digest":
-        pin["sha256"] = "0" * 64
-    elif failure == "target":
-        records["mir-mcp"]["targets"] = {}
-    elif failure == "source":
-        source.unlink()
-    elif failure == "opt-out":
-        monkeypatch.setenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", "0")
-    root = tmp_path / "plugin"
-    root.mkdir()
-    (root / "mir_mcp.py").write_bytes(b"python reference")
-    api().place_artifacts(root, "mir-mcp", records, target=target)
-    relative = "bin/mir-mcp" + (".exe" if "windows" in target else "")
-    metadata = root / "bin/native-artifacts.json"
-    assert metadata.exists() == (failure is None)
-    if failure is None:
-        assert json.loads(metadata.read_text()) == {"mir-mcp": {
-            "target": target, "sha256": pin["sha256"], "size": pin["size"],
-        }}
-    assert (root / relative).exists() == (failure is None)
-    assert (root / "mir_mcp.py").read_bytes() == b"python reference"
+def test_mcp_placement_records_only_successful_installs(tmp_path, monkeypatch):
+    mac, windows = "aarch64-apple-darwin", "x86_64-pc-windows-msvc"
+    for failure, target in (
+        (None, mac), (None, windows), ("digest", mac), ("target", mac), ("source", mac),
+        ("opt-out", mac),
+    ):
+        folder = tmp_path / f"{failure}-{target}"
+        root = folder / "plugin"
+        root.mkdir(parents=True)
+        (root / "mir_mcp.py").write_bytes(b"python reference")
+        source = folder / "artifact"
+        source.write_bytes(DATA)
+        records = mcp_manifest(str(source))
+        pin = records["mir-mcp"]["targets"].pop(mac)
+        records["mir-mcp"]["targets"][target] = pin
+        if failure == "digest":
+            pin["sha256"] = "0" * 64
+        elif failure == "target":
+            records["mir-mcp"]["targets"] = {}
+        elif failure == "source":
+            source.unlink()
+        with monkeypatch.context() as patch:
+            patch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
+            if failure == "opt-out":
+                patch.setenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", "0")
+            api().place_artifacts(root, "mir-mcp", records, target=target)
+        placed = {path.relative_to(root).as_posix(): path.read_bytes()
+                  for path in root.rglob("*") if path.is_file()}
+        assert placed.pop("mir_mcp.py") == b"python reference"
+        if failure is None:
+            assert json.loads(placed.pop("bin/native-artifacts.json")) == {"mir-mcp": {
+                "target": target, "sha256": pin["sha256"], "size": pin["size"],
+            }}
+            assert placed == {"bin/mir-mcp" + (".exe" if target == windows else ""): DATA}
+        else:
+            assert placed == {}, failure
 
 
 def test_mcp_artifact_is_outside_exact_source_admission(tmp_path, monkeypatch):
@@ -631,38 +637,39 @@ except ValueError as error:
     assert (result.returncode, result.stdout, result.stderr) == (0, b'', b'')
 
 
-@pytest.mark.parametrize("target", ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])
-@pytest.mark.parametrize("failure", [None, "timeout", "exit", "spawn"])
-def test_placement_warmup_is_windows_only_and_best_effort(tmp_path, monkeypatch, target, failure):
+def test_placement_warmup_is_windows_only_and_best_effort(tmp_path, monkeypatch):
     import subprocess
     from unittest.mock import Mock
 
+    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
     source = tmp_path / "artifact"
     source.write_bytes(DATA)
-    records = manifest(str(source))
-    records["handoff-packet"]["targets"][target] = records["handoff-packet"]["targets"].pop(
-        "aarch64-apple-darwin"
-    )
-    run = Mock(return_value=subprocess.CompletedProcess([], 9 if failure == "exit" else 0))
-    if failure == "timeout":
-        run.side_effect = subprocess.TimeoutExpired("warmup", 30)
-    elif failure == "spawn":
-        run.side_effect = OSError("spawn unavailable")
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.delenv("MIR_CAPABILITY_NATIVE_ARTIFACTS", raising=False)
-    root = tmp_path / "plugin"
-    root.mkdir()
-    api().place_artifacts(root, "mir-lifecycle-hooks", records, target=target)
-    windows = "windows" in target
-    binary = root / ("bin/handoff-packet.exe" if windows else "bin/handoff-packet")
-    assert binary.read_bytes() == DATA
-    if windows:
-        run.assert_called_once_with(
-            [str(binary), "--mir-warmup"], stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False,
-        )
-    else:
-        run.assert_not_called()
+    mac, windows = "aarch64-apple-darwin", "x86_64-pc-windows-msvc"
+    answers = {
+        "starts": {"return_value": subprocess.CompletedProcess([], 0)},
+        "exit": {"return_value": subprocess.CompletedProcess([], 9)},
+        "timeout": {"side_effect": subprocess.TimeoutExpired("warmup", 30)},
+        "spawn": {"side_effect": OSError("spawn unavailable")},
+    }
+    for answer, target in ((None, mac), *((name, windows) for name in answers)):
+        records = manifest(str(source))
+        targets = records["handoff-packet"]["targets"]
+        targets[target] = targets.pop(mac)
+        run = Mock(**answers.get(answer, {}))
+        root = tmp_path / f"plugin-{answer}"
+        root.mkdir()
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "run", run)
+            api().place_artifacts(root, "mir-lifecycle-hooks", records, target=target)
+        binary = root / ("bin/handoff-packet.exe" if target == windows else "bin/handoff-packet")
+        assert binary.read_bytes() == DATA, answer
+        if target == windows:
+            run.assert_called_once_with(
+                [str(binary), "--mir-warmup"], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False,
+            )
+        else:
+            run.assert_not_called()
 
 
 @pytest.mark.parametrize("target", ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"])

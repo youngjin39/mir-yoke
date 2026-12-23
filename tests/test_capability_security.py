@@ -631,85 +631,71 @@ def test_r19_active_package_rejects_unreviewed_windows_launcher(tmp_path, mutati
         _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
 
 
-@pytest.mark.parametrize(("event", "hook_index"), [
-    ("SessionStart", 0),
-    ("UserPromptSubmit", 0),
-    ("UserPromptSubmit", 1),
-    ("PreToolUse", 0),
-    ("Stop", 0),
-    ("Stop", 1),
-    ("SessionEnd", 0),
-    ("StopFailure", 0),
-    ("PostToolUse", 0),
-    ("PostToolUse", 1),
-])
-@pytest.mark.parametrize("mutation", [
-    "command", "commandWindows", "timeout", "matcher", "extra-event",
-])
-def test_r19_active_package_rejects_shared_handoff_registration_drift(
-    tmp_path: Path, event: str, hook_index: int, mutation: str
-) -> None:
+def registration_drifts(tmp_path: Path, changes: dict) -> dict:
+    """What the package check says about each change of the shipped hook registrations."""
     plugin = tmp_path / "mir-lifecycle-hooks"
     shutil.copytree(ROOT / "plugins/mir-lifecycle-hooks", plugin)
     hooks_path = plugin / "hooks/hooks.json"
-    payload = json.loads(hooks_path.read_text())
-    registration = payload["hooks"][event][0]
-    hook = registration["hooks"][hook_index]
-    if mutation in {"command", "commandWindows"}:
-        hook[mutation] += " --unreviewed"
-    elif mutation == "timeout":
-        hook["timeout"] = 9
-    elif mutation == "matcher":
-        registration["matcher"] = "*"
-    else:
-        payload["hooks"]["UnknownEvent"] = payload["hooks"][event]
-    hooks_path.write_text(json.dumps(payload))
-    with pytest.raises(CapabilityError, match="shared hook schema drift"):
-        _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
+    shipped = hooks_path.read_text()
+    said = {}
+    for name, change in changes.items():
+        payload = json.loads(shipped)
+        change(payload["hooks"])
+        hooks_path.write_text(json.dumps(payload))
+        try:
+            _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
+            said[name] = "accepted"
+        except CapabilityError as error:
+            said[name] = str(error)
+    hooks_path.write_text(shipped)
+    _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
+    return said
 
 
-@pytest.mark.parametrize("mutation", [
-    "command", "commandWindows", "timeout", "changed-matcher", "missing-matcher",
-    "unanchored-matcher", "pre-compact-matcher", "post-compact-matcher",
-    "removed-event", "third-session-group",
-    "swapped-arguments",
-])
-def test_active_package_rejects_project_hook_registration_drift(tmp_path, mutation):
-    plugin = tmp_path / "mir-lifecycle-hooks"
-    shutil.copytree(ROOT / "plugins/mir-lifecycle-hooks", plugin)
-    hooks_path = plugin / "hooks/hooks.json"
-    payload = json.loads(hooks_path.read_text())
-    events = payload["hooks"]
-    compact_resume = events["SessionStart"][1]
-    pre_compact = events["PreCompact"][0]
-    post_compact = events["PostCompact"][0]
+HOOK_DRIFT = "shared hook schema drift for mir-lifecycle-hooks"
 
-    if mutation in {"command", "commandWindows"}:
-        compact_resume["hooks"][0][mutation] += " --unreviewed"
-    elif mutation == "timeout":
-        compact_resume["hooks"][0]["timeout"] += 1
-    elif mutation == "changed-matcher":
-        compact_resume["matcher"] = "*"
-    elif mutation == "unanchored-matcher":
-        compact_resume["matcher"] = "compact"
-    elif mutation == "missing-matcher":
-        del compact_resume["matcher"]
-    elif mutation == "pre-compact-matcher":
-        pre_compact["matcher"] = "*"
-    elif mutation == "post-compact-matcher":
-        post_compact["matcher"] = "*"
-    elif mutation == "removed-event":
-        del events["PostCompact"]
-    elif mutation == "third-session-group":
-        events["SessionStart"].append(compact_resume)
-    else:
+
+def test_r19_active_package_rejects_shared_handoff_registration_drift(tmp_path: Path) -> None:
+    """Every handler of every event is bound, and no event may join them."""
+    def unreviewed(event, group, hook):
+        def change(events):
+            events[event][group]["hooks"][hook]["command"] += " --unreviewed"
+        return change
+
+    shipped = json.loads((ROOT / "plugins/mir-lifecycle-hooks/hooks/hooks.json").read_text())
+    changes = {
+        (event, group, hook): unreviewed(event, group, hook)
+        for event, groups in shipped["hooks"].items()
+        for group, registration in enumerate(groups)
+        for hook in range(len(registration["hooks"]))
+    }
+    assert {event for event, _, _ in changes} >= {
+        "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact",
+        "PostCompact", "Stop", "StopFailure", "SessionEnd",
+    }
+    changes["extra event"] = lambda events: events.update(UnknownEvent=events["Stop"])
+    assert registration_drifts(tmp_path, changes) == dict.fromkeys(changes, HOOK_DRIFT)
+
+
+def test_active_package_rejects_project_hook_registration_drift(tmp_path):
+    """Every member of a registration is bound; the handlers are walked above."""
+    def swapped(events):
+        before, after = events["PreCompact"][0]["hooks"][0], events["PostCompact"][0]["hooks"][0]
         for key in ("command", "commandWindows"):
-            pre_hook, post_hook = pre_compact["hooks"][0], post_compact["hooks"][0]
-            pre_hook[key], post_hook[key] = post_hook[key], pre_hook[key]
+            before[key], after[key] = after[key], before[key]
 
-    hooks_path.write_text(json.dumps(payload))
-    with pytest.raises(CapabilityError, match="shared hook schema drift"):
-        _validate_plugin(plugin, "mir-lifecycle-hooks", package_kind="skills-hooks")
+    changes = {
+        "commandWindows": lambda events: events["SessionStart"][1]["hooks"][0].update(
+            commandWindows=events["SessionStart"][1]["hooks"][0]["commandWindows"] + " --other"),
+        "timeout": lambda events: events["SessionStart"][1]["hooks"][0].update(timeout=99),
+        "changed matcher": lambda events: events["SessionStart"][1].update(matcher="compact"),
+        "missing matcher": lambda events: events["SessionStart"][1].pop("matcher"),
+        "added matcher": lambda events: events["PreCompact"][0].update(matcher="*"),
+        "removed event": lambda events: events.pop("PostCompact"),
+        "one more group": lambda events: events["SessionStart"].append(events["SessionStart"][1]),
+        "swapped commands": swapped,
+    }
+    assert registration_drifts(tmp_path, changes) == dict.fromkeys(changes, HOOK_DRIFT)
 
 
 @pytest.mark.parametrize("relative", [

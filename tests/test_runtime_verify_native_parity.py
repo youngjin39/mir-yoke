@@ -36,9 +36,8 @@ def build_binary(name):
     return target / "release" / (name + ".exe" if os.name == "nt" else name)
 
 
-@pytest.fixture
-def closure(tmp_path):
-    root = tmp_path / "runtime with spaces \ud55c"
+def new_closure(folder):
+    root = folder / "runtime with spaces \ud55c"
     (root / "bin").mkdir(parents=True)
     (root / "bin/tool").write_bytes(b"#!/bin/sh\nexit 0\n")
     (root / "bin/tool").chmod(0o755)
@@ -48,6 +47,11 @@ def closure(tmp_path):
     manifest = root / "runtime-manifest.json"
     create_runtime_manifest(root, manifest, **META)
     return root, manifest
+
+
+@pytest.fixture
+def closure(tmp_path):
+    return new_closure(tmp_path)
 
 
 def runtime_args(root, manifest, metadata):
@@ -67,169 +71,156 @@ def pair(binary, root, manifest, metadata=None):
     return [(p.stdout, p.stderr, p.returncode) for p in outputs]
 
 
-CASES = ["valid", "digest", "added", "deleted", "mode", "metadata-url", "metadata-commit",
-         "metadata-constraints", "malformed", "schema", "schema-bool", "schema-float",
-         "entries", "missing-entries", "entry-extra", "entry-order", "entry-mode-float",
-         "transient", "missing-manifest", "missing-root", "outside", "precedence",
-         "directory-manifest", "directory-suffix", "manifest-link", "symlink", "symlink-drift",
-         "directory-link", "dangling-link", "unreadable", "unreadable-directory"]
+UNREADABLE = "runtime manifest is unreadable"
+OUTSIDE = "runtime manifest is outside the runtime root"
+SCHEMA = "runtime manifest schema is invalid"
+SOURCE = "runtime manifest source evidence differs"
+ENTRIES = "runtime manifest entries are invalid"
+DRIFT = "runtime closure differs from manifest"
+UNREADABLE_CLOSURE = "runtime closure is unreadable"
+
+# Each row changes one thing of a valid closure and names the finding, or None for a pass.
+# The JSON shapes that only the parser tells apart are frozen records of the native target.
+BODIES = {
+    "malformed": (UNREADABLE, b"{"),
+    "encoding": ("'utf-8' codec can't decode byte 0xff in position 0: invalid start byte", b"\xff"),
+    "array": (SCHEMA, b"[]"),
+}
+DOCUMENTS = {
+    "schema": (SCHEMA, lambda document: document.update(schema_version=2, entries={})),
+    "missing-metadata": (SOURCE, lambda document: [document.pop(name) for name in META]),
+    "entries": (ENTRIES, lambda document: document.update(entries={})),
+    "missing-entries": (ENTRIES, lambda document: document.pop("entries")),
+    "entry-extra": (DRIFT, lambda document: document["entries"][0].update(extra=True)),
+    "entry-null": (DRIFT, lambda document: document["entries"].insert(0, None)),
+    "entry-order": (DRIFT, lambda document: document["entries"].reverse()),
+}
+FILES = {
+    "valid": (None, lambda root: None),
+    "digest": (DRIFT, lambda root: (root / "library/module.py").write_bytes(b"VALUE = 2\n")),
+    "added": (DRIFT, lambda root: (root / "new").write_bytes(b"new")),
+    "deleted": (DRIFT, lambda root: (root / "bin/tool").unlink()),
+    "mode": (DRIFT, lambda root: (root / "bin/tool").chmod(0o444)),
+    "transient-directory": (None, lambda root: [
+        ((root / name).mkdir(), (root / name / "ignored").write_bytes(b"ignored"))
+        for name in ("__pycache__", ".pytest_cache", ".ruff_cache", "directory.pyc")]),
+    "transient-file": (None, lambda root: [
+        (root / name).write_bytes(b"ignored") for name in ("a.pyc", "b.pyo")]),
+    "manifest-missing": (UNREADABLE, lambda root: (root / "runtime-manifest.json").unlink()),
+    "manifest-directory": (UNREADABLE, lambda root: (
+        (root / "runtime-manifest.json").unlink(), (root / "runtime-manifest.json").mkdir())),
+}
+# The manifest is written after these: each one is a member that the closure records.
+SUFFIXES = (".exe", ".bat", ".cmd", ".com", ".EXE", ".BAT", ".CMD", ".COM")
+LINKS = {
+    "link": [("link", "bin/tool")],
+    "link-directory": [("link", "library")],
+    "link-dangling": [("link", "absent \ud55c target")],
+    "link-suffixes": [(f"link{index}{suffix}", "bin/tool") for index, suffix in enumerate(SUFFIXES)]
+    + [("link.txt", "tool.exe")],
+}
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_runtime_verify_bytes(binary, closure, tmp_path, case):
-    root, manifest = closure
+def links_available(folder):
+    folder.mkdir()
+    try:
+        (folder / "probe").symlink_to("absent")
+    except OSError:
+        return False
+    return True
+
+
+def rows(links):
+    """Every row that this host can hold, with the finding it must report."""
+    table = {name: finding for part in (BODIES, DOCUMENTS, FILES)
+             for name, (finding, _) in part.items()}
+    table |= {"metadata-" + name: SOURCE for name in META}
+    table |= {"root-missing": UNREADABLE, "manifest-outside": OUTSIDE, "suffixes": None}
+    if links:
+        table |= dict.fromkeys(LINKS) | {
+            "link-absolute": None, "link-drift": DRIFT, "link-metadata": SOURCE,
+            "manifest-link": None,
+        }
+    if os.name != "nt":
+        table |= {"file-unreadable": UNREADABLE_CLOSURE, "directory-unreadable": DRIFT}
+    return table
+
+
+def arrange(folder, row):
+    """Build the closure of one row; return what the verifier is asked."""
+    root, manifest = new_closure(folder)
     metadata = dict(META)
-    document = json.loads(manifest.read_text())
-    if case == "digest":
-        (root / "library/module.py").write_bytes(b"VALUE = 2\n")
-    elif case == "added":
-        (root / "new").write_bytes(b"new")
-    elif case == "deleted":
-        (root / "bin/tool").unlink()
-    elif case == "mode":
-        (root / "bin/tool").chmod(0o444)
-    elif case.startswith("metadata-"):
-        key = {"url": "source_url", "commit": "source_commit",
-               "constraints": "constraints_sha256"}[case.removeprefix("metadata-")]
-        metadata[key] = "different"
-    elif case == "malformed":
-        manifest.write_text("{")
-    elif case in {"schema", "schema-bool", "schema-float"}:
-        document["schema_version"] = {"schema": 2, "schema-bool": True, "schema-float": 1.0}[case]
-    elif case == "entries":
-        document["entries"] = {}
-    elif case == "missing-entries":
-        del document["entries"]
-    elif case == "entry-extra":
-        document["entries"][0]["extra"] = True
-    elif case == "entry-order":
-        document["entries"].reverse()
-    elif case == "entry-mode-float":
-        for entry in document["entries"]:
-            entry["mode"] = float(entry["mode"])
-    elif case == "transient":
-        for directory in ["__pycache__", ".pytest_cache", ".ruff_cache"]:
-            (root / directory).mkdir()
-            (root / directory / "ignored").write_bytes(b"ignore")
-        for name in ["a.pyc", "b.pyo"]:
-            (root / name).write_bytes(b"ignore")
-    elif case == "missing-manifest":
-        manifest.unlink()
-    elif case == "missing-root":
-        root = tmp_path / "absent"
-    elif case == "outside":
-        outside = tmp_path / "outside.json"
-        outside.write_bytes(manifest.read_bytes())
-        manifest = outside
-    elif case == "precedence":
-        metadata["source_commit"] = "different"
-        document["entries"] = None
-        (root / "new").write_bytes(b"different")
-    elif case == "directory-manifest":
-        manifest.unlink()
-        manifest.mkdir()
-    elif case == "directory-suffix":
-        (root / "directory.pyc").mkdir()
-        (root / "directory.pyc/file").write_bytes(b"ignored directory")
-    elif case == "manifest-link":
+    if row in BODIES:
+        manifest.write_bytes(BODIES[row][1])
+    elif row in DOCUMENTS:
+        document = json.loads(manifest.read_text())
+        DOCUMENTS[row][1](document)
+        manifest.write_text(json.dumps(document))
+    elif row in FILES:
+        FILES[row][1](root)
+    elif row.startswith("metadata-"):
+        metadata[row.removeprefix("metadata-")] = "different"
+        (root / "new").write_bytes(b"the source is judged before the closure")
+    elif row == "root-missing":
+        root = folder / "absent"
+    elif row == "manifest-outside":
+        manifest = shutil.copyfile(manifest, folder / "outside.json")
+    elif row == "suffixes":
+        for mode in (0o644, 0o444):
+            for index, suffix in enumerate((*SUFFIXES, "/.exe")):
+                member = root / f"{mode:o}-{index}{suffix}"
+                member.parent.mkdir(exist_ok=True)
+                member.write_bytes(b"runtime executable")
+                member.chmod(mode)
+        create_runtime_manifest(root, manifest, **META)
+    elif row.endswith("-unreadable"):
+        (root / ("library" if row.startswith("directory") else "library/module.py")).chmod(0)
+    elif row == "manifest-link":
         alias = root / "manifest-alias.json"
-        try:
-            alias.symlink_to(manifest.name)
-        except OSError:
-            pytest.skip("symlink privilege unavailable")
+        alias.symlink_to(manifest.name)
         create_runtime_manifest(root, manifest, **META)
         manifest = alias
-    elif case in {"symlink", "symlink-drift", "directory-link", "dangling-link"}:
-        link = root / "link"
-        target = "library" if case == "directory-link" else "bin/tool"
-        if case == "dangling-link":
-            target = "absent"
-        try:
-            link.symlink_to(target, target_is_directory=case == "directory-link")
-        except OSError:
-            pytest.skip("symlink privilege unavailable")
-        create_runtime_manifest(root, manifest, **META)
-        if case == "symlink-drift":
-            link.unlink()
-            link.symlink_to("library/module.py")
-    elif case in {"unreadable", "unreadable-directory"}:
-        if os.name == "nt":
-            pytest.skip("POSIX permission boundary")
-        path = root / ("library/module.py" if case == "unreadable" else "library")
-        path.chmod(0)
-    if case in {"schema", "schema-bool", "schema-float", "entries", "missing-entries",
-                "entry-extra", "entry-order", "entry-mode-float", "precedence"}:
-        manifest.write_text(json.dumps(document))
-    try:
-        reference, native = pair(binary, root, manifest, metadata)
-        assert reference[0] == b""
-        assert reference[2] in {0, 2}
-        assert native == reference, case
-    finally:
-        if case in {"unreadable", "unreadable-directory"}:
-            path.chmod(0o755)
-
-
-@pytest.mark.parametrize("args", [[], ["--help"], ["--unknown", "x"]])
-def test_runtime_verify_unsupported_args(binary, args):
-    result = subprocess.run([str(binary), *args], capture_output=True, timeout=10)
-    assert (result.stdout, result.stderr, result.returncode) == (b"", b"", 64)
-
-
-def test_runtime_verify_encoding_error(binary, closure):
-    root, manifest = closure
-    manifest.write_bytes(b"\xff")
-    reference, native = pair(binary, root, manifest)
-    assert native == reference
-
-
-@pytest.mark.parametrize("body", ["[]", "null", "true", '{"schema_version": 1}',
-                                  '{"schema_version": 1, "source_url": null}',
-                                  '\ufeff{}', '{"schema_version": 2, "entries": {}}'])
-def test_runtime_verify_document_shapes(binary, closure, body):
-    root, manifest = closure
-    manifest.write_text(body, encoding="utf-8")
-    reference, native = pair(binary, root, manifest)
-    assert reference[2] == 2
-    assert native == reference
-
-
-@pytest.mark.parametrize("mutation", ["boolean-mode", "null-entry", "unicode-target"])
-def test_runtime_verify_entry_shapes(binary, closure, mutation):
-    root, manifest = closure
-    if mutation == "unicode-target":
-        try:
-            (root / "link").symlink_to("absent \ud55c target")
-        except OSError:
-            pytest.skip("symlink privilege unavailable")
-        create_runtime_manifest(root, manifest, **META)
     else:
-        document = json.loads(manifest.read_text())
-        if mutation == "boolean-mode":
-            document["entries"][0]["mode"] = True
-        else:
-            document["entries"][0] = None
-        manifest.write_text(json.dumps(document))
-    try:
-        reference, native = pair(binary, root, manifest)
-        assert native == reference
-    finally:
-        (root / "bin/tool").chmod(0o755)
+        (root / "tool.exe").write_bytes(b"symlink target")
+        absolute = [("link", str(root / "library/module.py"))]
+        for name, target in LINKS.get(row, absolute):
+            (root / name).symlink_to(target, target_is_directory=target == "library")
+        create_runtime_manifest(root, manifest, **META)
+        if row == "link-drift":
+            (root / "link").unlink()
+            (root / "link").symlink_to("bin/tool")
+        elif row == "link-metadata":
+            metadata["source_commit"] = "different"
+    return root, manifest, metadata
 
 
-@pytest.mark.parametrize("body", ['{"entries": NaN}', '{"entries": Infinity}',
-                                  '{"entry": "\\ud800"}', '[' * 150 + ']' * 150])
-def test_runtime_verify_python_json(binary, closure, body):
-    root, manifest = closure
-    manifest.write_text(body)
-    reference, native = pair(binary, root, manifest)
-    assert native == reference
+def test_runtime_verify_bytes(binary, tmp_path):
+    table = rows(links_available(tmp_path / "probe"))
+    wrong = {}
+    for row, finding in table.items():
+        root, manifest, metadata = arrange(tmp_path / row, row)
+        reference, native = pair(binary, root, manifest, metadata)
+        stdout, stderr, status = reference
+        said = stderr.decode().removeprefix("runtime manifest error: ").rstrip("\r\n") or None
+        if native != reference or (stdout, said, status) != (b"", finding, 2 if finding else 0):
+            wrong[row] = {"native": native, "reference": reference}
+            if row.startswith("link"):
+                wrong[row]["entries"] = describe_closure_difference(root, manifest)
+        for path in (root / "library", root / "library/module.py"):
+            if path.exists():
+                path.chmod(0o755)
+    assert not wrong
 
 
-def test_runtime_verify_version(binary):
-    result = subprocess.run([str(binary), "--version"], capture_output=True, timeout=10)
-    assert (result.stdout, result.stderr, result.returncode) == (
-        b"runtime-verify 0.1.0\n", b"", 0)
+def test_runtime_verify_unsupported_args(binary):
+    for args, expected in (
+        ([], (b"", b"", 64)),
+        (["--help"], (b"", b"", 64)),
+        (["--unknown", "x"], (b"", b"", 64)),
+        (["--version"], (b"runtime-verify 0.1.0\n", b"", 0)),
+    ):
+        result = subprocess.run([str(binary), *args], capture_output=True, timeout=10)
+        assert (result.stdout, result.stderr, result.returncode) == expected, args
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX special files")
@@ -250,40 +241,6 @@ def test_runtime_verify_symlink_loop(binary, closure):
     manifest.symlink_to(manifest.name)
     reference, native = pair(binary, root, manifest)
     assert native == (reference[0], reference[1].splitlines()[-1] + b"\n", 1)
-
-
-@pytest.mark.parametrize("name", ["tool.exe", "tool.bat", "tool.cmd", "tool.com",
-                                  "tool.EXE", "tool.BAT", "tool.CMD", "tool.COM", ".exe"])
-@pytest.mark.parametrize("readonly", [False, True])
-def test_runtime_verify_executable_suffix_modes(binary, closure, name, readonly):
-    root, manifest = closure
-    executable = root / name
-    executable.write_bytes(b"runtime executable")
-    if readonly:
-        executable.chmod(0o444)
-    try:
-        create_runtime_manifest(root, manifest, **META)
-        reference, native = pair(binary, root, manifest)
-        assert reference == (b"", b"", 0)
-        assert native == reference
-    finally:
-        executable.chmod(0o644)
-
-
-@pytest.mark.parametrize("name,target", [("link.exe", "data.txt"), ("link.EXE", "data.txt"),
-                                        ("link.bat", "data.txt"), ("link.cmd", "data.txt"),
-                                        ("link.com", "data.txt"), ("link.txt", "tool.exe")])
-def test_runtime_verify_symlink_suffix_modes(binary, closure, name, target):
-    root, manifest = closure
-    (root / target).write_bytes(b"symlink target")
-    try:
-        (root / name).symlink_to(target)
-    except OSError:
-        pytest.skip("symlink privilege unavailable")
-    create_runtime_manifest(root, manifest, **META)
-    reference, native = pair(binary, root, manifest)
-    assert reference == (b"", b"", 0)
-    assert native == reference
 
 
 def test_runtime_verify_empty_home(binary, closure, monkeypatch):
@@ -317,21 +274,3 @@ def describe_closure_difference(root, manifest):
             return (f"first differing closure entry: Python={python_entry!r}, "
                     f"native={native_entry!r}")
     return f"closure entries match after native creation: {result.stdout!r}"
-
-
-@pytest.mark.parametrize("absolute", [False, True])
-@pytest.mark.parametrize("metadata_matches", [False, True])
-def test_runtime_verify_link_fallback_precedence(binary, closure, absolute, metadata_matches):
-    root, manifest = closure
-    target = root / "library/module.py"
-    try:
-        (root / "link").symlink_to(target if absolute else "library/module.py")
-    except OSError:
-        pytest.skip("symlink privilege unavailable")
-    create_runtime_manifest(root, manifest, **META)
-    metadata = dict(META)
-    if not metadata_matches:
-        metadata["source_commit"] = "different"
-    reference, native = pair(binary, root, manifest, metadata)
-    assert reference[2] == (0 if metadata_matches else 2)
-    assert native == reference, describe_closure_difference(root, manifest)

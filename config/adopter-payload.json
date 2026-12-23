@@ -13781,7 +13781,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_generation.py",
-      "sha256": "0adcb5261d58df9062450f52134e93490590ed549b6da2882e7c6abd06265020"
+      "sha256": "fc26a40dcdc948dcb2154c01a1da13cac7e2fa5cd1aa61c3a883f9bf6cb534a2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13805,19 +13805,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_mcp.py",
-      "sha256": "dae9682e4eeea908c44bb6bc2b9a955df7800c92aa533b1e27c50063348caa00"
+      "sha256": "64612d3f8a32f84a7577e0e0e6f9bd001ea12abfdbd07040a6e72847460ec27e"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_native_artifacts.py",
-      "sha256": "795a6030dae369e264b85c00416cb521813428f7b3625bcac622cc7396790f96"
+      "sha256": "4929873bc69037c35e40845a3793ed839d826998b303c19961000febcca95c40"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_native_strict.py",
-      "sha256": "5edbbbd4ba3ceed4203dedbe8ebe845a58049f5ae741027a7f92cd7ca7629aa9"
+      "sha256": "7f053055942f5fc61f496ada0ed63bd98fd6fddd90b79d70580af958c3260ec4"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13871,7 +13871,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_security.py",
-      "sha256": "72a8e33e3461ff0d0af742daa166271193637be2b0319b71f97980516f0252e8"
+      "sha256": "5e8c497b75b718cd5d216d046433e8b27ce27421ce6b9ee82c14f1b0323610f5"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14129,7 +14129,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_generate_derivatives_native_parity.py",
-      "sha256": "c2af7991dbc8dc7ad22df65e137dea34ec23adb07ba385641da12afe23961692"
+      "sha256": "bebd296a1d5802cfd19fcd3fd8b17ee88d2050670954d94da23bb8002ec3f71e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14387,7 +14387,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_native_hook_renderer.py",
-      "sha256": "5da6d79c8420a1dff8b724f3ed4c40d3128fac44fd0fbb48c4ebfd962843996d"
+      "sha256": "32408c61fc88ee870b49d011293c79581f260070f7ddb80b1f268dfc0df524e0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14399,7 +14399,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_native_release.py",
-      "sha256": "cdb11cf4c0867898548632a7aa2dfea425453088fcccd97922ae44b610eab823"
+      "sha256": "b4a841da41b68dbf72cd748c3e63b89efb47b06b28fcfd4c20d7b09588bec2ae"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14465,7 +14465,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_project_agent_kit_release_evidence.py",
-      "sha256": "9a2d81ce3c67f108ca9c3ccc6929a6812b4b107895160191f60f3b0867a0efb2"
+      "sha256": "f0682b2f930df1cdaea173431ef24ef443912c6b9d62d725f20b30021235a772"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14543,7 +14543,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_role_scalar_rules.py",
-      "sha256": "5a6488a33f284dacceb19abae36ab514c5f0d25a67060d3e0c0ff07006dd0a66"
+      "sha256": "6b470319936fc118148e38f13c177de72e65e2d12f00a0cc515f1e11699a13f3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14555,7 +14555,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_run_python_native_parity.py",
-      "sha256": "c9da094180c97d029b3c65e4627de30262bb1a54573a087448b6c45b8e44eb74"
+      "sha256": "e86e5270c02c6930afa1b980ffacf090183568510c458bae1711e411152d5ac9"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14567,7 +14567,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_runtime_verify_native_parity.py",
-      "sha256": "fecde4e8afcbce4ebfb31c5382c5f0e34852ae8e9e91bc8129cc87e5d2bfcf20"
+      "sha256": "d65e4549ae05667622392fdbb25910cfc5297347e6d7179ce452549ee2799205"
     },
     {
       "classification": "template-maintainer-tool",
