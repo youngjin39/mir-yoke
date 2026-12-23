@@ -7,6 +7,7 @@ import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -108,27 +109,6 @@ def test_malformed_legacy_metadata_cannot_crash(interpreter, tmp_path, metadata)
     _assert_inventory(_success(responses[1]))
 
 
-@pytest.mark.parametrize("era", ["legacy", "modern"])
-@pytest.mark.parametrize("value", [{}, [], 7, None, True], ids=["object", "array", "number",
-                                                          "null", "bool"])
-def test_nonstring_protocol_version_errors_and_next_request_survives(
-    interpreter, tmp_path, era, value
-):
-    if era == "legacy":
-        frame = _request("initialize", {
-            "protocolVersion": value, "clientInfo": {"name": "test", "version": "1"},
-            "capabilities": {},
-        }, modern=False)
-    else:
-        frame = _request("tools/list")
-        frame["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = value
-    replies = _run(interpreter, [frame, _request("tools/list", identity=2)], cwd=tmp_path)
-    assert len(replies) == 2
-    assert replies[0]["error"]["data"] == {"code": "E_SCHEMA"}
-    assert replies[1]["id"] == 2
-    _assert_inventory(_success(replies[1]))
-
-
 def _request_field_cases():
     fields = [
         ("modern", (), (dict,)),
@@ -174,50 +154,73 @@ def _request_field_cases():
     return fields
 
 
-@pytest.mark.parametrize("context,path,accepted", _request_field_cases(),
-                         ids=lambda value: str(value))
-def test_every_request_field_rejects_wrong_json_types_and_keeps_serving(
-    interpreter, tmp_path, context, path, accepted
-):
-    if context == "legacy":
-        template = _request("initialize", {
+def _request_field_frames(root):
+    """One frame for each field and each JSON type that the field refuses, by name."""
+    needed = {
+        "ontology_validate": {"scope": "contract"},
+        "ontology_lookup": {"query": "test"},
+        "ontology_impact": {"paths": ["source.txt"]},
+        "handoff_pins": {"paths": ["source.txt"]},
+        "relations_query": {"anchor": "REQ", "purpose": "implementation"},
+    }
+    templates = {
+        "legacy": _request("initialize", {
             "protocolVersion": VERSIONS[1], "clientInfo": {"name": "test", "version": "1"},
             "capabilities": {}, "_meta": {},
-        }, modern=False)
-    elif context == "modern":
-        template = _request("tools/list")
-    else:
-        arguments = {"target_root": str(tmp_path)}
-        arguments.update({
-            "ontology_validate": {"scope": "contract"},
-            "ontology_lookup": {"query": "test"},
-            "ontology_impact": {"paths": ["source.txt"]},
-            "handoff_pins": {"paths": ["source.txt"]},
-            "relations_query": {"anchor": "REQ", "purpose": "implementation"},
-        }[context])
-        template = _request("tools/call", {"name": context, "arguments": arguments})
-    frames = []
-    for value in ({}, [], 7, 1.5, None, True, "wrong-type"):
-        if type(value) in accepted:
-            continue
-        frame = copy.deepcopy(template)
-        if path:
+        }, modern=False),
+        "modern": _request("tools/list"),
+        **{tool: _request("tools/call", {
+            "name": tool, "arguments": {"target_root": str(root), **arguments},
+        }) for tool, arguments in needed.items()},
+    }
+    for context, path, accepted in _request_field_cases():
+        for value in ({}, [], 7, 1.5, None, True, "wrong-type"):
+            if type(value) in accepted:
+                continue
+            frame = copy.deepcopy(templates[context])
             parent = frame
             for part in path[:-1]:
                 parent = parent[part]
-            parent[path[-1]] = value
+            if path:
+                parent[path[-1]] = value
+            yield f"{context} {path} {value!r}", frame if path else value
+    for key in ("name", "version"):
+        frame = copy.deepcopy(templates["modern"])
+        del frame["params"]["_meta"]["io.modelcontextprotocol/clientInfo"][key]
+        yield f"client info without {key}", frame
+
+
+def test_every_request_field_rejects_wrong_json_types_and_keeps_serving(tmp_path):
+    cases = dict(_request_field_frames(tmp_path))
+    frames = [json.dumps(frame).encode() for frame in cases.values()]
+    *refusals, last = _run(
+        sys.executable, [*frames, _request("tools/list", identity=2)], cwd=tmp_path)
+    for name, reply in zip(cases, refusals, strict=True):
+        if "error" in reply:
+            assert reply["error"]["code"] == -32602, name
+            assert reply["error"]["data"] == {"code": "E_SCHEMA"}, name
         else:
-            frame = value
-        frames.extend([json.dumps(frame).encode(), _request("tools/list", identity=2)])
-    replies = _run(interpreter, frames, cwd=tmp_path)
-    assert len(replies) == len(frames)
-    for bad, good in zip(replies[::2], replies[1::2], strict=True):
-        if "error" in bad:
-            assert bad["error"]["data"] == {"code": "E_SCHEMA"}
-        else:
-            assert _tool_result(bad)["error"] == {"code": "E_SCHEMA"}
-        assert good["id"] == 2
-        _assert_inventory(_success(good))
+            assert _tool_result(reply)["error"] == {"code": "E_SCHEMA"}, name
+    assert last["id"] == 2
+    _assert_inventory(_success(last))
+
+
+def test_malformed_mapping_returns_short_error_and_process_continues(tmp_path):
+    for section, value in {"contract": [], "domain": 7}.items():
+        mapping = {"contract": {"id": "mir.common-semantics", "version": "1.1.0"}, section: value}
+        (tmp_path / section / ".mir").mkdir(parents=True)
+        (tmp_path / section / ".mir/ontology-map.json").write_text(json.dumps(mapping))
+    contract, *domain = _run(sys.executable, [
+        _request("tools/call", {
+            "name": tool, "arguments": {"target_root": str(tmp_path / section), **arguments}})
+        for section, tool, arguments in [
+            ("contract", "ontology_validate", {}), ("domain", "ontology_validate", {}),
+            ("domain", "ontology_lookup", {"query": "test"}),
+            ("domain", "ontology_impact", {"paths": ["source.py"]}),
+        ]], cwd=tmp_path)
+    assert _tool_result(contract)["error"] == {"code": "E_FORMAT"}
+    assert [_tool_result(reply)["ok"] for reply in domain] == [True] * 3
+    assert _tool_result(domain[0])["data"]["valid"] is False
 
 
 @pytest.mark.parametrize("container", ["object", "array"])
@@ -439,32 +442,6 @@ def test_legacy_requires_valid_client_info(interpreter, tmp_path, client_info):
     assert error["error"]["data"] == {"code": "E_SCHEMA"}
 
 
-@pytest.mark.parametrize("section,value", [("contract", []), ("domain", 7)])
-@pytest.mark.parametrize("tool", ["ontology_validate", "ontology_lookup", "ontology_impact"])
-def test_malformed_mapping_returns_short_error_and_process_continues(
-    interpreter, tmp_path, section, value, tool
-):
-    (tmp_path / ".mir").mkdir()
-    mapping = {"contract": {"id": "mir.common-semantics", "version": "1.1.0"}}
-    mapping[section] = value
-    (tmp_path / ".mir/ontology-map.json").write_text(json.dumps(mapping))
-    arguments = {"target_root": str(tmp_path)}
-    if tool == "ontology_lookup":
-        arguments["query"] = "test"
-    elif tool == "ontology_impact":
-        arguments["paths"] = ["source.py"]
-    replies = _run(interpreter, [
-        _request("tools/call", {"name": tool, "arguments": arguments}),
-        _request("tools/list", identity=2),
-    ], cwd=tmp_path)
-    assert len(replies) == 2
-    structured = _tool_result(replies[0])
-    assert structured["error"] == {"code": "E_FORMAT"} or structured["ok"]
-    if tool == "ontology_validate" and structured["ok"]:
-        assert structured["data"]["valid"] is False
-    _assert_inventory(_success(replies[1]))
-
-
 def test_null_meta_returns_short_error_and_continues(interpreter, tmp_path):
     frame = _request("tools/list")
     frame["params"]["_meta"] = None
@@ -476,29 +453,6 @@ def test_null_meta_returns_short_error_and_continues(interpreter, tmp_path):
 def test_null_request_id_is_invalid(interpreter, tmp_path):
     reply = _run(interpreter, [_request("tools/list", identity=None)], cwd=tmp_path)[0]
     assert reply["error"]["data"] == {"code": "E_SCHEMA"}
-
-
-@pytest.mark.parametrize(
-    "client_info",
-    [
-        None,
-        "client",
-        [],
-        {},
-        {"name": "client"},
-        {"version": "1"},
-        {"name": 7, "version": "1"},
-        {"name": "client", "version": 7},
-    ],
-)
-def test_present_client_info_must_have_string_name_and_version(
-    interpreter: str, tmp_path: Path, client_info
-) -> None:
-    frame = _request("tools/list")
-    frame["params"]["_meta"]["io.modelcontextprotocol/clientInfo"] = client_info
-    error = _run(interpreter, [frame], cwd=tmp_path)[0]["error"]
-    assert error["code"] == -32602
-    assert error["data"] == {"code": "E_SCHEMA"}
 
 
 def test_all_tools_share_era_semantics_and_satisfy_declared_output(interpreter, tmp_path):

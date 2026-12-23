@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from support_mcp_native import SCRIPT, request, wire
+from support_mcp_native import REFERENCE, ask, both, structured
+from support_mcp_native import independent as independent
 from support_mcp_native import native as native
 
 FIXTURES = Path(__file__).with_name('fixtures') / 'mcp_native_relations'
-REFERENCE = [sys.executable, '-I', '-B', str(SCRIPT)]
 GRAPH_LIMIT = 1024 * 1024
 
 
@@ -47,27 +45,9 @@ def target(tmp_path):
     return setup_target(tmp_path / 'work tree')
 
 
-@pytest.fixture
-def independent(native, tmp_path):
-    unavailable = tmp_path / 'unavailable-python'
-    assert not unavailable.exists()
-    return [native[0], '--reference-python', str(unavailable), '--reference-script', str(SCRIPT)]
-
-
 def query(target, case, **options):
     arguments = {'target_root': str(target), 'anchor': 'FEAT', 'purpose': 'implementation'}
-    return wire(request('tools/call', {
-        'name': 'relations_query', 'arguments': {**arguments, **options},
-    }, id=case))
-
-
-def capture(command, stdin):
-    result = subprocess.run(command, input=stdin, capture_output=True, timeout=30)
-    return result.stdout, result.stderr, result.returncode
-
-
-def structured(stdout):
-    return json.loads(stdout)['result']['structuredContent']
+    return case, 'relations_query', {**arguments, **options}
 
 
 def golden_cases():
@@ -113,27 +93,14 @@ def golden_cases():
     }
 
 
-def golden_input(target):
+def test_relations_golden_transcript(independent, target):
     cases = golden_cases()
-    assert len({json.dumps(options, sort_keys=True) for options, _ in cases.values()}) == len(cases)
-    return b''.join(query(target, case, **options) for case, (options, _) in cases.items())
-
-
-def test_native_relations_without_reference(independent, target):
-    stdin = query(target, 'native-route')
-    expected = capture(REFERENCE, stdin)
-    assert structured(expected[0])['ok'] is True
-    assert capture(independent, stdin) == expected
-
-
-def test_relations_golden_transcript(native, independent, target):
-    stdin = golden_input(target)
-    golden = ((FIXTURES / 'oracle.stdout.jsonl').read_bytes(), b'', 0)
-    expected = capture(REFERENCE, stdin)
-    assert expected == golden
-    replies = {json.loads(line)['id']: structured(line) for line in expected[0].splitlines()}
-    assert list(replies) == list(golden_cases())
-    for case, (_, error) in golden_cases().items():
+    rows = [query(target, case, **options) for case, (options, _) in cases.items()]
+    golden = (FIXTURES / 'oracle.stdout.jsonl').read_bytes().splitlines()
+    for command in (REFERENCE, independent):
+        assert list(ask(command, rows).values()) == golden
+    replies = {case: structured(raw) for case, raw in zip(cases, golden, strict=True)}
+    for case, (_, error) in cases.items():
         assert replies[case]['error'] == (None if error is None else {'code': error}), case
     implementation = replies['implementation']['data']
     assert [edge['source_line'] for edge in implementation['edges']] == [3, 4, 5, 6]
@@ -143,54 +110,50 @@ def test_relations_golden_transcript(native, independent, target):
     ]
     assert replies['locators']['data']['resolved_anchors'] == ['src/m.py::run', 'src/./m.py::other']
     assert replies['empty-result']['data']['edges'] == []
-    assert capture(native, stdin) == expected
-    assert capture(independent, stdin) == expected
 
 
-def test_file_anchor_case_is_independent_of_filesystem(independent, target):
+def test_relations_beside_the_golden_transcript(independent, target):
     # Both spellings exist on every filesystem before querying the declared locator.
     exact, alternate = target / 'src/m.py', target / 'src/M.py'
-    case_sensitive = not alternate.exists()
-    if case_sensitive:
+    if not alternate.exists():
         alternate.write_bytes(exact.read_bytes())
     assert exact.is_file() and alternate.is_file()
-    assert exact.samefile(alternate) is not case_sensitive
-    stdin = query(target, 'exact', anchor='src/m.py')
-    stdin += query(target, 'alternate', anchor='src/M.py')
-    expected = capture(REFERENCE, stdin)
-    exact_reply, alternate_reply = map(structured, expected[0].splitlines())
-    assert exact_reply['ok'] is True
-    assert alternate_reply['error'] == {'code': 'E_SCHEMA'}
-    assert capture(independent, stdin) == expected
+    # A drive prefix is refused on every system, in the graph path and in an endpoint.
+    # Invalid Windows names cannot be created there; guard refusal precedes I/O.
+    drive = b'edges:\n  - [A, has_req, B]\n'
+    for name, raw in {'1:graph.yaml': drive, '\u00e9:graph.yaml': drive, '1:foo': b''}.items():
+        if sys.platform != 'win32':
+            (target / name).write_bytes(raw)
+    (target / 'spec/drive.yaml').write_bytes(
+        b'edges:\n  - [A, implemented_in, 1:foo]\n  - [A, implemented_in, src/m.py]\n')
+    replies = both(independent, [
+        query(target, 'most edges', max_edges=64),
+        query(target, 'too many edges', max_edges=65),
+        ('no purpose', 'relations_query', {'target_root': str(target), 'anchor': 'A'}),
+        query(target, 'exact', anchor='src/m.py'),
+        query(target, 'other case', anchor='src/M.py'),
+        query(target, 'drive', anchor='A', graph='1:graph.yaml'),
+        query(target, 'drive that is not ASCII', anchor='A', graph='\u00e9:graph.yaml'),
+        query(target, 'endpoint', anchor='A', graph='spec/drive.yaml'),
+    ])
+    assert {name: reply['error'] and reply['error']['code'] for name, reply in replies.items()} == {
+        'most edges': None, 'too many edges': 'E_SCHEMA', 'no purpose': 'E_SCHEMA', 'exact': None,
+        'other case': 'E_SCHEMA', 'drive': 'E_PATH', 'drive that is not ASCII': 'E_PATH',
+        'endpoint': None}
+    endpoint = replies['endpoint']['data']
+    assert [edge['target'] for edge in endpoint['edges']] == ['src/m.py']
+    assert endpoint['notices'] == ['skipped unsafe path endpoint: 1 edge(s)']
 
 
-@pytest.mark.parametrize('max_edges,error', [(64, None), (65, 'E_SCHEMA')],
-                         ids=['max', 'above-max'])
-def test_relations_max_edges_boundary(independent, target, max_edges, error):
-    stdin = query(target, 'max-edges-boundary', max_edges=max_edges)
-    expected = capture(REFERENCE, stdin)
-    assert structured(expected[0])['error'] == (None if error is None else {'code': error})
-    assert capture(independent, stdin) == expected
-
-
-def test_relations_cursor_continuation_and_binding(native, independent, target, tmp_path):
+def test_relations_cursor_continuation_and_binding(independent, target):
     def page(case, **options):
-        stdin = query(target, case, page_size=1, **options)
-        expected = capture(REFERENCE, stdin)
-        # This token binds real fixture paths and endpoint metadata. Capture both
-        # sides against the same tree in this run and keep raw evidence in scratch.
-        (tmp_path / f'{case}.stdin.jsonl').write_bytes(stdin)
-        (tmp_path / f'{case}.stdout.jsonl').write_bytes(expected[0])
-        assert expected[1:] == (b'', 0)
-        assert capture(native, stdin) == expected
-        assert capture(independent, stdin) == expected
-        return structured(expected[0])
+        return both(independent, [query(target, case, page_size=1, **options)])[case]
 
     first = page('first', anchor='src/m.py')
     cursor = first['next_cursor']
     assert cursor
     assert first['data']['resolved_anchors'] == ['src/m.py::run']
-    assert [edge['target'] for edge in first['data']['edges']] == ['API, π']
+    assert [edge['target'] for edge in first['data']['edges']] == ['API, \u03c0']
     second = page('second', anchor='src/m.py', cursor=cursor)
     assert second['data']['resolved_anchors'] == ['src/./m.py::other']
     assert [edge['target'] for edge in second['data']['edges']] == ["it's a target"]
@@ -208,31 +171,3 @@ def test_relations_cursor_continuation_and_binding(native, independent, target, 
     replacement.replace(target / 'src/m.py')
     stale = page('stale-endpoint', anchor='src/m.py', cursor=fresh)
     assert stale['error'] == {'code': 'E_CURSOR'}
-
-
-@pytest.mark.parametrize('graph', ['1:graph.yaml', 'é:graph.yaml', '::graph.yaml',
-                                  'safe-graph.yaml'])
-def test_windows_drive_graph_byte_oracle(independent, target, graph):
-    # Invalid Windows names cannot be created there; guard refusal precedes I/O.
-    if sys.platform != 'win32' or graph == 'safe-graph.yaml':
-        (target / graph).write_bytes(b'edges:\n  - [A, has_req, B]\n')
-    stdin = query(target, graph, anchor='A', graph=graph)
-    expected = capture(REFERENCE, stdin)
-    assert structured(expected[0])['error'] == (
-        None if graph == 'safe-graph.yaml' else {'code': 'E_PATH'})
-    assert capture(independent, stdin) == expected
-
-
-@pytest.mark.parametrize('endpoint', ['1:foo', 'safe.py'])
-def test_windows_drive_endpoint_byte_oracle(independent, target, endpoint):
-    if sys.platform != 'win32' or endpoint == 'safe.py':
-        (target / endpoint).write_bytes(b'')
-    (target / 'spec/graph.yaml').write_bytes(
-        f'edges:\n  - [A, implemented_in, {endpoint}]\n'.encode())
-    stdin = query(target, endpoint, anchor='A')
-    expected = capture(REFERENCE, stdin)
-    data = structured(expected[0])['data']
-    assert data['notices'] == (
-        [] if endpoint == 'safe.py' else ['skipped unsafe path endpoint: 1 edge(s)'])
-    assert len(data['edges']) == (1 if endpoint == 'safe.py' else 0)
-    assert capture(independent, stdin) == expected

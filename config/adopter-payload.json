@@ -281,7 +281,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": ".github/workflows/validate.yml",
-      "sha256": "c9beedf1a951e8f83043219f97af85f307748f4946f18838c8ab1457edc2ffde"
+      "sha256": "48e782061e38534412ad7bd7fd0ed0a34789279b35d2be6a12c4bdbece88d8d3"
     },
     {
       "classification": "reference",
@@ -13625,19 +13625,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_native.py",
-      "sha256": "9150f77723771e2ed63aa600995442ed7b777133a6932ac946c0ac03c694bb3b"
+      "sha256": "14d6f48cb619be23c19345c4333c549895708f1508acc7ab01cae7d22f60ea24"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_protocol.py",
-      "sha256": "91df681d438ceea4a5ef9a7aa3a1067b1533e8122640b130b7d7b7fe5e993b24"
+      "sha256": "a5e31a39af0fa64edd2e59ce61a9d9243c984a985ad41dd0143efcf2c6e5f4b5"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_server.py",
-      "sha256": "22a2363eebb78111d8ba678ccaabe043f6951d0e7e3b1a178697eaabd4877b22"
+      "sha256": "063af9767780f72e31e29fea8d643906af1123483cdef1ee28074def6be9773a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14321,31 +14321,25 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_core.py",
-      "sha256": "4b526dac76fff07332cf2841150ac01c70c254b88d9df7d34dd8d9418bb593a4"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_mir_mcp_native_dispatch.py",
-      "sha256": "ce58d3839997f6adb9acd1fb4cfa48753358aee9a809f0f858bfd6ec2f7677dc"
+      "sha256": "73ff0bf16cc86d8a569b02a0613d0f09656ec41670d478026612b262bad98048"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_io.py",
-      "sha256": "d73772fc41f3f9965aed9e5495751a41bbeaf5246be297fa23039591e1864399"
+      "sha256": "df1f4406adc231f227975f9d68ddca0f32f6f80ba822385473ccec7b414b6b89"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_ontology.py",
-      "sha256": "497cce108868393005fa4bafa005fa09fbae8bd74067d6f159448140b069d07e"
+      "sha256": "8b1b4a9c7fd04d8713783ad21a6276741bbddc86fb108c083deb033e56a43ee8"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_native_relations.py",
-      "sha256": "30777d2dffbae4bac4277e5b72e5d634fb64272dff2eb50e0ee967be8544dec8"
+      "sha256": "ab2413ee63edc96c3b46c6cb5fb37d4e4a8b4251721a5f5e99c842b4dd7e82e8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14357,25 +14351,25 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_protocol.py",
-      "sha256": "7d021a535377d5b5c30bb66163abfb56a3cae5c72674af7fca15fa48eedf63a9"
+      "sha256": "1c6b3ed3f09d663e90fc9ac8ec64481d135c44ab2f7ad96cd8942477ea56b9a7"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_relations.py",
-      "sha256": "9b66aec26e357d9b91c79743739b0a494ded330a305298e899cb2cbb2cebc822"
+      "sha256": "207e0335e044f3a2484ad2075da9eebb7ee513797e8f4598202ee49f45ef7fac"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_security.py",
-      "sha256": "c45e13edc5eb6c090c974b3cf81bb7d40abc358b896bbb9a30402f07c73381d8"
+      "sha256": "2db22b03960e4b8d0035f176291bc332339705a1c68ac2b9b7d35644c2ed0377"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_mir_mcp_windows_guard.py",
-      "sha256": "0f624ad7a46aa1307daad52e7dafad5957461f30758d98ed4d65fb88ffca85f2"
+      "sha256": "de2ac36985dbd4bb28fac6382da347a459d7a15a1130b3ca4a1a9bf8d4a9fdd0"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14411,13 +14405,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_ontology_runner.py",
-      "sha256": "770bc8db2437710019260db9dedbde25090c992bd093ede65c897c38fa781870"
+      "sha256": "adda895782c31ca55c55fee8583dfac0acaee60b21a823292bb5ac7cafcfa0f9"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_ontology_skill.py",
-      "sha256": "5a8c557a348cd5a93db9855bd348359f162640ad20be7a2b3c438eb7c82c5a1a"
+      "sha256": "61407d40243bed05b314c4a1c4db54ba85c7af2b1e72736d270a64404eba3f2f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14897,19 +14891,19 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_w2_b33_ontology_check_frozen.py",
-      "sha256": "7b349afc25f688664f2f87771800a14acc05cbbd4c924385be02f28c83612531"
+      "sha256": "8538be4e9cd319b57a50befb50f192e17aeabf9f933c36d0d66d7ab3efc38209"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_w2_b33_relations_query_frozen.py",
-      "sha256": "8fef39559b0e7c61c995839d0d0bea3e9068eb9c20ebc78cf608951b7b7df781"
+      "sha256": "91fe2e117c3f84f229b3e73cbb8a0dd6707c30b3897ac59e0f7067f72d92310c"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_w2_b33_runner_mk_frozen.py",
-      "sha256": "17f098f7dd4df68ba1ec5c21035649019f741d44077615e2f9b9475a0db96323"
+      "sha256": "83fe1cd85056d97670bd35a7ef6123f941b7b1b2591ef924f473791da31031d9"
     },
     {
       "classification": "template-maintainer-tool",

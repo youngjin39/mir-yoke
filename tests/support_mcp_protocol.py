@@ -1,4 +1,4 @@
-"""Protocol frames of the Python MCP server and the cases that the native server replays."""
+"""Protocol frames and answers of the Python MCP server."""
 
 from __future__ import annotations
 

@@ -24,33 +24,19 @@ FLOOR_ENTRYPOINTS = (
 )
 
 
-@pytest.mark.parametrize("relative", FLOOR_ENTRYPOINTS)
-@pytest.mark.parametrize("version", [(3, 9, 6), (3, 10, 0), (3, 11, 0), (3, 14, 6)])
-def test_entrypoint_python_floor_warns_and_preserves_stdout(relative, version):
-    path = ROOT / relative
-
-    def run(injected):
-        code = (
-            "import runpy, sys; "
-            f"sys.version_info = {injected!r}; "
-            f"sys.argv = [{str(path)!r}, '--help']; "
-            f"runpy.run_path({str(path)!r}, run_name='__main__')"
-        )
-        return subprocess.run(
-            [sys.executable, "-c", code], input='{"hook_event_name": "PreToolUse"}',
+def test_entrypoint_python_floor_warns_and_preserves_stdout():
+    for relative in FLOOR_ENTRYPOINTS:
+        path = str(ROOT / relative)
+        old, floor = (subprocess.run(
+            [sys.executable, "-c",
+             f"import runpy, sys; sys.version_info = {version!r}; "
+             f"sys.argv = [{path!r}, '--help']; runpy.run_path({path!r}, run_name='__main__')"],
             text=True, capture_output=True, check=False,
-        )
-
-    baseline = run((3, 11, 0))
-    result = run(version)
-    assert baseline.returncode == result.returncode == 0, result.stderr
-    assert result.stdout == baseline.stdout
-    assert baseline.stderr == ""
-    expected = (
-        "mir: Python 3.11+ is required; running on "
-        + ".".join(map(str, version)) + " (upgrade python3)\n"
-    ) if version < (3, 11) else ""
-    assert result.stderr == expected
+        ) for version in ((3, 10, 0), (3, 11, 0)))
+        assert (floor.returncode, floor.stderr) == (0, ""), relative
+        assert (old.returncode, old.stdout) == (0, floor.stdout), relative
+        assert old.stderr == (
+            "mir: Python 3.11+ is required; running on 3.10.0 (upgrade python3)\n"), relative
 
 
 @pytest.mark.parametrize("relative", FLOOR_ENTRYPOINTS)

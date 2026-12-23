@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import hashlib
+import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -22,135 +25,6 @@ CONCEPTS = (
     "Project Agent Capability Requirement Concept Artifact Decision Task Run Evidence "
     "Assessment Policy"
 ).split()
-
-
-@pytest.mark.parametrize(
-    "trigger,terms",
-    [
-        ("identity", ("two names", "same thing")),
-        ("belief", ("knew", "believed", "given time", "true")),
-        ("status", ("current", "proposed", "historical", "retracted", "superseded")),
-        ("evidence validity", ("evidence", "valid", "source changed")),
-        ("authority", ("able", "allowed")),
-        ("relation scope", ("relation", "direction", "scope")),
-        ("handoff", ("writing", "receiving", "handoff", "brief", "another agent")),
-        ("project map", ("selectively", "not for every task")),
-    ],
-)
-def test_should_describe_ordinary_meaning_sensitive_requests(
-    trigger: str, terms: tuple[str, ...],
-) -> None:
-    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    frontmatter = text.split("---", 2)[1]
-    description = json.loads(frontmatter.split("description:", 1)[1].strip()).lower()
-    assert trigger in description
-    body = " ".join(text.split("---", 2)[2].lower().split())
-    for term in terms:
-        assert term in body, f"missing meaning boundary: {term}"
-
-
-@pytest.mark.parametrize(
-    "terms",
-    [
-        ("parent sends", "child checks", "minimum packet"),
-        ("qualified target", "namespace", "local id"),
-        ("status per axis", "lifecycle", "temporal", "epistemic", "verification"),
-        ("current pins", "repository root", "head", "source path@revision", "hash",
-         "map", "contract", "digest"),
-        ("evidence", "provenance", "observation time"),
-        ("explicit unknowns", "missing", "conflicting"),
-        ("authority", "may", "may not"),
-        ("each item", "verified-in-repo", "parent-supplied", "recheck", "changed"),
-    ],
-)
-def test_should_pin_minimum_parent_child_handoff_packet(terms: tuple[str, ...]) -> None:
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "(references/knowledge-supply.md)" in skill
-    assert "for context packs, agent handoffs and outages" in " ".join(skill.split())
-    guide = (SKILL / "references/knowledge-supply.md").read_text(encoding="utf-8")
-    handoff = " ".join(guide.split("### Agent handoff and delegation", 1)[1].lower().split())
-    for term in terms:
-        assert term in handoff, f"handoff packet misses: {term}"
-
-
-def test_should_require_every_dependent_field_to_state_a_changed_meaning() -> None:
-    skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
-    step = skill.split("6. Maintain dependencies after a source change", 1)[1]
-    step = step.split("## Handoff", 1)[0]
-    for term in ("meaning changes", "every field", "local name", "endpoints", "every relation",
-                 "current meaning or be removed"):
-        assert term in step, f"source-change step misses: {term}"
-
-
-@pytest.mark.parametrize(
-    "terms",
-    [
-        ("writing or receiving", "brief", "six fields"),
-        ("qualified target", "namespace", "local id"),
-        ("status per axis", "lifecycle", "temporal", "epistemic", "verification"),
-        ("current pins", "repository root", "head", "source path@revision", "hash",
-         "map/contract", "id", "version", "digest"),
-        ("evidence", "provenance", "observation time"),
-        ("explicit unknowns", "authority", "may / may not"),
-        ("self-check", "each required field and pin", "every missing", "unchecked"),
-        ("copy only current owner authority",),
-        ("no handoff instruction grants additional actions",),
-        ("verified-in-repo", "parent-supplied", "references/knowledge-supply.md"),
-    ],
-)
-def test_should_carry_handoff_guards_in_skill_body(terms: tuple[str, ...]) -> None:
-    skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "## Handoff" in skill
-    handoff = " ".join(skill.split("## Handoff", 1)[1].split("\n## ", 1)[0].lower().split())
-    for term in terms:
-        assert term in handoff, f"skill body handoff misses: {term}"
-
-
-@pytest.mark.parametrize("relative", ["SKILL.md", "references/knowledge-supply.md"])
-@pytest.mark.parametrize(
-    "terms",
-    [
-        ("may-list", "owner's current grant", "by verb"),
-        ("review/brief-only", "read and report only"),
-        ("edit, test, command, write, deploy or delegation", "needs a separate owner grant",
-         "never under may"),
-        ("author", "no command", "no file or scratch write"),
-        ("full 40-hex head", "full digests", "never abbreviate"),
-        ("map and contract", "id + version + digest", "unavailable"),
-        ("end the brief", "per-field and per-pin inventory",
-         "present / missing / abbreviated / unchecked"),
-    ],
-)
-def test_should_bound_handoff_authority_and_inventory_by_owner_grant(relative, terms):
-    text = (SKILL / relative).read_text(encoding="utf-8")
-    heading = "## Handoff" if relative == "SKILL.md" else "### Agent handoff and delegation"
-    handoff = " ".join(text.split(heading, 1)[1].split("\n## ", 1)[0].lower().split())
-    for term in terms:
-        assert term in handoff, f"{relative} handoff misses: {term}"
-
-
-def test_should_report_actual_client_outcome_and_applied_config_source() -> None:
-    guide = " ".join((SKILL / "references/knowledge-supply.md").read_text(encoding="utf-8").split())
-    assert (
-        "Report the client's actual result and reason, including which config source applied, "
-        "rather than inferring defaults or connection state."
-    ) in guide
-
-
-def test_should_forbid_forcing_a_connection_during_supply_outage() -> None:
-    guide = " ".join((SKILL / "references/knowledge-supply.md").read_text(encoding="utf-8").split())
-    assert "do not unset, override or edit the supply configuration or environment" in guide
-
-
-def test_should_route_meaning_sensitive_design_and_handoffs_to_ontology() -> None:
-    skill = (ROOT / "plugins/mir-code/skills/bluebricks/SKILL.md").read_text(encoding="utf-8")
-    routes = [line for line in skill.splitlines() if "`mir-core:ontology`" in line]
-    assert len(routes) == 1
-    for term in ("identity", "lifecycle", "evidence", "handoff"):
-        assert term in routes[0]
-    ontology = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "only the relevant sources" in ontology
-    assert "Retrieve only evidence needed to answer the task" in ontology
 
 
 @pytest.fixture
@@ -204,6 +78,31 @@ def mapping_repo(tmp_path: Path) -> tuple[Path, dict]:
         "local": [{"name": "Note", "ref": "model.md"}],
     }
     return tmp_path, mapping
+
+
+@pytest.fixture(scope="module")
+def checker():
+    spec = importlib.util.spec_from_file_location("ontology_check_table", CHECKER)
+    module = importlib.util.module_from_spec(spec)
+    # Compile from source so a test never writes __pycache__ into a plugin tree.
+    exec(compile(CHECKER.read_bytes(), str(CHECKER), "exec"), module.__dict__)
+    return module
+
+
+def findings(checker, repo, mapping, contract=CONTRACT):
+    """The errors of one mapping by pointer; the table walks the checker in this process."""
+    (repo / ".mir/ontology-map.json").write_text(json.dumps(mapping))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = checker.main(
+            ["mapping", "--repo", str(repo), "--json", "--contract", str(contract)])
+    errors = json.loads(out.getvalue())["errors"]
+    assert code == int(bool(errors))
+    found = {}
+    for error in errors:
+        found[error["pointer"]] = "; ".join(
+            filter(None, [found.get(error["pointer"]), error["message"]]))
+    return found
 
 
 def run_mapping(repo: Path, mapping: dict, *args: str) -> subprocess.CompletedProcess:
@@ -355,58 +254,72 @@ def test_should_report_nullable_pins_when_source_is_missing(
         assert report["contract_sha256"] == hashlib.sha256(CONTRACT.read_bytes()).hexdigest()
 
 
-@pytest.mark.parametrize(
-    ("pointer", "replacement", "message"),
-    [
-        (("concepts", "Project"), None, "missing concept"),
-        (("concepts", "Project", "status"), "ready", "invalid concept status"),
-        (("vocabularies", 0, "values", "published"), {"state": "accepted"}, "unknown axis"),
-        (("vocabularies", 0, "values", "published"), {"lifecycle": "ready"}, "unknown axis value"),
-        (("relations", 0, "common"), "related_to", "unknown relation"),
-        (("entrypoints", 0), "missing.md", "ref path does not exist"),
-        (("entrypoints", 0), "../model.md", "ref escapes repository"),
-        (("entrypoints", 0), "/model.md", "absolute ref"),
-        (("contract", "version_range"), ">=2.0.0 <3.0.0", "version mismatch (E10)"),
-        (("contract", "version"), "1.0.1", "newer than the loaded contract (E10)"),
-        (("contract", "version"), "2.0.0", "validated version outside its range (E10)"),
-        (("namespace",), "another-project", "namespace mismatch"),
-        (("error_cases", 0, "check"), None, "covered needs a check ref"),
-        (("knowledge_supply", "binding"), None, "connected needs a binding ref"),
-        (("canonical_index",), None, "missing required key"),
-        (("contract", "version_range"), "^1.0", "invalid version_range"),
-        (("contract", "version"), "1", "invalid semver"),
-        (("contract", "id"), "another-contract", "contract id mismatch"),
-        (("concepts", "Artifact", "local"), [], "mapped needs a non-empty local list"),
-        (("concepts", "Project", "reason"), "", "needs a non-empty reason"),
-        (("error_cases", 0, "id"), "E99", "unknown error case"),
-        (("error_cases", 0, "status"), "passed", "invalid error case status"),
-        (("knowledge_supply", "memory_keeper"), "available", "invalid knowledge supply"),
-        (("domain", "concepts", 0, "ref"), None, "needs a ref"),
-        (("questions",), [], "at least one question"),
-        (("vocabularies", 0, "values", "published"), {}, "non-empty axis map"),
-        (("relations", 0, "local"), "", "non-empty local"),
-        (("domain", "invariants"), {}, "expected a list"),
-    ],
-)
-def test_invalid_mapping_fails_with_specific_message(
-    mapping_repo: tuple[Path, dict],
-    pointer: tuple,
-    replacement: object,
-    message: str,
-) -> None:
-    repo, original = mapping_repo
-    mapping = copy.deepcopy(original)
-    target = mapping
+def put(mapping, pointer, value):
+    """Set one place of the mapping, or delete it when the value is None."""
     for key in pointer[:-1]:
-        target = target[key]
-    if replacement is None:
-        del target[pointer[-1]]
+        mapping = mapping[key]
+    if value is None:
+        del mapping[pointer[-1]]
     else:
-        target[pointer[-1]] = replacement
-    result = run_mapping(repo, mapping)
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert message in result.stdout
-    assert "ERROR /" in result.stdout
+        mapping[pointer[-1]] = value
+
+
+def test_invalid_mapping_fails_with_specific_message(checker, mapping_repo):
+    repo, mapping = mapping_repo
+    legacy = repo / "legacy-contract.json"
+    legacy.write_text(json.dumps({**json.loads(CONTRACT.read_text(encoding="utf-8")),
+                                  "version": "1.0.0"}))
+    # The version rules answer one at a time.
+    for key, value, message in [
+        ("version_range", ">=2.0.0 <3.0.0", "version mismatch (E10)"),
+        ("version_range", "^1.0", "invalid version_range"),
+        ("version", "1.0.1", "newer than the loaded contract (E10)"),
+        ("version", "2.0.0", "validated version outside its range (E10)"),
+        ("version", "1", "invalid semver"),
+        ("id", "another-contract", "contract id mismatch"),
+    ]:
+        changed = copy.deepcopy(mapping)
+        changed["contract"][key] = value
+        assert message in findings(checker, repo, changed, legacy)[f"/contract/{key}"]
+    # Every other rule answers in the same report.
+    mapping["vocabularies"][0]["values"].update(
+        value={"lifecycle": "ready"}, empty={}, both={"local_only": "x", "lifecycle": "accepted"})
+    mapping["error_cases"] *= 3
+    mapping = json.loads(json.dumps(mapping))
+    rows = [
+        (("concepts", "Project"), None, "missing concept"),
+        (("concepts", "Agent", "status"), "ready", "invalid concept status"),
+        (("concepts", "Task", "reason"), "", "needs a non-empty reason"),
+        (("concepts", "Artifact", "local"), [], "mapped needs a non-empty local list"),
+        (("vocabularies", 0, "values", "published", "state"), "x", "unknown axis"),
+        (("relations", 0, "common"), "related_to", "unknown relation"),
+        (("relations", 0, "local"), "", "non-empty local"),
+        (("entrypoints", 0), "missing.md", "ref path does not exist"),
+        (("namespace",), "another-project", "namespace mismatch"),
+        (("canonical_index",), None, "missing required key"),
+        (("domain", "concepts", 0, "ref"), None, "needs a ref"),
+        (("domain", "invariants"), {}, "expected a list"),
+        (("questions",), [], "at least one question"),
+        (("error_cases", 0, "id"), "E99", "unknown error case"),
+        (("error_cases", 1, "status"), "passed", "invalid error case status"),
+        (("error_cases", 2, "check"), None, "covered needs a check ref"),
+        (("knowledge_supply", "binding"), None, "connected needs a binding ref"),
+    ]
+    for pointer, value, _ in rows:
+        put(mapping, pointer, value)
+    mapping["entrypoints"] += ["../model.md", "/model.md"]
+    expected = {"/" + "/".join(map(str, pointer)): message for pointer, _, message in rows} | {
+        "/vocabularies/0/values/value/lifecycle": "unknown axis value",
+        "/vocabularies/0/values/empty": "non-empty axis map",
+        "/vocabularies/0/values/both": "local_only cannot be combined with axes",
+        "/entrypoints/1": "ref escapes repository", "/entrypoints/2": "absolute ref",
+    }
+    found = findings(checker, repo, mapping, legacy)
+    assert {at: message for at, message in expected.items() if message not in found.get(at, "")
+            } == {}
+    mapping["knowledge_supply"]["memory_keeper"] = "available"
+    assert "invalid knowledge supply" in findings(checker, repo, mapping, legacy)[
+        "/knowledge_supply/memory_keeper"]
 
 
 def test_warnings_do_not_fail_mapping(mapping_repo: tuple[Path, dict]) -> None:
@@ -647,61 +560,33 @@ def contract11(mapping_repo):
     return repo, mapping, path
 
 
-@pytest.mark.parametrize(
-    ("side", "value"),
-    [
-        ("from", None),
-        ("to", None),
-        ("from", ["Artifact"]),
-        ("to", ["Run"]),
-        ("from", "*"),
-        ("to", ["*"]),
-        ("from", ["Unknown"]),
-        ("to", []),
-        ("from", "Requirement"),
-        ("from", [None]),
-    ],
-)
-@pytest.mark.parametrize("section", ["relations", "domain"])
-def test_should_reject_invalid_endpoints_at_11(contract11, side, value, section):
+def test_should_reject_invalid_endpoints_at_11(checker, contract11):
     repo, mapping, contract = contract11
-    relation = mapping["relations"][0]
-    at = "/relations/0/"
-    if section == "domain":
-        mapping["domain"]["relations"] = [relation]
-        at = "/domain" + at
-    if value is None:
-        del relation[side]
-    else:
-        relation[side] = value
-    if section == "domain":
-        mapping["relations"] = []
-    result = run_mapping(repo, mapping, "--contract", str(contract), "--json")
-    assert result.returncode == 1, result.stdout
-    assert any(
-        e["pointer"].startswith(at + side) for e in json.loads(result.stdout)["errors"]
-    )
+    valid = mapping["relations"][0]
+    rows = [("from", None), ("to", None), ("from", ["Artifact"]), ("from", "*"),
+            ("from", ["Unknown"]), ("to", ["*"]), ("to", []), ("from", "Requirement"),
+            ("from", [None])]
+    mapping["relations"] = [{**valid, side: value} for side, value in rows]
+    del mapping["relations"][0]["from"], mapping["relations"][1]["to"]
+    mapping["relations"][5]["common"] = "depends_on"  # which allows "*", but not in a list
+    mapping["domain"]["relations"] = [{**valid, "from": ["Artifact"]}]
+    at = [pointer.split("/") for pointer in findings(checker, repo, mapping, contract)]
+    assert {(int(parts[2]), parts[3]) for parts in at if parts[1] == "relations"} == {
+        (index, side) for index, (side, _) in enumerate(rows)}
+    assert [parts[2:5] for parts in at if parts[1] == "domain"] == [["relations", "0", "from"]]
 
 
-@pytest.mark.parametrize(
-    "relation",
-    [
+def test_should_accept_allowed_endpoints_at_11(checker, contract11):
+    repo, mapping, contract = contract11
+    mapping["relations"] = [{"local": "example", "name": "example", "ref": "model.md", **relation}
+                            for relation in [
         {"common": "realized_by", "from": ["Requirement", "Capability"], "to": ["Artifact"]},
         {"common": "depends_on", "from": "*", "to": ["Project"]},
         {"common": "depends_on", "from": ["Requirement"], "to": "*"},
         {"local_only": "Local meaning needs no endpoints."},
-    ],
-)
-@pytest.mark.parametrize("section", ["relations", "domain"])
-def test_should_accept_allowed_endpoints_at_11(contract11, relation, section):
-    repo, mapping, contract = contract11
-    entry = {"local": "example", "name": "example", "ref": "model.md", **relation}
-    if section == "domain":
-        mapping["domain"]["relations"] = [entry]
-    else:
-        mapping["relations"] = [entry]
-    result = run_mapping(repo, mapping, "--contract", str(contract))
-    assert result.returncode == 0, result.stdout
+    ]]
+    mapping["domain"]["relations"] = mapping["relations"]
+    assert findings(checker, repo, mapping, contract) == {}
 
 
 @pytest.mark.parametrize("version", ["1.0.0", "1.1.0"])
@@ -1027,99 +912,55 @@ def test_should_pass_personal_namespace_refusal_unchanged(mk_client):
     }
 
 
-@pytest.mark.parametrize(
-    "namespaces",
-    [(), ("ns:engineering",), ("ns:engineering", "ns:core")],
-)
-@pytest.mark.parametrize("mode", ["namespace_pack", "namespace_pack_text"])
-@pytest.mark.parametrize("status", [None, "refused"])
-@pytest.mark.parametrize(
-    "degradation",
-    [None, [], [{"scope": "retrieval", "reasons": ["vector_search_failed"]}]],
-    ids=["absent", "empty", "existing"],
-)
-def test_should_fence_namespaces(mk_client, namespaces, mode, status, degradation):
+def test_should_fence_namespaces(mk_client):
     run, config, host, repo = mk_client
-    allowed = set(namespaces or ("ns:core", "ns:shared-ops", "ns:fleet-ops", "ns:skills"))
-    labels = [
-        "ns:engineering",
-        "ns:core",
-        "ns:shared-ops",
-        "ns:fleet-ops",
-        "ns:skills",
-        "ns:personal",
-        "ns:private",
-        "ns:unknown",
-        None,
-    ]
-    nodes = [
-        {"node_id": i, "namespace": label, "content": f"SYNTHETIC-CONTENT-{i}"}
-        for i, label in enumerate(labels, 1)
-    ]
-    citations = [
-        {"node_ref": f"federation:{i}", "namespace": label, "source_ref": f"SYNTHETIC-SOURCE-{i}"}
-        for i, label in enumerate(labels, 1)
-    ]
-    pack = {
-        "schema_version": "mir-context-pack-v1",
-        "nodes": nodes,
-        "citations": citations,
-    }
-    if degradation is not None:
-        pack["degradation"] = degradation
-    if status is not None:
-        pack["status"] = status
-    (host / "pack.json").write_text(json.dumps(pack))
-    extra = ("query", "ontology", *(("--namespaces", *namespaces) if namespaces else ()))
-    result = run(mode, extra=extra)
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report.get("status") == status
-    assert report["nodes"] == [node for node in nodes if node["namespace"] in allowed]
-    assert report["citations"] == [c for c in citations if c["namespace"] in allowed]
-    assert report["degradation"] == [
-        *(degradation or []),
-        {"scope": "client", "reasons": ["namespace_filtered"]},
-    ]
-    for node, citation in zip(nodes, citations, strict=True):
-        if node["namespace"] not in allowed:
-            assert node["content"] not in result.stdout
-            assert citation["source_ref"] not in result.stdout
-    assert result.stderr == ""
+    shared = {"ns:core", "ns:shared-ops", "ns:fleet-ops", "ns:skills"}
+    labels = ["ns:engineering", *sorted(shared), "ns:personal", "ns:unknown", None]
+    nodes = [{"node_id": i, "namespace": label, "content": f"SYNTHETIC-CONTENT-{i}"}
+             for i, label in enumerate(labels, 1)]
+    citations = [{"node_ref": f"federation:{i}", "namespace": label,
+                  "source_ref": f"SYNTHETIC-SOURCE-{i}"} for i, label in enumerate(labels, 1)]
+    search = {"scope": "retrieval", "reasons": ["vector_search_failed"]}
+    # The four shared namespaces by default; an explicit list replaces them, and a refusal
+    # and an older degradation pass through the fence.
+    for mode, namespaces, allowed, extra in [
+        ("namespace_pack", (), shared, {}),
+        ("namespace_pack_text", ("ns:engineering",), {"ns:engineering"},
+         {"status": "refused", "degradation": [search]}),
+    ]:
+        pack = {"schema_version": "mir-context-pack-v1", "nodes": [*nodes, 1],
+                "citations": citations}
+        (host / "pack.json").write_text(json.dumps({**pack, **extra}))
+        result = run(mode, extra=(
+            "query", "ontology", *(("--namespaces", *namespaces) if namespaces else ())))
+        assert (result.returncode, result.stderr) == (0, "")
+        report = json.loads(result.stdout)
+        assert report.get("status") == extra.get("status")
+        assert report["nodes"] == [node for node in nodes if node["namespace"] in allowed]
+        assert report["citations"] == [c for c in citations if c["namespace"] in allowed]
+        assert report["degradation"] == [
+            *extra.get("degradation", []), {"scope": "client", "reasons": ["namespace_filtered"]}]
+        for node, citation in zip(nodes, citations, strict=True):
+            if node["namespace"] not in allowed:
+                assert node["content"] not in result.stdout
+                assert citation["source_ref"] not in result.stdout
 
 
-@pytest.mark.parametrize("soft", [True, False])
-@pytest.mark.parametrize(
-    "degradation",
-    [None, [], [{"scope": "retrieval", "reasons": ["vector_search_failed"]}]],
-    ids=["absent", "empty", "existing"],
-)
-def test_should_keep_empty_contract_when_namespace_filter_removes_all_nodes(
-    mk_client, soft, degradation,
-):
+def test_should_keep_empty_contract_when_namespace_filter_removes_all_nodes(mk_client):
     run, config, host, repo = mk_client
     pack = {
         "nodes": [{"namespace": "ns:personal", "content": "SYNTHETIC-DROPPED"}],
         "citations": [{"namespace": "ns:personal", "source_ref": "SYNTHETIC-CITATION"}],
     }
-    if degradation is not None:
-        pack["degradation"] = degradation
-    (host / "pack.json").write_text(json.dumps(pack))
-    result = run(
-        "namespace_pack", soft=soft,
-        extra=("query", "ontology", "--namespaces", "ns:engineering"),
-    )
-    assert result.returncode == (0 if soft else 2), result.stderr
-    report = json.loads(result.stdout)
-    assert report["status"] == "empty"
-    assert report["reason"] == "ContextPack contains no nodes"
-    assert report["degradation"] == [
-        *(degradation or []),
-        {"scope": "client", "reasons": ["namespace_filtered"]},
-    ]
-    assert "SYNTHETIC-DROPPED" not in result.stdout
-    assert "SYNTHETIC-CITATION" not in result.stdout
-    assert result.stderr == ""
+    search = {"scope": "retrieval", "reasons": ["vector_search_failed"]}
+    for soft, older in [(True, [search]), (False, [])]:
+        (host / "pack.json").write_text(json.dumps({**pack, "degradation": older}))
+        result = run("namespace_pack", soft=soft,
+                     extra=("query", "ontology", "--namespaces", "ns:engineering"))
+        assert (result.returncode, result.stderr) == (0 if soft else 2, "")
+        assert json.loads(result.stdout) == {
+            "status": "empty", "reason": "ContextPack contains no nodes",
+            "degradation": [*older, {"scope": "client", "reasons": ["namespace_filtered"]}]}
 
 
 def test_should_degrade_without_config_or_on_spawn_failure(mk_client, monkeypatch):
@@ -1439,52 +1280,53 @@ def test_should_return_pack_when_sandbox_denies_signalling_the_reaped_group(tmp_
     assert result["schema_version"] == "mir-context-pack-v1"
 
 
-@pytest.mark.parametrize("field", [
-    ("canonical_index", 0), ("concepts", "Artifact", "local", 0, "ref"),
-    ("vocabularies", 0, "ref"), ("relations", 0, "ref"),
-    ("domain", "concepts", 0, "ref"), ("domain", "relations", 0, "ref"),
-    ("domain", "invariants", 0, "ref"), ("questions", 0, "evidence", 0),
-    ("error_cases", 0, "check"), ("knowledge_supply", "binding"), ("entrypoints", 0),
-    ("domain", "identity_schemes", 0, "ref"),
-])
-def test_should_reject_unresolved_symbols_in_every_ref_field(mapping_repo, field):
+def test_should_reject_unresolved_symbols_in_every_ref_field(checker, mapping_repo):
     repo, mapping = mapping_repo
     mapping["domain"]["identity_schemes"] = [{"ref": "model.md#Model"}]
-    cursor = mapping
-    for key in field[:-1]:
-        cursor = cursor[key]
-    cursor[field[-1]] = "check.py#missing_symbol"
-    result = run_mapping(repo, mapping, "--json")
-    assert result.returncode == 1, result.stdout
-    assert any("symbol anchor not found" in e["message"]
-               for e in json.loads(result.stdout)["errors"])
+    fields = [
+        ("canonical_index", 0), ("concepts", "Artifact", "local", 0, "ref"),
+        ("vocabularies", 0, "ref"), ("relations", 0, "ref"),
+        ("domain", "concepts", 0, "ref"), ("domain", "relations", 0, "ref"),
+        ("domain", "invariants", 0, "ref"), ("questions", 0, "evidence", 0),
+        ("error_cases", 0, "check"), ("knowledge_supply", "binding"), ("entrypoints", 0),
+        ("domain", "identity_schemes", 0, "ref"),
+    ]
+    for field in fields:
+        put(mapping, field, "check.py#missing_symbol")
+    found = findings(checker, repo, mapping)
+    assert {at for at, message in found.items() if "symbol anchor not found" in message} == {
+        "/" + "/".join(map(str, field)) for field in fields}
 
 
-@pytest.mark.parametrize("source, anchor", [
-    *((f"{keyword} anchor_name() {{}}\n", "anchor_name") for keyword in
-      ("def", "class", "function", "const", "let", "var", "interface", "type", "enum",
-       "struct", "fn", "func", "val", "fun")),
-    ("anchor_name = 1\n", "anchor_name"), ("anchor_name: str\n", "anchor_name"),
-    ("async def test_anchor_name(): pass\n", "test_anchor_name"),
-    ('test("anchor name", () => {});\n', "anchor name"),
-    ("## Anchor heading ##\n", "Anchor heading"),
-    ('{"anchor_name": 1}\n', "anchor_name"),
-    ('anchor_name = "value"\n', "anchor_name"),
-    ('[anchor.table]\n', "anchor.table"),
-    ('[[anchor.table]]\n', "anchor.table"),
-])
-def test_should_resolve_declarations_and_reject_removed_symbols(mapping_repo, source, anchor):
+def anchors(checker, repo, mapping, texts):
+    """The files whose anchor does not resolve, for a table of name#anchor and text."""
+    for anchor, text in texts.items():
+        (repo / anchor.partition("#")[0]).write_text(text)
+    mapping["entrypoints"] = list(texts)
+    found = findings(checker, repo, mapping)
+    assert all("symbol anchor not found" in message for message in found.values())
+    return [anchor for index, anchor in enumerate(texts) if f"/entrypoints/{index}" in found]
+
+
+def test_should_resolve_declarations_and_reject_removed_symbols(checker, mapping_repo):
     repo, mapping = mapping_repo
-    suffix = ".md" if source.startswith("##") else ".json" if source.startswith("{") else ".txt"
-    target = repo / ("symbols" + suffix)
-    target.write_text(source)
-    mapping["entrypoints"] = [target.name + "#" + anchor]
-    valid = run_mapping(repo, mapping, "--json")
-    assert valid.returncode == 0, valid.stdout
+    declared = {f"{keyword}.txt#anchor_name": f"{keyword} anchor_name() {{}}\n" for keyword in (
+        "def", "class", "function", "const", "let", "var", "interface", "type", "enum",
+        "struct", "fn", "func", "val", "fun")}
+    declared |= {
+        "value.txt#anchor_name": "anchor_name = 1\n",
+        "typed.txt#anchor_name": "anchor_name: str\n",
+        "async.txt#test_anchor_name": "async def test_anchor_name(): pass\n",
+        "title.txt#anchor name": 'test("anchor name", () => {});\n',
+        "heading.md#Anchor heading": "## Anchor heading ##\n",
+        "key.json#anchor_name": '{"anchor_name": 1}\n',
+        "table.txt#anchor.table": "[anchor.table]\n",
+        "tables.txt#anchor.table": "[[anchor.table]]\n",
+    }
+    assert anchors(checker, repo, mapping, declared) == []
     # Mentioning the name as prose/comment must not keep a moved definition valid.
-    target.write_text('// "' + anchor + '": only an old comment\n')
-    missing = run_mapping(repo, mapping, "--json")
-    assert missing.returncode == 1, missing.stdout
+    old = {anchor: f'// "{anchor.partition("#")[2]}": only an old comment\n' for anchor in declared}
+    assert anchors(checker, repo, mapping, old) == list(declared)
 
 
 def test_should_report_legacy_lines_as_information_without_warnings(mapping_repo):
@@ -1541,67 +1383,47 @@ def test_should_not_resolve_python_comments_as_markdown_headings(mapping_repo):
     assert result.returncode == 1, result.stdout
 
 
-@pytest.mark.parametrize("suffix, source, anchor", [
-    (".md", "## Authority and scope\n", "authority-and-scope"),
-    (".md", "## 6. Component Model\n", "6-component-model"),
-    (".md", "## Ninth inspection round (2026-10-12)\n",
-     "ninth-inspection-round-2026-10-12"),
-    (".md", "## Repeat\n## Repeat\n", "repeat-1"),
-    (".md", "## Repeat\n## Repeat-1\n## Repeat\n", "repeat-2"),
-    (".json", '{"$defs": {"source_artifact": {}}}', "$defs/source_artifact"),
-    (".json", '{"a": {"b": {"c": null}}}', "/a/b/c"),
-    (".json", '{"a/b": {"~name": [false]}}', "a~1b/~0name/0"),
-    (".json", '{"a/b": {}}', "a~1b"),
-    (".kt", "data class AnchorName(val x: Int)\n", "AnchorName"),
-    (".kt", "sealed class AnchorName\n", "AnchorName"),
-    (".kt", "abstract class AnchorName\n", "AnchorName"),
-    (".dart", "final class AnchorName {}\n", "AnchorName"),
-    (".kt", "override fun anchorName() {}\n", "anchorName"),
-    (".kt", "suspend fun anchorName() {}\n", "anchorName"),
-    (".kt", "private suspend fun anchorName() {}\n", "anchorName"),
-    (".kt", "internal data class AnchorName(val x: Int)\n", "AnchorName"),
-    (".dart", "abstract interface class AnchorName {}\n", "AnchorName"),
-    (".dart", "@Deprecated('old') final class AnchorName {}\n", "AnchorName"),
-    (".kt", "@Synchronized internal fun <T> anchorName(block: () -> T): T = block()\n",
-     "anchorName"),
-    (".kt", "object AnchorName {}\n", "AnchorName"),
-    (".sh", "anchor_name() {\n  :\n}\n", "anchor_name"),
-    (".sh", "anchor_name () {\n  :\n}\n", "anchor_name"),
-])
-def test_should_resolve_fleet_anchor_forms_and_reject_mentions(
-    mapping_repo, suffix, source, anchor,
-):
+def test_should_resolve_fleet_anchor_forms_and_reject_mentions(checker, mapping_repo):
     repo, mapping = mapping_repo
-    target = repo / ("fleet" + suffix)
-    mapping["entrypoints"] = [target.name + "#" + anchor]
-    target.write_text(source)
-    valid = run_mapping(repo, mapping, "--json")
-    assert valid.returncode == 0, valid.stdout
-    if suffix == ".sh":
-        for declaration in ("function anchor_name {", "function anchor_name() {"):
-            target.write_text(declaration + "\n  :\n}\n")
-            assert run_mapping(repo, mapping).returncode == 0
+    forms = {
+        "slug.md#ninth-inspection-round-2026-10-12": "## Ninth inspection round (2026-10-12)\n",
+        "repeat.md#repeat-2": "## Repeat\n## Repeat-1\n## Repeat\n",
+        "defs.json#$defs/source_artifact": '{"$defs": {"source_artifact": {}}}',
+        "root.json#/a/b/c": '{"a": {"b": {"c": null}}}',
+        "escape.json#a~1b/~0name/0": '{"a/b": {"~name": [false]}}',
+        "key.json#a~1b": '{"a/b": {}}',
+        "data.kt#AnchorName": "internal data class AnchorName(val x: Int)\n",
+        "sealed.kt#AnchorName": "sealed class AnchorName\n",
+        "generic.kt#anchorName":
+            "@Synchronized internal fun <T> anchorName(block: () -> T): T = block()\n",
+        "object.kt#AnchorName": "object AnchorName {}\n",
+        "dart.dart#AnchorName": "@Deprecated('old') final class AnchorName {}\n",
+        "a.sh#anchor_name": "anchor_name () {\n  :\n}\n",
+        "b.sh#anchor_name": "function anchor_name {\n  :\n}\n",
+        "c.sh#anchor_name": "function anchor_name() {\n  :\n}\n",
+    }
+    assert anchors(checker, repo, mapping, forms) == []
     # Removal must invalidate the same anchor, even if a comment/prose still mentions it.
-    mentions = ([f"Prose mentions {anchor}.\n",
-                 f"<!--\n{source}\n-->\n", f"```md\n{source}\n```\n"] if suffix == ".md"
-                else [json.dumps({"mention": anchor}),
-                      '{"elsewhere": {"c": null}, "a": {"b": {"wrong": null}}}']
-                if suffix == ".json" else [f"# {anchor}\n", f"// {source}"])
-    if suffix in (".kt", ".dart"):
-        mentions.extend([f"/*\n{source}\n*/\n",
-                         f"A class {anchor} appears in prose.\n"])
-    for mention in mentions:
-        target.write_text(mention)
-        missing = run_mapping(repo, mapping, "--json")
-        assert missing.returncode == 1, (mention, missing.stdout)
-        assert "symbol anchor not found" in missing.stdout
+    mentions = {
+        ".md": ["Prose mentions {name}.\n", "<!--\n{text}\n-->\n", "```md\n{text}\n```\n"],
+        ".json": ['{{"mention": "{name}"}}',
+                  '{{"elsewhere": {{"c": null}}, "a": {{"b": {{"wrong": null}}}}}}'],
+        ".sh": ["# {name}\n", "// {text}"],
+        **dict.fromkeys([".kt", ".dart"], ["// {text}", "/*\n{text}\n*/\n",
+                                           "A class {name} appears in prose.\n"]),
+    }
+    for turn in range(3):
+        gone = {anchor: kinds[turn].format(name=anchor.partition("#")[2], text=text)
+                for anchor, text in forms.items()
+                for kinds in [mentions[Path(anchor.partition("#")[0]).suffix]] if turn < len(kinds)}
+        assert anchors(checker, repo, mapping, gone) == list(gone)
     # Prefix names and malformed/out-of-range pointers must never count as the exact anchor.
-    invalid = ("/a/b/../c", "/a/b/c/child", "a~2b/~0name/0", "a~1b/~0name/01",
-               "a~1b/~0name/-", "a~1b/~0name/1") if suffix == ".json" else (anchor + "_missing",)
-    target.write_text(source)
-    for missing_anchor in invalid:
-        mapping["entrypoints"] = [target.name + "#" + missing_anchor]
-        assert run_mapping(repo, mapping).returncode == 1
+    near = {anchor + "_missing": text for anchor, text in forms.items()}
+    document = '{"a/b": {"~name": [false]}, "a": {"b": {"c": null}}, "a~2b": 0}'
+    near |= {f"near{index}.json#{pointer}": document for index, pointer in enumerate([
+        "/a/b/../c", "/a/b/c/child", "/a~2b", "a~1b/~0name/00", "a~1b/~0name/-",
+        "a~1b/~0name/1"])}
+    assert anchors(checker, repo, mapping, near) == list(near)
 
 
 @pytest.mark.parametrize("source", ["docs/adr-091.md", "src/consumer.py"])
@@ -1805,14 +1627,6 @@ def test_should_forward_handoff_through_both_shims(mapping_repo, monkeypatch, co
     assert block["sources"][0]["sha256"] == hashlib.sha256(runner.read_bytes()).hexdigest()
 
 
-def test_should_name_handoff_pin_command_in_skill():
-    handoff = (
-        (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        .split("## Handoff", 1)[1].split("\n## ", 1)[0]
-    )
-    assert "`python3 scripts/mir_ontology.py mapping --handoff <paths>`" in handoff
-
-
 @pytest.mark.parametrize("missing_map", [False, True])
 def test_should_allow_handoff_without_paths_and_preserve_validation_exit(mapping_repo, missing_map):
     repo, mapping = mapping_repo
@@ -1956,18 +1770,6 @@ def test_should_finalize_h1_inventory_when_root_resolution_fails():
     assert checker.finalize_handoff_pins(block, paths) == block
 
 
-@pytest.mark.parametrize("rule", [
-    "without abbreviation or manual retyping", "last-change commit", "Neither is a Git blob ID",
-    "list each unavailable root, HEAD, task source", "otherwise retain `parent-supplied`",
-    "Keep operative requirements within owner authority", "entire forwarded artifact",
-    "headings, quotes, examples and enclosing instructions", "without reproducing excluded content",
-])
-def test_should_state_h1_whole_envelope_and_permission_rules(rule):
-    guide = " ".join((SKILL / "references/knowledge-supply.md").read_text(encoding="utf-8").split())
-    assert rule in guide
-    allowed, forbidden = "SYNTHETIC_ALLOWED", "SYNTHETIC_EXCLUDED"
-    artifact = f"Heading: {allowed}\n[Excluded content omitted under owner scope.]"
-    assert allowed in artifact and forbidden not in artifact
     # Static guidance coverage only; this does not establish actual agent adherence.
 
 

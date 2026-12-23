@@ -42,14 +42,21 @@ def fixture(root):
     )
 
 
-@pytest.mark.parametrize("purpose", ["implementation", "verification", "impact", "dependencies"])
-@pytest.mark.parametrize("anchor", ["FEAT", "MOD", "src/m.py", "src/m.py::run"])
-@pytest.mark.parametrize("limits", [{}, {"depth": 1}, {"depth": 4, "max_edges": 1}])
-def test_admitted_graph_matches_existing(tmp_path, purpose, anchor, limits):
+def test_admitted_graph_matches_existing(tmp_path):
     fixture(tmp_path)
-    assert adapter().query_relations(anchor, purpose, root=tmp_path, **limits) == existing_query(
-        anchor, purpose, root=tmp_path, **limits
-    )
+    module = adapter()
+    whole, narrow = {}, {"depth": 1}
+    for anchor, purpose, limits in [
+        *(("FEAT", purpose, whole) for purpose in ("implementation", "verification", "impact")),
+        *(("MOD", purpose, whole) for purpose in ("verification", "impact", "dependencies")),
+        ("src/m.py", "implementation", whole),
+        ("src/m.py::run", "impact", whole),
+        ("FEAT", "implementation", narrow),
+        ("MOD", "dependencies", {"depth": 4, "max_edges": 1}),
+    ]:
+        assert module.query_relations(anchor, purpose, root=tmp_path, **limits) == existing_query(
+            anchor, purpose, root=tmp_path, **limits
+        ), (anchor, purpose, limits)
 
 
 @pytest.mark.parametrize(

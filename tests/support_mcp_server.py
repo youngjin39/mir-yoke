@@ -1,4 +1,4 @@
-"""Git, limit and security cases of the Python MCP server that the native server replays."""
+"""Git, limit and security cases of the Python MCP server, with rows for the native server."""
 
 from __future__ import annotations
 
@@ -96,6 +96,13 @@ FIXED_METADATA = [
     ".git/refs/heads/main",
     ".git/packed-refs",
     ".git/shallow",
+]
+# One name for each entry of PROTECTED and PROTECTED_DIRS.
+PROTECTED_NAMES = [
+    ".ENV.local", "data.DB-wal", "a.sqlite3", ".netrc", ".npmrc", ".pypirc", ".git-credentials",
+    "Credentials.ini", "token.json", "tokens.json", "id_rsa.pub", "id_ed25519.pub", "cert.pem",
+    "cert.key", "cert.p12", "cert.pfx", "cert.keystore",
+    "nested/secrets/value", ".ssh/config", ".aws/config", ".gnupg/key",
 ]
 
 
@@ -311,46 +318,3 @@ def target(tmp_path):
     )
     (root / "source.py").write_text("def sample(): pass\n")
     return root
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        ".ENV.local",
-        "nested/secrets/value",
-        "data.DB-wal",
-        "a.sqlite3",
-        ".ssh/config",
-        ".aws/config",
-        ".gnupg/key",
-        ".netrc",
-        ".npmrc",
-        ".pypirc",
-        ".git-credentials",
-        "Credentials.ini",
-        "token.json",
-        "tokens.json",
-        "id_rsa.pub",
-        "id_ed25519.pub",
-        "cert.pem",
-        "cert.key",
-        "cert.p12",
-        "cert.pfx",
-        "cert.keystore",
-    ],
-)
-def test_protected_direct_and_indirect(interpreter, target, path):
-    candidate = target / path
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    candidate.write_text("DO_NOT_DISCLOSE_SENTINEL")
-    assert call(interpreter, target, paths=[path])["error"] == {"code": "E_PROTECTED"}
-    mapping = target / ".mir/ontology-map.json"
-    data = json.loads(mapping.read_text())
-    data["domain"]["concepts"][0]["ref"] = path
-    mapping.write_text(json.dumps(data))
-    for tool, kwargs in [
-        ("ontology_lookup", {"query": "sample"}),
-        ("ontology_impact", {"paths": ["source.py"]}),
-        ("ontology_validate", {}),
-    ]:
-        assert call(interpreter, target, tool, **kwargs)["error"] == {"code": "E_PROTECTED"}
