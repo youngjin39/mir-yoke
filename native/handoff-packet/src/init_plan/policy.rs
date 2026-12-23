@@ -202,7 +202,7 @@ fn memory_write(fields: &Map<String, Value>) -> Result<(), &'static str> {
 
 /// Not a job: `mir loop` reads it.
 fn plan_cursor(fields: &Map<String, Value>) -> Result<(), &'static str> {
-    let sections = ["first", "first_open"];
+    let sections = ["first", "first_open", "active"];
     one_of(fields, "section", &sections, "invalid section")
 }
 

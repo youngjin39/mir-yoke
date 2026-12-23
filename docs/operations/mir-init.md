@@ -491,7 +491,7 @@ could hold finished or old work.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `section` | `first`, `first_open` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, or with `first_open` the first one that has an open step. |
+| `section` | `first`, `first_open`, `active` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, or with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
 
 ### Global settings
 

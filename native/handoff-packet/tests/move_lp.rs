@@ -78,6 +78,11 @@ fn the_project_chooses_the_section() {
 }
 
 #[test]
+fn a_project_may_read_only_its_active_section() {
+    check("active", 6);
+}
+
+#[test]
 fn next_names_the_heading_and_the_step() {
     check("fields", 1);
 }

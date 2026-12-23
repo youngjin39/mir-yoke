@@ -149,7 +149,7 @@ fn absent_policy_keeps_plan_bytes() {
 fn valid_families_in_fixed_order() {
     // Written in reverse order with every value other than its default.
     let (tree, target) = with_policy(concat!(
-        r#"{"plan_cursor":{"section":"first_open"},"#,
+        r#"{"plan_cursor":{"section":"active"},"#,
         r#""memory_write":{"arguments":"strict"},"#,
         r#""delegation":{"mode":"force_codex"},"#,
         r#""merge_gate":{"mode":"pr_gate","missing_sanitize_list":"silent"},"#,

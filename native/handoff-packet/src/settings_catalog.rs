@@ -46,7 +46,7 @@ const POLICY: [&str; 17] = [
     "merge_gate|missing_sanitize_list|warn,silent|warn|silent|With silent, a missing restricted-string list is not reported.",
     "delegation|mode|force_codex,force_claude,select,per_project,unrestricted,user_command_priority||force_claude,select,per_project,unrestricted,user_command_priority|This repository's own delegation mode; without it the account-wide one applies. Only force_codex blocks Claude sub-agents.",
     "memory_write|arguments|strict|||With strict, memory insert refuses what memory replace refuses: a subject or predicate that is not canonical, a blank object or one above 65536 bytes.",
-    "plan_cursor|section|first,first_open|first||The section of tasks/plan.md that mir loop reads: the first one, or with first_open the first one with an open step.",
+    "plan_cursor|section|first,first_open,active|first||The section of tasks/plan.md that mir loop reads: the first one, with first_open the first one with an open step, or with active the first one whose heading is Active, alone or with a blank and an em dash behind it.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.

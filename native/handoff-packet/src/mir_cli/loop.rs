@@ -80,16 +80,21 @@ fn result(status: &'static str, step: Option<&PlanStep>, reason: Option<&str>) -
         reason: reason.map(str::to_owned),
     }
 }
+/// `plan_cursor.section` of the project policy.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Choice {
+    First,
+    FirstOpen,
+    Active,
+}
 /// The section that the cursor reads, with its place among the task sections: the first one. With
-/// `first_open` the first one that has an open step, else the first one that has a step.
-pub fn active_task_section(
-    text: &str,
-    first_open: bool,
-) -> Result<Option<(usize, Section)>, Error> {
+/// `FirstOpen` the first one that has an open step, else the first one that has a step.
+pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, Section)>, Error> {
     let mut finished = None;
     let sections = archiver::parse_sections(text).into_iter();
-    for active in sections.filter(|s| is_task_heading(&s.heading)).enumerate() {
-        if !first_open {
+    let sections = sections.filter(|s| is_task_heading(&s.heading, choice));
+    for active in sections.enumerate() {
+        if choice != Choice::FirstOpen {
             return Ok(Some(active));
         }
         let steps = section_steps(&active.1)?;
@@ -105,9 +110,9 @@ pub fn active_task_section(
     }
     Ok(finished)
 }
-/// Whether the project in `root` chose `first_open`. A policy that cannot be read refuses the
-/// command: the other section would be the wrong work.
-fn first_open(root: &Path) -> Result<bool, Error> {
+/// What the project in `root` chose. A policy that cannot be read refuses the command: the other
+/// section would be the wrong work.
+fn section_choice(root: &Path) -> Result<Choice, Error> {
     let policy = read_harness_object(root, "project-policy.json");
     let family = policy.map_or_else(Family::Invalid, |bytes| {
         read_family(
@@ -115,22 +120,28 @@ fn first_open(root: &Path) -> Result<bool, Error> {
             "plan_cursor",
             &["section"],
             |fields| match fields.get("section").map(Value::as_str) {
-                None | Some(Some("first")) => Ok(false),
-                Some(Some("first_open")) => Ok(true),
+                None | Some(Some("first")) => Ok(Choice::First),
+                Some(Some("first_open")) => Ok(Choice::FirstOpen),
+                Some(Some("active")) => Ok(Choice::Active),
                 _ => Err("invalid section"),
             },
         )
     });
     match family {
-        Family::Absent => Ok(false),
-        Family::Valid(first_open) => Ok(first_open),
+        Family::Absent => Ok(Choice::First),
+        Family::Valid(choice) => Ok(choice),
         Family::Invalid(reason) => Err(Error::named(
             "LoopError",
             format!("harness/project-policy.json (plan_cursor): {reason}"),
         )),
     }
 }
-fn is_task_heading(heading: &str) -> bool {
+/// With `Active` only the heading `Active`, alone or with a blank and an em dash behind it.
+fn is_task_heading(heading: &str, choice: Choice) -> bool {
+    if choice == Choice::Active {
+        let heading = heading.trim();
+        return heading == "Active" || heading.starts_with("Active \u{2014}");
+    }
     !heading.is_empty() && !heading.contains("Pinned Tracker Policies")
 }
 pub fn parse_fields(line: &str) -> BTreeMap<String, String> {
@@ -179,13 +190,14 @@ fn read_raw(path: &Path) -> Result<String, Error> {
         Err(e) => Err(e.into()),
     }
 }
-pub fn next_step(path: &Path, first_open: bool) -> Result<NextResult, Error> {
-    let Some((_, section)) = active_task_section(&read_plan(path)?, first_open)? else {
+pub fn next_step(path: &Path, choice: Choice) -> Result<NextResult, Error> {
+    let Some((_, section)) = active_task_section(&read_plan(path)?, choice)? else {
         return Ok(result("BLOCKED", None, Some("no_active_section")));
     };
     let steps = section_steps(&section)?;
     if steps.is_empty() {
-        return Ok(if archiver::heading_complete(&section.heading)? {
+        let complete = choice != Choice::Active && archiver::heading_complete(&section.heading)?;
+        return Ok(if complete {
             result("COMPLETE", None, None)
         } else {
             result("BLOCKED", None, Some("no_machine_steps"))
@@ -287,15 +299,19 @@ pub fn rewrite_step_line(
     Ok((updated, changed))
 }
 /// The place of step `id` in the file, without its line end. In the section that
-/// `next_step` reads it is the line that `next_step` names; elsewhere the only one.
-fn step_place(text: &str, id: u64, first_open: bool) -> Result<Option<Range<usize>>, Error> {
-    let wanted = active_task_section(&with_lf(text), first_open)?.map(|(place, _)| place);
+/// `next_step` reads it is the line that `next_step` names; elsewhere the only one, but with
+/// `Active` none.
+fn step_place(text: &str, id: u64, choice: Choice) -> Result<Option<Range<usize>>, Error> {
+    let wanted = active_task_section(&with_lf(text), choice)?.map(|(place, _)| place);
+    if choice == Choice::Active && wanted.is_none() {
+        return Err(Error::named("LoopError", "active plan section not found"));
+    }
     let (mut seen, mut active) = (0, false);
     let (mut open, mut done, mut others) = (None, None, Vec::new());
     // The two halves of a CRLF end two lines here. The second is empty: no heading, no step.
     for whole in text.split_inclusive(['\r', '\n']) {
         if let Some(heading) = whole.strip_prefix("## ") {
-            let task = is_task_heading(heading.trim_end_matches(['\r', '\n']));
+            let task = is_task_heading(heading.trim_end_matches(['\r', '\n']), choice);
             active = task && wanted == Some(seen);
             seen += usize::from(task);
             continue;
@@ -315,8 +331,9 @@ fn step_place(text: &str, id: u64, first_open: bool) -> Result<Option<Range<usiz
             }
         }
     }
-    if let Some(place) = open.or(done) {
-        return Ok(Some(place));
+    let place = open.or(done);
+    if place.is_some() || choice == Choice::Active {
+        return Ok(place);
     }
     if others.len() > 1 {
         let message = format!("step {id} is in more than one section");
@@ -329,9 +346,9 @@ pub fn mark_step(
     status: &str,
     reason: Option<&str>,
     path: &Path,
-    first_open: bool,
+    choice: Choice,
 ) -> Result<Value, Error> {
-    mark_step_with(id, status, reason, path, first_open, |path, text| {
+    mark_step_with(id, status, reason, path, choice, |path, text| {
         atomic_write(path, text, |_, _| Ok(()))
     })
 }
@@ -340,7 +357,7 @@ fn mark_step_with(
     status: &str,
     reason: Option<&str>,
     path: &Path,
-    first_open: bool,
+    choice: Choice,
     write: impl FnOnce(&Path, &str) -> Result<(), Error>,
 ) -> Result<Value, Error> {
     if !MARK_STATUSES.contains(&status) {
@@ -350,7 +367,7 @@ fn mark_step_with(
         ));
     }
     let text = read_raw(path)?;
-    let Some(place) = step_place(&text, id, first_open)? else {
+    let Some(place) = step_place(&text, id, choice)? else {
         return Err(Error::named("LoopError", format!("step not found: {id}")));
     };
     let line = &text[place.clone()];
@@ -636,16 +653,16 @@ pub fn main_with_write(
         ));
     }
     let path = cwd.join(PLAN_PATH);
-    let output = first_open(cwd).and_then(|first_open| {
+    let output = section_choice(cwd).and_then(|choice| {
         if !mark {
-            return next_step(&path, first_open).map(|r| print_next(&r, as_json));
+            return next_step(&path, choice).map(|r| print_next(&r, as_json));
         }
         if let Some(id) = unmatched_id {
             read_plan(&path)?;
             return Err(Error::named("LoopError", format!("step not found: {id}")));
         }
         let (id, status) = (id.unwrap_or(0), status.unwrap_or(""));
-        mark_step_with(id, status, reason, &path, first_open, write).map(|v| json_text(&v) + "\n")
+        mark_step_with(id, status, reason, &path, choice, write).map(|v| json_text(&v) + "\n")
     });
     match output {
         Ok(stdout) => Ok(CliResult {
