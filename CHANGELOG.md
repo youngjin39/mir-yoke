@@ -128,8 +128,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir migrate status` without a database prints the line of `mir memory query` and ends with
   exit 2. It ended with exit 1 and an error of SQLite. `status`, `result` and `list-jobs` of
   the executor no longer make a `tasks/jobs.db` when there is none.
-- The wheel no longer has the entry point group `mir.embedding_backends`, and the schema
-  `agent_frontmatter.schema.json` is gone. Nothing read them.
+- The wheel no longer has the entry point group `mir.embedding_backends`, and eight schemas of
+  `docs/templates/_schema` are gone: `agent_frontmatter`, `arch`, `phase`, `prd`,
+  `review-rounds`, `s4_input`, `skill` and `tdd`. Nothing read them.
 
 ### Fixed
 
@@ -178,6 +179,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - No message about the embedding service shows the user, the password or the query of its
   address or of a proxy. Only `mir memory doctor` hid them. A proxy address with a password
   and without a port is no longer refused.
+- No message shows the key of the embedding service: not for a key that no header can hold
+  (`Illegal value of the header authorization`), and not when the service sends it back.
 - When another sync stores or removes a document while the embedding service works on it, the
   first one leaves it for the next run and says so. It put the older text back before.
 - `status`, `result`, `sweep`, `resume` and a dispatch of the Python executor facade treat a

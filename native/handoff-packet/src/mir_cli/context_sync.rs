@@ -740,15 +740,8 @@ fn client(emb: &serde_json::Value) -> Result<Client, external_store::HelperError
     header.push(32);
     header.extend(crate::executor_text::os_points(&key));
     if !key.is_empty()
-        && let Some((position, c)) = header.iter().copied().enumerate().find(|(_, c)| *c > 127)
+        && let Some(position) = header.iter().position(|c| *c > 127)
     {
-        let escaped = if c < 256 {
-            format!("\\x{:02x}", c)
-        } else if c < 65536 {
-            format!("\\u{:04x}", c)
-        } else {
-            format!("\\U{:08x}", c)
-        };
         let end = position
             + header
                 .iter()
@@ -756,7 +749,8 @@ fn client(emb: &serde_json::Value) -> Result<Client, external_store::HelperError
                 .take_while(|c| **c > 127)
                 .count();
         let detail = if end == position + 1 {
-            format!("character '{escaped}' in position {position}")
+            // Without the character, for it belongs to the key.
+            format!("character in position {position}")
         } else {
             format!("characters in position {position}-{}", end - 1)
         };

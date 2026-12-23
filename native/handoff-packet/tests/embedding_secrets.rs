@@ -1,4 +1,5 @@
-//! No message about the embedding service names a user, a password or a key of an address.
+//! No message about the embedding service names its key, or a user, a password or a query of
+//! an address.
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
@@ -15,12 +16,17 @@ use serde_json::{Value, json};
 use std::fs;
 
 #[test]
-fn no_command_shows_the_secrets_of_an_address() {
+fn no_command_shows_a_secret_of_the_service() {
     let data: Value =
         serde_json::from_str(include_str!("fixtures/embedding-secrets.json")).unwrap();
     let mut wrong = Vec::new();
-    for address in data["addresses"].as_array().unwrap() {
-        let service = Service::new(|_, texts| answer("down", texts, axis));
+    let rows = ["addresses", "keys"].map(|kind| data[kind].as_array().unwrap());
+    for address in rows.into_iter().flatten() {
+        let status = address["status"].as_str().map(str::to_owned);
+        let service = Service::new(move |_, texts| {
+            let (down, body) = answer("down", texts, axis);
+            (status.clone().unwrap_or(down), body)
+        });
         let t = Case::new(&data, &json!({}), |_, _| ());
         // One document and one fact without a vector, and one fact with one.
         assert_eq!(t.run(&json!(["context", "sync"]))[0], 0);
@@ -31,6 +37,9 @@ fn no_command_shows_the_secrets_of_an_address() {
         configure(&t, &data, &url, "synthetic-v1");
         let reason = address["reason"].as_str().unwrap();
         let reason = reason.replace("@URL@", &service.url);
+        // `doctor --json` writes the same text as a string of JSON.
+        let quoted = json!(reason).to_string();
+        let told = |text: &str| text.contains(&reason) || text.contains(quoted.trim_matches('"'));
         for (i, command) in data["commands"].as_array().unwrap().iter().enumerate() {
             // A sync asks for a text that is new to it.
             let new = t.project().join(format!("docs/new-{i}.md"));
@@ -41,8 +50,9 @@ fn no_command_shows_the_secrets_of_an_address() {
             }
             let out = t.outcome(mir.output().unwrap());
             let text = format!("{}{}", out[1].as_str().unwrap(), out[2].as_str().unwrap());
-            let shown = text.contains("secret") || text.contains("somebody");
-            if shown || (command["reason"] == true && !text.contains(&reason)) {
+            let secrets = ["secret", "'ret", "somebody", "\\xe9"];
+            let shown = secrets.iter().any(|secret| text.contains(secret));
+            if shown || (command["reason"] == true && !told(&text)) {
                 wrong.push(format!("{}: {}: {out}", address["id"], command["argv"]));
             }
         }

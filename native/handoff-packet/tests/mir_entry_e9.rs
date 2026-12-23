@@ -38,6 +38,16 @@ fn frozen_context_parser_and_removed_cwd() {
         records = captured.iter().map(parent_help::current).collect();
         assert_eq!(records.len(), 213);
     }
+    // Exempt since 2026-12-24: the records name the character of the key that no header can
+    // hold. The message names only its place now.
+    let mut exempt = 0;
+    for record in &mut records {
+        let stdout = record["stdout"].as_str().unwrap();
+        let told = stdout.replace("encode character '\\xfc' in", "encode character in");
+        exempt += usize::from(told != stdout);
+        record["stdout"] = told.into();
+    }
+    assert_eq!(exempt, 6, "the exemption has another use");
     let mut failures = Vec::new();
     for r in records {
         let temp = tempfile::tempdir().unwrap();
