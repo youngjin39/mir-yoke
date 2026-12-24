@@ -63,8 +63,12 @@ def test_freeze_completeness_and_provenance():
     required_sources = FAMILIES - {"bootstrap-native"}
     assert required_sources <= MANIFEST["sources"].keys()
     assert all("__pycache__" not in Path(source).parts for source in MANIFEST["sources"])
-    for source, digest in MANIFEST["sources"].items():
-        assert hashlib.sha256(reference_source(source).read_bytes()).hexdigest() == digest, source
+    stale = [
+        source
+        for source, digest in MANIFEST["sources"].items()
+        if hashlib.sha256(reference_source(source).read_bytes()).hexdigest() != digest
+    ]
+    assert not stale
     for record in RECORDS:
         assert set(record["copies"]) <= MANIFEST["sources"].keys()
         assert set(record["expected"]) == {"exit", "stdout", "stderr", "delta", "deleted"}
