@@ -27,9 +27,9 @@ const JOBS: [&str; 12] = [
 ];
 
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
-/// `path`, `count` (a whole number of at least 1) or a comma list; each value in `loosens`,
+/// `path`, `paths` (a JSON list), `count` (a whole number of at least 1) or a comma list; each value in `loosens`,
 /// also a comma list, switches a check off.
-const POLICY: [&str; 21] = [
+const POLICY: [&str; 23] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -52,6 +52,8 @@ const POLICY: [&str; 21] = [
     "context_pull|max_results|count|||The largest --k that context pull takes; it refuses a larger one, and without --k it gives no more than this. No --k above 50 is taken in any project.",
     "context_pull|max_answer_bytes|count|||The longest answer of context pull in bytes: it ends after the last whole hit that fits and says how many it left out. Without it there is no limit.",
     "context_pull|fail_when_only_outdated|false,true|false||With true, context pull ends with exit 1 when every hit is outdated.",
+    "documents|check_paths|paths|||Further documents in which mir check docs looks for paths that do not exist, code spans included.",
+    "documents|memory_map_exclude|paths|||Documents that mir memory render leaves out of the memory map, by the start of their path; mir check docs compares with the same list.",
 ];
 
 /// What adding a deny-list row, and removing or downgrading one, does.
@@ -112,7 +114,7 @@ pub fn render() -> Vec<u8> {
     for line in POLICY {
         let [family, key, values, default, loosens, effect] = fields::<6>(line);
         let values = match values {
-            "path" | "count" => Value::from(values),
+            "path" | "paths" | "count" => Value::from(values),
             _ => Value::from(values.split(',').collect::<Vec<_>>()),
         };
         let (loosens, agent) = match loosens {
@@ -170,7 +172,7 @@ mod tests {
 
     /// A minimal valid policy holding one key; `recovery_file` is allowed only with
     /// `handoff: preserve`.
-    fn policy(family: &str, key: &str, value: &str) -> Value {
+    fn policy(family: &str, key: &str, value: Value) -> Value {
         let mut fields = json!({ key: value });
         if key == "recovery_file" {
             fields["handoff"] = json!("preserve");
@@ -187,11 +189,16 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 21);
+        assert_eq!(rows.len(), 23);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();
-            let path = row["values"] == "path";
+            let list = row["values"] == "paths";
+            let path = list || row["values"] == "path";
+            // A family takes a list or one text, never the other form.
+            let written = |value: &str, list: bool| {
+                if list { json!([value]) } else { json!(value) }
+            };
             let mut accepted: Vec<&str> = if path {
                 vec!["audit/records"]
             } else if row["values"] == "count" {
@@ -207,17 +214,19 @@ mod tests {
             }
             for value in accepted {
                 assert_eq!(
-                    first_reason(&policy(family, key, value)),
+                    first_reason(&policy(family, key, written(value, list))),
                     None,
                     "{family}.{key}: {value}"
                 );
             }
             let made_up = if path { "audit/../records" } else { "made-up" };
-            assert_eq!(
-                first_reason(&policy(family, key, made_up)),
-                Some(format!("{family}: invalid {key}")),
-                "{family}.{key}: {made_up}"
-            );
+            for wrong in [written(made_up, list), written("audit/records", !list)] {
+                assert_eq!(
+                    first_reason(&policy(family, key, wrong.clone())),
+                    Some(format!("{family}: invalid {key}")),
+                    "{family}.{key}: {wrong}"
+                );
+            }
         }
     }
 }

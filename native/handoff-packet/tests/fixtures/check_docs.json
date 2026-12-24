@@ -1,0 +1,531 @@
+{
+ "source": "Written by hand. The project is invented; the rules are those that several projects kept in copies of one checker.",
+ "recipe": "project is a clean project. A case changes files of it (null removes one), adds links (name to target), makes a Git repository of it unless git is false, and runs `mir check` with argv in the folder cwd. want is the exit code, standard output and standard error.",
+ "project": {
+  ".gitignore": "data/\n.mir/memory.db\n",
+  ".mir/repo-profile.toml": "[repo]\nslug = \"cedar\"\n[paths]\narchitecture_refs = [\"ARCHITECTURE.md\"]\ngenerated_paths = [\".codex/**\"]\n[context_validation]\nruntime_paths = [\"state/\"]\n",
+  "CLAUDE.md": "# Cedar\n\nRead `docs/plan.md` and [the decisions](docs/decisions/README.md).\n",
+  "ARCHITECTURE.md": "# Parts\n\n- src/ holds the program\n",
+  "src/main.py": "",
+  "docs/plan.md": "# Plan\n",
+  "docs/decisions/README.md": "# Decisions\n\n- [one](adr-1-first.md)\n- [two](adr-2-second.md)\n",
+  "docs/decisions/adr-1-first.md": "---\nstatus: superseded\nsuperseded_by: adr-2-second\n---\n# First\n",
+  "docs/decisions/adr-2-second.md": "---\nstatus: accepted\nsupersedes: [adr-1]\n---\n# Second\n"
+ },
+ "cases": [
+  {
+   "id": "nothing to find",
+   "files": {},
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 6 documents, 6 paths and 2 decisions: 0 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "an instruction names a file that is not there",
+   "files": {
+    "CLAUDE.md": "# Cedar\n\nRead `docs/plan.md`.\nThen run `scripts/check.sh`.\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "CLAUDE.md:4: missing path: `scripts/check.sh` does not exist\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a path is seen from the folder of its document or from the root",
+   "files": {
+    "src/CLAUDE.md": "`parts/a.py`, `src/main.py`, `../docs/plan.md`, `./main.py`, `main.py`\n`parts/b.py`, `../plan.md`\n",
+    "src/parts/a.py": ""
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "src/CLAUDE.md:2: missing path: `../plan.md` does not exist\nsrc/CLAUDE.md:2: missing path: `parts/b.py` does not exist\nchecked 7 documents, 12 paths and 2 decisions: 2 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a line and a heading are no part of the path",
+   "files": {
+    "CLAUDE.md": "`src/main.py:12`, `src/main.py:12-20`, [plan](docs/plan.md#goal), `src/other.py:3`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "CLAUDE.md:1: missing path: `src/other.py` does not exist\nchecked 6 documents, 7 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "what is no path of the project",
+   "files": {
+    "CLAUDE.md": "`docs/*.md`, `docs/<name>.md`, `docs/YYMMDD_plan.md`, `~/notes/a.md`, `/etc/a.json`, `$HOME/a.md`, `origin/main`, `and/or`, `tools/call`, `docs/...`, `lib/...`,\n`https://example.invalid/a.md`, [mail](mailto:a@example.invalid), [site](https://example.invalid/b.md), `python3 docs/a.md`, `SKILL.md`, [here](#part)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 6 documents, 4 paths and 2 decisions: 0 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a document counts with its links, an instruction with its code spans too",
+   "files": {
+    "docs/guide.md": "Old: `docs/gone.md`. See [gone](gone.md) and `[gone](example.md)`.\n\n```\n[gone](example.md)\n```\n[plan](plan.md) [plan](docs/plan.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/guide.md:1: missing path: `gone.md` does not exist\nchecked 7 documents, 9 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "roles and skills are instructions",
+   "files": {
+    ".claude/agents/a.md": "`docs/gone.md`\n",
+    ".claude/skills/b/SKILL.md": "`refs/a.md` `refs/b.md`\n",
+    ".claude/skills/b/refs/a.md": "`docs/gone.md`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    ".claude/agents/a.md:1: missing path: `docs/gone.md` does not exist\n.claude/skills/b/SKILL.md:1: missing path: `refs/b.md` does not exist\nchecked 8 documents, 9 paths and 2 decisions: 2 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "archives, histories and logs tell about the past",
+   "files": {
+    "docs/archive/old.md": "[gone](gone.md)\n",
+    "docs/_archive/old.md": "[gone](gone.md)\n",
+    "docs/history/2/old.md": "[gone](gone.md)\n",
+    "tasks/change_log.md": "[gone](gone.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 6 documents, 6 paths and 2 decisions: 0 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a role speaks of files that its work makes elsewhere",
+   "files": {
+    ".claude/agents/a.md": "`drafts/a.md` `src/b.py` `lib/`\n",
+    "CLAUDE.md": "`drafts/a.md`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    ".claude/agents/a.md:1: missing path: `src/b.py` does not exist\nCLAUDE.md:1: missing path: `drafts/a.md` does not exist\nchecked 7 documents, 6 paths and 2 decisions: 2 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "the text of a link is shorter than its target",
+   "files": {
+    "CLAUDE.md": "[`docs/pl`](docs/plan.md) and [`docs/gone`](docs/gone.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "CLAUDE.md:1: missing path: `docs/gone.md` does not exist\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a path that leads out of the project",
+   "files": {
+    "docs/guide.md": "[other](../../other/README.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/guide.md:1: path outside the project: `../../other/README.md` leads out of the project\nchecked 7 documents, 7 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a path that Git ignores or the Profile declares may be absent",
+   "files": {
+    "CLAUDE.md": "`data/log.json` `docs/data/` `.mir/memory.db` `state/run.json` `state/` `.codex/agents/a.toml` `.codex/` `tasks/run.json`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "CLAUDE.md:1: missing path: `tasks/run.json` does not exist\nchecked 6 documents, 12 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a path behind a link",
+   "files": {
+    "CLAUDE.md": "`docs/linked/plan.md` `docs/linked/data/a.json`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "CLAUDE.md:1: missing path: `docs/linked/data/a.json` does not exist\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ],
+   "links": {
+    "docs/linked": "."
+   }
+  },
+  {
+   "id": "the Profile names a file that is not there",
+   "files": {
+    ".mir/repo-profile.toml": "[paths]\narchitecture_refs = [\n  \"ARCHITECTURE.md\",\n  \"docs/parts.md\",\n  \"docs/*.md\",\n]\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    ".mir/repo-profile.toml:4: missing path: `docs/parts.md` does not exist\nchecked 6 documents, 7 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "the architecture promises folders and files",
+   "files": {
+    "ARCHITECTURE.md": "# Parts\n\n- src/ holds the program\n- lib/ holds the rest\n* `tests/`\n\n```\ndocs/   # texts\napp/    # screens\n```\nSee `MIGRATION.md`.\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "ARCHITECTURE.md:4: missing path: `lib/` does not exist\nARCHITECTURE.md:5: missing path: `tests/` does not exist\nARCHITECTURE.md:9: missing path: `app/` does not exist\nARCHITECTURE.md:11: missing path: `MIGRATION.md` does not exist\nchecked 6 documents, 11 paths and 2 decisions: 4 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a status that is unknown or missing",
+   "files": {
+    "docs/decisions/adr-1-first.md": "---\nstatus: done\nsuperseded_by: adr-2-second\n---\n",
+    "docs/decisions/adr-3-third.md": "# Third\n\nstatus: accepted\n",
+    "docs/decisions/adr-4-fourth.md": "---\ntitle: Fourth\nstatus: \"draft\" # until May\n---\n",
+    "docs/decisions/README.md": "adr-1-first.md adr-2-second.md adr-3-third.md adr-4-fourth.md\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-1-first.md:2: decision status: `done` is none of proposed, accepted, deferred, superseded, rejected, deprecated, draft\ndocs/decisions/adr-3-third.md:1: decision status: the record has no status\nchecked 8 documents, 4 paths and 4 decisions: 2 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "an accepted record that is replaced",
+   "files": {
+    "docs/decisions/adr-1-first.md": "---\nstatus: accepted\nsuperseded_by: adr-2-second\n---\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-1-first.md:2: decision status: the record is accepted and names a record that replaces it\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "only the new record knows",
+   "files": {
+    "docs/decisions/adr-1-first.md": "---\nstatus: superseded\n---\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-2-second.md:3: decision link: supersedes names `docs/decisions/adr-1-first.md`, which has no superseded_by for this record\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "only the old record knows",
+   "files": {
+    "docs/decisions/adr-2-second.md": "---\nstatus: accepted\n---\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-1-first.md:3: decision link: superseded_by names `docs/decisions/adr-2-second.md`, which has no supersedes for this record\nchecked 6 documents, 6 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a record that is not there, and one with a similar number",
+   "files": {
+    "docs/decisions/adr-1-first.md": "---\nstatus: superseded\nsuperseded_by: adr-9\n---\n",
+    "docs/decisions/adr-2-second.md": "---\nstatus: accepted\nsupersedes: null\n---\n",
+    "docs/decisions/adr-99-last.md": "---\nstatus: accepted\nsupersedes:\n  - ./adr-1-first.md\n  - adr-8\nscope: all\n---\n",
+    "docs/decisions/README.md": "adr-1-first.md adr-2-second.md adr-99-last.md\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-1-first.md:3: decision link: superseded_by names `adr-9`, and there is no such record\ndocs/decisions/adr-99-last.md:4: decision link: supersedes names `docs/decisions/adr-1-first.md`, which has no superseded_by for this record\ndocs/decisions/adr-99-last.md:5: decision link: supersedes names `adr-8`, and there is no such record\nchecked 7 documents, 4 paths and 3 decisions: 3 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a replaced record may go to an archive",
+   "files": {
+    "docs/decisions/adr-1-first.md": null,
+    "docs/decisions/archive/adr-1-first.md": "---\nstatus: gone\n---\n",
+    "docs/decisions/README.md": "adr-2-second.md\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 5 documents, 4 paths and 1 decision: 0 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "the index does not name a record",
+   "files": {
+    "docs/decisions/README.md": "- [one](adr-1-first.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/decisions/adr-2-second.md:1: decision index: `docs/decisions/README.md` does not name this record\nchecked 6 documents, 5 paths and 2 decisions: 1 finding, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "without an index there is nothing to name",
+   "files": {
+    "docs/decisions/README.md": null,
+    "CLAUDE.md": "# Cedar\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 5 documents, 2 paths and 2 decisions: 0 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "one object for a program",
+   "files": {
+    "docs/decisions/adr-1-first.md": "---\nstatus: superseded\n---\n"
+   },
+   "argv": [
+    "docs",
+    "--json"
+   ],
+   "want": [
+    1,
+    "{\"documents\":6,\"paths\":6,\"decisions\":2,\"findings\":[{\"file\":\"docs/decisions/adr-2-second.md\",\"line\":3,\"rule\":\"decision link\",\"message\":\"supersedes names `docs/decisions/adr-1-first.md`, which has no superseded_by for this record\"}],\"warnings\":[]}\n",
+    ""
+   ]
+  },
+  {
+   "id": "the project has more documents to check",
+   "files": {
+    "harness/project-policy.json": "{\"schema_version\": 1, \"documents\": {\"check_paths\": [\"tasks/plan.md\", \"docs/plan.md\", \"notes/gone.md\"]}}",
+    "tasks/plan.md": "`docs/gone.md`\n",
+    "docs/plan.md": "`docs/gone.md`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    1,
+    "docs/plan.md:1: missing path: `docs/gone.md` does not exist\nharness/project-policy.json:1: missing path: `notes/gone.md` does not exist (documents.check_paths)\ntasks/plan.md:1: missing path: `docs/gone.md` does not exist\nchecked 7 documents, 8 paths and 2 decisions: 3 findings, 0 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a setting that cannot be read: {\"check_paths\": \"docs/a.md\"}",
+   "files": {
+    "harness/project-policy.json": "{\"schema_version\": 1, \"documents\": {\"check_paths\": \"docs/a.md\"}}"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: harness/project-policy.json (documents): invalid check_paths\n"
+   ]
+  },
+  {
+   "id": "a setting that cannot be read: {\"check_paths\": [\"../a.md\"]}",
+   "files": {
+    "harness/project-policy.json": "{\"schema_version\": 1, \"documents\": {\"check_paths\": [\"../a.md\"]}}"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: harness/project-policy.json (documents): invalid check_paths\n"
+   ]
+  },
+  {
+   "id": "a setting that cannot be read: {\"memory_map_exclude\": [1]}",
+   "files": {
+    "harness/project-policy.json": "{\"schema_version\": 1, \"documents\": {\"memory_map_exclude\": [1]}}"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: harness/project-policy.json (documents): invalid memory_map_exclude\n"
+   ]
+  },
+  {
+   "id": "a setting that cannot be read: {\"paths\": []}",
+   "files": {
+    "harness/project-policy.json": "{\"schema_version\": 1, \"documents\": {\"paths\": []}}"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: harness/project-policy.json (documents): unknown key\n"
+   ]
+  },
+  {
+   "id": "a Profile that cannot be read",
+   "files": {
+    ".mir/repo-profile.toml": "[paths\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: .mir/repo-profile.toml: @TOML@\n"
+   ]
+  },
+  {
+   "id": "a folder without a document",
+   "files": {},
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: no document here; start it in the root of a project\n"
+   ],
+   "cwd": "src"
+  },
+  {
+   "id": "a folder that Git does not know",
+   "files": {},
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    2,
+    "",
+    "mir check docs: Git does not list the files of this directory\n"
+   ],
+   "git": false
+  },
+  {
+   "id": "a wrong call: docs --strict",
+   "files": {},
+   "argv": [
+    "docs",
+    "--strict"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir check docs [-h] [--json]\n"
+   ]
+  },
+  {
+   "id": "a wrong call: docs CLAUDE.md",
+   "files": {},
+   "argv": [
+    "docs",
+    "CLAUDE.md"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir check docs [-h] [--json]\n"
+   ]
+  },
+  {
+   "id": "a wrong call: paths",
+   "files": {},
+   "argv": [
+    "paths"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir check docs [-h] [--json]\n"
+   ]
+  },
+  {
+   "id": "a wrong call: ",
+   "files": {},
+   "argv": [],
+   "want": [
+    2,
+    "",
+    "usage: mir check docs [-h] [--json]\n"
+   ]
+  }
+ ]
+}

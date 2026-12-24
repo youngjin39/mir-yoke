@@ -1,6 +1,6 @@
 //! `project-hooks pre-merge-gate`: policy (step 1), event (step 2), classifier (step 3),
-//! sanitizer (step 4), TDD closure (step 5), consistency check (step 6) and review notice
-//! (step 7) of the merge gate.
+//! sanitizer (step 4), TDD closure (step 5), consistency or document check (step 6) and
+//! review notice (step 7) of the merge gate.
 use crate::{pre_merge_checks, pre_merge_classify};
 use handoff_packet::plugin_pre_tool_entry::{direct_project, read_event, read_harness_object};
 use handoff_packet::project_policy::{Family, read_family};
@@ -22,6 +22,7 @@ const TDD: &str = "[merge-gate] advisory: the TDD ledger has open work or could 
 const CONSISTENCY: &str = "[merge-gate] blocked: the consistency check did not pass\n";
 const REVIEW: &str =
     "[merge-gate] info: code files differ from origin/main; confirm they were reviewed\n";
+/// The checker that a project carries itself. Without it the gate runs `mir check docs`.
 const DEFAULT_CONSISTENCY_COMMAND: &str = "uv run python -m tools.harness_consistency run";
 
 /// `Ok(None)`: off (no file, no family, or `mode: off`). `Ok(Some(warn_without_list))`: `pr_gate`;
@@ -131,12 +132,17 @@ pub fn run_for(root: &Path) -> u8 {
     if crate::tdd_ledger::matrix(&ledger_args).0 != 0 {
         say(TDD);
     }
-    let consistency_command = env::var_os("MIR_HARNESS_CONSISTENCY_CMD")
-        .filter(|text| !text.is_empty())
-        .unwrap_or_else(|| DEFAULT_CONSISTENCY_COMMAND.into());
-    let ceiling = pre_merge_checks::CONSISTENCY_CEILING;
-    if !pre_merge_checks::consistency_passes(root, &consistency_command, ceiling) {
-        return refuse(CONSISTENCY);
+    let named = env::var_os("MIR_HARNESS_CONSISTENCY_CMD").filter(|text| !text.is_empty());
+    let carried = root.join("config/harness-consistency.json").is_file()
+        && (named.is_some() || root.join("tools/harness_consistency").is_dir());
+    if carried {
+        let command = named.unwrap_or_else(|| DEFAULT_CONSISTENCY_COMMAND.into());
+        let ceiling = pre_merge_checks::CONSISTENCY_CEILING;
+        if !pre_merge_checks::consistency_passes(root, &command, ceiling) {
+            return refuse(CONSISTENCY);
+        }
+    } else if let Some(reason) = handoff_packet::mir_cli::check_docs::refusal(root) {
+        return refuse(&format!("[merge-gate] blocked: {reason}\n"));
     }
     let ceiling = pre_merge_checks::DIFF_CEILING;
     if pre_merge_checks::code_files_differ(root, OsStr::new("git"), ceiling) {

@@ -349,7 +349,9 @@ PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `projec
 `pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
 [bootstrap receipt](#bootstrap-receipt); `pre-merge-gate` runs the merge gate of family
-`merge_gate`.
+`merge_gate`. A project that still carries its own `tools/harness_consistency` with
+`config/harness-consistency.json` is checked by that copy; in every other project the gate runs
+[`mir check docs`](#checking-the-documents) and stops at a finding.
 
 On Windows every registration runs `hooks/windows_hook.py`, which admits the same binary and
 event pairs as the hooks file. When a native binary is missing, disabled or fails its warm-up,
@@ -500,7 +502,7 @@ could hold finished or old work.
 
 Family `context_pull` is read by `mir context pull` in the project whose memory it searches. It is no
 job either: an invalid policy file makes the pull refuse with exit 2. A count is a whole number of at
-least 1, written as a string like every value: `"max_results": "20"`.
+least 1, written as a string: `"max_results": "20"`.
 
 Without the family a pull still refuses, with exit 2 and one line that names the argument, a blank
 query, a `--k` outside 1 to 50, and a `--path` that names nothing inside the project: an absolute or
@@ -515,6 +517,36 @@ the project; an archive may lie in any folder there.
 | `max_results` | a count | none, `--k` ends at 50 | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
 | `max_answer_bytes` | a count | no limit | A longer answer ends after the last whole hit that fits and says how many hits it left out: in its last line, or in `left_out` with `--json`. |
 | `fail_when_only_outdated` | `false`, `true` | `false` | When every hit is outdated, the answer says so in its first line, or with `only_outdated` in the JSON. With `true` such a pull ends with exit 1, otherwise with 0. |
+
+Family `documents` is read by `mir check docs`, the merge gate and `mir memory render`. An invalid
+policy file ends the two commands with exit 2 and stops the merge. A list holds project-relative
+paths: `"check_paths": ["tasks/plan.md"]`.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `check_paths` | a list of files | none | Further documents that are read like an instruction file. A file of the list that does not exist is a finding. |
+| `memory_map_exclude` | a list of path beginnings | none | Documents that `mir memory render` leaves out of the memory map when the call has no `--exclude-path`. |
+
+### Checking the documents
+
+`mir check docs` checks the project in the current directory and changes nothing. A finding is one
+line, `<file>:<line>: <rule>: <what is wrong>`; `--json` gives one object. It exits with 0 when
+nothing is wrong, 1 with findings, and 2 when it could not run. A warning is no finding.
+
+| Rule | What it reports |
+|---|---|
+| `missing path` | A path that does not exist: in a link of an instruction file or a file below `docs/`, in a code span of an instruction file, in the folder list of `ARCHITECTURE.md`, or in the lists of the Profile that `mir context pull` gives to a session. |
+| `path outside the project` | A relative path that leads out of the project. |
+| `decision status` | A record `docs/decisions/adr-*.md` without a known status, or an accepted one that names a successor. |
+| `decision link` | `supersedes` and `superseded_by` that do not name each other, or name a record that does not exist. |
+| `decision index` | A record that `docs/decisions/README.md` or `INDEX.md` does not name, when there is one. |
+| `old generated file` | A warning: `docs/memory-map.md` or `tasks/lessons.md` is not what the memory store would write now. |
+
+Instruction files are `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `llms.txt`, every `CLAUDE.md`, the
+roles and skills below `.claude/`, the two generated files and the files of `check_paths`. Fenced blocks,
+patterns and placeholders are not read, nor is a folder `archive`, `_archive` or `history`. A path
+may be absent when Git ignores it or the Profile declares it as generated, secret, runtime or optional.
+A sentence that says that a path is not there names it without backticks.
 
 ### Global settings
 

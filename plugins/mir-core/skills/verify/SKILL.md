@@ -9,6 +9,7 @@ Routing precedence: diff and PR review → code-review; completion evidence and 
 
 For a self-audit, check only the instructions, generated surfaces, structure and evidence
 the repository declares. Compare the implementation with the design, requirements and purpose.
+`mir check docs` finds missing paths and decision records that disagree; it changes nothing.
 
 ## Evidence-claim discipline
 - Completion is an evidence claim, not a confidence statement.

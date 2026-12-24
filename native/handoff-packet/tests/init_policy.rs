@@ -30,7 +30,7 @@ const EMPTY_JSON: &str = concat!(
     "\n",
 );
 const EXISTING: &str = "case: existing\nroute: restructure\ngit: root\n";
-const FAMILIES: [&str; 11] = [
+const FAMILIES: [&str; 12] = [
     "stop_audit",
     "prompt_submit",
     "pre_compact",
@@ -42,6 +42,7 @@ const FAMILIES: [&str; 11] = [
     "memory_write",
     "plan_cursor",
     "context_pull",
+    "documents",
 ];
 
 fn write(root: &Path, path: &str, bytes: impl AsRef<[u8]>) {
@@ -150,7 +151,8 @@ fn absent_policy_keeps_plan_bytes() {
 fn valid_families_in_fixed_order() {
     // Written in reverse order with every value other than its default.
     let (tree, target) = with_policy(concat!(
-        r#"{"context_pull":{"max_query_bytes":"2048","max_results":"20","#,
+        r#"{"documents":{"check_paths":["tasks/plan.md"],"memory_map_exclude":["docs/old/"]},"#,
+        r#""context_pull":{"max_query_bytes":"2048","max_results":"20","#,
         r#""max_answer_bytes":"32768","fail_when_only_outdated":"true"},"#,
         r#""plan_cursor":{"section":"active"},"#,
         r#""memory_write":{"arguments":"strict"},"#,
@@ -191,7 +193,7 @@ fn valid_families_in_fixed_order() {
         "{json}"
     );
     assert!(
-        json.contains(r#"{"family":"context_pull","state":"valid"}],"attention":[]"#),
+        json.contains(r#"{"family":"documents","state":"valid"}],"attention":[]"#),
         "{json}"
     );
     assert!(target.join(POLICY).is_file());
@@ -550,6 +552,16 @@ fn plan_reasons_match_job_declines() {
             "invalid fail_when_only_outdated",
         ),
         ("context_pull", &[], r#"{"max_hits":"20"}"#.into(), "unknown key"),
+        // Nor this one: `check docs` does, with the same reasons (tests/fixtures/check_docs.json).
+        ("documents", &[], r#"{"check_paths":"docs/a.md"}"#.into(), "invalid check_paths"),
+        ("documents", &[], r#"{"check_paths":["/a.md"]}"#.into(), "invalid check_paths"),
+        (
+            "documents",
+            &[],
+            r#"{"memory_map_exclude":["docs/","../"]}"#.into(),
+            "invalid memory_map_exclude",
+        ),
+        ("documents", &[], r#"{"promised":[]}"#.into(), "unknown key"),
     ];
     for (family, jobs, value, reason) in rows {
         let (_tree, target) = with_policy(&format!(r#"{{"schema_version":1,"{family}":{value}}}"#));

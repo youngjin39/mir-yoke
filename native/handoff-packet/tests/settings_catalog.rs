@@ -188,7 +188,7 @@ fn catalog_marks_guard_and_loosening_rows() {
             "delegation.mode=user_command_priority"
         ]
     );
-    // Every row's class, counted: 16 apply, 17 confirm, 2 never.
+    // Every row's class, counted: 18 apply, 17 confirm, 2 never.
     let all = rows(&catalog, &["job", "side-job", "policy", "deny-list"]);
     assert_eq!(
         all.len(),
@@ -198,7 +198,7 @@ fn catalog_marks_guard_and_loosening_rows() {
     let count = |class: &str| all.iter().filter(|row| text(row, "agent") == class).count();
     assert_eq!(
         (count("apply"), count("confirm"), count("never")),
-        (16, 17, 2)
+        (18, 17, 2)
     );
     let deny = rows(&catalog, &["deny-list"]);
     let marks: Vec<(&str, &str)> = deny
@@ -300,6 +300,20 @@ fn the_limits_of_a_pull_are_unset_and_an_agent_may_apply_them() {
             "false",
             "apply"
         ]
+    ]);
+    assert_eq!(Value::Array(rows), wanted);
+}
+
+#[test]
+fn the_document_lists_are_unset_and_an_agent_may_apply_them() {
+    let rows = rows(&catalog(), &["policy"]);
+    let rows = rows.iter().filter(|row| row["family"] == "documents");
+    let rows: Vec<_> = rows
+        .map(|row| serde_json::json!([row["key"], row["values"], row["default"], row["agent"]]))
+        .collect();
+    let wanted = serde_json::json!([
+        ["check_paths", "paths", null, "apply"],
+        ["memory_map_exclude", "paths", null, "apply"]
     ]);
     assert_eq!(Value::Array(rows), wanted);
 }

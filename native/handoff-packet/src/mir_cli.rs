@@ -1,6 +1,7 @@
 //! Library-only CLI ports; no dispatch or live caller.
 #![forbid(unsafe_code)]
 pub(crate) mod argparse;
+pub mod check_docs;
 pub mod context;
 pub mod context_sync;
 pub mod memory;

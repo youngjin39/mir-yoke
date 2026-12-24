@@ -89,6 +89,7 @@ fn unbound_families_are_explicit() {
                 | "memory"
                 | "settings"
                 | "test"
+                | "check"
         ) {
             continue;
         }

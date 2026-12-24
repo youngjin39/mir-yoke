@@ -10,7 +10,7 @@ mod fact;
 mod ranked;
 mod vector;
 
-const START: &str = "<!-- mir:generated:start -->";
+pub(crate) const START: &str = "<!-- mir:generated:start -->";
 const END: &str = "<!-- mir:generated:end -->";
 const RENDER_USAGE: &str = concat!(
     "usage: mir memory render [-h] [--target {memory-map,lessons,all}]\n",
@@ -139,6 +139,15 @@ fn render_sections(
         sections.push(render_lessons_section(conn)?);
     }
     Ok(sections.join("\n\n"))
+}
+/// The generated part of a document as the console writes it now, read without a change.
+pub(crate) fn generated(db: &Path, target: &str, excluded: &[String]) -> Result<String, Error> {
+    let excluded: Vec<_> = excluded.iter().map(String::as_str).collect();
+    let read = |conn: &rusqlite::Connection| render_sections(conn, target, &excluded);
+    let body = Caller::Console(&[])
+        .with_db(db, false, read)
+        .map_err(Error)?;
+    Ok(format!("{START}\n{body}\n{END}"))
 }
 fn publish(
     body: &str,
@@ -383,6 +392,15 @@ fn render_main(
             &format!("unrecognized arguments: {}", unknown.join(" ")),
             true,
         ));
+    }
+    // The project's own list, unless the call brings one.
+    let own;
+    if excluded.is_empty() {
+        own = match super::check_docs::settings(root) {
+            Ok(settings) => settings.memory_map_exclude,
+            Err(reason) => return Ok(fail(reason)),
+        };
+        excluded.extend(own.iter().map(String::as_str));
     }
     let shown = python_path(db);
     let db = root.join(&shown);

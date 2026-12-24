@@ -100,6 +100,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `IN_PROGRESS`. A step whose status is another word in capitals (`Step 3: DOING | ...`) is open
   work: `next` passed over it without a word, and `mark` did not find it.
   `mir loop next --json` also prints `task_heading` and `step_summary`.
+- `mir check docs` finds missing paths in the documents and decision records that disagree. In a project
+  without its own `tools/harness_consistency` a finding stops the merge gate. The new family `documents` of the
+  project policy names further files, and documents that `mir memory render` leaves out without `--exclude-path`.
 - `context_pull` in `harness/project-policy.json` limits `mir context pull`:
   `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
   Without the family the project limits nothing. `mir settings` shows the values that are set.

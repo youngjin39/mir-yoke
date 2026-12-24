@@ -521,6 +521,9 @@ fn main() {
     if args.first().is_some_and(|family| family == "test") {
         std::process::exit(handoff_packet::test_console::console(&args[1..]));
     }
+    if args.first().is_some_and(|family| family == "check") {
+        std::process::exit(mir_cli::check_docs::console(&args[1..]));
+    }
     if args
         .first()
         .is_some_and(|family| family == "generate-derivatives")

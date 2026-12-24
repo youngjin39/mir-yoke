@@ -72,7 +72,7 @@ tag): the `use` lines and named functions of the file in the first column.
 | `src/project_hooks.rs` (bin) | Dispatch of plugin and direct jobs | `fn main` | `plugin_declaration`, `plugin_pre_tool_entry`, `session_start_memory`, `central_receipt`, `pre_merge_gate`, `post_edit_memory_sync`, `checkpoint`, `stop_audit`, `prompt_submit`, `post_edit_check` |
 | `src/project_policy.rs` | Reads one family of the project policy, envelope first | `fn read_family`, `enum Family` | `plugin_declaration` |
 | `src/session_start_memory.rs` | Memory index block for the `session-start` side job (Codex sessions) | `fn plugin_block`, `fn codex_session`, `fn memory_block`, `fn session_memory_block` | `plugin_pre_tool_entry`, `plugin_declaration`, `adoption_fs`, `account_home` |
-| `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger` |
+| `src/pre_merge_gate.rs` (in `project-hooks`) | Merge gate for Bash merge commands | `fn run`, `fn run_for` | `project_policy`, `plugin_pre_tool_entry`, `pre_merge_classify`, `pre_merge_checks`, `tdd_ledger`, `mir_cli::check_docs` |
 | `src/post_edit_memory_sync.rs` | Indexes edited files through the account console | `fn run`, `fn policy`, `fn project_root`, `const MAX_PAYLOAD_BYTES` | `account_console`, `digest`, `executor_process_unix`, `python_json` |
 | `src/account_console.rs` | Resolves the account console as the Kit wrapper does | `fn resolve` | `account_home`, `executor_process_unix` |
 | `src/checkpoint.rs` | Compact jobs and the invocation log row | `fn telemetry`, `fn policy` | `project_policy` |
@@ -212,7 +212,7 @@ Writer: a person, or an agent through the settings catalogue. Readers: each job 
 planner checks every family; the central receipt records its digest. No kind writes it. [built] `src/init_plan/kind.rs`
 `fn plan_kind` (no policy write). Envelope: a JSON object, UTF-8, no duplicate key at the root or at any depth of the
 selected family, `schema_version` exactly the token `1`, every other member an object. A family with an unknown key is
-invalid. Every family and every key is optional; every value is a string. A name no job reads is listed as `unknown` and
+invalid. Every family and every key is optional; every value is a string, in family `documents` a list of strings. A name no job reads is listed as `unknown` and
 ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy.rs` `fn check`
 
 | Family | Key | Values | Default | Runtime reader | Tag |
@@ -235,6 +235,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `plan_cursor` | `section` | `first`, `first_open`, `active`, `marked` | `first` | `src/mir_cli/loop.rs` `fn section_choice` | [built] `fn plan_cursor` |
 | `context_pull` | `max_query_bytes`, `max_results`, `max_answer_bytes` | a count: a whole number of at least 1, as a string without sign or leading zero | absent: no limit of the project | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `context_pull` | `fail_when_only_outdated` | `false`, `true` | `false` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `documents` | `check_paths`, `memory_map_exclude` | a list of project-relative paths; each as `stop_directory`, a `/` at the end is allowed | absent: no path | `src/mir_cli/check_docs.rs` `fn settings` | [built] `fn documents` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and
 `checkpoint` `fn policy` share the `recovery_file` rule. The planner also refuses `policy-invalid` (reason
@@ -291,16 +292,16 @@ In `plugins/mir-lifecycle-hooks/skills/runtime-continuity/`, read by agents; byt
 |---|---|---|
 | `schema` | `mir.settings-catalog@1` | [built] `fn render` |
 | `files` | `jobs` `harness/project-hooks.json`, `policy` `harness/project-policy.json`, `deny_list` `.ai-harness/deny-list.yaml`, `requests` `harness/requests.jsonl` | [built] `fn render` |
-| `settings` | one row per line: 12 job rows, 21 policy rows, 2 deny-list rows | [built] `fn render` |
+| `settings` | one row per line: 12 job rows, 23 policy rows, 2 deny-list rows | [built] `fn render` |
 | `not_selectable` | `["plugins and skills (account scope)"]` | [built] `fn render` |
 
 | Row kind | Members (null members left out) | Classes | Tag |
 |---|---|---|---|
 | `job`, `side-job` | `id` `job:<name>`, `kind`, `event`, `default` `served`, `set` `except`, `agent`, `effect` | `never` for `pre-tool-use`, `confirm` for the other eleven | [built] `fn render`, `const JOBS` |
-| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"`, `"count"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
+| `policy` | `id` `policy:<family>.<key>`, `kind`, `family`, `key`, `values` (`"path"`, `"paths"`, `"count"` or a list), `default`, `loosens`, `agent`, `effect` | `confirm` when `loosens` is set (`stop_audit.review` off, `pre_compact.handoff` preserve, `merge_gate.mode` off, `merge_gate.missing_sanitize_list` silent, `delegation.mode` every mode but `force_codex`), else `apply` | [built] `fn render`, `const POLICY` |
 | `deny-list` | add row: `id`, `kind`, `fields`, `severity`, `agent`, `effect`; remove row: `id`, `kind`, `agent`, `effect` | `confirm` to add, `never` to remove or downgrade | [built] `fn render` |
 
-Totals: 16 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
+Totals: 18 `apply`, 17 `confirm`, 2 `never`. [built] `const JOBS`, `const POLICY`, `fn render`
 
 ### 4.7 Central receipt `.mir/bootstrap-receipt.json`
 
