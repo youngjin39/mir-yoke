@@ -108,13 +108,33 @@ fn exact(
         _ => None,
     };
     let at = free.ok_or("no-exact-test")?;
+    let mut test = name;
     if check.adapter == "cargo" {
-        if !argv[at..].iter().any(|a| a == "--") {
+        let end = argv[at..].iter().position(|a| a == "--");
+        let end = end.map_or(argv.len(), |i| at + i);
+        if end == argv.len() {
             argv.push("--".into());
         }
         argv.push("--exact".into());
+        // `target/path` builds one target; the name of a doc test also holds a slash.
+        if let Some((target, path)) = name.split_once('/')
+            && !target.is_empty()
+            && target
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))
+            && !path.starts_with('-')
+            && !path.is_empty()
+            && !path.contains(['/', '.', ' '])
+        {
+            test = path;
+            let selected = match target {
+                "lib" => vec!["--lib".into()],
+                _ => vec!["--test".into(), target.into()],
+            };
+            argv.splice(end..end, selected);
+        }
     }
-    argv.push(name.into());
+    argv.push(test.into());
     Ok(())
 }
 

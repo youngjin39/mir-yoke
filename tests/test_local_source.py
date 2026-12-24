@@ -82,6 +82,25 @@ def test_record_of_somebody_else_is_refused(kind, record, tmp_path):
         api().local_copy(URL)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the account database of POSIX")
+def test_default_record_belongs_to_the_account_and_not_to_home(monkeypatch, tmp_path):
+    import pwd
+
+    account, session = tmp_path / "account", tmp_path / "session"
+    for home in (account, session):
+        folder = home / ".local/state/mir"
+        folder.mkdir(parents=True)
+        copies = {URL: str(home / "copy")}
+        (folder / "local-source.json").write_text(
+            json.dumps({"schema_version": 1, "copies": copies}), encoding="utf-8"
+        )
+    monkeypatch.delenv("MIR_LOCAL_SOURCE")
+    monkeypatch.setenv("HOME", str(session))
+    entry = pwd.struct_passwd(("u", "x", os.getuid(), 0, "", str(account), "/bin/sh"))
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: entry)
+    assert api().local_copy(URL) == account / "copy"
+
+
 def test_git_reads_the_unpublished_commit_from_the_local_copy(repository, record, tmp_path):
     commit = git(repository, "rev-parse", "HEAD")
     with pytest.raises(CapabilityError):

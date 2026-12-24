@@ -637,7 +637,9 @@ The draft uses references to the Kit's root `commands` for `test`, `build`, `lin
 [Kit schema](../../recipes/project-agent-kit/project-agent-kit.schema.json) defines
 the recognized argv. A changed command outside the selected pattern yields
 `stale-kit`. Each proposal uses the integration level and requests approval.
-Review those choices and the claims against the actual wrapper. The draft uses
+Review those choices and the claims against the actual wrapper. `mir test run` starts none
+of them until a person sets `admission` to `auto`, and `test` also needs a declared argv
+with another adapter, because `steps` is not built. The draft uses
 the Kit project slug or, without a Kit, the slug of `.mir/repo-profile.toml` and
 then the directory name. A project ID starts
 with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
@@ -703,6 +705,9 @@ Only the declared argv runs, without a shell. An empty `ids` selects the whole l
 selection of more than one check is refused. `test` may name one test: a pytest node ID
 with `::`, a cargo test path or a dotted unittest name. It is refused with `no-exact-test`
 when the declaration already selects tests or hides the framework behind a wrapper.
+A cargo path alone builds and starts every target of the crate. Put the target before a
+slash to build that one: `scenarios/cart::price` runs `cart::price` of
+`tests/scenarios.rs`, and `lib/cart::price` runs a test of the library.
 `auto` runs. `approval` and `off` are refused, and the request cannot override them. The
 adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
 `run`, `show` or `prove` yet.

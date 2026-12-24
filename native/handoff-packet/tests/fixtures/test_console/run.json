@@ -99,6 +99,10 @@
     ["pytest", ["python3", "-m", "pytest"], "tests/test_a.py::test_x", ["-m", "pytest", "tests/test_a.py::test_x"]],
     ["unittest", ["python3", "-m", "unittest", "-v"], "tests.test_a.Cart.test_ok", ["-m", "unittest", "-v", "tests.test_a.Cart.test_ok"]],
     ["cargo", ["cargo", "test", "--locked"], "cart::price", ["test", "--locked", "--", "--exact", "cart::price"]],
-    ["cargo", ["cargo", "test", "--", "--nocapture"], "cart::price", ["test", "--", "--nocapture", "--exact", "cart::price"]]
+    ["cargo", ["cargo", "test", "--", "--nocapture"], "cart::price", ["test", "--", "--nocapture", "--exact", "cart::price"]],
+    ["cargo", ["cargo", "test", "--locked"], "scenarios/cart::price", ["test", "--locked", "--test", "scenarios", "--", "--exact", "cart::price"]],
+    ["cargo", ["cargo", "test", "--", "--nocapture"], "lib/cart::price", ["test", "--lib", "--", "--nocapture", "--exact", "cart::price"]],
+    ["cargo", ["cargo", "test"], "src/lib.rs - cart (line 3)", ["test", "--", "--exact", "src/lib.rs - cart (line 3)"]],
+    ["cargo", ["cargo", "test"], "scenarios/--ignored", ["test", "--", "--exact", "scenarios/--ignored"]]
   ]
 }

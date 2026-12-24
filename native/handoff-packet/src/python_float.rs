@@ -33,6 +33,7 @@ pub fn python_float(value: f64) -> Result<String, FloatError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)] // Also built into mir-mcp, which denies it.
 mod tests {
     use super::python_float;
 
