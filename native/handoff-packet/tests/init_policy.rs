@@ -153,7 +153,7 @@ fn valid_families_in_fixed_order() {
     let (tree, target) = with_policy(concat!(
         r#"{"documents":{"check_paths":["tasks/plan.md"],"memory_map_exclude":["docs/old/"]},"#,
         r#""context_pull":{"max_query_bytes":"2048","max_results":"20","#,
-        r#""max_answer_bytes":"32768","fail_when_only_outdated":"true"},"#,
+        r#""max_answer_bytes":"32768","fail_when_only_outdated":"true","facts":"linked_documents"},"#,
         r#""plan_cursor":{"section":"active"},"#,
         r#""memory_write":{"arguments":"strict"},"#,
         r#""delegation":{"mode":"force_codex"},"#,
@@ -551,6 +551,7 @@ fn plan_reasons_match_job_declines() {
             r#"{"fail_when_only_outdated":"yes"}"#.into(),
             "invalid fail_when_only_outdated",
         ),
+        ("context_pull", &[], r#"{"facts":"none"}"#.into(), "invalid facts"),
         ("context_pull", &[], r#"{"max_hits":"20"}"#.into(), "unknown key"),
         // Nor this one: `check docs` does, with the same reasons (tests/fixtures/check_docs.json).
         ("documents", &[], r#"{"check_paths":"docs/a.md"}"#.into(), "invalid check_paths"),

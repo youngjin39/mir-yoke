@@ -68,3 +68,50 @@ fn an_argument_that_no_project_can_want_is_refused() {
         assert_eq!(t.run(&case[0]), json!([0, case[1], ""]), "{}", case[0]);
     }
 }
+
+/// The facts of an answer in their order, once from the text and once from the JSON.
+fn shown(answer: &Value) -> Vec<i64> {
+    assert_eq!(answer[0], 0, "{answer}");
+    let text = answer[1].as_str().unwrap();
+    if let Ok(answer) = serde_json::from_str::<Value>(text) {
+        let facts = answer["facts"].as_array().unwrap();
+        return facts.iter().map(|f| f["id"].as_i64().unwrap()).collect();
+    }
+    let lines = text.lines().filter_map(|l| l.split_once("[fact] #"));
+    lines
+        .map(|(_, l)| l.split(' ').next().unwrap().parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_project_can_keep_facts_without_a_document_out_of_an_answer() {
+    let fixture = include_str!("fixtures/context-linked-facts.json");
+    let mut failures = vec![];
+    for value in [None, Some("all"), Some("linked_documents")] {
+        let mut data: Value = serde_json::from_str(fixture).unwrap();
+        if let Some(value) = value {
+            let policy = json!({"schema_version": 1, "context_pull": {"facts": value}});
+            data["files"]["harness/project-policy.json"] = json!(policy.to_string());
+        }
+        let t = Case::new(&data, &json!({"wal": "closed"}), |_, _| ());
+        for case in data["cases"].as_array().unwrap() {
+            let mut argv = case["argv"].clone();
+            let want: Vec<i64> =
+                serde_json::from_value(case[value.unwrap_or("all")].clone()).unwrap();
+            let text = shown(&t.run(&argv));
+            argv.as_array_mut().unwrap().push(json!("--json"));
+            let json = t.run(&argv);
+            if text != want || shown(&json) != want {
+                failures.push(format!("{value:?} {}: {text:?}, not {want:?}", case["id"]));
+            }
+            let private = json.to_string().contains("letter-from-mara");
+            if value == Some("linked_documents") && private {
+                failures.push(format!("{}: {json}", case["id"]));
+            }
+        }
+        // The question to the memory itself is not a pull and stays as it is.
+        let asked = t.run(&json!(["memory", "query", "letter-from-mara"]));
+        assert!(asked[1].as_str().unwrap().contains("#1  said"), "{asked}");
+    }
+    none(&failures);
+}

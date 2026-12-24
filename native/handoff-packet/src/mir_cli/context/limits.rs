@@ -2,16 +2,18 @@
 //! `context_pull` of its `harness/project-policy.json`.
 use crate::executor_execute::repr;
 use crate::mir_core::context::profile_task_context::normalise_repo_path;
+use crate::mir_core::memory::distill::FactScope;
 use crate::plugin_pre_tool_entry::read_harness_object;
 use crate::project_policy::{Family, read_family};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-pub(crate) const KEYS: [&str; 4] = [
+pub(crate) const KEYS: [&str; 5] = [
     "max_query_bytes",
     "max_results",
     "max_answer_bytes",
     "fail_when_only_outdated",
+    "facts",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -20,6 +22,7 @@ pub(crate) struct Limits {
     results: Option<u32>,
     pub(super) answer_bytes: Option<u32>,
     pub(super) fail_when_only_outdated: bool,
+    pub(super) facts: FactScope,
 }
 
 /// The values of the family. Each one is a text, as in every family.
@@ -42,6 +45,11 @@ pub(crate) fn decode(fields: &Map<String, Value>) -> Result<Limits, &'static str
             None | Some(Some("false")) => false,
             Some(Some("true")) => true,
             Some(_) => return Err("invalid fail_when_only_outdated"),
+        },
+        facts: match fields.get(KEYS[4]).map(Value::as_str) {
+            None | Some(Some("all")) => FactScope::All,
+            Some(Some("linked_documents")) => FactScope::LinkedDocuments,
+            Some(_) => return Err("invalid facts"),
         },
     })
 }

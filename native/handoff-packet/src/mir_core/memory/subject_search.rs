@@ -1,6 +1,6 @@
 //! Facts by the name of their subject. The text index holds only the predicate and the text
 //! of a fact, but the lessons and the memory map show a fact under the name of its subject.
-use super::distill::{SearchError, fts_search};
+use super::distill::{FactScope, SearchError, fts_search};
 use rusqlite::Connection;
 
 /// The fit of a name that is the whole question.
@@ -13,9 +13,10 @@ pub(crate) fn matching(
     question: &str,
     limit: i64,
     history: bool,
+    scope: FactScope,
 ) -> Result<Vec<i64>, SearchError> {
-    let text = fts_search(c, question, limit, history)?;
-    let mut named = named(c, &Question::new(question), history).map_err(SearchError::Sql)?;
+    let text = fts_search(c, question, limit, history, scope)?;
+    let mut named = named(c, &Question::new(question), history, scope).map_err(SearchError::Sql)?;
     let part = named.split_off(named.partition_point(|(fit, _)| *fit == EXACT));
     let ids = |facts: Vec<(usize, i64)>| facts.into_iter().map(|(_, id)| id);
     let text = text.into_iter().map(|(id, ..)| id);
@@ -31,14 +32,17 @@ fn named(
     c: &Connection,
     question: &Question,
     history: bool,
+    scope: FactScope,
 ) -> rusqlite::Result<Vec<(usize, i64)>> {
     if question.0.is_empty() {
         return Ok(vec![]);
     }
-    let mut facts = c.prepare(
+    let scope = scope.clause(history);
+    let mut facts = c.prepare(&format!(
         "SELECT f.id, e.slug, e.canonical_name FROM facts f
-         JOIN entities e ON e.id = f.subject_entity_id WHERE ? OR f.status = 'active'",
-    )?;
+         JOIN entities e ON e.id = f.subject_entity_id
+         WHERE (? OR f.status = 'active') {scope}"
+    ))?;
     let mut rows = facts.query([history])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {

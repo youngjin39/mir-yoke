@@ -1,7 +1,7 @@
 //! `memory query --semantic` and `--hybrid`: facts by vector, alone or merged with the text.
 use super::vector::{LOADED, embedding, encode, failed};
 use super::{Caller, Error, Output};
-use crate::mir_core::memory::{fact_search, store, subject_search};
+use crate::mir_core::memory::{distill::FactScope, fact_search, store, subject_search};
 use std::path::Path;
 
 pub(super) const HELP: &str = "  --semantic     search the stored vectors
@@ -84,7 +84,8 @@ impl Search<'_> {
             (Rank::Semantic, Err(_)) => return Ok(Some((1, vec![], notice))),
             (Rank::Semantic, Ok(vector)) => fact_search::nearest(c, vector, limit)?,
             (Rank::Hybrid, vector) => {
-                let text = subject_search::matching(c, self.keyword, limit, self.history)?;
+                let text =
+                    subject_search::matching(c, self.keyword, limit, self.history, FactScope::All)?;
                 // Ten vectors whatever the limit is, as in the reference.
                 let vectors = vector.map_or(Ok(vec![]), |v| fact_search::nearest(c, v, 10))?;
                 fact_search::merge(&text, &vectors)

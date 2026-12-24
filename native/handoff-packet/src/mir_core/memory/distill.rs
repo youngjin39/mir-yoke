@@ -354,12 +354,38 @@ impl std::error::Error for SearchError {
 /// Id, predicate and text. A relation fact has no text, and the schema allows a fact
 /// without a predicate.
 pub type FoundFact = (i64, Option<String>, Option<String>);
+/// Which facts a search may find.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FactScope {
+    #[default]
+    All,
+    /// Only a fact that is linked to an indexed document, without history to an active one.
+    LinkedDocuments,
+}
+impl FactScope {
+    /// The condition on the row `f` of `facts`.
+    pub(crate) fn clause(self, history: bool) -> &'static str {
+        match (self, history) {
+            (Self::All, _) => "",
+            (Self::LinkedDocuments, true) => {
+                "AND EXISTS (SELECT 1 FROM fact_documents l
+                 JOIN external_documents d ON d.id = l.document_id WHERE l.fact_id = f.id)"
+            }
+            (Self::LinkedDocuments, false) => {
+                "AND EXISTS (SELECT 1 FROM fact_documents l
+                 JOIN external_documents d ON d.id = l.document_id
+                 WHERE l.fact_id = f.id AND d.status = 'active')"
+            }
+        }
+    }
+}
 /// Frozen query semantics: active status only; terminal subjects remain visible.
 pub fn fts_search(
     conn: &rusqlite::Connection,
     query: &str,
     limit: i64,
     include_history: bool,
+    scope: FactScope,
 ) -> std::result::Result<Vec<FoundFact>, SearchError> {
     let safe_query = sanitize_fts_query(query).map_err(SearchError::Sanitize)?;
     let status_clause = if include_history {
@@ -367,10 +393,11 @@ pub fn fts_search(
     } else {
         "AND f.status = 'active'"
     };
+    let scope_clause = scope.clause(include_history);
     let mut statement = conn
         .prepare(&format!(
             "SELECT f.id, f.predicate, f.object_literal FROM facts_fts s
-         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause}
+         JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause} {scope_clause}
          ORDER BY bm25(facts_fts), f.id LIMIT ?"
         ))
         .map_err(SearchError::Sql)?;

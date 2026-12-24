@@ -53,6 +53,7 @@ const FAMILIES: [(&str, &[&str], Rules); 12] = [
             "max_results",
             "max_answer_bytes",
             "fail_when_only_outdated",
+            "facts",
         ],
         context_pull,
     ),

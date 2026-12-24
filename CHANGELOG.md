@@ -106,6 +106,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `context_pull` in `harness/project-policy.json` limits `mir context pull`:
   `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
   Without the family the project limits nothing. `mir settings` shows the values that are set.
+- `context_pull.facts` with `linked_documents`: `mir context pull` shows only facts that the store links to an
+  indexed document, before it ranks and counts them, so a private ledger in the same store stays out of the answer.
 - `mir context pull` knows the Korean words for code, documents, settings, tests, work and
   risk, also with a particle on them, and shows the references of the Profile for them. New
   English words are `catalog`, `policy`, `check`, `contract`, `gate`, `verification` and

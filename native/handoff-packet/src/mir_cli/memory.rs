@@ -938,7 +938,7 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         return Ok(search.run(&path).unwrap_or_else(|out| out));
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
-        let ids = subject_search::matching(conn, keyword, limit, history)?;
+        let ids = subject_search::matching(conn, keyword, limit, history, distill::FactScope::All)?;
         let mut out = fact_search::lines(conn, &ids, history)?;
         if ids.is_empty() {
             out = format!(
@@ -1743,7 +1743,15 @@ fn doctor(
                     "mirdoctor00000000000000000000000000000000",
                 );
                 distill::insert_triple(conn, &triple, "ephemeral", &clock)?;
-                if distill::fts_search(conn, &triple.object_literal, 1, false)?.is_empty() {
+                if distill::fts_search(
+                    conn,
+                    &triple.object_literal,
+                    1,
+                    false,
+                    distill::FactScope::All,
+                )?
+                .is_empty()
+                {
                     return Err(
                         std::io::Error::other("inserted fact was not returned by FTS5").into(),
                     );

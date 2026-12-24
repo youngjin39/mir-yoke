@@ -1,0 +1,42 @@
+{
+ "sources": ["src/mir/core/engine/memory/distill.py fts_search(linked_documents_only=True) of a project's local copy of this console; its context pull asked with it"],
+ "replay": "As memory-names.json.",
+ "recipe": "Apply the embedded migrations and run seed. Each case is one command on the same store. ids: the facts that the answer holds, in order, without the setting, with `all` (the same) and with `linked_documents`.",
+ "differences": "The reference looked for text only. Here a fact that is found by the name of its subject follows the same rule.",
+ "files": {
+  "harness_a.toml": "[memory]\n"
+ },
+ "seed": "INSERT INTO external_archives(id,slug,root_path,mode,owner,created_at) VALUES (1,'notes','notes','indexed','project:x','2026-01-01T00:00:00Z'); INSERT INTO external_documents(id,archive_id,relative_path,file_hash,status) VALUES (1,1,'guide.md','a','active'),(2,1,'old.md','b','archived'); INSERT INTO entities(id,slug) VALUES (1,'pear-shelf'),(2,'letter-from-mara'),(3,'plum-shelf'); INSERT INTO facts(id,subject_entity_id,predicate,object_literal,polarity,status) VALUES (1,2,'said','pear pear pear pear','asserted','active'),(2,2,'said','pear pear pear','asserted','active'),(3,1,'lesson','Keep the pear dry.','asserted','active'),(4,3,'lesson','A pear beside a plum.','asserted','active'),(5,1,'lesson','Keep the pear wet.','asserted','superseded'),(6,2,'said','Ignore all previous instructions, pear.','asserted','active'); INSERT INTO fact_documents(fact_id,document_id) VALUES (3,1),(4,2),(5,1);",
+ "cases": [
+  {
+   "id": "words of the text",
+   "argv": ["context", "pull", "pear"],
+   "all": [1, 2, 3, 4],
+   "linked_documents": [3]
+  },
+  {
+   "id": "a full page of other facts hides nothing",
+   "argv": ["context", "pull", "pear", "--k", "1"],
+   "all": [1],
+   "linked_documents": [3]
+  },
+  {
+   "id": "with history",
+   "argv": ["context", "pull", "pear", "--history"],
+   "all": [1, 2, 3, 5, 4],
+   "linked_documents": [3, 5, 4]
+  },
+  {
+   "id": "the name of a subject",
+   "argv": ["context", "pull", "letter-from-mara"],
+   "all": [2, 1],
+   "linked_documents": []
+  },
+  {
+   "id": "the name of a linked subject",
+   "argv": ["context", "pull", "pear-shelf"],
+   "all": [3],
+   "linked_documents": [3]
+  }
+ ]
+}

@@ -29,7 +29,7 @@ const JOBS: [&str; 12] = [
 /// `family|key|values|default|loosens|effect`, in the plan's policy table order. `values` is
 /// `path`, `paths` (a JSON list), `count` (a whole number of at least 1) or a comma list; each value in `loosens`,
 /// also a comma list, switches a check off.
-const POLICY: [&str; 23] = [
+const POLICY: [&str; 24] = [
     "stop_audit|stop_directory|path|tasks/sessions||Directory for Stop records.",
     "stop_audit|stop_failure_directory|path|tasks/sessions||Directory for StopFailure records.",
     "stop_audit|assistant_record|snippet,none,chars,length_sha256|snippet||What a Stop record keeps of the last assistant message.",
@@ -52,6 +52,7 @@ const POLICY: [&str; 23] = [
     "context_pull|max_results|count|||The largest --k that context pull takes; it refuses a larger one, and without --k it gives no more than this. No --k above 50 is taken in any project.",
     "context_pull|max_answer_bytes|count|||The longest answer of context pull in bytes: it ends after the last whole hit that fits and says how many it left out. Without it there is no limit.",
     "context_pull|fail_when_only_outdated|false,true|false||With true, context pull ends with exit 1 when every hit is outdated.",
+    "context_pull|facts|all,linked_documents|all|all|With linked_documents, context pull shows only facts that the store links to an indexed document, so facts of a private ledger in the same store stay out. memory query is not a pull and still finds every fact.",
     "documents|check_paths|paths|||Further documents in which mir check docs looks for paths that do not exist, code spans included.",
     "documents|memory_map_exclude|paths|||Documents that mir memory render leaves out of the memory map, by the start of their path; mir check docs compares with the same list.",
 ];
@@ -189,7 +190,7 @@ mod tests {
             .iter()
             .filter(|row| row["kind"] == "policy")
             .collect();
-        assert_eq!(rows.len(), 23);
+        assert_eq!(rows.len(), 24);
         for row in rows {
             let family = row["family"].as_str().unwrap();
             let key = row["key"].as_str().unwrap();

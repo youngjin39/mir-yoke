@@ -653,14 +653,16 @@ fn search_fact_rows(
     q: &str,
     k: i64,
     history: bool,
+    scope: distill::FactScope,
 ) -> Result<(Vec<Value>, Vec<i64>)> {
-    let ids =
-        subject_search::matching(c, q, k, history).map_err(|e| -> Box<dyn std::error::Error> {
+    let ids = subject_search::matching(c, q, k, history, scope).map_err(
+        |e| -> Box<dyn std::error::Error> {
             match e {
                 distill::SearchError::Sql(e) => e.into(),
                 e => e.into(),
             }
-        })?;
+        },
+    )?;
     let mut stmt = c.prepare(
         "SELECT f.id,COALESCE(f.status,'unknown'),
          COALESCE(s.slug,s.canonical_name,'unknown-subject'),
@@ -1209,7 +1211,7 @@ fn answer(
                 message,
             })
     };
-    let (facts, blocked) = search_fact_rows(c, query, k, history)?;
+    let (facts, blocked) = search_fact_rows(c, query, k, history, limits.facts)?;
     if !blocked.is_empty() {
         notices.push(format!(
             "[unsafe-memory] unsafe fact(s) omitted: {}",

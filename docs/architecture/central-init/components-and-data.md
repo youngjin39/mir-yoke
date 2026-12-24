@@ -235,6 +235,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `plan_cursor` | `section` | `first`, `first_open`, `active`, `marked` | `first` | `src/mir_cli/loop.rs` `fn section_choice` | [built] `fn plan_cursor` |
 | `context_pull` | `max_query_bytes`, `max_results`, `max_answer_bytes` | a count: a whole number of at least 1, as a string without sign or leading zero | absent: no limit of the project | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `context_pull` | `fail_when_only_outdated` | `false`, `true` | `false` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `context_pull` | `facts` | `all`, `linked_documents` | `all` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `documents` | `check_paths`, `memory_map_exclude` | a list of project-relative paths; each as `stop_directory`, a `/` at the end is allowed | absent: no path | `src/mir_cli/check_docs.rs` `fn settings` | [built] `fn documents` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and

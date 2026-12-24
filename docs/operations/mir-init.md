@@ -517,6 +517,7 @@ the project; an archive may lie in any folder there.
 | `max_results` | a count | none, `--k` ends at 50 | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
 | `max_answer_bytes` | a count | no limit | A longer answer ends after the last whole hit that fits and says how many hits it left out: in its last line, or in `left_out` with `--json`. |
 | `fail_when_only_outdated` | `false`, `true` | `false` | When every hit is outdated, the answer says so in its first line, or with `only_outdated` in the JSON. With `true` such a pull ends with exit 1, otherwise with 0. |
+| `facts` | `all`, `linked_documents` | `all` | With `linked_documents` an answer holds only facts that the store links to an indexed document, without `--history` to an active one; the others take no place among the results. For a project that keeps a private ledger in the same store. `mir memory query` still finds every fact. |
 
 Family `documents` is read by `mir check docs`, the merge gate and `mir memory render`. An invalid
 policy file ends the two commands with exit 2 and stops the merge. A list holds project-relative
