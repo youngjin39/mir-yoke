@@ -1,4 +1,4 @@
-// Keep the Python captures intact. The native root adds three families to their help.
+// Keep the Python captures intact. The native root adds four families to their help.
 pub fn native_help(mut bytes: Vec<u8>) -> Vec<u8> {
     // Named exemption: the reference's `loop next --json` prints no summary and no heading.
     for (id, fields) in [
@@ -29,6 +29,10 @@ pub fn native_help(mut bytes: Vec<u8>) -> Vec<u8> {
             if let Some(at) = bytes.windows(after.len()).position(|w| w == after) {
                 let at = at + after.len();
                 bytes.splice(at..at, encode("check, "));
+            }
+            let next = encode("policy, ");
+            if let Some(at) = bytes.windows(next.len()).position(|w| w == next) {
+                bytes.splice(at..at, encode("ontology, "));
             }
             break;
         }

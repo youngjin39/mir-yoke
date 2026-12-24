@@ -148,7 +148,11 @@ pub mod executor_verifier;
 #[forbid(unsafe_code)]
 pub mod executor_worktree;
 #[forbid(unsafe_code)]
+pub mod handoff_hook;
+#[forbid(unsafe_code)]
 pub mod local_bridge;
+#[forbid(unsafe_code)]
+pub mod ontology_console;
 #[forbid(unsafe_code)]
 mod patterns;
 #[forbid(unsafe_code)]

@@ -1,14 +1,15 @@
 # Consuming Memory Keeper context packs
 
-Start with local authoritative sources and `ontology_check.py lookup`. In either CLI, use
-the installed [consumer client](../scripts/mk_query.py) only with Python 3.11+, an explicitly
-selected project, an approved nonpersonal question and permission for same-host Memory Keeper
-telemetry. Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce
-shell isolation.
+Start with local authoritative sources and `scripts/mir.sh ontology lookup`. In either CLI, use
+`scripts/mir.sh ontology mk`, or without the account console the installed
+[consumer client](../scripts/mk_query.py) with Python 3.11+, only with an explicitly selected
+project, an approved nonpersonal question and permission for same-host Memory Keeper telemetry.
+Skip excluded, ambiguous or unauthorized cases. These instructions cannot enforce shell isolation.
 
 Set `PROJECT_ROOT` to the absolute project root and `ONTOLOGY_DIR` to the absolute directory
 containing this CLI's installed ontology `SKILL.md`. Put global options before `query` and
-keep the fixed client name so telemetry does not send the project directory name.
+keep the fixed client name so telemetry does not send the project directory name. The console
+takes the same options behind `mk`.
 
 ```sh
 python3 -I -B "$ONTOLOGY_DIR/scripts/mk_query.py" --repo "$PROJECT_ROOT" --client-name mir-knowledge --soft query "approved release convention" --namespaces ns:shared-ops --k 3

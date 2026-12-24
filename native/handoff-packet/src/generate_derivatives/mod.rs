@@ -19,6 +19,8 @@ use crate::python_json::{self, Value};
 use paths::{Failure, Inputs, Tree, failure};
 use std::ffi::OsString;
 use std::fmt::Write as _;
+#[cfg(unix)]
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 const GENERATOR: &str = "scripts/generate_codex_derivatives.sh";
@@ -198,7 +200,7 @@ fn render(
     }
     let agents = agent_sources(inputs)?;
     let nested_mode = composition.and_then(|c| c.nested);
-    let nested = nested_sources(inputs, nested_mode)?;
+    let nested = nested_files(inputs, nested_mode, "CLAUDE.md")?;
     if let Some(c) = composition {
         c.validate_paths(&nested)?;
     }
@@ -445,9 +447,40 @@ fn agent_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
     paths::sort_sources(sources)
 }
 
-fn nested_sources(
+/// The generated instructions of a folder whose own source is gone. Codex still reads them.
+/// They lie where the sources are looked for; a file without the marker of its own source was
+/// written by somebody else.
+#[cfg(unix)]
+fn orphaned_contracts(
+    inputs: &Inputs<'_>,
+    composition: Option<&composition::Composition>,
+) -> Result<Vec<PathBuf>, Failure> {
+    if composition.is_some_and(|c| c.reviewer.is_some()) {
+        return Ok(Vec::new());
+    }
+    let mut orphans = Vec::new();
+    for path in nested_files(inputs, composition.and_then(|c| c.nested), "AGENTS.md")? {
+        let source = path.with_file_name("CLAUDE.md");
+        if paths::metadata(&inputs.root.join(&source), 1)?.is_some() {
+            continue;
+        }
+        let marker = documents::contract_marker(&paths::posix(&source)?) + "\n";
+        let mut start = Vec::new();
+        std::fs::File::open(inputs.root.join(&path))
+            .and_then(|file| file.take(marker.len() as u64).read_to_end(&mut start))
+            .map_err(|e| failure(1, &path, e))?;
+        if start == marker.as_bytes() {
+            orphans.push(path);
+        }
+    }
+    Ok(orphans)
+}
+
+/// The files of this name in the folders whose instructions Codex gets, without the root's.
+fn nested_files(
     inputs: &Inputs<'_>,
     mode: Option<composition::Nested>,
+    name: &str,
 ) -> Result<Vec<PathBuf>, Failure> {
     use composition::Nested;
     let mut sources = Vec::new();
@@ -455,7 +488,7 @@ fn nested_sources(
         return Ok(sources);
     }
     if mode == Some(Nested::TrackedRecursive) {
-        return tracked_nested_sources(inputs);
+        return tracked_nested_files(inputs, name);
     }
     if mode == Some(Nested::ImmediateModules) {
         for child in inputs.children(Path::new(""))? {
@@ -466,7 +499,7 @@ fn nested_sources(
             {
                 continue;
             }
-            let source = child.join("CLAUDE.md");
+            let source = child.join(name);
             // Links are excluded rather than passed to the strict input reader.
             if paths::metadata(&inputs.root.join(&source), 1)?
                 .is_some_and(|info| info.is_file() && !crate::adoption_fs::reparse(&info))
@@ -489,8 +522,8 @@ fn nested_sources(
             if inputs.child_is_dir(&child)? {
                 // os.walk does not descend into directory links.
                 pending.push(child);
-            } else if child.file_name().is_some_and(|name| name == "CLAUDE.md")
-                && inputs.is_file(&child)?
+            } else if child.file_name().is_some_and(|found| found == name)
+                && wanted(inputs, &child, name)?
             {
                 sources.push(child);
             }
@@ -533,11 +566,22 @@ fn tracked_git(inputs: &Inputs<'_>, args: &[&str]) -> Result<std::process::Outpu
     Ok(output)
 }
 
-fn tracked_nested_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> {
+/// A source has to be a regular file: a link in its place is refused. A target that is a link
+/// was not generated.
+fn wanted(inputs: &Inputs<'_>, path: &Path, name: &str) -> Result<bool, Failure> {
+    if name == "CLAUDE.md" {
+        return inputs.is_file(path);
+    }
+    Ok(paths::metadata(&inputs.root.join(path), 1)?
+        .is_some_and(|info| info.is_file() && !crate::adoption_fs::reparse(&info)))
+}
+
+fn tracked_nested_files(inputs: &Inputs<'_>, name: &str) -> Result<Vec<PathBuf>, Failure> {
     if tracked_git(inputs, &["rev-parse", "--is-inside-work-tree"])?.stdout != b"true\n" {
         return Err(failure(1, inputs.root, "project must be a git work tree"));
     }
-    let output = tracked_git(inputs, &["ls-files", "-z", "--cached", "--", "*/CLAUDE.md"])?;
+    let pattern = format!("*/{name}");
+    let output = tracked_git(inputs, &["ls-files", "-z", "--cached", "--", &pattern])?;
     let mut sources = Vec::new();
     for entry in output.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let text = std::str::from_utf8(entry)
@@ -550,9 +594,9 @@ fn tracked_nested_sources(inputs: &Inputs<'_>) -> Result<Vec<PathBuf>, Failure> 
             continue;
         }
         // Strict input lookup refuses linked parents and linked leaf files.
-        if inputs.is_file(&path)? {
+        if wanted(inputs, &path, name)? {
             sources.push(path);
-        } else if paths::metadata(&inputs.root.join(&path), 1)?.is_some() {
+        } else if name == "CLAUDE.md" && paths::metadata(&inputs.root.join(&path), 1)?.is_some() {
             return Err(failure(1, &path, "expected a regular tracked input file"));
         }
     }

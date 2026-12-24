@@ -494,7 +494,7 @@ fn parse(argv: &[String], cwd: &Path) -> std::result::Result<Args, String> {
     }
     Ok(a)
 }
-fn unicode_json(doc: &Doc) -> String {
+pub(super) fn unicode_json(doc: &Doc) -> String {
     // Preserve insertion order and Python separators with ensure_ascii=False.
     match doc {
         Doc::Object(m) => format!(

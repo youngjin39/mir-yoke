@@ -1015,6 +1015,8 @@ fn cited_paths(body: &str, owner: &Owner, root: &Path) -> Result<Vec<String>> {
         .collect();
     covered.extend([
         ".mir/ontology-map.json".into(),
+        // The commands that the supplied text names, without and with a copied starter.
+        "scripts/mir.sh".into(),
         "scripts/mir_ontology.py".into(),
     ]);
     let mut denied: HashSet<String> = matches(CITED, &owner.may_not, false)?.into_iter().collect();
@@ -1270,7 +1272,7 @@ fn source_claim_defects(body: &str) -> Result<Vec<String>> {
     Ok(vec![])
 }
 
-pub fn stop(event: &Value) -> Result<StopOutput> {
+pub fn stop(event: &Value, source: crate::supply::PinSource<'_>) -> Result<StopOutput> {
     let started = Instant::now();
     let (prompt, mut body) = crate::transcript::transcript_turn(event)?;
     if let Some(native) = event
@@ -1340,13 +1342,13 @@ pub fn stop(event: &Value) -> Result<StopOutput> {
         );
     }
     let root = crate::supply::repository_root(event)?;
-    let pins = crate::supply::run_pins(event, &owner, None, Duration::from_secs(5))?;
+    let pins = crate::supply::run_pins(event, &owner, None, Duration::from_secs(5), source)?;
     let mut defects = check_packet(&body, &pins, &owner, &root)?;
     defects.extend(crate::stop_tools::abbreviated_hex(&body)?);
     let cited = cited_paths(&body, &owner, &root)?;
     if !cited.is_empty() {
         let budget = Duration::from_secs_f64((6.5 - started.elapsed().as_secs_f64()).max(0.5));
-        let fresh = crate::supply::run_pins(event, &owner, Some(&cited), budget)?;
+        let fresh = crate::supply::run_pins(event, &owner, Some(&cited), budget, source)?;
         let data: Value =
             serde_json::from_str(fresh.split_once("handoff pins:\n").ok_or(Error::Shape)?.1)?;
         let mut unpinned = Vec::new();
@@ -1369,7 +1371,8 @@ pub fn stop(event: &Value) -> Result<StopOutput> {
             }
         }
         if !unpinned.is_empty() {
-            defects.push(format!("missing cited-source pins (add sha256 and last-change revision for each from `python3 scripts/mir_ontology.py mapping --handoff <paths>` sources; no second pins block): {}",unpinned.join(", ")));
+            let command = crate::supply::pin_command(event);
+            defects.push(format!("missing cited-source pins (add sha256 and last-change revision for each from `{command} mapping --handoff <paths>` sources; no second pins block): {}",unpinned.join(", ")));
         }
     }
     if guard.is_empty() {
@@ -1838,7 +1841,7 @@ mod tests {
                 .join("\n"),
         )
         .unwrap();
-        let output=stop(&serde_json::json!({"transcript_path":transcript,"stop_hook_active":false,"last_assistant_message":"Qualified target: local:item"})).unwrap();
+        let output=stop(&serde_json::json!({"transcript_path":transcript,"stop_hook_active":false,"last_assistant_message":"Qualified target: local:item"}), &|_, _, _| None).unwrap();
         assert_eq!(
             output.warning,
             Some(format!(

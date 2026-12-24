@@ -2,7 +2,10 @@
 //! `blobs`, the contents that a call names by digest. One row is one call: the program, the
 //! folder that it finds, the event on stdin, the exact answer and the folder afterwards.
 //! `@TMP@` stands for that folder, `@PYTHON@` for the interpreter of the repository runner.
-use handoff_packet::supply::plain;
+//! The runner is the captured `scripts/mir_ontology.py`, which prints invented pins. The program
+//! reads its pins itself now, so a row with a runner is answered in this process by the same
+//! library function, and `runner` stands where the program looks.
+use handoff_packet::{handoff_hook, supply::plain};
 use regex::Regex;
 use serde_json::Value;
 use std::{
@@ -14,7 +17,9 @@ use std::{
     sync::LazyLock,
 };
 
-/// The interpreter that the hook starts for `scripts/mir_ontology.py`, by its own name.
+pub const RUNNER: &str = "scripts/mir_ontology.py";
+
+/// The interpreter of the captured runners, by its own name.
 pub static PYTHON: LazyLock<String> = LazyLock::new(|| {
     ["python3", "python"]
         .iter()
@@ -31,6 +36,42 @@ pub struct Row {
     /// The record's name and the number of the call in it.
     pub id: String,
     pub call: Value,
+}
+
+/// What a program answered.
+pub struct Answer {
+    pub status: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// The pins that the captured runner of `root` prints, as the hook once asked for them.
+// Each integration test includes only the helpers it needs.
+#[allow(dead_code)]
+pub fn runner(root: &Path, paths: &[String], home: &Path) -> Option<String> {
+    let output = program(PYTHON.as_str())
+        .arg(root.join(RUNNER))
+        .args(["mapping", "--handoff"])
+        .args(paths)
+        .env("HOME", home)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    output.status.success().then(|| text.replace('\r', "\n"))
+}
+
+/// The answer of the hook to one event when its pins come from `runner`.
+#[allow(dead_code)]
+pub fn in_process(input: &[u8], home: &Path) -> Answer {
+    let answer = handoff_hook::answer(input, &|root, paths, _| runner(root, paths, home)).unwrap();
+    Answer {
+        status: Some(answer.status),
+        stdout: answer.stdout.into_bytes(),
+        stderr: answer.stderr.into_bytes(),
+    }
 }
 
 pub struct Cases {
@@ -94,6 +135,22 @@ impl Cases {
 
     /// Runs one row and says what differs; `command` starts the program in the row's folder.
     pub fn replay(&self, row: &Row, command: impl FnOnce(&Path) -> Command) -> Result<(), String> {
+        self.play(row, |folder, input| {
+            let output = run(command(folder).env("HOME", folder), input);
+            Answer {
+                status: output.status.code(),
+                stdout: output.stdout,
+                stderr: output.stderr,
+            }
+        })
+    }
+
+    /// Runs one row with whatever `answer` does in its folder.
+    pub fn play(
+        &self,
+        row: &Row,
+        answer: impl FnOnce(&Path, &[u8]) -> Answer,
+    ) -> Result<(), String> {
         let folder = tempfile::tempdir().unwrap();
         let folder = plain(folder.path().canonicalize().unwrap());
         let root = folder.to_str().unwrap();
@@ -108,12 +165,7 @@ impl Cases {
                 return Err(format!("{}\n{name}: {error}", row.id));
             }
         }
-        let output = run(
-            command(&folder)
-                .env("HOME", &folder)
-                .env("MIR_HANDOFF_PYTHON", PYTHON.as_str()),
-            &self.expand(&call["input"], Kind::Json, root),
-        );
+        let output = answer(&folder, &self.expand(&call["input"], Kind::Json, root));
         let mut wrong = Vec::new();
         for (stream, got) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
             let want = native_lines(self.expand(&call[stream], Kind::Json, root));
@@ -121,8 +173,8 @@ impl Cases {
                 wrong.push(format!("{stream}: {}\n want {}", show(got), show(&want)));
             }
         }
-        if output.status.code().map(i64::from) != call["returncode"].as_i64() {
-            wrong.push(format!("status: {}", output.status));
+        if output.status.map(i64::from) != call["returncode"].as_i64() {
+            wrong.push(format!("status: {:?}", output.status));
         }
         self.compare_folder(&folder, &call["after"], &mut wrong);
         if wrong.is_empty() {

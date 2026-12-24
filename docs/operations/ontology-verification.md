@@ -1,4 +1,23 @@
-# Maintainer ontology verification
+# Ontology verification
+
+## In a project
+
+`mir ontology` in the account console checks and reads the map of a project:
+
+```sh
+scripts/mir.sh ontology mapping
+scripts/mir.sh ontology impact --git-diff --strict
+scripts/mir.sh ontology lookup "<question>"
+scripts/mir.sh ontology mk query "<question>" --soft
+```
+
+It takes the nearest folder upward that has `.mir/ontology-map.json` or is a repository, needs no
+Python and writes nothing. Exit codes: 0 in order, 1 findings (`impact`: only with `--strict`),
+2 wrong arguments or a file that cannot be read. An interrupted `mk` ends its server first and
+exits 128 plus the signal. The handoff hook uses the same check. How a project gives up its copied
+`scripts/mir_ontology.py`: [mapping guide](../../plugins/mir-core/skills/ontology/references/mapping-guide.md#existing-verification-and-retrieval-paths).
+
+## In this repository
 
 The pytest gate in `tests/test_mir_ontology.py` runs the checkout checker through
 `scripts/mir_ontology.py` against Yoke's own map:
@@ -13,9 +32,8 @@ selection declares work, not a passed execution. Run selected tests separately a
 their results. Use `uv run pytest -s tests/test_mir_ontology.py` to see successful gate output.
 The gate does not use MK. `lookup "<question>"` supplies bounded local navigation.
 `MIR_ONTOLOGY_CHECKER` optionally selects a checker; otherwise this supply repository
-uses its checkout scripts. Missing distributions exit 2. Consumers instead copy the
-[canonical installed runner](../../plugins/mir-core/skills/ontology/scripts/mir_ontology_runner.py)
-byte-identically, following its [selection and update rules](../../plugins/mir-core/skills/ontology/references/mapping-guide.md).
+uses its checkout scripts, so that a change of the checker is checked with itself. Missing
+distributions exit 2.
 All own-map refs with symbols use anchors; strict Git impact rejects legacy line refs into changed files.
 
 Optional cross-project retrieval: `python3 scripts/mir_ontology.py mk query "<question>" --soft`.

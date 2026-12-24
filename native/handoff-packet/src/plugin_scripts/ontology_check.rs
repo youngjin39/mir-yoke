@@ -1,4 +1,5 @@
-//! Library-only port of the bundled ontology checker. No caller is connected.
+//! The checker of a project's map of terms, ported from the bundled Python one.
+use super::mk_query::unicode_json;
 use crate::{
     digest::sha256, executor_development_packet::py_repr, executor_policy_query::ascii_json_text,
     python_text::casefold,
@@ -1091,31 +1092,34 @@ pub fn resolves_symbol(
     }
     for candidate in candidates {
         let symbol = regex::escape(candidate);
+        // What follows a name closes each pattern, so it is matched and needs no look-ahead. The
+        // engine with look-ahead gives up on a source of a few thousand lines.
         let boundary = if kotlin {
-            r"(?=\s*(?:[({:<=>]|\b(?:extends|implements|with)\b|$))"
+            r"\s*(?:[({:<=>]|\b(?:extends|implements|with)\b|$)"
         } else {
-            r"(?![\w$])"
+            r"(?:[^\w$]|\z)"
         };
         let mut patterns = vec![
             format!(
                 concat!(
-                    r"(?m)^\s*{}",
+                    r"{}",
                     r"(?:def|class|function|const|let|var|interface|type|enum|struct|",
                     r"fn|func|val|fun|object)",
                     r"\s+(?:<[^>\n]+>\s*)?{}{}"
                 ),
                 modifiers, symbol, boundary
             ),
-            format!(r"(?m)^\s*{symbol}\s*(?::|=(?!=))"),
-            format!(r#"(?m)^\s*["']?{symbol}["']?\s*=(?!=)"#),
-            format!(r"(?m)^\s*\[\[?\s*{symbol}\s*\]\]?\s*(?:#.*)?$"),
-            format!(r#"(?m)^\s*(?:test|it|describe)\s*\(\s*["']{symbol}["']"#),
+            format!(r"{symbol}\s*(?::|=(?:[^=]|\z))"),
+            format!(r#"["']?{symbol}["']?\s*=(?:[^=]|\z)"#),
+            format!(r"\[\[?\s*{symbol}\s*\]\]?\s*(?:#.*)?$"),
+            format!(r#"(?:test|it|describe)\s*\(\s*["']{symbol}["']"#),
         ];
         if [".sh", ".bash", ".zsh"].contains(&suffix) {
-            patterns.push(format!(r"(?m)^\s*(?:function\s+)?{symbol}\s*\(\s*\)\s*\{{"));
-            patterns.push(format!(r"(?m)^\s*function\s+{symbol}\s*\{{"));
+            patterns.push(format!(r"(?:function\s+)?{symbol}\s*\(\s*\)\s*\{{"));
+            patterns.push(format!(r"function\s+{symbol}\s*\{{"));
         }
-        if patterns.iter().any(|p| matched(p, &text)) {
+        let any = format!(r"(?m)^\s*(?:{})", patterns.join("|"));
+        if regex::Regex::new(&any).is_ok_and(|re| re.is_match(&text)) {
             return Ok(true);
         }
     }
@@ -1420,7 +1424,7 @@ pub fn lookup(m: &Doc, query: &str, limit: usize, io: Option<&dyn Reader>) -> Re
             continue;
         }
         let score = terms
-            .intersection(&words(&format!("{at} {}", e.dump(false, None))))
+            .intersection(&words(&format!("{at} {}", unicode_json(&e))))
             .count();
         if score == 0 {
             continue;
@@ -1799,6 +1803,10 @@ fn display(v: &Doc) -> String {
 }
 /// argv excludes the script name. Environment-sensitive operations are injected.
 pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
+    main_with(argv, ctx, None)
+}
+/// `built_in` is the contract that counts when the arguments name no file.
+pub fn main_with(argv: &[String], ctx: &Context<'_>, built_in: Option<&[u8]>) -> Output {
     let command = argv.first().map(String::as_str).unwrap_or("");
     if !["contract", "mapping", "impact", "lookup"].contains(&command) {
         let chosen = if command.is_empty() || command.starts_with('-') {
@@ -1818,14 +1826,33 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
             ),
         );
     }
-    let (mut repo, mut contract) = (None, PathBuf::from(DEFAULT_CONTRACT));
+    let (mut repo, mut contract) = (None, None);
     let (mut json_output, mut strict, mut diff) = (false, false, None);
     let (mut paths, mut handoff) = (None, None);
-    let (mut query, mut limit) = (String::new(), 3usize);
+    let (mut query, mut limit) = (None, 3usize);
     let mut i = 1;
     while i < argv.len() {
         let arg = &argv[i];
         i += 1;
+        let known = match arg.as_str() {
+            "--contract" => true,
+            "--repo" | "--json" => command != "contract",
+            "--handoff" => command == "mapping",
+            "--paths" | "--git-diff" | "--strict" => command == "impact",
+            "--limit" => command == "lookup",
+            word => command == "lookup" && query.is_none() && !word.starts_with('-'),
+        };
+        if !known {
+            return cli_error("", &format!("unrecognized arguments: {arg}"));
+        }
+        if let Some(other) = match arg.as_str() {
+            "--paths" => diff.as_ref().map(|_| "--git-diff"),
+            "--git-diff" => paths.as_ref().map(|_| "--paths"),
+            _ => None,
+        } {
+            let message = format!("argument {arg}: not allowed with argument {other}");
+            return cli_error(command, &message);
+        }
         match arg.as_str() {
             "--json" => json_output = true,
             "--strict" => strict = true,
@@ -1835,7 +1862,7 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
                 };
                 i += 1;
                 match arg.as_str() {
-                    "--contract" => contract = PathBuf::from(v),
+                    "--contract" => contract = Some(PathBuf::from(v)),
                     "--repo" => repo = Some(PathBuf::from(v)),
                     _ => match positive_int(v) {
                         Ok(n) => limit = n as usize,
@@ -1855,6 +1882,10 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
                     i += 1;
                 }
                 if arg == "--paths" {
+                    if values.is_empty() {
+                        let message = "argument --paths: expected at least one argument";
+                        return cli_error(command, message);
+                    }
                     paths = Some(values);
                 } else {
                     handoff = Some(values);
@@ -1869,8 +1900,7 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
                     "HEAD".into()
                 });
             }
-            s if command == "lookup" && !s.starts_with('-') => query = s.into(),
-            _ => return cli_error(command, &format!("unrecognized arguments: {arg}")),
+            word => query = Some(word.to_owned()),
         }
     }
     if command != "contract" && repo.is_none() {
@@ -1881,6 +1911,9 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
             command,
             "one of the arguments --paths --git-diff is required",
         );
+    }
+    if command == "lookup" && query.is_none() {
+        return cli_error(command, "the following arguments are required: query");
     }
     let mut checker = Checker::new(None);
     let mut io_problem = false;
@@ -1894,7 +1927,10 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
         Doc::null(),
     );
     let work = || -> Result<()> {
-        let payload = read(&contract)?;
+        let payload = match (&contract, built_in) {
+            (None, Some(bytes)) => bytes.to_vec(),
+            (file, _) => read(file.as_deref().unwrap_or(Path::new(DEFAULT_CONTRACT)))?,
+        };
         let c = checker.contract(&load_json(&text_bytes(payload.clone())?)?);
         cv = c.get("version").clone();
         ci = c.get("contract_id").clone();
@@ -1966,7 +2002,7 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
                     .collect::<Vec<_>>();
                 selection = Some(impact(&m, &root, &changed, diff.is_some(), None)?);
             } else if command == "lookup" {
-                selection = Some(lookup(&m, &query, limit, None)?);
+                selection = Some(lookup(&m, query.as_deref().unwrap_or(""), limit, None)?);
             }
         }
         Ok(())
@@ -2065,7 +2101,7 @@ pub fn main(argv: &[String], ctx: &Context<'_>) -> Output {
                         line(format!(
                             "{}: {}",
                             display(e.get("pointer")),
-                            e.get("entry").dump(false, None)
+                            unicode_json(e.get("entry"))
                         ));
                         line(format!("  evidence: {}", join(e.get("evidence"))));
                     }

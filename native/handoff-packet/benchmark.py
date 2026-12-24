@@ -13,21 +13,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tests.support_handoff import HANDLER_PYTHON, PINS, PROMPT, packet  # noqa: E402
+from tests.support_handoff import PROMPT, packet  # noqa: E402
 
 target = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native/handoff-packet/target'))
 BINARY = target / 'release' / ('handoff-packet.exe' if os.name == 'nt' else 'handoff-packet')
 scratch = tempfile.TemporaryDirectory(prefix='stop-benchmark-', dir=target)
-repo = Path(scratch.name)
-(repo / '.git').mkdir()
-(repo / 'scripts').mkdir()
-(repo / 'scripts/mir_ontology.py').write_text(f'print({PINS!r})\n', encoding='utf-8')
-transcript = repo / 'session.jsonl'
+repo = Path(scratch.name) / 'repo'
+# The invented project of the console's case file, with the source that the prompt names.
+case = json.loads((ROOT / 'native/handoff-packet/tests/fixtures/ontology/console.json').read_text())
+for name, text in {**case['files'], 'src/example.py': 'pass\n'}.items():
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    (repo / name).write_text(text, encoding='utf-8')
+for argv in [('init', '-q'), ('add', '-A'),
+             ('-c', 'user.name=b', '-c', 'user.email=b@example.com', 'commit', '-qm', 'b')]:
+    subprocess.run(['git', '-C', str(repo), *argv], check=True)
+supply = dict(hook_event_name='UserPromptSubmit', cwd=str(repo), prompt=PROMPT)
+answer = subprocess.run([str(BINARY)], input=json.dumps(supply).encode(), capture_output=True,
+                        timeout=10, check=True).stdout
+context = json.loads(answer)['hookSpecificOutput']['additionalContext']
+PINS = context[context.index('handoff pins:'):context.index('\nOwner boundary')]
+transcript = Path(scratch.name) / 'session.jsonl'
 transcript.write_text(json.dumps({'type': 'user', 'message': {'content': PROMPT}}) + '\n',
                       encoding='utf-8')
 stop_bodies = {'Stop no packet': 'Reading the sources.',
-               'Stop valid': packet(),
-               'Stop defective': packet().replace(PINS, '')}
+               'Stop valid': packet(PINS).replace('example:review', 'kettle:review'),
+               'Stop defective': packet('')}
 results = []
 for label, tool, prompt in [('Read', 'Read', PROMPT + '\nNo commands.'),
                              ('Bash x', 'Bash', 'x'),
@@ -51,8 +61,7 @@ for label, tool, prompt in [('Read', 'Read', PROMPT + '\nNo commands.'),
     for _ in range(30):
         start = time.perf_counter_ns()
         result = subprocess.run([str(native)], input=raw, capture_output=True, timeout=10,
-                                env=dict(os.environ, MIR_HANDOFF_PYTHON=HANDLER_PYTHON,
-                                         PYTHONUTF8='1'))
+                                env=dict(os.environ, PYTHONUTF8='1'))
         elapsed = (time.perf_counter_ns() - start) / 1_000_000
         assert result.returncode == (2 if label == 'handoff deny' else 0)
         if label == 'Stop valid':

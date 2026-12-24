@@ -1,0 +1,354 @@
+{
+ "sources": [
+  "Written by hand from the rule in docs/operations/role-projection.md."
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test leftover_contracts.",
+ "recipe": "Write files into an empty Git project beside a root CLAUDE.md and add them. nested is the member of config/mir-derivatives.json; null means a project without that record. Before each run apply change: null removes a file. Run mir generate-derivatives with argv. want holds the exit code, standard output and standard error.",
+ "effects": "A write never removes such a file.",
+ "cases": [
+  {
+   "id": "a project without a record",
+   "nested": null,
+   "files": {
+    "tools/sub/CLAUDE.md": "Rules of the tools.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "tools/sub/CLAUDE.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "changed .codex-sync/manifest.json\norphan tools/sub/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      "kept tools/sub/AGENTS.md (tools/sub/CLAUDE.md is gone)\n"
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "orphan tools/sub/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "tools/sub/AGENTS.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "the folders of a project",
+   "nested": "project-recursive",
+   "files": {
+    "src/CLAUDE.md": "Rules of the source.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "src/CLAUDE.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "changed .codex-sync/manifest.json\norphan src/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      "kept src/AGENTS.md (src/CLAUDE.md is gone)\n"
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "orphan src/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "src/AGENTS.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "the tracked files",
+   "nested": "tracked-recursive",
+   "files": {
+    "docs/deep/CLAUDE.md": "Rules of the documents.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "docs/deep/CLAUDE.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "changed .codex-sync/manifest.json\norphan docs/deep/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      "kept docs/deep/AGENTS.md (docs/deep/CLAUDE.md is gone)\n"
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "orphan docs/deep/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "docs/deep/AGENTS.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "the modules of the first level",
+   "nested": "immediate-modules",
+   "files": {
+    "pump/CLAUDE.md": "Rules of the pump.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "pump/CLAUDE.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "changed .codex-sync/manifest.json\norphan pump/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      "kept pump/AGENTS.md (pump/CLAUDE.md is gone)\n"
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      1,
+      "orphan pump/AGENTS.md\n",
+      ""
+     ]
+    },
+    {
+     "change": {
+      "pump/AGENTS.md": null
+     },
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "a project without nested instructions",
+   "nested": "none",
+   "files": {
+    "src/AGENTS.md": "<!-- GENERATED FILE: edit src/CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\nOld rules.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  },
+  {
+   "id": "files that are not left over",
+   "nested": null,
+   "files": {
+    "src/AGENTS.md": "Written by a person.\n",
+    "tests/sample/src/AGENTS.md": "<!-- GENERATED FILE: edit src/CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\nOld rules.\n",
+    "tools/AGENTS.md": {
+     "link": "../src/AGENTS.md"
+    },
+    "scripts/CLAUDE.md/note.txt": "A folder with the name of a contract.\n",
+    "scripts/AGENTS.md": "<!-- GENERATED FILE: edit scripts/CLAUDE.md and rerun scripts/generate_codex_derivatives.sh -->\n\nOld rules.\n"
+   },
+   "runs": [
+    {
+     "argv": [],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    },
+    {
+     "argv": [
+      "--check"
+     ],
+     "want": [
+      0,
+      "",
+      ""
+     ]
+    }
+   ]
+  }
+ ]
+}

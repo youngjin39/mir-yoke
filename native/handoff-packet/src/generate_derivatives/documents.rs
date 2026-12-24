@@ -413,11 +413,13 @@ fn body(raw: &str) -> String {
     lines.map(|line| format!("{line}\n")).collect()
 }
 
+/// The first line of the instructions that are generated from `source`.
+pub(super) fn contract_marker(source: &str) -> String {
+    format!("<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->")
+}
+
 pub(super) fn module_contract(source: &str, raw: &str) -> String {
-    format!(
-        "<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->\n\n{}",
-        body(raw)
-    )
+    format!("{}\n\n{}", contract_marker(source), body(raw))
 }
 
 pub(super) fn contract(source: &str, raw: &str, nested: bool) -> String {
@@ -426,7 +428,7 @@ pub(super) fn contract(source: &str, raw: &str, nested: bool) -> String {
          file and HARNESS.md remains canonical. -->"
             .into()
     } else {
-        format!("<!-- GENERATED FILE: edit {source} and rerun {GENERATOR} -->")
+        contract_marker(source)
     };
     let mut text = body(raw);
     if nested {

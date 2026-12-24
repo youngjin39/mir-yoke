@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import sys
 
 import pytest
 
 from tests.e02a_binary import build, program
 
-HANDLER_PYTHON = os.environ.get("MIR_HANDOFF_TEST_PYTHON", sys.executable)
 PROMPT = (
     "Write a handoff for another agent.\n"
     "Sources: src/example.py\n"

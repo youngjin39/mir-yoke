@@ -440,6 +440,20 @@ impl Dispatch for LibraryDispatch<'_> {
         })
     }
 }
+/// The client knows `--soft` only before its command; people write it behind the question.
+pub fn take_soft(argv: &mut Vec<String>) -> bool {
+    let before = argv.len();
+    if argv.first().is_some_and(|s| s == "query") {
+        let mut index = 0;
+        argv.retain(|s| {
+            index += 1;
+            index <= 2 || s != "--soft"
+        });
+    } else if argv.last().is_some_and(|s| s == "--soft") {
+        argv.pop();
+    }
+    argv.len() < before
+}
 pub fn main(argv: &[String], ctx: &Context, dispatch: &mut dyn Dispatch) -> Output {
     let mut out = Output {
         exit: 2,
@@ -502,21 +516,7 @@ pub fn main(argv: &[String], ctx: &Context, dispatch: &mut dyn Dispatch) -> Outp
         };
         let mut args = vec![ctx.python.clone(), tool.display().to_string()];
         if command == "mk" {
-            let soft = if forwarded.first().is_some_and(|s| s == "query") {
-                let soft = forwarded.iter().skip(2).any(|s| s == "--soft");
-                forwarded = forwarded
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(i, s)| *i < 2 || s != "--soft")
-                    .map(|(_, s)| s)
-                    .collect();
-                soft
-            } else if forwarded.last().is_some_and(|s| s == "--soft") {
-                forwarded.pop();
-                true
-            } else {
-                false
-            };
+            let soft = take_soft(&mut forwarded);
             args.extend(["--repo".into(), ctx.repo.display().to_string()]);
             if soft {
                 args.push("--soft".into());

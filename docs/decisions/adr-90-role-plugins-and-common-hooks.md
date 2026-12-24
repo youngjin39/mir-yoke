@@ -450,8 +450,8 @@ parseable and runnable by Python 3.9. The SessionStart hook
 the H1 source pin does not. Tests:
 `test_entrypoint_python_floor_warns_and_preserves_stdout`; the macOS
 `/usr/bin/python3` 3.9 run of the handoff hook ended with its Python handler, and
-`only_the_pins_need_an_interpreter` in `native/handoff-packet/tests/handoff_hook.rs`
-holds that the native hook runs without Python.
+`a_project_needs_no_program_and_no_interpreter_for_its_pins` in
+`native/handoff-packet/tests/handoff_pins.rs` holds that the native hook runs without Python.
 
 ## Amendment: 2026-10-28 — handoff hook output decoding (0.13.44)
 
@@ -651,3 +651,20 @@ the three opted-in events. The four common events, their handlers and budgets, a
 
 This amendment was accepted together with [ADR-92](adr-92-central-platform-account-delivery.md)
 on 2026-12-14. It has not been released.
+
+## Amendment: 2026-12-24 — the packet computes its pins itself
+
+The handoff hook starts no program of the project. It runs the checker of its own release in its
+process, with the common contract that the release carries. This replaces the rule of 2026-10-22
+that it may locate only the root `scripts/mir_ontology.py` runner, and `MIR_HANDOFF_PYTHON`. The
+copies in the projects were equal to the released runner or older, so none of them carried a rule
+of its own. The repository that supplies the contract is the exception that its own runner made
+before: the hook and `mir ontology` check it against
+`plugins/mir-core/skills/ontology/references/common-contract.json` of that repository.
+
+Read-only Git calls are the only children. The 5-second deadline covers all of them together, a
+file that cannot be read to its end does not hold the turn, and every failure still warns and lets
+the turn go on. The text names `scripts/mir.sh ontology` only in a project without a copied
+`scripts/mir_ontology.py`. A project that still has the copy reads what it always read, because its
+`scripts/mir.sh` may start a console that does not know the command. The frozen rows stay. Tests:
+`native/handoff-packet/tests/handoff_pins.rs` and `native/handoff-packet/tests/handoff_hook.rs`.

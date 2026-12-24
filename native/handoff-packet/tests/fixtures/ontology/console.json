@@ -1,0 +1,410 @@
+{
+ "sources": [
+  "The answers are those of the project starter scripts/mir_ontology.py with the checker of the plugin mir-core 0.18.0, observed on 2026-12-24.",
+  "The standard error of a refused command is written by hand: the starter names its Python programs there."
+ ],
+ "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test ontology_console.",
+ "recipe": "Write files, commit them with the name k, the address k@example.com and the time 2026-01-01T00:00:00Z on the branch main, then apply change: null removes a file. Run mir ontology with argv in the project, or in its folder cwd. want holds the exit code, standard output and standard error. @ROOT@ stands for the project, @CONTRACT@ for the SHA-256 of the common contract of this checkout and @TIME@ for the time of the call.",
+ "effects": "No command writes.",
+ "files": {
+  ".mir/repo-profile.toml": "slug = \"kettle\"\n",
+  ".mir/ontology-map.json": "{\n \"schema\": \"mir-semantic-mapping/v1\",\n \"contract\": {\n  \"id\": \"mir.common-semantics\",\n  \"version\": \"1.1.0\",\n  \"version_range\": \">=1.0.0 <2.0.0\"\n },\n \"namespace\": \"kettle\",\n \"canonical_index\": [\n  \"README.md\",\n  \"docs/decisions.md\"\n ],\n \"concepts\": {\n  \"Project\": {\n   \"status\": \"mapped\",\n   \"local\": [\n    {\n     \"name\": \"Kettle\",\n     \"ref\": \".mir/repo-profile.toml\"\n    }\n   ]\n  },\n  \"Agent\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Capability\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Requirement\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Concept\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Artifact\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Decision\": {\n   \"status\": \"mapped\",\n   \"local\": [\n    {\n     \"name\": \"Decision record\",\n     \"ref\": \"docs/decisions.md#Boiling point\"\n    }\n   ]\n  },\n  \"Task\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Run\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Evidence\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Assessment\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  },\n  \"Policy\": {\n   \"status\": \"absent\",\n   \"reason\": \"The kettle has none.\"\n  }\n },\n \"vocabularies\": [],\n \"relations\": [],\n \"domain\": {\n  \"concepts\": [\n   {\n    \"name\": \"Boiling\",\n    \"ref\": \"src/boil.py#boil\",\n    \"definition\": \"Water boils at the set temperature.\"\n   }\n  ],\n  \"relations\": [],\n  \"invariants\": [\n   {\n    \"name\": \"The heater stops at the boiling point\",\n    \"ref\": \"src/boil.py#boil\",\n    \"check\": \"tests/test_boil.py#test_heater_stops\"\n   },\n   {\n    \"name\": \"The lid is closed\",\n    \"ref\": \"src/boil.py#lid\"\n   }\n  ]\n },\n \"questions\": [\n  {\n   \"id\": \"q1\",\n   \"question\": \"When does the kettle stop heating?\",\n   \"evidence\": [\n    \"src/boil.py#boil\",\n    \"docs/decisions.md\"\n   ]\n  },\n  {\n   \"id\": \"q2\",\n   \"question\": \"Where is the temperature decided?\",\n   \"evidence\": [\n    \"docs/decisions.md#Boiling point\"\n   ]\n  },\n  {\n   \"id\": \"q3\",\n   \"question\": \"\\ub2eb\\ud78c \\ub69c\\uaed1\\uc740 \\uc5b4\\ub514\\uc5d0\\uc11c \\ud655\\uc778\\ud558\\ub294\\uac00?\",\n   \"evidence\": [\n    \"src/boil.py#lid\"\n   ]\n  }\n ],\n \"error_cases\": [\n  {\n   \"id\": \"E01\",\n   \"status\": \"covered\",\n   \"check\": \"tests/test_boil.py#test_heater_stops\"\n  }\n ],\n \"knowledge_supply\": {\n  \"memory_keeper\": \"not_connected\"\n },\n \"entrypoints\": [\n  \"README.md\"\n ]\n}\n",
+  "README.md": "# Kettle\n",
+  "docs/decisions.md": "# Decisions\n\n## Boiling point\n\n100 degrees.\n",
+  "src/boil.py": "def boil(water):\n    return water >= 100\n\n\ndef lid():\n    return True\n",
+  "tests/test_boil.py": "def test_heater_stops():\n    assert True\n"
+ },
+ "cases": [
+  {
+   "id": "the map is in order",
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    0,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 @CONTRACT@\n0 errors, 0 warnings; contract 1.1.0, mapping 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "the same as one line of JSON",
+   "argv": [
+    "mapping",
+    "--json"
+   ],
+   "want": [
+    0,
+    "{\"ok\": true, \"errors\": [], \"warnings\": [], \"contract_version\": \"1.1.0\", \"mapping_version\": \"1.1.0\", \"line_ref_count\": 0, \"mapping_path\": \".mir/ontology-map.json\", \"mapping_sha256\": \"8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a\", \"contract_id\": \"mir.common-semantics\", \"contract_sha256\": \"@CONTRACT@\"}\n",
+    ""
+   ]
+  },
+  {
+   "id": "a source has left the project",
+   "change": {
+    "docs/decisions.md": null
+   },
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    1,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 @CONTRACT@\nERROR /canonical_index/1: ref path does not exist\nERROR /concepts/Decision/local/0/ref: ref path does not exist\nERROR /questions/0/evidence/1: ref path does not exist\nERROR /questions/1/evidence/0: ref path does not exist\n4 errors, 0 warnings; contract 1.1.0, mapping 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "the map is written for another project",
+   "change": {
+    ".mir/repo-profile.toml": "slug = \"teapot\"\n"
+   },
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    1,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 @CONTRACT@\nERROR /namespace: namespace mismatch with repository Profile slug\n1 errors, 0 warnings; contract 1.1.0, mapping 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "there is no map",
+   "change": {
+    ".mir/ontology-map.json": null
+   },
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    2,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping None sha256 None; contract mir.common-semantics sha256 @CONTRACT@\nERROR : IO problem: [Errno 2] No such file or directory: '@ROOT@/.mir/ontology-map.json'\n1 errors, 0 warnings; contract 1.1.0, mapping None\n",
+    ""
+   ]
+  },
+  {
+   "id": "the map is no JSON",
+   "change": {
+    ".mir/ontology-map.json": "{"
+   },
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    2,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 021fb596db81e6d02bf3d2586ee3981fe519f275c0ac9ca76bbcf2ebb4097d96; contract mir.common-semantics sha256 @CONTRACT@\nERROR : IO problem: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\n1 errors, 0 warnings; contract 1.1.0, mapping None\n",
+    ""
+   ]
+  },
+  {
+   "id": "another contract",
+   "change": {
+    "newer.json": "{\"schema\": \"mir-semantic-contract/v1\", \"contract_id\": \"mir.common-semantics\", \"version\": \"2.0.0\", \"status\": \"accepted\", \"purpose\": \"Shared meaning for project, agent, work, evidence and authority terms so agents interpret intent, plan, choose tools, analyse change impact, verify results, retrieve knowledge and hand off work consistently. Each project keeps its own domain model, identifiers, state machines, storage and procedures, and maps them to this contract.\", \"compatibility\": {\"versioning\": \"semver\", \"major\": \"Changes the meaning of an existing concept, axis value or relation, removes a term, or tightens an identity or authority rule. Every mapping must be re-validated and re-mapped before it may claim the new major version.\", \"minor\": \"Adds an optional concept, relation, axis value or rule. Existing mappings stay valid; they may adopt the addition.\", \"patch\": \"Clarifies wording without changing meaning.\", \"consumer_declaration\": \"A project mapping names the exact contract version it was validated against and the range it accepts, for example >=1.0.0 <2.0.0.\"}, \"rules\": [{\"id\": \"ID-1\", \"area\": \"identity\", \"rule\": \"Qualify every shared identifier with its owner namespace: <namespace>:<local-id>. The namespace is the owning project's slug from its own repository Profile; a project may add sub-namespaces such as <slug>/<work>.\"}, {\"id\": \"ID-2\", \"area\": \"identity\", \"rule\": \"Equal names, titles, slugs or numeric IDs from different namespaces are different entities until a same_as relation with reviewed evidence says otherwise.\"}, {\"id\": \"ID-3\", \"area\": \"identity\", \"rule\": \"An alias, a similar concept, a broader or narrower concept, a co-mention or a vector neighbour is never the same entity.\"}, {\"id\": \"ID-4\", \"area\": \"identity\", \"rule\": \"Never reissue, renumber or recycle an existing identifier. Record replacement with supersedes.\"}, {\"id\": \"REL-1\", \"area\": \"relations\", \"rule\": \"Distinguish a declared relation (written by an author or tool) from an evidenced relation (backed by an execution or observation record) and from a mere association such as a mention or retrieval neighbour.\"}, {\"id\": \"REL-2\", \"area\": \"relations\", \"rule\": \"A relation is valid only between the endpoint concepts it allows and only within its stated scope. Acyclicity is a per-relation project rule, never a blanket rule.\"}, {\"id\": \"ST-1\", \"area\": \"status\", \"rule\": \"Keep lifecycle, temporal, epistemic and verification status on separate axes. Never collapse them into a single done, ready or complete flag.\"}, {\"id\": \"ST-2\", \"area\": \"status\", \"rule\": \"A local status word keeps its local meaning. Map it to axis values; do not rename it or reuse it in another sense.\"}, {\"id\": \"ST-3\", \"area\": \"status\", \"rule\": \"Proposed, superseded, retracted or historical material is never used as the current confirmed fact.\"}, {\"id\": \"PROV-1\", \"area\": \"provenance\", \"rule\": \"Record where a claim came from (source_ref) and, when available, the source revision, content hash, observation time, method and basis.\"}, {\"id\": \"PROV-2\", \"area\": \"provenance\", \"rule\": \"A matching hash proves the source is unchanged, not that its content is true.\"}, {\"id\": \"PROV-3\", \"area\": \"provenance\", \"rule\": \"State how far a conclusion reaches: which scope the evidence covers and what it does not establish.\"}, {\"id\": \"AUTH-1\", \"area\": \"authority\", \"rule\": \"Holding a capability, being able to read something, a relation, a confidence score or a passed check never grants permission to write, run, publish or change anything. Authority comes only from the owning project's policy and a current owner instruction.\"}, {\"id\": \"AUTH-2\", \"area\": \"authority\", \"rule\": \"Distinguish what is semantically possible from what is permitted now.\"}, {\"id\": \"JUDGE-1\", \"area\": \"judgement\", \"rule\": \"Check deterministically checkable conditions with code. For interpretive judgements, record the evidence used and the remaining uncertainty.\"}, {\"id\": \"MAINT-1\", \"area\": \"maintenance\", \"rule\": \"When a source or definition changes, update or invalidate the relations, mappings, derived knowledge and verification evidence that depend on it, and only those.\"}, {\"id\": \"MAINT-2\", \"area\": \"maintenance\", \"rule\": \"A change to this contract is checked against each mapping's declared version range before the mapping claims compatibility.\"}, {\"id\": \"ABS-1\", \"area\": \"absence\", \"rule\": \"A missing record or relation does not prove that the thing does not exist. Conclude absence only within a scope whose completeness has been established.\"}, {\"id\": \"LAYER-1\", \"area\": \"verification\", \"rule\": \"Agents reading the same skill does not guarantee consistent meaning. Keep the four verification layers separate: format checks, semantic and relation checks, execution verification, and authority control.\"}], \"concepts\": [{\"id\": \"Project\", \"definition\": \"A bounded body of work owned by one repository Profile; the owner of a namespace.\", \"distinct_from\": [\"a launcher or agent binding that points at the repository\", \"an entity named after the project inside stored knowledge\", \"a work, product or idea inside the project\"]}, {\"id\": \"Agent\", \"definition\": \"An acting role or runtime identity that performs work: a resident session, a sub-agent role, a delegated worker or an automated process.\", \"distinct_from\": [\"the model or engine it runs on\", \"its display name on another host\", \"a self-reported client label\"]}, {\"id\": \"Capability\", \"definition\": \"A declared ability to perform a kind of work: a skill, tool, adapter, feature or runtime function, with its version.\", \"distinct_from\": [\"authorization to use it\", \"evidence that it works now\", \"installation of its files\"]}, {\"id\": \"Requirement\", \"definition\": \"A stated need or constraint that work must satisfy, with an owner and acceptance condition.\", \"distinct_from\": [\"a task that implements it\", \"a check that tests it\"]}, {\"id\": \"Concept\", \"definition\": \"A defined term or domain notion with a meaning, used to classify or describe other things.\", \"distinct_from\": [\"an occurrence of the word in text\", \"an instance of the thing it describes\"]}, {\"id\": \"Artifact\", \"definition\": \"A concrete produced or stored object: file, document, code module, record, package, media, receipt or report, identified by location and optionally by content hash.\", \"distinct_from\": [\"the requirement it serves\", \"the run that produced it\", \"other copies with the same content but a different role\"]}, {\"id\": \"Decision\", \"definition\": \"A recorded choice by an authorised party, with scope and status: ADR, owner decision, approval.\", \"distinct_from\": [\"a recommendation\", \"an extracted statement that sounds like a decision\", \"a routing or classifier output\"]}, {\"id\": \"Task\", \"definition\": \"A unit of intended work with an owner and an outcome condition.\", \"distinct_from\": [\"a run that attempts it\", \"the requirement it serves\", \"the product's own job or queue items unless the project maps them\"]}, {\"id\": \"Run\", \"definition\": \"One execution or attempt: a session turn, job, pipeline stage, intake batch, test run or deployment, with start and end time and outcome.\", \"distinct_from\": [\"the task it attempts\", \"a later retry, which is a new run\", \"the session it happened in\"]}, {\"id\": \"Evidence\", \"definition\": \"A record that supports or refutes a claim: execution output, receipt, observation, citation, measurement or source excerpt, with provenance.\", \"distinct_from\": [\"the claim it is about\", \"a declaration that evidence should exist\"]}, {\"id\": \"Assessment\", \"definition\": \"A judgement about something against a criterion: verdict, score, gate result, review finding, confidence, with the evidence and scope it used.\", \"distinct_from\": [\"the evidence it used\", \"an owner acceptance unless the owner made it\"]}, {\"id\": \"Policy\", \"definition\": \"A rule that governs what may or must be done, with its owner and scope: instruction, Profile boundary, gate, permission.\", \"distinct_from\": [\"a capability\", \"a recorded fact that mentions permission\"]}], \"axes\": {\"lifecycle\": {\"applies_to\": \"definitions, decisions, requirements, claims, plans and workflows\", \"values\": {\"proposed\": \"Suggested or drafted; not in force.\", \"accepted\": \"In force for its scope.\", \"deprecated\": \"Still in force but scheduled for removal; do not start new use.\", \"superseded\": \"Replaced by a newer item named through supersedes; kept as history.\", \"retracted\": \"Invalidated by later evidence; must not be used as fact.\"}}, \"temporal\": {\"applies_to\": \"facts, states and observations\", \"values\": {\"current\": \"Describes the present within its validity range.\", \"historical\": \"Describes a past state; true for its time, not now.\"}, \"optional_fields\": [\"valid_from\", \"valid_to\", \"observed_at\"]}, \"epistemic\": {\"applies_to\": \"claims, relations and mapping entries\", \"values\": {\"confirmed\": \"Directly observed or read from the authoritative source, with a reference.\", \"inferred\": \"Reasoned from cited evidence; the reasoning basis is recorded.\", \"unknown\": \"Not established within the inspected scope.\", \"conflicting\": \"Authoritative sources disagree; resolution pending.\"}}, \"verification\": {\"applies_to\": \"requirements, capabilities, artifacts and claims that can be checked\", \"values\": {\"declared\": \"A check is declared (for example a verified_by relation) but no execution result is attached.\", \"passed\": \"A recorded execution of the check passed, for the recorded scope and revision.\", \"failed\": \"A recorded execution of the check failed.\", \"unevaluated\": \"No check has been declared or run.\"}}}, \"relations\": [{\"id\": \"owned_by\", \"from\": [\"*\"], \"to\": [\"Project\", \"Agent\"], \"kind\": \"declared\", \"meaning\": \"The target is responsible for and may change the source within its policy.\", \"inverse\": \"owns\"}, {\"id\": \"part_of\", \"from\": [\"*\"], \"to\": [\"*\"], \"kind\": \"declared\", \"meaning\": \"The source is a component of the target.\", \"inverse\": \"has_part\"}, {\"id\": \"realized_by\", \"from\": [\"Requirement\", \"Capability\"], \"to\": [\"Artifact\"], \"kind\": \"declared\", \"meaning\": \"The artifact is intended to satisfy the requirement or provide the capability.\", \"inverse\": \"realizes\"}, {\"id\": \"verified_by\", \"from\": [\"Requirement\", \"Capability\", \"Artifact\", \"Concept\"], \"to\": [\"Artifact\"], \"kind\": \"declared\", \"meaning\": \"The target is a check meant to verify the source. Says nothing about a result.\", \"inverse\": \"verifies\"}, {\"id\": \"verified_in\", \"from\": [\"Requirement\", \"Capability\", \"Artifact\", \"Concept\", \"Decision\"], \"to\": [\"Run\"], \"kind\": \"evidenced\", \"meaning\": \"The run executed a check of the source; the attached Evidence records passed or failed for a scope and revision.\", \"inverse\": \"verification_of\"}, {\"id\": \"depends_on\", \"from\": [\"*\"], \"to\": [\"*\"], \"kind\": \"declared\", \"meaning\": \"The source needs the target to work or to be valid.\", \"inverse\": \"required_by\"}, {\"id\": \"decided_by\", \"from\": [\"*\"], \"to\": [\"Decision\"], \"kind\": \"declared\", \"meaning\": \"The source is governed or chosen by the decision.\", \"inverse\": \"decides\"}, {\"id\": \"governed_by\", \"from\": [\"*\"], \"to\": [\"Policy\", \"Concept\"], \"kind\": \"declared\", \"meaning\": \"The source must comply with the target rule or concept contract.\", \"inverse\": \"governs\"}, {\"id\": \"supersedes\", \"from\": [\"*\"], \"to\": [\"*\"], \"kind\": \"declared\", \"same_concept\": true, \"meaning\": \"The source replaces the target; the target's lifecycle becomes superseded.\", \"inverse\": \"superseded_by\"}, {\"id\": \"executes\", \"from\": [\"Run\"], \"to\": [\"Task\"], \"kind\": \"evidenced\", \"meaning\": \"The run is an attempt at the task. A retry is a new run of the same task.\", \"inverse\": \"attempted_by\"}, {\"id\": \"produced_by\", \"from\": [\"Artifact\", \"Evidence\", \"Assessment\"], \"to\": [\"Run\", \"Agent\"], \"kind\": \"evidenced\", \"meaning\": \"The source was produced by the target.\", \"inverse\": \"produced\"}, {\"id\": \"derived_from\", \"from\": [\"Artifact\", \"Evidence\", \"Concept\", \"Assessment\"], \"to\": [\"Artifact\", \"Evidence\"], \"kind\": \"declared\", \"meaning\": \"The source was computed, extracted or copied from the target; it must be revalidated when the target changes.\", \"inverse\": \"source_of\"}, {\"id\": \"supports\", \"from\": [\"Evidence\"], \"to\": [\"*\"], \"kind\": \"evidenced\", \"meaning\": \"The evidence makes the target claim more credible, with method and scope.\", \"inverse\": \"supported_by\"}, {\"id\": \"refutes\", \"from\": [\"Evidence\"], \"to\": [\"*\"], \"kind\": \"evidenced\", \"meaning\": \"The evidence contradicts the target claim, with method and scope.\", \"inverse\": \"refuted_by\"}, {\"id\": \"assesses\", \"from\": [\"Assessment\"], \"to\": [\"*\"], \"kind\": \"evidenced\", \"meaning\": \"The assessment judges the target against a stated criterion.\", \"inverse\": \"assessed_by\"}, {\"id\": \"mentions\", \"from\": [\"Artifact\", \"Evidence\"], \"to\": [\"*\"], \"kind\": \"association\", \"meaning\": \"The source text refers to the target. Not an assertion about the target.\", \"inverse\": \"mentioned_in\"}, {\"id\": \"alias_of\", \"from\": [\"Concept\"], \"to\": [\"*\"], \"kind\": \"association\", \"meaning\": \"The source is another name for the target in some context. Not identity (ID-3).\", \"inverse\": \"has_alias\"}, {\"id\": \"same_as\", \"from\": [\"*\"], \"to\": [\"*\"], \"kind\": \"identity\", \"same_concept\": true, \"requires\": \"reviewed evidence; never similarity alone\", \"meaning\": \"Source and target denote one entity across namespaces.\", \"inverse\": \"same_as\"}], \"provenance\": {\"required\": [\"source_ref\"], \"recommended\": [\"source_revision\", \"content_hash\", \"observed_at\", \"method\", \"basis\", \"conclusion_scope\"], \"method_values\": {\"authored\": \"Written by a person or agent as a statement or declaration.\", \"extracted\": \"Pulled from a source by a parser or model.\", \"measured\": \"Produced by executing a check or probe.\", \"inferred\": \"Reasoned from other evidence.\", \"imported\": \"Copied from another system with its own provenance.\"}}, \"verification_layers\": {\"format\": \"The record has the required structure and value types.\", \"semantic\": \"Identities, relation endpoints, scopes and status axes are consistent with this contract and the project's model.\", \"execution\": \"The behaviour was exercised and the result recorded as evidence.\", \"authority\": \"The action is permitted by the owning project's policy and a current instruction.\"}, \"error_cases\": [{\"id\": \"E01\", \"case\": \"Entities with the same name or the same ID from different namespaces are merged.\", \"rules\": [\"ID-1\", \"ID-2\"]}, {\"id\": \"E02\", \"case\": \"A relation is used against its direction, between disallowed endpoint concepts or outside its scope.\", \"rules\": [\"REL-2\"]}, {\"id\": \"E03\", \"case\": \"Proposed, historical, superseded or retracted material is used as a current confirmed fact.\", \"rules\": [\"ST-3\"]}, {\"id\": \"E04\", \"case\": \"A declared verified_by relation is reported as a passed test.\", \"rules\": [\"REL-1\", \"ST-1\"]}, {\"id\": \"E05\", \"case\": \"Vector similarity or an inferred relation is promoted to identity or confirmed fact.\", \"rules\": [\"ID-3\", \"REL-1\"]}, {\"id\": \"E06\", \"case\": \"Evidence recorded for an earlier revision is reused for a changed target.\", \"rules\": [\"MAINT-1\", \"PROV-3\"]}, {\"id\": \"E07\", \"case\": \"A capability or the ability to read is taken as permission to execute or modify.\", \"rules\": [\"AUTH-1\", \"AUTH-2\"]}, {\"id\": \"E08\", \"case\": \"Personal knowledge reaches a general development agent.\", \"rules\": [\"AUTH-1\"]}, {\"id\": \"E09\", \"case\": \"An outage of a shared knowledge service makes unrelated local work fail.\", \"rules\": [\"ABS-1\"]}, {\"id\": \"E10\", \"case\": \"Plugin, contract or local mapping versions differ but are reported as matching.\", \"rules\": [\"MAINT-2\"]}], \"mapping\": {\"schema\": \"mir-semantic-mapping/v1\", \"location\": \".mir/ontology-map.json in the consuming repository\", \"owner\": \"the consuming project; the shared contract owner keeps only the location, version and adoption state\", \"required_keys\": [\"schema\", \"contract\", \"namespace\", \"canonical_index\", \"concepts\", \"vocabularies\", \"relations\", \"domain\", \"questions\", \"error_cases\", \"knowledge_supply\", \"entrypoints\"], \"concept_entry_status\": [\"mapped\", \"absent\", \"not_applicable\"], \"relation_entry_target\": \"a relation id from this contract, or local_only with a reason\", \"relation_entry_endpoints\": \"From mapping version 1.1.0, each relation entry naming common also declares from and to for its local source and target: non-empty arrays of common concept ids, or *. Each value must be allowed by the common relation's corresponding from/to; * in the contract allows any concept. local_only entries need no endpoints. Mappings validated against 1.0.0 remain valid.\", \"error_case_check\": \"A covered error case names a repeatable check in the repository, resolving to a check file, a one-based line or a test name. A document is not a check.\", \"vocabulary_value_target\": \"one or more axis values from this contract, or local_only with a reason\", \"knowledge_supply_bindings\": [\"on_demand_stdio\", \"resident_stdio\"], \"knowledge_supply_values\": [\"connected\", \"parent_supplied\", \"not_connected\"]}}"
+   },
+   "argv": [
+    "mapping",
+    "--contract",
+    "newer.json"
+   ],
+   "want": [
+    1,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 83ff4c38d90f8cd249a7d6e94acb2f261cbc71e137fec4c1570ab3a9eeb10775\nERROR /contract/version_range: version mismatch (E10): contract outside range\n1 errors, 0 warnings; contract 2.0.0, mapping 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "from a folder of the project",
+   "cwd": "src",
+   "argv": [
+    "mapping"
+   ],
+   "want": [
+    0,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 @CONTRACT@\n0 errors, 0 warnings; contract 1.1.0, mapping 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "the pins of two files and one that is missing",
+   "change": {
+    "src/boil.py": "def boil(water):\n    return water >= 100\n\n\ndef lid():\n    return True\n# later\n"
+   },
+   "argv": [
+    "mapping",
+    "--handoff",
+    "README.md",
+    "src/boil.py",
+    "src/gone.py"
+   ],
+   "want": [
+    0,
+    "INFO 0 line-number refs (1.x compatibility)\nINFO mapping .mir/ontology-map.json sha256 8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a; contract mir.common-semantics sha256 @CONTRACT@\n0 errors, 0 warnings; contract 1.1.0, mapping 1.1.0\nhandoff pins:\n{\n  \"repository_root\": \"@ROOT@\",\n  \"head\": \"9601b785bca1ec26ae505b7e11487598524c1118\",\n  \"dirty\": true,\n  \"sources\": [\n    {\n      \"path\": \"README.md\",\n      \"revision\": \"9601b785bca1ec26ae505b7e11487598524c1118\",\n      \"sha256\": \"58cb27e8d6b0f39661ba129bd1cfb65ac26b25df59644886ec9cf41a246c19e7\",\n      \"modified_vs_head\": false,\n      \"revision_kind\": \"last_change_commit\"\n    },\n    {\n      \"path\": \"src/boil.py\",\n      \"revision\": \"9601b785bca1ec26ae505b7e11487598524c1118\",\n      \"sha256\": \"9640bb1cf692f2cb770a4a6a16f53ae8afa890a36388c6223305b0574b28c93a\",\n      \"modified_vs_head\": true,\n      \"revision_kind\": \"last_change_commit\"\n    },\n    {\n      \"path\": \"src/gone.py\",\n      \"revision\": null,\n      \"sha256\": null,\n      \"modified_vs_head\": null\n    }\n  ],\n  \"mapping_path\": \".mir/ontology-map.json\",\n  \"mapping_version\": \"1.1.0\",\n  \"mapping_sha256\": \"8286b6645e0619ea18a4793dd2643cd819d4e75bc1214a880b1660c63a83352a\",\n  \"contract_id\": \"mir.common-semantics\",\n  \"contract_version\": \"1.1.0\",\n  \"contract_sha256\": \"@CONTRACT@\",\n  \"observed_at\": \"@TIME@\",\n  \"unknowns\": [\n    \"src/gone.py: file unavailable: [Errno 2] No such file or directory: '@ROOT@/src/gone.py'\",\n    \"sources[2].digest: unavailable\"\n  ],\n  \"pin_inventory\": [\n    {\n      \"pin\": \"repository_root\",\n      \"pointer\": \"/repository_root\",\n      \"kind\": \"path\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"head\",\n      \"pointer\": \"/head\",\n      \"kind\": \"commit\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"mapping.identity\",\n      \"pointer\": \"/mapping_path\",\n      \"kind\": \"path\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"mapping.version\",\n      \"pointer\": \"/mapping_version\",\n      \"kind\": \"version\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"mapping.digest\",\n      \"pointer\": \"/mapping_sha256\",\n      \"kind\": \"sha256\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"contract.identity\",\n      \"pointer\": \"/contract_id\",\n      \"kind\": \"id\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"contract.version\",\n      \"pointer\": \"/contract_version\",\n      \"kind\": \"version\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"contract.digest\",\n      \"pointer\": \"/contract_sha256\",\n      \"kind\": \"sha256\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"sources[0].digest\",\n      \"pointer\": \"/sources/0/sha256\",\n      \"kind\": \"sha256\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"sources[0].revision\",\n      \"pointer\": \"/sources/0/revision\",\n      \"kind\": \"last_change_commit\",\n      \"required\": false,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"sources[1].digest\",\n      \"pointer\": \"/sources/1/sha256\",\n      \"kind\": \"sha256\",\n      \"required\": true,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"sources[1].revision\",\n      \"pointer\": \"/sources/1/revision\",\n      \"kind\": \"last_change_commit\",\n      \"required\": false,\n      \"availability\": \"available\"\n    },\n    {\n      \"pin\": \"sources[2].digest\",\n      \"pointer\": \"/sources/2/sha256\",\n      \"kind\": \"sha256\",\n      \"required\": true,\n      \"availability\": \"unknown\"\n    },\n    {\n      \"pin\": \"sources[2].revision\",\n      \"pointer\": \"/sources/2/revision\",\n      \"kind\": \"last_change_commit\",\n      \"required\": false,\n      \"availability\": \"unknown\"\n    }\n  ]\n}\n",
+    ""
+   ]
+  },
+  {
+   "id": "a changed file names its entries and checks",
+   "change": {
+    "src/boil.py": "def boil(water):\n    return water >= 100\n\n\ndef lid():\n    return True\n# later\n"
+   },
+   "argv": [
+    "impact",
+    "--git-diff",
+    "--strict"
+   ],
+   "want": [
+    0,
+    "affected entries:\n  /domain/concepts/0: src/boil.py#boil\n  /domain/invariants/0: src/boil.py#boil, tests/test_boil.py#test_heater_stops\n  /domain/invariants/1: src/boil.py#lid\n  /questions/0: src/boil.py#boil, docs/decisions.md\n  /questions/2: src/boil.py#lid\nchecks to run (selection only):\n  tests/test_boil.py#test_heater_stops\nundeclared check links (no inference):\n  /domain/invariants/1: no check declared; no test link inferred\nstale refs:\n",
+    ""
+   ]
+  },
+  {
+   "id": "nothing has changed",
+   "argv": [
+    "impact",
+    "--git-diff",
+    "--strict"
+   ],
+   "want": [
+    0,
+    "affected entries:\nchecks to run (selection only):\nundeclared check links (no inference):\nstale refs:\n",
+    ""
+   ]
+  },
+  {
+   "id": "a check has left the project",
+   "change": {
+    "tests/test_boil.py": null
+   },
+   "argv": [
+    "impact",
+    "--git-diff",
+    "HEAD",
+    "--strict"
+   ],
+   "want": [
+    1,
+    "affected entries:\n  /domain/invariants/0: src/boil.py#boil, tests/test_boil.py#test_heater_stops\n  /error_cases/0: tests/test_boil.py#test_heater_stops\nchecks to run (selection only):\n  tests/test_boil.py#test_heater_stops\nundeclared check links (no inference):\nstale refs:\n  /domain/invariants/0/check: tests/test_boil.py#test_heater_stops: ref path does not exist\n  /error_cases/0/check: tests/test_boil.py#test_heater_stops: ref path does not exist\nERROR /domain/invariants/0/check: ref path does not exist\nERROR /error_cases/0/check: ref path does not exist\n",
+    ""
+   ]
+  },
+  {
+   "id": "the same without --strict",
+   "change": {
+    "tests/test_boil.py": null
+   },
+   "argv": [
+    "impact",
+    "--git-diff"
+   ],
+   "want": [
+    0,
+    "affected entries:\n  /domain/invariants/0: src/boil.py#boil, tests/test_boil.py#test_heater_stops\n  /error_cases/0: tests/test_boil.py#test_heater_stops\nchecks to run (selection only):\n  tests/test_boil.py#test_heater_stops\nundeclared check links (no inference):\nstale refs:\n  /domain/invariants/0/check: tests/test_boil.py#test_heater_stops: ref path does not exist\n  /error_cases/0/check: tests/test_boil.py#test_heater_stops: ref path does not exist\nERROR /domain/invariants/0/check: ref path does not exist\nERROR /error_cases/0/check: ref path does not exist\n",
+    ""
+   ]
+  },
+  {
+   "id": "named files as JSON",
+   "argv": [
+    "impact",
+    "--paths",
+    "src/boil.py",
+    "docs",
+    "--json"
+   ],
+   "want": [
+    0,
+    "{\"ok\": true, \"errors\": [], \"warnings\": [], \"contract_version\": \"1.1.0\", \"mapping_version\": \"1.1.0\", \"line_ref_count\": 0, \"changed_paths\": [\"docs\", \"src/boil.py\"], \"affected_entries\": [{\"pointer\": \"/domain/concepts/0\", \"refs\": [\"src/boil.py#boil\"]}, {\"pointer\": \"/domain/invariants/0\", \"refs\": [\"src/boil.py#boil\", \"tests/test_boil.py#test_heater_stops\"]}, {\"pointer\": \"/domain/invariants/1\", \"refs\": [\"src/boil.py#lid\"]}, {\"pointer\": \"/questions/0\", \"refs\": [\"src/boil.py#boil\", \"docs/decisions.md\"]}, {\"pointer\": \"/questions/2\", \"refs\": [\"src/boil.py#lid\"]}], \"checks_to_run\": [\"tests/test_boil.py#test_heater_stops\"], \"undeclared_check_links\": [{\"pointer\": \"/domain/invariants/1\", \"ref\": \"src/boil.py#lid\", \"message\": \"no check declared; no test link inferred\"}], \"stale_refs\": [], \"revalidate\": false}\n",
+    ""
+   ]
+  },
+  {
+   "id": "impact without a map",
+   "change": {
+    ".mir/ontology-map.json": null
+   },
+   "argv": [
+    "impact",
+    "--paths",
+    "README.md",
+    "--strict"
+   ],
+   "want": [
+    1,
+    "affected entries:\nchecks to run (selection only):\nundeclared check links (no inference):\nstale refs:\nERROR : mapping file is missing\nERROR /schema: missing required key\nERROR /contract: missing required key\nERROR /namespace: missing required key\nERROR /canonical_index: missing required key\nERROR /concepts: missing required key\nERROR /vocabularies: missing required key\nERROR /relations: missing required key\nERROR /domain: missing required key\nERROR /questions: missing required key\nERROR /error_cases: missing required key\nERROR /knowledge_supply: missing required key\nERROR /entrypoints: missing required key\nERROR /schema: invalid mapping schema\nERROR /contract: expected an object\nERROR /contract/id: contract id mismatch\nERROR /contract/version: invalid semver\nERROR /contract/version_range: invalid version_range; use >=A.B.C <X.Y.Z\nERROR /namespace: namespace mismatch with repository Profile slug\nERROR /canonical_index: expected a list\nERROR /concepts: expected an object\nERROR /concepts/Project: missing concept: Project\nERROR /concepts/Agent: missing concept: Agent\nERROR /concepts/Capability: missing concept: Capability\nERROR /concepts/Requirement: missing concept: Requirement\nERROR /concepts/Concept: missing concept: Concept\nERROR /concepts/Artifact: missing concept: Artifact\nERROR /concepts/Decision: missing concept: Decision\nERROR /concepts/Task: missing concept: Task\nERROR /concepts/Run: missing concept: Run\nERROR /concepts/Evidence: missing concept: Evidence\nERROR /concepts/Assessment: missing concept: Assessment\nERROR /concepts/Policy: missing concept: Policy\nERROR /vocabularies: expected a list\nERROR /relations: expected a list\nERROR /domain: expected an object\nERROR /domain/concepts: expected a list\nERROR /domain/relations: expected a list\nERROR /domain/invariants: expected a list\nERROR /questions: expected a list\nERROR /questions: at least one question is required\nERROR /error_cases: expected a list\nERROR /knowledge_supply: expected an object\nERROR /knowledge_supply/memory_keeper: invalid knowledge supply value\nERROR /entrypoints: expected a list\n",
+    ""
+   ]
+  },
+  {
+   "id": "a revision that Git does not know",
+   "argv": [
+    "impact",
+    "--git-diff",
+    "no-such-revision"
+   ],
+   "want": [
+    2,
+    "ERROR : IO problem: git diff failed: fatal: bad revision 'no-such-revision'\n",
+    ""
+   ]
+  },
+  {
+   "id": "a question",
+   "argv": [
+    "lookup",
+    "when does the kettle stop heating"
+   ],
+   "want": [
+    0,
+    "mir.common-semantics 1.1.0\n/questions/0: {\"id\": \"q1\", \"question\": \"When does the kettle stop heating?\", \"evidence\": [\"src/boil.py#boil\", \"docs/decisions.md\"]}\n  evidence: src/boil.py#boil, docs/decisions.md\n/concepts/Agent: {\"status\": \"absent\", \"reason\": \"The kettle has none.\"}\n  evidence: \n/concepts/Capability: {\"status\": \"absent\", \"reason\": \"The kettle has none.\"}\n  evidence: \n",
+    ""
+   ]
+  },
+  {
+   "id": "one answer as JSON",
+   "argv": [
+    "lookup",
+    "temperature decided",
+    "--limit",
+    "1",
+    "--json"
+   ],
+   "want": [
+    0,
+    "{\"ok\": true, \"errors\": [], \"warnings\": [], \"contract_version\": \"1.1.0\", \"mapping_version\": \"1.1.0\", \"line_ref_count\": 0, \"contract\": {\"id\": \"mir.common-semantics\", \"version\": \"1.1.0\", \"version_range\": \">=1.0.0 <2.0.0\"}, \"matches\": [{\"pointer\": \"/questions/1\", \"score\": 2, \"entry\": {\"id\": \"q2\", \"question\": \"Where is the temperature decided?\", \"evidence\": [\"docs/decisions.md#Boiling point\"]}, \"evidence\": [\"docs/decisions.md#Boiling point\"]}]}\n",
+    ""
+   ]
+  },
+  {
+   "id": "a question in Korean",
+   "argv": [
+    "lookup",
+    "\ub69c\uaed1\uc740"
+   ],
+   "want": [
+    0,
+    "mir.common-semantics 1.1.0\n/questions/2: {\"id\": \"q3\", \"question\": \"\ub2eb\ud78c \ub69c\uaed1\uc740 \uc5b4\ub514\uc5d0\uc11c \ud655\uc778\ud558\ub294\uac00?\", \"evidence\": [\"src/boil.py#lid\"]}\n  evidence: src/boil.py#lid\n",
+    ""
+   ]
+  },
+  {
+   "id": "a question that the map does not know",
+   "argv": [
+    "lookup",
+    "zebra"
+   ],
+   "want": [
+    0,
+    "mir.common-semantics 1.1.0\n",
+    ""
+   ]
+  },
+  {
+   "id": "no command",
+   "argv": [],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology {mapping,impact,lookup,mk} ...\nmir ontology: error: a command is required\n"
+   ]
+  },
+  {
+   "id": "a command that does not exist",
+   "argv": [
+    "contract"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology {mapping,impact,lookup,mk} ...\nmir ontology: error: argument command: invalid choice: 'contract' (choose from mapping, impact, lookup, mk)\n"
+   ]
+  },
+  {
+   "id": "an option of another command",
+   "argv": [
+    "mapping",
+    "--strict"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology mapping [--handoff [PATH ...]] [--json]\nmir ontology mapping: error: unrecognized arguments: --strict\n"
+   ]
+  },
+  {
+   "id": "a question of two arguments",
+   "argv": [
+    "lookup",
+    "stop",
+    "heating"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology lookup QUESTION [--limit N] [--json]\nmir ontology lookup: error: unrecognized arguments: heating\n"
+   ]
+  },
+  {
+   "id": "no question",
+   "argv": [
+    "lookup",
+    "--json"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology lookup QUESTION [--limit N] [--json]\nmir ontology lookup: error: the following arguments are required: query\n"
+   ]
+  },
+  {
+   "id": "no changed files",
+   "argv": [
+    "impact",
+    "--strict"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology impact (--git-diff [BASE] | --paths PATH ...) [--strict] [--json]\nmir ontology impact: error: one of the arguments --paths --git-diff is required\n"
+   ]
+  },
+  {
+   "id": "both kinds of changed files",
+   "argv": [
+    "impact",
+    "--git-diff",
+    "--paths",
+    "README.md"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology impact (--git-diff [BASE] | --paths PATH ...) [--strict] [--json]\nmir ontology impact: error: argument --paths: not allowed with argument --git-diff\n"
+   ]
+  },
+  {
+   "id": "an empty list of files",
+   "argv": [
+    "impact",
+    "--paths"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology impact (--git-diff [BASE] | --paths PATH ...) [--strict] [--json]\nmir ontology impact: error: argument --paths: expected at least one argument\n"
+   ]
+  },
+  {
+   "id": "a limit of none",
+   "argv": [
+    "lookup",
+    "kettle",
+    "--limit",
+    "0"
+   ],
+   "want": [
+    2,
+    "",
+    "usage: mir ontology lookup QUESTION [--limit N] [--json]\nmir ontology lookup: error: argument --limit: must be positive\n"
+   ]
+  }
+ ]
+}

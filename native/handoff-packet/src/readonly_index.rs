@@ -10,7 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn capture(mut command: Command, deadline: Instant) -> io::Result<Option<Output>> {
+/// Runs one Git command; nothing when it is over its time, and then it is ended.
+pub(crate) fn capture(mut command: Command, deadline: Instant) -> io::Result<Option<Output>> {
     if Instant::now() >= deadline {
         return Ok(None);
     }

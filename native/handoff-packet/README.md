@@ -43,7 +43,7 @@ This maintainer-only crate implements PreToolUse, UserPromptSubmit and Stop nati
 The second binary, `runtime-continuity`, prints SessionStart context with Python
 text-stream line endings. No event forwards to the Python reference. Internal
 errors use the reference warning contract; PreToolUse errors remain silent.
-`MIR_HANDOFF_PYTHON` selects only the repository pin runner (one path, not a shell command).
+The pins of a packet come from the checker in this program; no program of the project is started.
 The lifecycle Python event implementations have been retired. Admission verifies
 lock-pinned native bytes; capability updates install those artifacts by default.
 `MIR_CAPABILITY_NATIVE_ARTIFACTS=0` disables placement. POSIX launches only
@@ -102,21 +102,20 @@ builds use `--locked`; `cargo fmt --check` has no lockfile/offline options.
 `tests/handoff_hook.rs` replays frozen calls of the former Python hook, one per rule, from
 `tests/fixtures/g6/lifecycle.json`, and the calls that hold the handoff rules of ADR-90 from
 `tests/fixtures/handoff-adr-90.json`. `tests/plugin_hook_commands.rs` holds the registered
-commands and runs them in the system shells. Both start the `python3` or `python` of the
-caller's `PATH` for the repository pin runner and name its executable through
-`MIR_HANDOFF_PYTHON`. This avoids Windows Store aliases.
+commands and runs them in the system shells. A row with a captured pin runner is answered in the
+test process by `handoff_hook::answer`, and that runner gives its invented pins to it through the
+`python3` or `python` of the caller's `PATH`. `tests/handoff_pins.rs` holds the pins of the real
+program.
 
 The pytest fixture that builds the hook (`tests/support_handoff.py`) inherits `CARGO_HOME`
 and `CARGO_TARGET_DIR`, and permits Cargo to fetch by default. Set
 `MIR_HANDOFF_CARGO_OFFLINE=1` for the pre-fetched local workflow above, keeping both exported
-Cargo variables when running pytest from the repository root. Its callers use the current
-`sys.executable`, or `MIR_HANDOFF_TEST_PYTHON` when explicitly set.
+Cargo variables when running pytest from the repository root.
 
 The shipped `hooks.json` uses POSIX launch-only selection and a Windows Python
-launch-only shim. A native handoff may still need Python for the repository pin
-runner. Offline launcher tests preserve deny exit codes and exercise unavailable
-artifacts with paths containing spaces. These checks do not establish fresh
-live-host shell delivery or activation.
+launch-only shim. A native handoff needs no Python for its pins. Offline launcher tests
+preserve deny exit codes and exercise unavailable artifacts with paths containing spaces.
+These checks do not establish fresh live-host shell delivery or activation.
 
 Subprocesses run with `PYTHONUTF8=1` to decode non-ASCII input consistently across
 Windows code pages. Native output is UTF-8 with CRLF on Windows and LF elsewhere,
@@ -200,11 +199,9 @@ files and includes pipe/process overhead; Read variation reflects that baseline.
 
 UserPromptSubmit ordinary prompts perform detection only. Recipient packets get
 receipt rules; author prompts get owner context and pins or the reference warning.
-The read-only pin runner uses MIR_HANDOFF_PYTHON (default python3), repository cwd,
-PYTHONDONTWRITEBYTECODE=1 and GIT_OPTIONAL_LOCKS=0. Five-second timeouts terminate
-the POSIX process group, or use bounded Windows taskkill followed by kill fallback.
-Pipe readers drain both streams concurrently. Output uses UTF-8 replacement decoding,
-universal newlines, the one-Mi-character limit, dictionary JSON and exclusion checks.
+The pins are computed in this process by the check that `mir ontology mapping --handoff` runs,
+with read-only Git calls and GIT_OPTIONAL_LOCKS=0. Five seconds bound the check and end its Git
+call. The one-Mi-character limit, dictionary JSON and exclusion checks apply to the result.
 No plugin or hook caller is switched.
 
 Historical native supply measurement (2026-10-31), macOS arm64, Python 3.12, release Rust,

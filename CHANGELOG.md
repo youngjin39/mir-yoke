@@ -120,11 +120,18 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   service. The console takes the key from `auth.api_key` there when the variable of
   `api_key_env` is empty, and only for `http://127.0.0.1:<port>` with `Bearer`.
 
+- `mir ontology mapping|impact|lookup|mk` checks and reads the project's map of terms and asks the
+  Memory Keeper, with the answers of the copied `scripts/mir_ontology.py`, which a project can
+  delete. The handoff packet computes its pins itself and starts no program of the project.
+
 ### Changed
 
 - `mir context pull` refuses a blank query, a `--k` outside 1 to 50, and a `--path` that is
   absolute, blank or holds `..`, with exit 2 and one line that names the argument. It answered
   before, and left out such a path with an advisory.
+
+- `mir generate-derivatives --check` names the generated `AGENTS.md` of a folder whose `CLAUDE.md`
+  is gone (`orphan ...`) and exits 1 until somebody removes the file.
 - The daily archive sync follows the project's own declaration and family. It
   admits only a proven migration ledger, keeps rows the project no longer lists,
   and refuses a missing root that still has stored documents.

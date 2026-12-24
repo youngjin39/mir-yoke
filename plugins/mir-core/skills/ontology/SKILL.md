@@ -60,7 +60,8 @@ no command when commands are forbidden; no file or scratch write when file chang
 Use full 40-hex HEAD and full digests; never abbreviate. For map and contract, each
 id + version + digest must be present or individually inventoried as unavailable.
 End the brief with a per-field and per-pin inventory: present / missing / abbreviated / unchecked.
-When commands are permitted, use `python3 scripts/mir_ontology.py mapping --handoff <paths>` (also `--json`) and carry
+When commands are permitted, use `scripts/mir.sh ontology mapping --handoff <paths>` (also `--json`), or
+`python3 scripts/mir_ontology.py` in its place while the project has that file, and carry
 its complete pins block unchanged. Otherwise use permitted inherited pins and inventory each
 unavailable pin; do not run a command to fill a gap. A revision is a last-change commit, not a blob.
 Recipients account for every pin as `verified-in-repo` or `parent-supplied`, with provenance/time.
@@ -71,18 +72,19 @@ See the [handoff details](references/knowledge-supply.md#agent-handoff-and-deleg
 ## Deterministic checker
 
 Read the [mapping guide](references/mapping-guide.md) when authoring or changing a mapping.
-Run the [checker](scripts/ontology_check.py) after mapping, Profile, referenced source or
-contract-distribution changes, and before claiming mapping compatibility. Invoke it explicitly
-with Python 3.11 or newer from the installed skill directory. Hooks and copied runners
-warn on stderr and still run below 3.11. mir-mcp refuses to start below 3.11.
+Run `scripts/mir.sh ontology mapping` after mapping, Profile, referenced source or
+contract-distribution changes, and before claiming mapping compatibility. The account console
+holds the checker and the common contract; it needs no Python and no copy in the project.
+Without that console, invoke the [checker](scripts/ontology_check.py) with Python 3.11 or newer
+from the installed skill directory; both give the same answers. mir-mcp refuses to start below 3.11.
 
 Before checking a map, read [commands and reference rules](references/checker.md#commands).
-Consumers copy the [canonical runner](scripts/mir_ontology_runner.py) byte-identically to
-`scripts/mir_ontology.py`; the [mapping guide](references/mapping-guide.md) defines updates,
-active runtime selection, disagreement failures and read-only `--which` inspection.
+A project that still has the copied [runner](scripts/mir_ontology_runner.py) in
+`scripts/mir_ontology.py` uses it until it moves to the console: the
+[mapping guide](references/mapping-guide.md#existing-verification-and-retrieval-paths) says how.
 For exit codes, impact selection and lookup, read [checker results](references/checker.md#results).
 
-For external context, follow the [MK procedure](references/checker.md#external-context) with the stdlib [MK client](scripts/mk_query.py).
+For external context, follow the [MK procedure](references/checker.md#external-context) with `scripts/mir.sh ontology mk`.
 Use the [knowledge supply guide](references/knowledge-supply.md) for configuration, refusal handling,
 provenance and explicit feedback. Never add host paths, credentials or config to a repository.
 

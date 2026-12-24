@@ -30,6 +30,12 @@ A hook registration has no cleanup grant. When `config/project-hooks.json` is go
 mapping, so later runs are silent. Remove such a file yourself when its hooks must
 not run any more.
 
+Codex reads the generated `AGENTS.md` of a folder also after its `CLAUDE.md` was deleted.
+`--check` names such a file, `orphan <folder>/AGENTS.md`, and exits 1 until somebody removes it.
+The write leaves it and says `kept <folder>/AGENTS.md (<folder>/CLAUDE.md is gone)`. It looks where
+the project's `nested` mode looks for sources; a file without the generated first line of its own
+folder belongs to the project.
+
 Records are JSON text in UTF-8. Every route also reads UTF-16, UTF-32 and a byte
 order mark. `--check` calls such a record changed, and the next write renews it.
 

@@ -87,6 +87,7 @@ fn unbound_families_are_explicit() {
                 | "migrate"
                 | "executor"
                 | "memory"
+                | "ontology"
                 | "settings"
                 | "test"
                 | "check"

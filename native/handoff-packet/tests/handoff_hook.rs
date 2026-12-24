@@ -2,16 +2,10 @@
 #[path = "support/hook_rows.rs"]
 mod hook_rows;
 
-use handoff_packet::{supply::plain, user_runtime_install::sha256_bytes};
-use hook_rows::{Cases, Kind, PYTHON, Row, crlf, expand, link, program, run};
+use handoff_packet::{handoff_hook, supply::plain, user_runtime_install::sha256_bytes};
+use hook_rows::{Cases, Kind, PYTHON, Row, crlf, expand, in_process, link, program, run};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::Path,
-    process::Command,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, process::Command, thread, time::Duration};
 
 const LIFECYCLE: &str = include_str!("fixtures/g6/lifecycle.json");
 /// A row that nobody reads is no test: change this number together with the file.
@@ -43,7 +37,17 @@ fn replay(file: &str, count: usize, program_of: impl Fn(&Cases, &Row) -> &'stati
     let mut wrong = Vec::new();
     let mut read = 0;
     for row in &cases.rows {
-        let result = cases.replay(row, |_| program(built(program_of(&cases, row))));
+        let name = program_of(&cases, row);
+        // A link in place of the runner was refused; the program looks at no such file now.
+        let setup = row.call["setup"].as_object().unwrap();
+        let runner = setup
+            .iter()
+            .any(|(at, entry)| at.ends_with(hook_rows::RUNNER) && entry["symlink"].is_null());
+        let result = if name == "handoff-packet" && runner {
+            cases.play(row, |folder, input| in_process(input, folder))
+        } else {
+            cases.replay(row, |_| program(built(name)))
+        };
         wrong.extend(result.err());
         read += 1;
     }
@@ -56,15 +60,22 @@ fn replay(file: &str, count: usize, program_of: impl Fn(&Cases, &Row) -> &'stati
     assert_eq!(read, count);
 }
 
-/// Runs the hook and gives its status and its streams, with the line ends of the captures.
+/// Runs the hook and gives its status and its streams, with the line ends of the captures. A
+/// folder with a runner gets its pins from it; the program itself knows no runner.
 fn answer(event: &Value, folder: &Path, argument: Option<&str>) -> (i32, String, String) {
-    let mut hook = program(env!("CARGO_BIN_EXE_handoff-packet"));
-    hook.env("HOME", folder)
-        .env("MIR_HANDOFF_PYTHON", PYTHON.as_str())
-        .current_dir(folder)
-        .args(argument);
-    let output = run(&mut hook, event.to_string().as_bytes());
+    let input = event.to_string();
     let text = |bytes| String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
+    if folder.join(hook_rows::RUNNER).exists() {
+        let answer = in_process(input.as_bytes(), folder);
+        return (
+            answer.status.unwrap(),
+            text(answer.stdout),
+            text(answer.stderr),
+        );
+    }
+    let mut hook = program(env!("CARGO_BIN_EXE_handoff-packet"));
+    hook.env("HOME", folder).current_dir(folder).args(argument);
+    let output = run(&mut hook, input.as_bytes());
     let status = output.status.code().unwrap();
     (status, text(output.stdout), text(output.stderr))
 }
@@ -257,51 +268,11 @@ fn a_protected_source_is_not_given_to_the_runner() {
     }
 }
 
-/// A repository with its pin runner.
+/// A repository with a runner that gives its pins.
 fn repository(folder: &Path, runner: &str) {
     fs::create_dir(folder.join(".git")).unwrap();
     fs::create_dir(folder.join("scripts")).unwrap();
     fs::write(folder.join("scripts/mir_ontology.py"), runner).unwrap();
-}
-
-/// The registered command gives the hook eight seconds and no second chance.
-#[test]
-fn a_runner_that_hangs_is_stopped_with_its_children() {
-    let folder = tempfile::tempdir().unwrap();
-    let runner = r#"
-import subprocess, sys, time
-beat = "import time\nfor _ in range(400): open('beats', 'a').write('.'); time.sleep(0.05)"
-subprocess.Popen([sys.executable, "-c", beat])
-time.sleep(20)
-"#;
-    repository(folder.path(), runner);
-    let event = json!({
-        "hook_event_name": "UserPromptSubmit",
-        "cwd": folder.path(),
-        "prompt": "Write a handoff for another agent.",
-    });
-    let start = Instant::now();
-    let (status, stdout, stderr) = answer(&event, folder.path(), None);
-    let took = start.elapsed();
-    assert_eq!(status, 0);
-    assert!(
-        stdout.contains("unavailable pins: repository_root; head; "),
-        "{stdout}"
-    );
-    assert!(
-        stderr.contains("hook unavailable; allowing turn to continue"),
-        "{stderr}"
-    );
-    assert!(took < Duration::from_secs(8), "{took:?}");
-    let beats = || {
-        fs::read(folder.path().join("beats"))
-            .unwrap_or_default()
-            .len()
-    };
-    let stopped = beats();
-    assert!(stopped > 0, "the child never ran");
-    thread::sleep(Duration::from_secs(1));
-    assert_eq!(beats(), stopped, "the child outlives the hook");
 }
 
 /// The text that the hook gives the agent for a request.
@@ -893,7 +864,7 @@ fn a_link_or_a_pipe_is_no_transcript() {
 }
 
 #[test]
-fn only_the_pins_need_an_interpreter() {
+fn a_command_ban_asks_for_no_pins() {
     let folder = tempfile::tempdir().unwrap();
     repository(folder.path(), "");
     let request = "Write a handoff for another agent.\nMay not: run commands";
@@ -914,19 +885,21 @@ fn only_the_pins_need_an_interpreter() {
             "stop_hook_active": false,
             "last_assistant_message": "Qualified target: example:review",
         });
-        let mut hook = program(env!("CARGO_BIN_EXE_handoff-packet"));
-        hook.env("MIR_HANDOFF_PYTHON", folder.path().join("missing"));
-        let output = run(&mut hook, event.to_string().as_bytes());
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert_eq!(output.status.code(), Some(status), "{name}: {stderr}");
-        assert!(stderr.contains(words), "{name}: {stderr}");
-        assert!(!stderr.contains("hook unavailable"), "{name}: {stderr}");
+        let input = event.to_string();
+        let answer = handoff_hook::answer(input.as_bytes(), &|_, _, _| panic!("{name}")).unwrap();
+        assert_eq!(answer.status, status, "{name}: {}", answer.stderr);
+        assert!(answer.stderr.contains(words), "{name}: {}", answer.stderr);
+        assert!(
+            !answer.stderr.contains("hook unavailable"),
+            "{name}: {}",
+            answer.stderr
+        );
     }
 }
 
-/// The hook and the pin runner of this checkout together.
+/// The program and the map of this checkout together.
 #[test]
-fn the_runner_of_this_repository_supplies_its_pins() {
+fn this_repository_gets_its_pins() {
     let folder = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = plain(root.canonicalize().unwrap());
@@ -939,7 +912,6 @@ fn the_runner_of_this_repository_supplies_its_pins() {
         });
         let mut hook = program(env!("CARGO_BIN_EXE_handoff-packet"));
         hook.env("HOME", folder.path())
-            .env("MIR_HANDOFF_PYTHON", PYTHON.as_str())
             .env("PATH", std::env::var_os("PATH").unwrap());
         let output = run(&mut hook, event.to_string().as_bytes());
         assert_eq!(output.status.code(), Some(0));

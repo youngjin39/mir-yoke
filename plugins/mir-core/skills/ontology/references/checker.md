@@ -1,8 +1,19 @@
 # Ontology checker and external context
 
-Run commands from the installed skill directory.
-
 ## Commands
+
+In a project with the account console:
+
+```sh
+scripts/mir.sh ontology mapping
+scripts/mir.sh ontology mapping --json
+scripts/mir.sh ontology impact --git-diff HEAD --strict
+scripts/mir.sh ontology lookup "current artifact identity" --limit 3
+```
+
+The console takes the project around the current folder and the contract of its release;
+`--repo` and `--contract` name others. The repository that supplies the contract is checked
+against its own file. Without the console, run the checker from the installed skill directory:
 
 ```sh
 python3 scripts/ontology_check.py contract
@@ -49,8 +60,10 @@ scripts. It reads the map without dumping it and requires no Harness CLI.
 ## External context
 
 ```sh
-python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded question" --k 3
+scripts/mir.sh ontology mk query "bounded question" --k 3 --soft
 ```
+
+Without the console: `python3 scripts/mk_query.py --repo "$PROJECT_ROOT" --soft query "bounded question" --k 3`.
 
 It reads host-local configuration, initializes an on-demand MCP stdio child, calls
 `federation_serve`, prints the ContextPack JSON, then terminates and reaps the child. No resident
