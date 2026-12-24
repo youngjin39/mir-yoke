@@ -46,7 +46,14 @@ from .mcp import (
     validate_mcp_observation,
     validate_mcp_package,
 )
-from .native import host_target, place_artifacts, source_tree, validate_artifacts, warm_artifacts
+from .native import (
+    host_target,
+    local_copy,
+    place_artifacts,
+    source_tree,
+    validate_artifacts,
+    warm_artifacts,
+)
 from .private_file import is_private, make_private, make_tree_inherit_parent
 
 if TYPE_CHECKING:
@@ -347,13 +354,23 @@ class GitClient:
             raise CapabilityError(detail)
         return completed.stdout
 
+    def _local_copy(self, url: str) -> str | None:
+        """The machine's own repository for this address; a bound environment has none."""
+        if self._environment is not None:
+            return None
+        try:
+            copy = local_copy(url)
+        except ValueError as exc:
+            raise CapabilityError(str(exc)) from exc
+        return None if copy is None else str(copy)
+
     def resolve(self, url: str, ref: str) -> str:
         output = self._run(
             [
                 "git",
                 "ls-remote",
                 "--exit-code",
-                url,
+                self._local_copy(url) or url,
                 f"refs/heads/{ref}",
                 f"refs/tags/{ref}",
                 f"refs/tags/{ref}^{{}}",
@@ -385,34 +402,20 @@ class GitClient:
         actual_origin = None
         if capture_proof:
             actual_origin = self._run(["git", "remote", "get-url", "origin"], cwd=destination)
+        copy_of_url = self._local_copy(url)
+        fetch = [
+            "git",
+            "-c",
+            f"protocol.file.allow={'never' if copy_of_url is None else 'always'}",
+            "fetch",
+            "--quiet",
+            "--depth=1",
+            copy_of_url or "origin",
+        ]
         try:
-            self._run(
-                [
-                    "git",
-                    "-c",
-                    "protocol.file.allow=never",
-                    "fetch",
-                    "--quiet",
-                    "--depth=1",
-                    "origin",
-                    commit,
-                ],
-                cwd=destination,
-            )
+            self._run([*fetch, commit], cwd=destination)
         except CapabilityError:
-            self._run(
-                [
-                    "git",
-                    "-c",
-                    "protocol.file.allow=never",
-                    "fetch",
-                    "--quiet",
-                    "--depth=1",
-                    "origin",
-                    ref,
-                ],
-                cwd=destination,
-            )
+            self._run([*fetch, ref], cwd=destination)
         fetched = self._run(["git", "rev-parse", "FETCH_HEAD^{commit}"], cwd=destination).strip()
         if fetched != commit:
             raise CapabilityError(

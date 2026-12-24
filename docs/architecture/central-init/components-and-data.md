@@ -448,6 +448,7 @@ Control-plane disposition of individual requests remains [planned].
 | File | Reader | Limit and rules | Fields used | Tag |
 |---|---|---|---|---|
 | `.local/state/mir/capability-home` under the account home | `account_console::resolve` | `MIR_CAPABILITY_HOME`, when nonempty, replaces it; else every component of `.local/state/mir` a real directory, the record a regular file holding a path of at most 2047 bytes followed by exactly one LF, so at most 2048 bytes; the path absolute, no control byte, no empty, `.` or `..` component | the capability home path; the console is `active/plugins/mir-lifecycle-hooks/bin/mir` below it, a regular executable file under a real `bin` directory | [built] `src/account_console.rs` `fn resolve_with`, `fn valid_home` |
+| `.local/state/mir/local-source.json` under the account home | capability manager, native-file readers | absent, or a regular file of the account that nobody else can write; `MIR_LOCAL_SOURCE`, when set, replaces the path; exactly `schema_version` 1 and `copies`, an object from `https://` addresses to absolute paths; an address with a final `/` covers everything below it | the machine's own repository and native files for a published address (ADR-80, amendment 2026-12-24) | [built] `src/mir_core/capabilities/native.rs` `fn local_copy_from`; `src/mir/core/capabilities/native.py` `local_copy` |
 | `<capability home>/active.json` | receipt writer | regular file, at most 1,048,576 bytes, JSON | `commit`, `materialized_plugins.mir-lifecycle-hooks` | [built] `src/central_receipt.rs` `fn issue_with_console` |
 | `.claude/projects/<slug>/memory/MEMORY.md` under the account home, then a differing `HOME` | `session-start` side job (Codex sessions only) | first home holding it decides; no link below the home; regular file; at most 8192 bytes shown, cut at a UTF-8 boundary, with a truncation line; nothing off Unix | whole text; the slug is the resolved root with every ASCII character outside `[A-Za-z0-9-]` turned into `-`, none for a non-ASCII root | [built] `src/session_start_memory.rs` `fn memory_block`, `fn slug`, `fn render` |
 
@@ -512,7 +513,8 @@ Not release assets: `run-python`, `run-python-launcher`, `runtime-manifest`, `ad
 [built] `tools/native_release.py` `BINARIES`, `TARGETS`, `fn filename`
 
 Pinning needs a `native-<12 hex>` prerelease of the given commit, exactly the expected assets, one `SHA256-<target>.txt`
-per target, one URL base, matching sizes and digests. [built] `fn pin_release`
+per target, one URL base, matching sizes and digests. [built] `fn pin_release`. With `--built OWNER/REPO` the files are
+those this machine built, and the pins name the address that their prerelease would have. [built] `fn built_release`
 
 The readiness check runs every `command` of a `skills-hooks` plugin's `hooks.json` under `/bin/sh` in a scratch install
 with a synthetic event: one double-quoted executable under the plugin root, one `exec`, the warmup, then

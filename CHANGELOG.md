@@ -39,6 +39,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 ### Added
 
 - `mir memory` runs in the native console without a Python interpreter.
+- A release reaches the machine that holds the source repository without a push. The account
+  record `.local/state/mir/local-source.json` names the local repository and the folder of the
+  native files for their published addresses; the addresses, commits and digests in locks and
+  receipts stay as they are. `tools/native_release.py --built OWNER/REPO` pins files that this
+  machine built (ADR-80, amendment 2026-12-24).
 - `mir test inspect` shows the checks a project declares in
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file.
 - `mir test run` runs one declared check in the working tree and answers with a verdict

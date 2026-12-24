@@ -1,6 +1,9 @@
-"""Pin published native binaries, never a local rebuild, into an explicit lock.
+"""Pin native binaries into an explicit lock.
 
 Offline: --directory contains GitHub's release.json and all downloaded assets.
+Local delivery (ADR-80 rule 2): with --built OWNER/REPO the directory holds the files that
+this machine built from --source, and no release.json. The pins name the address that a
+prerelease of them would have; the account record of local copies says where they lie.
 Online: --repo OWNER/REPO --tag native-<12-char SHA> uses read-only gh operations.
 Use --cli-pin config/cli-native-artifacts.json for a release that includes mir.
 """
@@ -52,9 +55,20 @@ def path_identity(path: Path) -> tuple[int, int] | None:
     return info.st_dev, info.st_ino
 
 
+def built_release(directory: Path, source: str, repository: str) -> dict:
+    """The record that a prerelease of these files would have."""
+    tag = f"native-{source[:12]}"
+    base = f"https://github.com/{repository}/releases/download/{tag}"
+    return {"tag_name": tag, "target_commitish": source, "prerelease": True, "assets": [
+        {"name": path.name, "size": path.stat().st_size,
+         "browser_download_url": f"{base}/{path.name}"}
+        for path in sorted(directory.iterdir())
+    ]}
+
+
 def pin_release(
     directory: Path, lock_path: Path, source: str, cli_pin: Path | None = None,
-    mac_only: bool = False,
+    mac_only: bool = False, built: str | None = None,
 ) -> None:
     """Validate the full release or Mac cohort before writing native pins."""
     if mac_only and cli_pin is None:
@@ -88,7 +102,12 @@ def pin_release(
 
     release_path = directory / "release.json"
     refuse_input_alias(release_path)
-    release = json.loads(release_path.read_text(encoding="utf-8"))
+    if built is None:
+        release = json.loads(release_path.read_text(encoding="utf-8"))
+    elif release_path.exists():
+        raise ValueError("--built is for files of this machine, not for a downloaded release")
+    else:
+        release = built_release(directory, source, built)
     tag = release.get("tag_name", "")
     if re.fullmatch(r"native-[0-9a-f]{12}", tag) is None or release.get("prerelease") is not True:
         raise ValueError("expected a native-<12-char SHA> prerelease")
@@ -244,12 +263,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cli-pin", type=Path, help="write config/cli-native-artifacts.json")
     parser.add_argument("--mac-only", action="store_true", help="validate only the Darwin cohort")
     parser.add_argument("--source", required=True, help="40-char source commit of the prerelease")
+    parser.add_argument("--built", metavar="OWNER/REPO",
+                        help="--directory holds files that this machine built")
     args = parser.parse_args(argv)
+    if args.built and (args.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.built)):
+        parser.error("--built OWNER/REPO requires --directory")
     try:
         if args.directory:
             if args.tag:
                 parser.error("--tag is only used with --repo")
-            pin_release(args.directory, args.lock, args.source, args.cli_pin, args.mac_only)
+            pin_release(
+                args.directory, args.lock, args.source, args.cli_pin, args.mac_only, args.built,
+            )
         else:
             if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repo) or not re.fullmatch(
                 r"native-[0-9a-f]{12}", args.tag or ""

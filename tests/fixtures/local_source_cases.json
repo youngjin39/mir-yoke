@@ -1,0 +1,143 @@
+{
+ "_doc": "The record of local copies (ADR-80 rule 2): read by tests/test_local_source.py and native/handoff-packet/tests/local_source.rs. record = file text, null = no file; copy = the local path, null = use the address; error = refused.",
+ "cases": [
+  {
+   "name": "no record",
+   "record": null,
+   "url": "https://github.com/example/source.git",
+   "copy": null
+  },
+  {
+   "name": "exact address",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source.git",
+   "copy": "/copies/source"
+  },
+  {
+   "name": "another address",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/other.git",
+   "copy": null
+  },
+  {
+   "name": "an exact address is no prefix",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source.git/info",
+   "copy": null
+  },
+  {
+   "name": "below a folder address",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/native-0123/mir-init",
+   "copy": "/copies/artifacts/native-0123/mir-init"
+  },
+  {
+   "name": "the folder address itself",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/",
+   "copy": "/copies/artifacts"
+  },
+  {
+   "name": "the longest folder address wins",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/\": \"/wide\", \"https://github.com/example/source/\": \"/narrow\"}}",
+   "url": "https://github.com/example/source/a",
+   "copy": "/narrow/a"
+  },
+  {
+   "name": "no way out of the folder",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/../../secret",
+   "copy": null
+  },
+  {
+   "name": "no encoded way out",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/%2e%2e/secret",
+   "copy": null
+  },
+  {
+   "name": "no empty part",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/a//b",
+   "copy": null
+  },
+  {
+   "name": "no backslash",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/a\\b",
+   "copy": null
+  },
+  {
+   "name": "no query",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source/releases/download/a?b",
+   "copy": null
+  },
+  {
+   "name": "empty record",
+   "record": "{\"schema_version\": 1, \"copies\": {}}",
+   "url": "https://github.com/example/source.git",
+   "copy": null
+  },
+  {
+   "name": "not JSON",
+   "record": "{",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "not an object",
+   "record": "[]",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "another version",
+   "record": "{\"schema_version\": 2, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "version is a boolean",
+   "record": "{\"schema_version\": true, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\"}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "a field too many",
+   "record": "{\"schema_version\": 1, \"copies\": {}, \"more\": 1}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "copies is a list",
+   "record": "{\"schema_version\": 1, \"copies\": []}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "a plain HTTP address",
+   "record": "{\"schema_version\": 1, \"copies\": {\"http://github.com/\": \"/copies\"}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "a relative folder",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"copies/source\"}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "a value that is no text",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": 1}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  },
+  {
+   "name": "a bad entry counts for every address",
+   "record": "{\"schema_version\": 1, \"copies\": {\"https://github.com/example/source.git\": \"/copies/source\", \"https://github.com/example/source/releases/download/\": \"/copies/artifacts\", \"https://other/\": \"relative\"}}",
+   "url": "https://github.com/example/source.git",
+   "error": true
+  }
+ ]
+}

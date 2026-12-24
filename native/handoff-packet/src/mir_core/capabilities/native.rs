@@ -206,8 +206,95 @@ fn parsed_url(url: &str) -> String {
         .replace(['\t', '\r', '\n'], "")
 }
 
+/// The account record of local copies (ADR-80 rule 2); MIR_LOCAL_SOURCE names another one.
+fn local_source_record() -> Option<PathBuf> {
+    if let Some(named) = std::env::var_os("MIR_LOCAL_SOURCE") {
+        return Some(named.into());
+    }
+    // The account, not HOME: an agent session may run with a home of its own.
+    #[cfg(unix)]
+    let home = crate::runtime_account_home(None);
+    #[cfg(not(unix))]
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    Some(home?.join(".local/state/mir/local-source.json"))
+}
+
+fn local_copies(record: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let refused = |reason| format!("{reason} local source record: {}", record.display());
+    let metadata = match fs::symlink_metadata(record) {
+        Ok(metadata) => metadata,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(vec![]);
+        }
+        Err(_) => return Err(refused("unreadable")),
+    };
+    if !metadata.is_file() {
+        return Err(refused("unsafe"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let owner = crate::guard_record_identity::uids().map(|(real, _)| real);
+        if Some(metadata.uid()) != owner || metadata.mode() & 0o022 != 0 {
+            return Err(refused("unsafe"));
+        }
+    }
+    let value: Value = fs::read(record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or_else(|| refused("unreadable"))?;
+    let entries = value
+        .as_object()
+        .filter(|fields| fields.len() == 2 && fields.get("schema_version") == Some(&1.into()))
+        .and_then(|fields| fields.get("copies")?.as_object())
+        .ok_or_else(|| refused("invalid"))?;
+    entries
+        .iter()
+        .map(|(address, path)| {
+            let path = path.as_str().map(PathBuf::from)?;
+            (address.starts_with("https://") && path.is_absolute()).then(|| (address.clone(), path))
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| refused("invalid"))
+}
+
+/// The machine's own copy of a published address. An address of the record that ends
+/// with "/" stands for everything below it. The address stays the identity.
+pub fn local_copy_from(record: &Path, url: &str) -> Result<Option<PathBuf>, String> {
+    let copies = local_copies(record)?;
+    if let Some((_, path)) = copies.iter().find(|(address, _)| address == url) {
+        return Ok(Some(path.clone()));
+    }
+    let folder = copies
+        .iter()
+        .filter(|(address, _)| address.ends_with('/'))
+        .filter_map(|(address, path)| Some((address.len(), url.strip_prefix(address)?, path)))
+        .max_by_key(|(length, ..)| *length);
+    let Some((_, below, path)) = folder else {
+        return Ok(None);
+    };
+    let plain =
+        |part: &str| !matches!(part, "" | "." | "..") && !part.contains(['\\', ':', '%', '?', '#']);
+    Ok(below.split('/').all(plain).then(|| {
+        below
+            .split('/')
+            .fold(path.clone(), |path, part| path.join(part))
+    }))
+}
+
 pub fn read(url: &str, size: u64) -> io::Result<Vec<u8>> {
-    let path = local_source(url)
+    let copy = match local_source_record() {
+        Some(record) => local_copy_from(&record, url).map_err(io::Error::other)?,
+        None => None,
+    };
+    let path = copy
+        .filter(|path| path.is_file())
+        .map_or_else(|| local_source(url), |path| Ok(Some(path)))
         .map_err(io::Error::other)?
         .ok_or_else(|| {
             io::Error::new(

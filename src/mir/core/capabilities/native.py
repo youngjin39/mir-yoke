@@ -20,6 +20,8 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
+_LOCAL_SOURCE = Path(".local/state/mir/local-source.json")
+
 
 def host_target(system: str | None = None, machine: str | None = None) -> str | None:
     system = system or platform.system()
@@ -124,7 +126,75 @@ def _verify(path, pin):
         raise ValueError(f"native artifact integrity mismatch: {path.name}")
 
 
+def _local_source_record() -> Path | None:
+    named = os.environ.get("MIR_LOCAL_SOURCE")
+    if named is not None:
+        return Path(named)
+    if os.name != "posix":
+        return Path.home() / _LOCAL_SOURCE
+    import pwd
+
+    try:  # The account, not HOME: an agent session may run with a home of its own.
+        return Path(pwd.getpwuid(os.getuid()).pw_dir) / _LOCAL_SOURCE
+    except KeyError:
+        return None
+
+
+def _local_copies(record: Path) -> dict[str, str]:
+    try:
+        info = record.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    if not stat.S_ISREG(info.st_mode) or (
+        os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o022)
+    ):
+        raise ValueError(f"unsafe local source record: {record}")
+    try:
+        value = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"unreadable local source record: {record}") from exc
+    copies = value.get("copies") if isinstance(value, dict) else None
+    if (
+        not isinstance(copies, dict)
+        or set(value) != {"schema_version", "copies"}
+        or type(value["schema_version"]) is not int
+        or value["schema_version"] != 1
+        or not all(
+            address.startswith("https://") and isinstance(path, str) and Path(path).is_absolute()
+            for address, path in copies.items()
+        )
+    ):
+        raise ValueError(f"invalid local source record: {record}")
+    return copies
+
+
+def local_copy(url: str) -> Path | None:
+    """The machine's own copy of a published address, when the account record names one.
+
+    An address of the record that ends with "/" stands for everything below it. The address
+    stays the identity: digests, commits and receipts never name the copy.
+    """
+    record = _local_source_record()
+    copies = _local_copies(record) if record is not None else {}
+    if url in copies:
+        return Path(copies[url])
+    folder = max(
+        (address for address in copies if address.endswith("/") and url.startswith(address)),
+        key=len,
+        default=None,
+    )
+    if folder is None:
+        return None
+    parts = url[len(folder):].split("/")
+    if any(part in {"", ".", ".."} or set(part) & set("\\:%?#") for part in parts):
+        return None
+    return Path(copies[folder], *parts)
+
+
 def _read(url, size):
+    copy = local_copy(url)
+    if copy is not None and copy.is_file():
+        url = str(copy)
     parsed = urlsplit(url)
     if parsed.scheme in {"http", "https"}:
         with httpx.stream("GET", url, timeout=30, follow_redirects=True) as response:

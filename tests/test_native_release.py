@@ -194,6 +194,40 @@ def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, t
         assert view == root
 
 
+@pytest.mark.parametrize(('damage', 'message'), [
+    (None, None), ('digest', b'SHA256 mismatch'), ('missing', b'incomplete release'),
+    ('stranger', b'unexpected or duplicate'), ('downloaded', b'not for a downloaded release'),
+])
+def test_built_files_get_the_address_that_their_prerelease_would_have(assets, damage, message):
+    """ADR-80 rule 2: local delivery pins what this machine built."""
+    directory, lock = assets
+    console = add_console(directory)
+    if damage != 'downloaded':
+        (directory / 'release.json').unlink()
+    for path in directory.iterdir():
+        if not re.search('-apple-darwin', path.name) and path.name != 'release.json':
+            path.unlink()
+    if damage == 'digest':
+        (directory / f'mir-{TARGETS[0]}').write_bytes(b'x' * len(f'mir-{TARGETS[0]}'))
+    elif damage == 'missing':
+        (directory / f'project-hooks-{TARGETS[1]}').unlink()
+    elif damage == 'stranger':
+        (directory / 'notes.txt').write_text('x')
+    before = lock.read_bytes()
+    pin = lock.with_name('cli.json')
+    result = run_tool(directory, lock, options=(
+        '--mac-only', '--cli-pin', str(pin), '--built', 'example/provider'))
+    if message:
+        assert result.returncode == 1 and message in result.stderr
+        assert lock.read_bytes() == before and not pin.exists()
+        return
+    assert result.returncode == 0, result.stderr
+    assert json.loads(pin.read_text()) == console
+    hooks = json.loads(lock.read_text())['native_artifacts']['project-hooks']['targets']
+    assert {target: record['url'] for target, record in hooks.items()} == {
+        target: f'{BASE}/project-hooks-{target}' for target in TARGETS[:2]}
+
+
 @pytest.mark.parametrize('alias', ['same-path', 'symlink', 'hardlink'])
 def test_refuses_aliased_outputs(assets, alias):
     directory, lock = assets
