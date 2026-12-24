@@ -105,6 +105,18 @@ fn exact(
             .filter(|&at| at > 1 && argv[at - 2] == "-m")
             .filter(|&at| argv[at..].iter().all(|a| a.starts_with('-'))),
         "cargo" => after("cargo", 0).and_then(|at| after("test", at)),
+        "flutter" => after("flutter", 0)
+            .or_else(|| after("dart", 0))
+            .and_then(|at| after("test", at))
+            .filter(|&at| {
+                let named = ["--name", "--plain-name", "-n", "-N"];
+                let selects = |a: &String| {
+                    named.iter().any(|flag| a.starts_with(flag))
+                        || !a.starts_with('-') && (a.contains(".dart") || cwd.join(a).exists())
+                };
+                let file = name.split_once("::").map(|(file, _)| file);
+                file.is_some_and(|file| file.ends_with(".dart")) && !argv[at..].iter().any(selects)
+            }),
         _ => None,
     };
     let at = free.ok_or("no-exact-test")?;
@@ -133,6 +145,12 @@ fn exact(
             };
             argv.splice(end..end, selected);
         }
+    } else if check.adapter == "flutter"
+        && let Some((file, full)) = name.split_once("::")
+    {
+        // The option takes a pattern and looks for it anywhere in the full name.
+        argv.extend(["--name".into(), format!("^{}$", regex::escape(full))]);
+        test = file;
     }
     argv.push(test.into());
     Ok(())
@@ -312,7 +330,7 @@ pub(super) fn admit<'a>(
         let child = command.spawn().map_err(|_| "spawn-failed")?;
         let ended = wait(child, Duration::from_secs(check.timeout_s.into()));
         let duration = started.elapsed().as_millis() as u64;
-        let verdict = verdict::judge(&check.adapter, &ended);
+        let verdict = verdict::judge(&check.adapter, &cwd, &ended);
         let mut gaps = super::GAPS.to_vec();
         if !argv[0].contains('/') {
             gaps.push("tool-unpinned");

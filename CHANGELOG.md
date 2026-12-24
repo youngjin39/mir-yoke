@@ -48,10 +48,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `harness/project-tests.json`; `mir-init plan|apply --tests` drafts that file. The
   draft takes the project's name from the Kit, the Profile or the folder.
 - `mir test run` runs one declared check in the working tree and answers with a verdict
-  from the exit code and the framework's own report (pytest, cargo, unittest, or a
+  from the exit code and the framework's own report (pytest, cargo, unittest, Flutter, or a
   validator's exit code). `mir test show` reads that record again. Not on Windows yet.
   A cargo test may name its target (`scenarios/cart::price`, `lib/cart::price`), so one
-  test no longer builds and starts every target of the crate.
+  test no longer builds and starts every target of the crate. A check with the adapter
+  `flutter` runs `flutter test` with `--reporter=json` at its end, and
+  `test/cart_test.dart::cart price` names one of its tests.
 - `mir test prove` answers whether a declared check notices a defect. It reverts files or
   applies a patch in the working tree, runs the check again and puts the files back. A
   compile or collection error does not count as caught. The next `mir test` call repairs

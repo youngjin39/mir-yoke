@@ -33,6 +33,7 @@ fn project(adapter: &str) -> Case {
     match adapter {
         "cargo" => case.tool(&report("cargo-one"), "", "exit 0"),
         "unittest" => case.tool("", &report("unittest-good"), "exit 0"),
+        "flutter" => case.tool(&report("flutter-good"), "", "exit 0"),
         _ => case.tool(GREEN, "", "exit 0"),
     }
     broken(&case, RED, "", "exit 1");
@@ -53,7 +54,7 @@ fn broken(case: &Case, out: &str, err: &str, end: &str) {
          /bin/cp -Rp src ../seen\n/bin/cat ../broken-out\n/bin/cat ../broken-err >&2\n{end}\nexit\nfi\n\
          # broken\n{green}"
     );
-    for name in ["pytest", "cargo", "python3", "tool"] {
+    for name in ["pytest", "cargo", "python3", "flutter", "tool"] {
         executable::write(case.root.join("scripts").join(name), &script).unwrap();
     }
 }
@@ -100,8 +101,8 @@ fn only_a_failed_test_catches_the_defect() {
         let name = row["name"].as_str().unwrap();
         let case = project(row["adapter"].as_str().unwrap());
         let (out, err) = (
-            stream(&reports, &row["stdout"]),
-            stream(&reports, &row["stderr"]),
+            stream(&reports, &row["stdout"], &case.root),
+            stream(&reports, &row["stderr"], &case.root),
         );
         broken(&case, &out, &err, row["end"].as_str().unwrap());
         let r = prove(&case, i32::try_from(row["code"].as_i64().unwrap()).unwrap());

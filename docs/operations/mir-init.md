@@ -703,14 +703,19 @@ printf '%s\n' '{"v":1,"kind":"show","run":null}' | "$MIR_CONSOLE" test show
 working tree. Nothing isolates it, so it can do what the same command does in your shell.
 Only the declared argv runs, without a shell. An empty `ids` selects the whole level, and a
 selection of more than one check is refused. `test` may name one test: a pytest node ID
-with `::`, a cargo test path or a dotted unittest name. It is refused with `no-exact-test`
-when the declaration already selects tests or hides the framework behind a wrapper.
+with `::`, a cargo test path, a dotted unittest name or, for Flutter, the test file, `::`
+and the name with its groups (`test/cart_test.dart::cart price`). It is refused with
+`no-exact-test` when the declaration already selects tests or hides the framework behind a
+wrapper.
 A cargo path alone builds and starts every target of the crate. Put the target before a
 slash to build that one: `scenarios/cart::price` runs `cart::price` of
 `tests/scenarios.rs`, and `lib/cart::price` runs a test of the library.
+With the adapter `flutter` declare `flutter test` as you type it: the console
+puts `--reporter=json` at the end of the command, `resolved` shows it, and that report
+decides. A script that starts the tests has to pass its arguments on.
 `auto` runs. `approval` and `off` are refused, and the request cannot override them. The
-adapters `flutter` and `steps`, a commit and an overlay are not built. Windows has no
-`run`, `show` or `prove` yet.
+adapter `steps`, a commit and an overlay are not built. Windows has no `run`, `show` or
+`prove` yet.
 
 The child gets a closed stdin, its own process group, the declared deadline and the
 caller's environment without variables whose names look like credentials; `env_removed`

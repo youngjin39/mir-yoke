@@ -2,7 +2,8 @@
 use super::run::Ended;
 use crate::executor_worktree::redact_secret_like_content;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use serde_json::Value;
+use std::{collections::BTreeMap, path::Path};
 
 const TEXT: usize = 2048;
 const NAMED: usize = 20;
@@ -18,7 +19,8 @@ pub(super) struct Failure {
 }
 
 /// Everything adds up over both streams. No line wins because it came last.
-struct Report {
+struct Report<'a> {
+    cwd: &'a Path,
     counts: Counts,
     failures: Vec<Failure>,
     began: usize,
@@ -27,7 +29,7 @@ struct Report {
     unclear: bool,
 }
 
-impl Report {
+impl Report<'_> {
     fn fail(&mut self, name: &str, phase: &'static str, text: &str) {
         self.red = true;
         let name = redact_secret_like_content(name).ok();
@@ -327,6 +329,101 @@ fn unittest(text: &str, report: &mut Report) {
     }
 }
 
+struct DartTest {
+    id: Value,
+    name: String,
+    phase: &'static str,
+    /// The label of the outcome, empty until a known one is there.
+    end: &'static str,
+    red: bool,
+    text: String,
+}
+
+/// One JSON event in each line. An error can come after the end of its test.
+fn flutter(text: &str, report: &mut Report) {
+    let (mut suites, mut tests) = (Vec::<Value>::new(), Vec::<DartTest>::new());
+    for line in text.lines() {
+        // The tool prints lines of its own between the events.
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let word = |key: &str| event[key].as_str().unwrap_or("");
+        match word("type") {
+            "start" => report.began += 1,
+            "suite" => suites.push(event["suite"].clone()),
+            "testStart" => {
+                let test = &event["test"];
+                let suite = suites.iter().rev().find(|s| s["id"] == test["suiteID"]);
+                let path = suite.and_then(|s| s["path"].as_str()).unwrap_or("");
+                let inside = Path::new(path).strip_prefix(report.cwd);
+                let path = inside.ok().and_then(Path::to_str).unwrap_or(path);
+                let name = test["name"].as_str().unwrap_or("");
+                // Only the loading of a file is in no group.
+                let phase = if test["groupIDs"].as_array().is_some_and(Vec::is_empty) {
+                    "collect"
+                } else if name.ends_with("(setUpAll)") {
+                    "setup"
+                } else if name.ends_with("(tearDownAll)") {
+                    "teardown"
+                } else {
+                    "call"
+                };
+                tests.push(DartTest {
+                    id: test["id"].clone(),
+                    name: match phase {
+                        "collect" => path.to_owned(),
+                        _ => format!("{path}::{name}"),
+                    },
+                    phase,
+                    end: "",
+                    red: false,
+                    text: String::new(),
+                });
+            }
+            // It is null when the run was closed before its end.
+            "done" => {
+                if let Some(green) = event["success"].as_bool() {
+                    report.summaries += 1;
+                    report.red |= !green;
+                }
+            }
+            kind => {
+                // A second run in the same stream counts from the same number again.
+                let test = tests.iter_mut().rev().find(|t| t.id == event["testID"]);
+                let Some(test) = test else { continue };
+                match kind {
+                    "testDone" => {
+                        test.end = match word("result") {
+                            "success" if event["skipped"] == true => "skipped",
+                            "success" => "passed",
+                            "failure" | "error" => "failed",
+                            _ => "",
+                        };
+                    }
+                    // A widget test prints what went wrong. Its error only points there.
+                    "print" if !test.red => test.text += &format!("{}\n", word("message")),
+                    // Later errors only follow from the first one.
+                    "error" if !test.red => {
+                        test.text += &format!("{}\n{}", word("stackTrace"), word("error"));
+                        test.red = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    for test in tests {
+        let own = test.phase == "call";
+        if test.red {
+            report.outcome(if own { "failed" } else { "errors" }, 1);
+            report.fail(&test.name, test.phase, &test.text);
+        } else if own && !test.end.is_empty() {
+            report.outcome(test.end, 1);
+        }
+        report.unclear |= test.end.is_empty();
+    }
+}
+
 pub(super) struct Verdict {
     pub status: &'static str,
     /// A test ran and failed. An error of an import, a build or a fixture alone is no failure.
@@ -337,17 +434,19 @@ pub(super) struct Verdict {
     pub more: u64,
 }
 
-pub(super) fn judge(adapter: &str, ended: &Ended) -> Verdict {
+pub(super) fn judge(adapter: &str, cwd: &Path, ended: &Ended) -> Verdict {
     let read: Option<fn(&str, &mut Report)> = match adapter {
         "pytest" => Some(pytest),
         "cargo" => Some(cargo),
         "unittest" => Some(unittest),
+        "flutter" => Some(flutter),
         _ => None,
     };
     let labels = [
         "executed", "passed", "failed", "errors", "skipped", "xfail", "xpass",
     ];
     let mut report = Report {
+        cwd,
         counts: labels.map(|label| (label, Some(0))).into(),
         failures: Vec::new(),
         began: 0,

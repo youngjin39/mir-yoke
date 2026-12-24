@@ -150,7 +150,7 @@ impl Project {
             "off" => return Err("disabled"),
             _ => return Err("approval-required"),
         }
-        if matches!(check.adapter.as_str(), "flutter" | "steps") {
+        if check.adapter == "steps" {
             return Err("adapter-not-built");
         }
         let contract = self.contract.as_ref().ok_or("missing-contract")?;

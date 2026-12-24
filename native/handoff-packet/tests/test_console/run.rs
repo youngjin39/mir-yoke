@@ -21,7 +21,8 @@ pub fn cases() -> Value {
 }
 
 /// Literal text, `@name` for a recorded report, `@name<text` for its part before that text.
-pub fn stream(cases: &Value, parts: &Value) -> String {
+/// The recorded project `/work/demo` becomes the one of the case.
+pub fn stream(cases: &Value, parts: &Value, root: &Path) -> String {
     let part = |part: &Value| {
         let part = part.as_str().unwrap();
         let Some(name) = part.strip_prefix('@') else {
@@ -34,7 +35,8 @@ pub fn stream(cases: &Value, parts: &Value) -> String {
         end.map_or(text, |end| text.split_once(end).unwrap().0)
             .to_owned()
     };
-    parts.as_array().unwrap().iter().map(part).collect()
+    let text: String = parts.as_array().unwrap().iter().map(part).collect();
+    text.replace("/work/demo", root.to_str().unwrap())
 }
 
 pub fn merge(value: &mut Value, change: &Value) {
@@ -68,6 +70,7 @@ impl Case {
         let argv = match adapter {
             "cargo" => json!(["cargo", "test"]),
             "unittest" => json!(["python3", "-m", "unittest"]),
+            "flutter" => json!(["flutter", "test"]),
             "validator" => json!(["scripts/tool", "a b", "$HOME", "*", ";exit"]),
             _ => json!(["pytest", "-q"]),
         };
@@ -91,7 +94,7 @@ impl Case {
     pub fn tool(&self, out: &str, err: &str, end: &str) {
         fs::write(self.at("out"), out).unwrap();
         fs::write(self.at("err"), err).unwrap();
-        for name in ["pytest", "cargo", "python3", "tool"] {
+        for name in ["pytest", "cargo", "python3", "flutter", "dart", "tool"] {
             let path = self.root.join("scripts").join(name);
             executable::write(&path, format!("{FAKE}{end}\n")).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -195,8 +198,8 @@ fn the_report_and_the_exit_code_decide_together() {
         let name = case["name"].as_str().unwrap();
         let project = Case::new(case["adapter"].as_str().unwrap());
         let (out, err) = (
-            stream(&cases, &case["stdout"]),
-            stream(&cases, &case["stderr"]),
+            stream(&cases, &case["stdout"], &project.root),
+            stream(&cases, &case["stderr"], &project.root),
         );
         project.tool(&out, &err, case["end"].as_str().unwrap());
         let before = names(&project.root);
@@ -316,6 +319,10 @@ fn inspect_names_the_file_that_a_run_would_start() {
     let local = json!({"command":{"argv":["scripts/tool"]}});
     let started = json!([true, null, tool("tool"), "auto", "backend-unavailable"]);
     assert_eq!(json!(row(local)), started);
+    // What the console adds to a declared command is visible before the run.
+    project.declare(&json!({"adapter":"flutter"}));
+    let resolved = project.view()["checks"][0]["resolved"].take();
+    assert_eq!(resolved, json!(["flutter", "test", "--reporter=json"]));
     let absent = json!({"command":{"argv":["absent"]}});
     let expected = json!([false, "tool-missing", null, "blocked", "tool-unpinned"]);
     assert_eq!(json!(row(absent)), expected);
@@ -417,6 +424,7 @@ fn a_cut_stream_cannot_hide_the_summary() {
         ("pytest", green.to_owned(), noise.clone(), "passed", 0),
         ("pytest", noise.clone(), green.to_owned(), "output-cut", 4),
         ("unittest", noise.clone(), String::new(), "output-cut", 4),
+        ("flutter", noise.clone(), String::new(), "output-cut", 4),
         ("validator", noise.clone(), String::new(), "passed", 0),
     ] {
         let project = Case::new(adapter);
@@ -450,6 +458,19 @@ fn a_message_is_redacted_before_it_is_cut() {
     assert_eq!(text.chars().count(), 2048);
     let log = fs::read_to_string(r["logs"]["stdout"]["path"].as_str().unwrap()).unwrap();
     assert!(log.contains(&secret));
+}
+
+#[test]
+fn a_later_flutter_error_does_not_push_out_the_first() {
+    let project = Case::new("flutter");
+    let report = stream(&cases(), &json!(["@flutter-load"]), &project.root);
+    // The second error of a file that does not compile holds only a stack of the tool.
+    let frame = "_RawReceivePort._handleMessage";
+    assert_eq!(report.matches(frame).count(), 1);
+    project.tool(&report.replace(frame, &"x".repeat(2048)), "", "exit 1");
+    let r = project.run(1);
+    let text = r["failures"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Undefined name 'total'"), "{text}");
 }
 
 #[test]
