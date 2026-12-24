@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from e02a_binary import build_binary
+from e02a_binary import build_binary, link_program
 from support_hooks import _isolated_guard, _run_pre_tool_use
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX hook cutover")
@@ -30,7 +30,7 @@ def test_live_contract_gate(native, tmp_path, route, mode, contract):
     script = _isolated_guard(tmp_path)
     installed = tmp_path / ".mir/bin/project-hooks"
     installed.parent.mkdir(parents=True)
-    shutil.copy2(native, installed)
+    link_program(native, installed)
     marker = "PRIVATE_CONTRACT_INPUT_FIXTURE"
     payload = {"tool_name": "Edit", "tool_input": {"file_path": "file.txt", "new_string": marker}}
     if contract != "missing":

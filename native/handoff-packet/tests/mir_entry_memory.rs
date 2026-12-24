@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
-#[path = "support/executable.rs"]
-mod executable;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::mir_core::memory::store;
 use rusqlite::{Connection, types::ValueRef};
@@ -89,7 +90,10 @@ fn frozen_memory_console() {
     let bin = base.join("bin");
     fs::create_dir(&bin).unwrap();
     let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
-    executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+    #[cfg(unix)]
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
+    #[cfg(windows)]
+    fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
     let mut failures = vec![];
     for (name, case) in data["cases"].as_object().unwrap() {
         let root = base.join(name);

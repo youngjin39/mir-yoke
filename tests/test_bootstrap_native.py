@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from e02a_binary import link_program
 from support_bootstrap import CASES, HELPER, _fixture, _hash, _signature
 from support_bootstrap import native as native
 
@@ -53,7 +53,7 @@ def test_adoption_native_differential(tmp_path: Path, native: Path, case: str) -
     _fixture(tmp_path, case)
     baseline = _shell(tmp_path)
     _compare(baseline, _dispatch(tmp_path))
-    shutil.copy2(native, tmp_path / '.mir/bin/bootstrap-gate')
+    link_program(native, tmp_path / '.mir/bin/bootstrap-gate')
     evaluated = subprocess.run([str(native), str(tmp_path)], capture_output=True, check=False)
     if case not in FALLBACK:
         assert evaluated.returncode != 64, case
@@ -147,7 +147,7 @@ def test_settings_hook_digest_native_parity(
     else:
         _compare(baseline, evaluated)
     # Exercise the production receipt-pinned fallback, including unsupported numbers.
-    shutil.copy2(native, tmp_path / '.mir/bin/bootstrap-gate')
+    link_program(native, tmp_path / '.mir/bin/bootstrap-gate')
     receipt['native_evaluator'] = {'path': '.mir/bin/bootstrap-gate', 'sha256': _hash(native)}
     receipt_path.write_text(json.dumps(receipt))
     _compare(baseline, _shell(tmp_path))

@@ -3,6 +3,8 @@
 
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde_json::{Value, json};
 use std::{
@@ -79,7 +81,7 @@ impl Fixture {
     }
 
     fn install_native(&self) {
-        executable::copy(env!("CARGO_BIN_EXE_project-hooks"), &self.native).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_project-hooks"), &self.native);
     }
 
     fn write_ledger(&self, category: Value) {

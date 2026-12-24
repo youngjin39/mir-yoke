@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 use handoff_packet::plugin_declaration::PluginDeclaration;
@@ -197,12 +199,15 @@ impl Replay {
                     mode(&path, *value);
                 }
                 Setup::Copy { copy, mode: value } => {
-                    let source = match copy {
-                        Source::ShippedDenyList => Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../.ai-harness/deny-list.yaml"),
-                        Source::ProjectHooks => NATIVE.into(),
-                    };
-                    executable::copy(source, &path).unwrap();
+                    match copy {
+                        Source::ShippedDenyList => executable::copy(
+                            Path::new(env!("CARGO_MANIFEST_DIR"))
+                                .join("../../.ai-harness/deny-list.yaml"),
+                            &path,
+                        )
+                        .unwrap(),
+                        Source::ProjectHooks => shared_program::link(NATIVE, &path),
+                    }
                     mode(&path, *value);
                 }
             }

@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import support_bootstrap as evaluator
+from e02a_binary import link_program
 from support_bootstrap import CASES, HELPER, _fixture, _hash, _signature
 
 VERSION = b'bootstrap-gate 0.1.0\n'
@@ -86,7 +86,7 @@ def test_real_native_production_helper_parity(
 ) -> None:
     _fixture(tmp_path, case)
     executable = tmp_path / '.mir/bin/bootstrap-gate'
-    shutil.copy2(native, executable)
+    link_program(native, executable)
     _pin(tmp_path, executable)
     payload = None if enforce is None else json.dumps({
         'tool_name': 'Write', 'tool_input': {

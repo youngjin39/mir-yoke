@@ -1,5 +1,8 @@
-//! Run the private record writer of a disposable `guard-launcher` copy.
+//! Run the private record writer of a disposable `guard-launcher`.
 #![cfg(unix)]
+
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::guard_supply_state::{self, Facts, FailureClass, Snapshot, Token};
 use serde_json::{Value, json};
@@ -40,7 +43,7 @@ impl Scratch {
         for dir in [&home, &bin, &stubs, &state] {
             fs::create_dir(dir).unwrap();
         }
-        fs::copy(LAUNCHER, bin.join("guard-launcher")).unwrap();
+        shared_program::link(LAUNCHER, bin.join("guard-launcher"));
         for name in ["codex", "claude"] {
             let path = stubs.join(name);
             fs::write(&path, "#!/bin/sh\n: > \"$HOME/provider-ran\"\nexit 97\n").unwrap();

@@ -1,5 +1,6 @@
-#[path = "support/executable.rs"]
-mod executable;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use handoff_packet::{
     executor_command_hooks::{CommandHooks, TeardownOutcome},
     executor_hooks::{HookSession, HooksConfig},
@@ -49,12 +50,15 @@ impl Fixture {
         let name = format!("fixture{}", std::env::consts::EXE_SUFFIX);
         let example = fixture_binary();
         let copy_timing = Timing::new("fixture/copy");
-        executable::copy(&example, root.join(&name))
+        #[cfg(unix)]
+        shared_program::link(&example, root.join(&name));
+        #[cfg(windows)]
+        fs::copy(&example, root.join(&name))
             .expect("build fixture first: cargo build --offline --locked --example hook_fixture");
         drop(copy_timing);
         let hash_timing = Timing::new("fixture/hash");
         // This target builds the immutable fixture once; production still
-        // verifies each copied executable independently.
+        // verifies each installed executable independently.
         static SHA256: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sha256 = SHA256
             .get_or_init(|| digest::sha256(&fs::read(&example).unwrap()))

@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 
@@ -415,13 +417,16 @@ fn prepare(case: &FrozenCase, scratch: &Path) {
                 mode
             }
             Setup::Copy { copy, mode } => {
-                let source = match copy.as_str() {
-                    "shipped_deny_list" => Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../.ai-harness/deny-list.yaml"),
-                    "project_hooks" => BINARY.into(),
+                match copy.as_str() {
+                    "shipped_deny_list" => executable::copy(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../.ai-harness/deny-list.yaml"),
+                        &path,
+                    )
+                    .unwrap(),
+                    "project_hooks" => shared_program::link(BINARY, &path),
                     _ => panic!("unknown fixture source {copy:?}"),
-                };
-                executable::copy(source, &path).unwrap();
+                }
                 mode
             }
         };

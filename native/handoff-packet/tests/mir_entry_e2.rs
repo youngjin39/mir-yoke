@@ -1,5 +1,6 @@
-#[path = "support/executable.rs"]
-mod executable;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{fs, process::Command};
 
@@ -203,7 +204,7 @@ fn check_family(family: &str) {
         };
         let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
         #[cfg(unix)]
-        executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
         #[cfg(windows)]
         fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
         fs::create_dir(root.join("config")).unwrap();
@@ -325,7 +326,7 @@ fn missing_managed_interpreter_refuses() {
         .path()
         .join(format!("mir{}", std::env::consts::EXE_SUFFIX));
     #[cfg(unix)]
-    executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
     #[cfg(windows)]
     fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
     let out = Command::new(mir)

@@ -1,7 +1,8 @@
-#[path = "support/executable.rs"]
-mod executable;
 #[path = "support/relation_root.rs"]
 mod relation_root;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::mir_core::memory::store;
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
@@ -33,7 +34,10 @@ impl Project {
         fs::create_dir_all(root.join("docs/decisions")).unwrap();
         fs::create_dir(&bin).unwrap();
         let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
-        executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+        #[cfg(unix)]
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
+        #[cfg(windows)]
+        fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
         let project = Self {
             _temp: temp,
             root,

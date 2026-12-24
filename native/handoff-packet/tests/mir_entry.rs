@@ -5,6 +5,8 @@ mod executable;
 mod help;
 #[path = "support/parent_help.rs"]
 mod parent_help;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -111,7 +113,7 @@ fn install_mir(root: &Path) -> PathBuf {
     let bin = root.join("tool bin");
     fs::create_dir_all(&bin).unwrap();
     let mir = bin.join("mir");
-    executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
     mir
 }
 

@@ -154,7 +154,8 @@ def _bootstrap(root: Path, *extra: str) -> int:
 def bootstrap_mir(installed_mir, tmp_path_factory) -> Path:
     runtime = tmp_path_factory.mktemp("bootstrap tool environment")
     venv.EnvBuilder(with_pip=False, symlinks=True).create(runtime)
-    return Path(shutil.copy2(installed_mir, runtime / "bin/mir"))
+    os.link(installed_mir, runtime / "bin/mir")  # Both names live until the session ends.
+    return runtime / "bin/mir"
 
 
 def _run_native_bootstrap(

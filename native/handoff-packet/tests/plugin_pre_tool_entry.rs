@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use account_home::{AccountHome, STALE_LOCK};
 use serde::Deserialize;
@@ -181,7 +183,7 @@ fn prepare_case(case: &FrozenCase, scratch: &Path, binary: &Path) -> Vec<PathBuf
                     )
                     .unwrap(),
                     "project_hooks" => {
-                        executable::copy(binary, &path).unwrap();
+                        shared_program::link(binary, &path);
                         binary_copies.push(relative.clone());
                     }
                     _ => panic!("unknown fixture source {copy:?}"),

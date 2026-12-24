@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from e02a_binary import link_program
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "native/handoff-packet/tests/fixtures/w1"
 # Deliberate tool allowlist, independent of the caller's PATH and home configuration.
@@ -202,7 +204,7 @@ def run(record: dict, root: Path, *, native: Path | None = None) -> dict:
         if native is None:
             raise RuntimeError("W1_BOOTSTRAP_NATIVE must name the built reference evaluator")
         target = root / "native-bootstrap-gate"
-        shutil.copy2(native, target)
+        link_program(native, target)
     env.update({key: expand(value, root) for key, value in record["env"].items()})
     before = snapshot(root / "project")
     result = subprocess.run(

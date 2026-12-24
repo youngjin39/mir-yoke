@@ -1,4 +1,7 @@
 #![forbid(unsafe_code)]
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use handoff_packet::{mir_cli::changes::snapshot_project, mir_core::memory::store};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -277,7 +280,7 @@ fn daily_sync_runs_on_a_deployed_database() {
         for path in [&home, &root.join("docs"), console.parent().unwrap()] {
             fs::create_dir_all(path).unwrap();
         }
-        fs::copy(env!("CARGO_BIN_EXE_mir"), &console).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
         fs::write(
             root.join("harness_a.toml"),
             expected["config"].as_str().unwrap(),

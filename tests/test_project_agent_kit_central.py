@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
+from tests.e02a_binary import link_program
 from tests.support_handoff import binary as binary
 
 RECIPE = Path(__file__).resolve().parents[1] / "recipes/project-agent-kit"
@@ -314,10 +315,7 @@ def test_central_reviewer_observer_probes_execute_native_parity(tmp_path, binary
     capability = tmp_path / "capability"
     console = capability / "active/plugins/mir-lifecycle-hooks/bin/mir"
     console.parent.mkdir(parents=True)
-    import shutil
-
-    shutil.copyfile(binary.with_name("mir"), console)
-    console.chmod(0o755)
+    link_program(binary.with_name("mir"), console)
     environment = dict(os.environ, MIR_CAPABILITY_HOME=str(capability))
     argv = kit["commands"]["generated_parity"]
     assert _run_observed(target, argv, {}, environment)["exit_code"] == 0

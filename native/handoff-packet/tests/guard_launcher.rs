@@ -1,5 +1,8 @@
-//! Run each launcher fixture beside disposable copies of the executables.
+//! Run each launcher fixture beside disposable links to the executables.
 #![cfg(unix)]
+
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::{
     guard_launcher::{self, Outcome, Record},
@@ -105,9 +108,9 @@ impl Scratch {
         for dir in [&project, &bin, &state] {
             fs::create_dir(dir).unwrap();
         }
-        fs::copy(LAUNCHER, bin.join("guard-launcher")).unwrap();
-        fs::copy(env::current_exe().unwrap(), bin.join("fixture-runner")).unwrap();
-        // A copied executable pays a one-time start cost the first time it runs, which can use
+        shared_program::link(LAUNCHER, bin.join("guard-launcher"));
+        shared_program::link(env::current_exe().unwrap(), bin.join("fixture-runner"));
+        // A new executable pays a one-time start cost the first time it runs, which can use
         // up the record writer's allowance. The registered command starts the launcher with
         // this argument before every guard run, so an installed writer never pays it.
         let warmed = Command::new(bin.join("guard-launcher"))
@@ -498,7 +501,7 @@ fn verdicts(fixture: &Fixture) {
     let protocol = protocol();
     for case in &protocol.cases {
         let scratch = Scratch::new();
-        fs::copy(WORKER, scratch.bin.join("project-hooks")).unwrap();
+        shared_program::link(WORKER, scratch.bin.join("project-hooks"));
         if case.admitted {
             scratch.admit(&protocol);
         }
@@ -716,7 +719,7 @@ fn read_refusal() -> Vec<u8> {
 fn guard_refuses_unreadable_source() {
     let scratch = Scratch::new();
     scratch.admit(&protocol());
-    fs::copy(WORKER, scratch.bin.join("project-hooks")).unwrap();
+    shared_program::link(WORKER, scratch.bin.join("project-hooks"));
     let run = |command: &mut Command| {
         let mut child = command
             .stdin(fs::File::open(&scratch.project).unwrap())
@@ -839,9 +842,10 @@ fn guard_record_meets_held_lock() {
 }
 
 // Replaces the sibling writer with a script. The fixture runner, not the
-// launcher copy, runs the supervisor, so only the writer changes.
+// installed launcher, runs the supervisor, so only the writer changes.
 fn install_writer(scratch: &Scratch, body: &str) {
     let path = scratch.bin.join("guard-launcher");
+    fs::remove_file(&path).unwrap(); // A link: the script gets a file of its own.
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
@@ -1069,7 +1073,7 @@ fn supervisor_matches_direct_entry_bytes() {
         if case.admitted {
             scratch.admit(&protocol);
         }
-        fs::copy(WORKER, scratch.bin.join("project-hooks")).unwrap();
+        shared_program::link(WORKER, scratch.bin.join("project-hooks"));
         let input = case.stdin.as_bytes();
         let direct = invoke(
             scratch

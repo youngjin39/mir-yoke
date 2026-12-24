@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import link_program
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "native/handoff-packet"
@@ -41,7 +42,7 @@ def pinned_home(binary, tmp_path, case="success"):
     launcher = SUPPORT["seed"](root, case)
     destination = root / ".mir/bin" / binary.name
     destination.parent.mkdir(parents=True)
-    shutil.copy2(binary, destination)
+    link_program(binary, destination)
     (destination.parent / "executor-query.json").write_text(
         json.dumps(
             {

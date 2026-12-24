@@ -1,7 +1,8 @@
-#[path = "support/executable.rs"]
-mod executable;
 #[path = "support/parent_help.rs"]
 mod parent_help;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use handoff_packet::mir_core::memory::store;
 use rusqlite::Connection;
@@ -28,7 +29,10 @@ impl Project {
         fs::create_dir(root.join("docs")).unwrap();
         fs::create_dir(&bin).unwrap();
         let mir = bin.join(format!("mir{}", std::env::consts::EXE_SUFFIX));
-        executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+        #[cfg(unix)]
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
+        #[cfg(windows)]
+        fs::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
         fs::write(
             root.join("harness_a.toml"),
             "[memory]\nenabled=true\nrequired=true\nbackend=\"sqlite_fts5\"\n\

@@ -7,6 +7,8 @@
 #![cfg(unix)]
 #[path = "support/account_home.rs"]
 mod account_home;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use account_home::AccountHome;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -482,7 +484,7 @@ fn guard_notice_only_in_serving_plugin_cache() {
         let bin = home.join("plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/bin");
         fs::create_dir_all(&bin).unwrap();
         let cached = bin.join("project-hooks");
-        fs::copy(built, &cached).unwrap();
+        shared_program::link(built, &cached);
         let mut env = vec![
             ("CLAUDE_PROJECT_DIR", project.to_str().unwrap()),
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),

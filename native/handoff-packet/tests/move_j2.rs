@@ -7,6 +7,8 @@ mod executable;
 mod external_replay;
 #[path = "move_j2/package.rs"]
 mod package;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use package::*;
 use std::{fs, os::unix::fs::symlink};

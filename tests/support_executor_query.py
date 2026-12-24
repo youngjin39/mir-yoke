@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 
 import pytest
-from e02a_binary import build_binary
+from e02a_binary import build_binary, link_program
 
 
 @pytest.fixture(scope="module")
@@ -18,8 +17,7 @@ def binary():
 def install_pin(binary, home):
     destination = home / ".mir/bin" / binary.name
     destination.parent.mkdir(parents=True)
-    shutil.copy2(binary, destination)
-    destination.chmod(0o755)
+    link_program(binary, destination)
     (home / ".mir/bin/executor-query.json").write_text(
         json.dumps(
             {

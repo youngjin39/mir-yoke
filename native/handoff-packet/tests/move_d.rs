@@ -3,6 +3,9 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+#[path = "support/shared_program.rs"]
+mod shared_program;
+
 use handoff_packet::mir_core::memory::store::{self, MemoryLock, MemoryMode};
 use rusqlite::{Connection, types::Value as Cell};
 use serde_json::{Value, json};
@@ -262,17 +265,13 @@ fn record(title: &str) -> String {
 fn an_edited_decision_becomes_facts_and_text() {
     let policy = json!({"policy": {"fact_scope": "adr_markdown"}});
     let path = "docs/decisions/adr-1.md";
-    let shared = tempfile::tempdir().unwrap();
-    let program = shared.path().join("mir");
-    fs::copy(MIR, &program).unwrap();
     for event in [
         json!({"tool_name": "Write", "tool_input": {"file_path": format!("@ROOT@/{path}"), "content": record("Pear")}}),
         json!({"tool_name": "apply_patch", "tool_input": {"command": format!("*** Begin Patch\n*** Add File: {path}\n+x\n*** End Patch\n")}}),
     ] {
         let t = Project::deployed(&policy);
         // The real program, not the script that writes its calls down.
-        fs::remove_file(t.console()).unwrap();
-        fs::hard_link(&program, t.console()).unwrap();
+        shared_program::link(MIR, t.console());
         put(&t.root.join(path), &record("Pear"));
         let out = t.hook(&event, true);
         let stored = "adr-1 title=Pear active | links 0, documents 1";

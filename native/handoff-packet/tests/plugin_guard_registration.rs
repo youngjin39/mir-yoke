@@ -3,6 +3,8 @@
 
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde_json::Value;
 use std::{
@@ -156,8 +158,8 @@ fn run_in(binary: Binary, env: &[(&str, &str)], setup: &[(String, String)], even
     match binary {
         Binary::Stub => executable::copy(&real, &launcher).unwrap(),
         Binary::Built => {
-            executable::copy(LAUNCHER, &launcher).unwrap();
-            executable::copy(WORKER, plugin.join("bin/project-hooks")).unwrap();
+            shared_program::link(LAUNCHER, &launcher);
+            shared_program::link(WORKER, plugin.join("bin/project-hooks"));
         }
         Binary::Absent => {}
         Binary::Linked => symlink(&real, &launcher).unwrap(),

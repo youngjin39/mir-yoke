@@ -1,6 +1,6 @@
 #![cfg(unix)]
-#[path = "support/executable.rs"]
-mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{
     ffi::OsString,
@@ -79,7 +79,7 @@ fn check(indices: &[usize]) {
         let executable = if r["deleted"] == true {
             std::path::PathBuf::from(env!("CARGO_BIN_EXE_mir"))
         } else {
-            executable::copy(env!("CARGO_BIN_EXE_mir"), &mir).unwrap();
+            shared_program::link(env!("CARGO_BIN_EXE_mir"), &mir);
             mir
         };
         let python =

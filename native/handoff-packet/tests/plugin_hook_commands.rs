@@ -5,6 +5,9 @@ mod executable;
 #[cfg(unix)]
 #[path = "support/hook_rows.rs"]
 mod hook_rows;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde_json::Value;
 use std::{fs, path::Path};
@@ -146,7 +149,6 @@ mod shells {
     use super::*;
     use std::{
         os::unix::fs::{PermissionsExt, symlink},
-        path::PathBuf,
         process::Command,
     };
 
@@ -249,14 +251,9 @@ mod shells {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// The program goes in as a link: a copy would be checked by the system at its first start.
     fn install(source: &str, plugin: &Path) {
-        let to: PathBuf = plugin
-            .join("bin")
-            .join(Path::new(source).file_name().unwrap());
-        fs::hard_link(source, &to)
-            .or_else(|_| executable::copy(source, &to))
-            .unwrap();
+        let name = Path::new(source).file_name().unwrap();
+        shared_program::link(source, plugin.join("bin").join(name));
     }
 
     #[test]

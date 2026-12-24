@@ -2,6 +2,8 @@
 
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -22,7 +24,7 @@ fn fixture_python() -> PathBuf {
 fn fixture() -> TempDir {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    executable::copy(env!("CARGO_BIN_EXE_mir"), dir.join("mir")).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), dir.join("mir"));
     fs::create_dir(dir.join("project")).unwrap();
     fs::write(dir.join("project/helper.py"), "print('helper')\n").unwrap();
     temp

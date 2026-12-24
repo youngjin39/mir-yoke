@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import pytest
-from e02a_binary import build
+from e02a_binary import build, link_program
 from support_executor_status import database as database
 from support_executor_status import install_package
 
@@ -55,7 +55,7 @@ def test_account_executor_matches_project_pin(
     artifacts = {}
     for name in ("mir", "executor-query"):
         binary = bin_dir / name
-        shutil.copy2(debug_binaries / name, binary)
+        link_program(debug_binaries / name, binary)
         content = binary.read_bytes()
         row = {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
         artifacts[name] = {
@@ -89,7 +89,7 @@ def test_account_executor_matches_project_pin(
     account = capture([str(bin_dir / "mir"), "executor", *args])
     account_database = db_path.read_bytes() if action == "cancel" else None
     shutil.copyfile(seed, db_path)
-    install_package(project, bin_dir / "executor-query")
+    install_package(project, debug_binaries / "executor-query")
     pinned = capture([sys.executable, "-s", "-m", "tools.mir_executor", *args])
     assert account == pinned
     assert account[2] == 0, account

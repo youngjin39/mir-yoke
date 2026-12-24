@@ -17,6 +17,8 @@ const BIN: &str = "active/plugins/mir-lifecycle-hooks/bin";
 #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 #[path = "account_executor/dispatch_activation.rs"]
 mod dispatch_activation;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 const SUPPLY: &str = "mir: account executor unavailable; sync Mir capabilities for this account\n";
 const SCOPE: &str = "mir executor: account project scope refused\n";
 const STATUS: &[&str] = &["status", "--job-id=sample-job"];
@@ -60,7 +62,7 @@ impl Fixture {
             ("mir", env!("CARGO_BIN_EXE_mir")),
             ("executor-query", env!("CARGO_BIN_EXE_executor-query")),
         ] {
-            fs::copy(source, bin.join(name)).unwrap();
+            shared_program::link(source, bin.join(name));
         }
         for directory in ["session", "tmp", "path"] {
             fs::create_dir(root.join(directory)).unwrap();
@@ -158,7 +160,7 @@ impl Fixture {
     fn pin_query(&self) -> PathBuf {
         let path = self.project.join(".mir/bin/executor-query");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_executor-query"), &path).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_executor-query"), &path);
         path
     }
 
@@ -245,6 +247,7 @@ done
 
     fn install_recorder(&self) -> PathBuf {
         let query = self.home.join(BIN).join("executor-query");
+        fs::remove_file(&query).unwrap(); // A link: the script gets a file of its own.
         fs::write(&query, RECORDER).unwrap();
         fs::set_permissions(&query, fs::Permissions::from_mode(0o755)).unwrap();
         self.write_receipt(&self.receipt());
@@ -1389,6 +1392,7 @@ fn account_executor_background_marker_refuses_unverified_image() {
     let ledger = fixture.seed_execute();
     let seed = fs::read(&ledger).unwrap();
     let copy = fixture.root.join("query-copy");
+    // A copy: the subject is another file with the bytes of the verified one.
     fs::copy(fixture.home.join(BIN).join("executor-query"), &copy).unwrap();
     let mut query = fixture.command(copy);
     query.current_dir(&fixture.project);
@@ -2087,7 +2091,7 @@ fn account_executor_unknown_action() {
 fn account_executor_non_account_control() {
     let fixture = Fixture::new();
     let console = fixture.root.join("mir");
-    fs::copy(env!("CARGO_BIN_EXE_mir"), &console).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
     refusal(
         fixture
             .command(console)
@@ -2105,7 +2109,7 @@ fn account_executor_non_account_control() {
 fn account_shaped_link_to_non_account_console_matches_old_route() {
     let fixture = Fixture::new();
     let console = fixture.root.join("mir");
-    fs::copy(env!("CARGO_BIN_EXE_mir"), &console).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
     let alias = fixture.root.join("alternate").join(BIN).join("mir");
     fs::create_dir_all(alias.parent().unwrap()).unwrap();
     symlink(&console, &alias).unwrap();
@@ -3213,6 +3217,7 @@ mod dispatch_gate {
         let fixture = Fixture::new();
         let pin = fixture.pin_query();
         let expected = fs::read(&pin).unwrap();
+        fs::remove_file(&pin).unwrap(); // A link: the change must not reach the shared program.
         fs::write(&pin, b"changed pin").unwrap();
         assert!(
             fs::read(fixture.pin_query()).unwrap() == expected,
@@ -4114,7 +4119,7 @@ mod dispatch_gate {
             assert!(fs::symlink_metadata(&routing).unwrap().is_file());
             assert!(!root.join("config/model-routing.lock.json").exists());
             let pin = fixture.root.join("parity-query");
-            fs::copy(env!("CARGO_BIN_EXE_executor-query"), &pin).unwrap();
+            shared_program::link(env!("CARGO_BIN_EXE_executor-query"), &pin);
             let registry_before = fs::read(root.join("tasks/jobs.db")).unwrap();
             let output = fixture
                 .command(pin)

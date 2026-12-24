@@ -3,13 +3,15 @@
 mod executable;
 #[path = "support/e17_production_replays.rs"]
 mod original_bootstrap_replays;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use handoff_packet::mir_cli::{bootstrap as b, capability_manager::Output};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 fn setup(source: &str) -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
-    executable::copy(env!("CARGO_BIN_EXE_mir"), root.join("mir")).unwrap();
+    shared_program::link(env!("CARGO_BIN_EXE_mir"), root.join("mir"));
     fs::create_dir(root.join(".mir")).unwrap();
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/mir");
     let script = format!(

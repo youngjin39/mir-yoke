@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from e02a_binary import build_binary
+from e02a_binary import build_binary, link_program
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,8 +69,7 @@ def install_package(home, executable):
     )
     destination = home / ".mir/bin" / executable.name
     destination.parent.mkdir(parents=True)
-    shutil.copy2(executable, destination)
-    destination.chmod(0o755)
+    link_program(executable, destination)
     (destination.parent / "executor-query.json").write_text(
         json.dumps(
             {

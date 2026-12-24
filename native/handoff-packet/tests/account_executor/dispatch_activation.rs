@@ -118,6 +118,7 @@ impl DispatchFixture {
         let provider = fixture.home.join(BIN).join("codex");
         let verifier = provider.with_file_name(VERIFIER);
         if let Some(image) = image {
+            // A copy: the product refuses an account program that has a second link.
             fs::copy(image, &provider).unwrap();
         } else {
             let source = fixture.root.join("dispatch-provider.c");
@@ -131,6 +132,7 @@ impl DispatchFixture {
                 .unwrap();
             assert!(result.status.success(), "{result:?}");
         }
+        // A copy for the same reason.
         fs::copy(&provider, &verifier).unwrap();
         fs::create_dir_all(fixture.home.join("provider-home/.codex")).unwrap();
         let mut receipt = fixture.receipt();

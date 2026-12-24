@@ -141,12 +141,12 @@ exec /usr/bin/git "$@"
     }
 }
 
-#[cfg(unix)]
-#[path = "support/executable.rs"]
-mod executable;
 #[cfg(windows)]
 #[path = "support/executor_text.rs"]
 mod executor_text;
+#[cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -1188,10 +1188,8 @@ fn install_wrapper(repo: &std::path::Path) {
     let query = env!("CARGO_BIN_EXE_executor-query");
     let pinned = repo.join(".mir/bin/executor-query");
     fs::create_dir_all(pinned.parent().unwrap()).unwrap();
-    // The wrapper refuses a symbolic link; a hard link needs the same volume.
-    fs::hard_link(query, &pinned)
-        .or_else(|_| executable::copy(query, &pinned))
-        .unwrap();
+    // The wrapper refuses a symbolic link.
+    shared_program::link(query, &pinned);
     let sha256 = handoff_packet::user_runtime_install::sha256_bytes(&fs::read(&pinned).unwrap());
     let pin = serde_json::json!({"path": ".mir/bin/executor-query", "sha256": sha256});
     fs::write(pinned.with_extension("json"), pin.to_string()).unwrap();
@@ -1357,7 +1355,7 @@ fn conservative_account_preview_empty_directory() {
         ("mir", env!("CARGO_BIN_EXE_mir")),
         ("executor-query", env!("CARGO_BIN_EXE_executor-query")),
     ] {
-        fs::copy(source, bin.join(name)).unwrap();
+        shared_program::link(source, bin.join(name));
         let bytes = fs::read(bin.join(name)).unwrap();
         artifacts.insert(
             name.into(),

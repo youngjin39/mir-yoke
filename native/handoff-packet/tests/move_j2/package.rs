@@ -1,4 +1,4 @@
-use crate::{executable, external_replay::rows};
+use crate::{executable, external_replay::rows, shared_program};
 use handoff_packet::mir_core::memory::store;
 use handoff_packet::user_runtime_install::sha256_bytes;
 use rusqlite::Connection;
@@ -82,7 +82,7 @@ impl Package {
         json!([out.status.code(), stdout, stderr])
     }
     pub fn stage(&self) {
-        executable::copy(env!("CARGO_BIN_EXE_mir"), &self.mir).unwrap();
+        shared_program::link(env!("CARGO_BIN_EXE_mir"), &self.mir);
         self.verify();
     }
     pub fn verify(&self) {

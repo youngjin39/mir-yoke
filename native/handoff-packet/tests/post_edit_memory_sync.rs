@@ -1,5 +1,7 @@
 //! Python-frozen stdin, diagnostics, exit and delegated file-effect parity.
 #![cfg(unix)]
+#[path = "support/shared_program.rs"]
+mod shared_program;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -239,11 +241,10 @@ fn live_launcher_large_payload_syncs_and_reports_bound() {
         .to_string(),
     )
     .unwrap();
-    fs::copy(
+    shared_program::link(
         env!("CARGO_BIN_EXE_project-hooks"),
         project.join(".mir/bin/project-hooks"),
-    )
-    .unwrap();
+    );
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.claude/hooks/post-edit-self-ingest.sh");
     for size in [1_048_577, 10_000_000, 16 * 1024 * 1024 + 1] {

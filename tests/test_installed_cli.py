@@ -13,7 +13,7 @@ from pathlib import Path
 from select import select
 
 import pytest
-from e02a_binary import build_binary
+from e02a_binary import build_binary, link_program
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_SUBCOMMANDS = (
@@ -34,10 +34,13 @@ PUBLIC_SUBCOMMANDS = (
 
 
 @pytest.fixture(scope="module")
-def mac_asset():
+def mac_asset(tmp_path_factory):
     if sys.platform != "darwin":
         pytest.skip("requires a Darwin console asset")
-    return build_binary("mir")
+    # Not the built file: another test process may build it again between the pin and the setup.
+    asset = tmp_path_factory.mktemp("asset") / "mir"
+    link_program(build_binary("mir"), asset)
+    return asset
 
 
 @pytest.fixture

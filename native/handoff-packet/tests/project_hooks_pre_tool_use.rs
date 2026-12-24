@@ -6,6 +6,8 @@
 mod digest;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/shared_program.rs"]
+mod shared_program;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -255,11 +257,12 @@ fn prepare(case: &Case, scratch: &Path, shell: bool) -> Command {
                 mode(&path, *value);
             }
             Entry::Copy { copy, mode: value } => {
-                let source = match copy {
-                    Source::ShippedDenyList => repository().join(DENY_LIST),
-                    Source::ProjectHooks => NATIVE.into(),
-                };
-                executable::copy(source, &path).unwrap();
+                match copy {
+                    Source::ShippedDenyList => {
+                        executable::copy(repository().join(DENY_LIST), &path).unwrap();
+                    }
+                    Source::ProjectHooks => shared_program::link(NATIVE, &path),
+                }
                 mode(&path, *value);
             }
         }

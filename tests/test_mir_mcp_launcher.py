@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from e02a_binary import link_program
 
 SERVER = Path(__file__).resolve().parents[1] / 'plugins/mir-mcp/mir_mcp.py'
 
@@ -237,8 +238,7 @@ def test_real_installed_binary_before_module_imports(tmp_path):
     directory = plugin / 'bin'
     directory.mkdir()
     binary = directory / ('mir-mcp.exe' if sys.platform == 'win32' else 'mir-mcp')
-    shutil.copyfile(native, binary)
-    binary.chmod(0o755)
+    link_program(native, binary)
     module = launcher()
     (directory / 'native-artifacts.json').write_text(json.dumps({'mir-mcp': {
         'target': module.native_target(), 'size': binary.stat().st_size,
@@ -312,8 +312,7 @@ def test_installed_native_forwarding_stays_in_python_reference(tmp_path):
     directory = plugin / 'bin'
     directory.mkdir()
     binary = directory / ('mir-mcp.exe' if sys.platform == 'win32' else 'mir-mcp')
-    shutil.copyfile(native, binary)
-    binary.chmod(0o755)
+    link_program(native, binary)
     (directory / 'native-artifacts.json').write_text(json.dumps({'mir-mcp': {
         'target': launcher().native_target(), 'size': binary.stat().st_size,
         'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),

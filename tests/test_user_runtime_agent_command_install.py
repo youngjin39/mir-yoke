@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from e02a_binary import build_binary
+from e02a_binary import build_binary, link_program
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "install_user_runtime_agents.py"
@@ -85,8 +85,7 @@ def run_installer(
     shutil.copyfile(SCRIPT, scripts / SCRIPT.name)
     binary = provider / ".mir/bin/user-runtime-install"
     binary.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(build_binary("user-runtime-install"), binary)
-    binary.chmod(0o755)
+    link_program(build_binary("user-runtime-install"), binary)
     binary.with_suffix(".json").write_text(json.dumps({
         "path": ".mir/bin/user-runtime-install",
         "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
