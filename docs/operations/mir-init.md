@@ -638,9 +638,10 @@ The draft uses references to the Kit's root `commands` for `test`, `build`, `lin
 the recognized argv. A changed command outside the selected pattern yields
 `stale-kit`. Each proposal uses the integration level and requests approval.
 Review those choices and the claims against the actual wrapper. The draft uses
-the Kit project slug or, without a Kit, the directory name. A project ID starts
+the Kit project slug or, without a Kit, the slug of `.mir/repo-profile.toml` and
+then the directory name. A project ID starts
 with a lowercase ASCII letter and contains up to 64 lowercase letters, digits,
-dots, underscores or hyphens. For other directory names, supply a reviewed
+dots, underscores or hyphens. When none of the three is one, supply a reviewed
 declaration with a valid project ID. Without eligible commands the draft has
 `checks: []` and lists the gap `no-checks`. A project can declare argv directly.
 
@@ -656,7 +657,7 @@ When the declaration cannot be prepared, the plan is `blocked` and `tests` has
 | `unsafe-path` | The target cannot be made absolute or is not a directory that can be pinned. |
 | `invalid-kit` | The Kit record does not parse. |
 | `invalid-contract` | The existing declaration does not parse. |
-| `invalid-project` | Neither the Kit slug nor the directory name is a valid project ID. |
+| `invalid-project` | Neither the Kit slug, the Profile slug nor the directory name is a valid project ID. |
 
 `invalid-plan` blocks a plan whose conversion operations cannot be encoded.
 `tests.digest` is the SHA-256 of the tag `test-plan-v1`, the target path, the action,

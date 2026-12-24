@@ -164,6 +164,58 @@ fn five_kinds_without_commands_create_an_empty_draft_only_on_request() {
 }
 
 #[test]
+fn a_draft_takes_its_project_from_the_kit_then_the_profile_then_the_folder() {
+    for (folder, profile, kitted, project) in [
+        (
+            "01.demo",
+            Some("[repo]\nslug = \"demo\"\n"),
+            false,
+            Some("demo"),
+        ),
+        (
+            "folder",
+            Some("[repo]\nslug = \"demo\"\n"),
+            true,
+            Some("from-kit"),
+        ),
+        (
+            "folder",
+            Some("[repo]\nslug = \"Not An Id\"\n"),
+            false,
+            Some("folder"),
+        ),
+        ("folder", Some("[repo\n"), false, Some("folder")),
+        ("folder", None, false, Some("folder")),
+        ("01.demo", Some("[repo]\nname = \"demo\"\n"), false, None),
+        ("01.demo", None, false, None),
+    ] {
+        let tree = fixture(folder);
+        let root = tree.path().join(folder);
+        if kitted {
+            kit(&root, "from-kit");
+        }
+        if let Some(profile) = profile {
+            fs::create_dir_all(root.join(".mir")).unwrap();
+            fs::write(root.join(".mir/repo-profile.toml"), profile).unwrap();
+        }
+        let plan: Value =
+            serde_json::from_slice(&init(&root, &["plan", "--tests", "--json"]).stdout).unwrap();
+        let tests = &plan["tests"];
+        assert_eq!(
+            tests["contract"]["project"],
+            json!(project),
+            "{folder} {profile:?}"
+        );
+        let reason = if project.is_none() {
+            json!("invalid-project")
+        } else {
+            Value::Null
+        };
+        assert_eq!(tests["reason"], reason, "{folder} {profile:?}");
+    }
+}
+
+#[test]
 fn missing_contract_suggests_without_execution_or_writes() {
     let tree = fixture("demo");
     let root = tree.path().join("demo");
