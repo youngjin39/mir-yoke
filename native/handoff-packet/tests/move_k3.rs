@@ -122,7 +122,18 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
     let elapsed = start.elapsed();
 
     let mut actual = outcome(out);
-    let after = files(&root, &mut held);
+    let mut after = files(&root, &mut held);
+    if case["want"] == "sync" {
+        // The writer switches the file to WAL: format, change counter and its copy.
+        for files in [&mut before, &mut after] {
+            let header = files.get_mut("memory.db").unwrap();
+            for field in [18..20, 24..28, 92..96] {
+                header[field].fill(0);
+            }
+        }
+        // Its lock removes a journal that holds nothing to recover.
+        before.remove("memory.db-journal");
+    }
     let changed: Vec<_> = after
         .keys()
         .filter(|k| before.get(*k) != after.get(*k))
@@ -148,18 +159,6 @@ fn run(data: &Value, case: &Value, id: &str) -> Value {
         // Only aReadMark[1..=4] in SQLite's WAL-index header may change.
         before.get_mut("memory.db-shm").unwrap()[104..120]
             .copy_from_slice(&after["memory.db-shm"][104..120]);
-    }
-    if effect == "vector-ddl" {
-        if wal {
-            for name in ["memory.db-wal", "memory.db-shm"] {
-                before.insert(name.into(), after[name].clone());
-            }
-        } else {
-            before.insert("memory.db".into(), after["memory.db"].clone());
-            if id.ends_with("journal") {
-                before.remove("memory.db-journal");
-            }
-        }
     }
     assert!(
         before == after,

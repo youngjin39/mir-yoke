@@ -1,7 +1,7 @@
 {
   "sources": ["Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d native/handoff-packet/src/mir_cli/context_sync.rs:91-126,317-340 and native/handoff-packet/src/mir_core/memory/store.rs:195-215,303-312", "Y@97f5fee92eb59be9fa87fdafee264b6ce9fccf9d src/mir/core/engine/memory/migrations/015_external_store.sql:12-24 and 018_external_archive_history_globs.sql:5", "Y@c70c2dff native/handoff-packet/src/post_edit_memory_sync.rs:274-395 and tests/post_edit_memory_sync.rs central_sync"],
   "replay": "cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test move_k3 unknown_ledger_cannot_fall_through -- --exact --nocapture",
-  "recipe": "Apply embedded migrations to head (default 018). For wal_id, repeat with case SQL committed through a second, idle WAL connection. Hold BEGIN IMMEDIATE throughout the writer case.",
+  "recipe": "Apply embedded migrations to head (default 018). For wal_id, repeat with case SQL committed through a second, idle WAL connection. Hold BEGIN IMMEDIATE throughout the writer case. Until 2026-12-24 sync made the empty table external_chunks_vec here (effect vector-ddl). It makes none without an archive now, because a program without sqlite-vec could not copy such a store.",
   "argv": ["context", "sync", "--db", "memory.db"],
   "ledger": ["001_initial.sql", "002_metaswarm_fields.sql", "003_mir_additions.sql", "004_indexes_and_search.sql", "014_canonicalize_predicates.sql", "015_external_store.sql", "016_mir_sign_nonces.sql", "017_adr53_context_metadata.sql", "018_external_archive_history_globs.sql"],
   "metadata": {
@@ -10,7 +10,7 @@
     "expected": "Inspect API and CLI. Refuse with Snapshot and unchanged paths and bytes even if all ordered version/name pairs match."
   },
   "expected": {
-    "sync": [0, "no archives configured\n", "", "vector-ddl"],
+    "sync": [0, "no archives configured\n", "", "same"],
     "missing": [2, "no memory.db at memory.db — run 'mir migrate up' first\n", "", "same"],
     "skip": [0, "archive sync skipped: memory.db schema 017 is older than this Mir (018); the project carries its own Mir, database left untouched\n", "", "same"],
     "older": [2, "memory.db schema 017 is older than this Mir (018) — run 'mir migrate up' first\n", "", "same"],

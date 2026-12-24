@@ -136,6 +136,12 @@ fn play(name: &str) {
                     let stored: String = c.query_row(STORED, [], |r| r.get(0)).unwrap();
                     assert_eq!(json!(stored), *wanted, "{id}");
                 }
+                "vector tables" => {
+                    let c = Connection::open(&case.db).unwrap();
+                    let sql = "SELECT count(*) FROM sqlite_master WHERE name='external_chunks_vec'";
+                    let tables: i64 = c.query_row(sql, [], |r| r.get(0)).unwrap();
+                    assert_eq!(json!(tables), *wanted, "{id}");
+                }
                 "id" | "argv" | "prompt" | "write" | "sql" => (),
                 other => panic!("{id}: {other}"),
             }
@@ -195,6 +201,11 @@ fn an_empty_path_scope_says_so() {
 fn a_path_finds_the_documents_of_every_archive_in_the_project() {
     play("archives of other folders");
     play("the project is one archive");
+}
+
+#[test]
+fn a_store_without_archives_gets_no_vector_table() {
+    play("nothing to sync");
 }
 
 #[test]

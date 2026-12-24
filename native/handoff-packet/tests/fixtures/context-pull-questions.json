@@ -1,7 +1,7 @@
 {
  "source": "Written by hand from the behaviour of an older copy of the program, which knew the Korean words, named an empty path scope and refused these arguments.",
  "replay": "Set TMPDIR to an absolute approved scratch directory. Run cargo test --offline --locked --manifest-path native/handoff-packet/Cargo.toml --test context_pull_questions.",
- "recipe": "files is the project before its first sync. words has for each group the references that it selects beside the one of the architecture, and its words: alone, with a particle, and in English. later has English words that the Python reference does not know, and joined has English words with a Korean particle. A step writes files (null removes) and runs mir with argv, or the prompt hook with prompt. out is exit code, standard output and standard error, json some fields of the JSON answer, refs the selected references of the answer, in text or in JSON. hits are the documents of the JSON answer. sql changes the stored rows before the step, and stored is archive, path, category, layer and status of each document. A prompt with refs also runs the pull that the hook names.",
+ "recipe": "files is the project before its first sync. words has for each group the references that it selects beside the one of the architecture, and its words: alone, with a particle, and in English. later has English words that the Python reference does not know, and joined has English words with a Korean particle. A step writes files (null removes) and runs mir with argv, or the prompt hook with prompt. out is exit code, standard output and standard error, json some fields of the JSON answer, refs the selected references of the answer, in text or in JSON. hits are the documents of the JSON answer. sql changes the stored rows before the step, and stored is archive, path, category, layer and status of each document. vector tables is the number of tables for chunk vectors in the store. A prompt with refs also runs the pull that the hook names.",
  "files": {
   "harness_a.toml": "[memory]\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\n[[memory.external_archives]]\nslug = \"plans\"\nroot = \"plans\"\n",
   ".mir/repo-profile.toml": "[repo]\nslug = \"cedar\"\n[paths]\narchitecture_refs = [\"docs/plan.md\"]\nconfiguration_paths = [\"settings.toml\"]\nverification_paths = [\"proofs\"]\nworkflow_refs = [\"flow.md\"]\nexception_refs = [\"danger.md\"]\ncode_paths = [\"src\"]\nnon_code_paths = [\"docs\"]\n",
@@ -130,6 +130,10 @@
    {"id": "the project cannot allow more", "write": {"harness/project-policy.json": "{\"schema_version\": 1, \"context_pull\": {\"max_results\": \"60\"}}"}, "argv": ["context", "pull", "plum", "--k", "51"], "out": [2, "context pull refused: --k is 51, it must be between 1 and 50\n", ""]},
    {"id": "the hook refuses no prompt", "prompt": "", "out": [0, "", ""]},
    {"prompt": " \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t  \n\t ", "out": [0, "", ""]}
+  ],
+  "nothing to sync": [
+   {"id": "no archive, no vector table: a program without the extension still copies the store", "write": {"harness_a.toml": "[memory]\nvector_mode = \"optional\"\n"}, "argv": ["context", "sync"], "out": [0, "no archives configured\n", ""], "vector tables": 0},
+   {"id": "the first archive brings the table", "write": {"harness_a.toml": "[memory]\nvector_mode = \"optional\"\n[[memory.external_archives]]\nslug = \"notes\"\nroot = \"notes\"\n"}, "argv": ["context", "sync"], "out": [0, "notes: inserted=2 reindexed=0 unchanged=0 deleted=0\n", ""], "vector tables": 1}
   ]
  }
 }

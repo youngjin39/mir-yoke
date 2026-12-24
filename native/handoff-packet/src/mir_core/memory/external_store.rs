@@ -711,7 +711,13 @@ impl<'a> ExternalStore<'a> {
         if let Some(reason) = set.check(&tx, &mut aliases)? {
             return Ok(RegistrationOutcome::Refused(reason));
         }
-        if self.connection.vec_available {
+        // Without an archive the table stays away: a program that has no sqlite-vec
+        // cannot copy a store that holds it.
+        let any = !set.registrations.is_empty()
+            || tx.query_row("SELECT EXISTS(SELECT 1 FROM external_archives)", [], |r| {
+                r.get(0)
+            })?;
+        if self.connection.vec_available && any {
             ensure_external_vec_table(&tx, DEFAULT_EMBED_DIM)?;
         }
         if let Some(encoder) = set.review.as_ref().and_then(|r| r.encoder.as_ref()) {

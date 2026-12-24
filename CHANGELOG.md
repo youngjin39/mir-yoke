@@ -180,6 +180,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- `mir context sync` makes no table for chunk vectors in a store without an archive. A
+  program that has no sqlite-vec could not copy such a store any more.
 - `mir context pull --path` finds the documents of an archive in any folder of the project, such
   as `config` or `modules/clock`, and not only in `docs`, `tasks` and `.ai-harness`. No new
   sync is needed.
