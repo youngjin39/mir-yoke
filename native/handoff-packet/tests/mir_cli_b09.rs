@@ -364,9 +364,20 @@ const OWN_HITS_FIRST: [(&str, &str); 4] = [
         "[chunk] [active] sample:private/hidden.md@0-24",
     ),
 ];
-/// Exempt: with a path outside the repository alone the provider searches the references of
-/// the Profile. The console says the same about the project and the path, and finds nothing.
-const OUTSIDE: &str = "pull.invalid_target";
+/// Exempt: the provider answers a blank query, a `--k` outside 1 to 50 and a path outside the
+/// repository. The console refuses them and names the argument.
+const REFUSED: [(&str, &str); 4] = [
+    (
+        "pull.empty_query",
+        "the query is blank, it needs at least one word",
+    ),
+    (
+        "pull.invalid_target",
+        "--path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'",
+    ),
+    ("pull.k_-1", "--k is -1, it must be between 1 and 50"),
+    ("pull.k_0", "--k is 0, it must be between 1 and 50"),
+];
 /// Takes the document chunks out of an answer: their paths, or their first lines.
 fn chunks(record: &mut Value) -> Vec<String> {
     let text = record["value"]["stdout"].as_str().unwrap().to_owned();
@@ -389,6 +400,7 @@ fn frozen_records() {
     let records: Value =
         serde_json::from_str(include_str!("fixtures/w2/b09-context-pull.json")).unwrap();
     let (mut replayed, mut exempt, mut own_first) = (0, Vec::new(), Vec::new());
+    let mut refused = Vec::new();
     for (name, expected) in records.as_object().unwrap() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(tmp.path().starts_with(std::env::temp_dir()));
@@ -421,20 +433,19 @@ fn frozen_records() {
             own_first.push(name.as_str());
             continue;
         }
-        if name == OUTSIDE {
-            let [found, before] = [&actual, expected].map(|r| r["value"]["stdout"].as_str());
-            let (head, facts) = before.unwrap().split_once("[unsafe-memory]").unwrap();
-            assert!(
-                facts.contains("[fact]") && facts.contains("[chunk]"),
-                "{name}"
-            );
-            assert_eq!(found.unwrap(), head, "{name}");
+        if let Some((_, reason)) = REFUSED.iter().find(|(id, _)| id == name) {
+            assert_eq!(expected["value"]["exit"], 0, "{name}");
+            let line = format!("context pull refused: {reason}\n");
+            let wanted = json!({"value": {"exit": 2, "stdout": line, "stderr": ""}});
+            assert_eq!(actual, wanted, "{name}");
+            refused.push(name.as_str());
             continue;
         }
         assert_eq!(&actual, expected, "{name}");
         replayed += 1;
     }
-    assert_eq!((replayed, exempt), (22, WITHOUT_A_PATH.to_vec()));
+    assert_eq!((replayed, exempt), (19, WITHOUT_A_PATH.to_vec()));
+    assert_eq!(refused, REFUSED.map(|(id, _)| id));
     assert_eq!(own_first, OWN_HITS_FIRST.map(|(id, _)| id));
 }
 

@@ -48,6 +48,41 @@ fn frozen_context_parser_and_removed_cwd() {
         record["stdout"] = told.into();
     }
     assert_eq!(exempt, 6, "the exemption has another use");
+    // Exempt since 2026-12-24: the help of a pull names the limits of --k, and a number outside
+    // of them is refused before the database is looked for. The records were made before.
+    let longest = "9".repeat(4300);
+    let outside = [
+        "999999999999999999999",
+        "-999999999999999999999",
+        &longest,
+        "\u{1c50}",
+        "-0",
+    ];
+    let (mut helps, mut refused) = (0, 0);
+    for record in &mut records {
+        let [stdout, stderr] = ["stdout", "stderr"].map(|key| record[key].as_str().unwrap());
+        let told = stdout.replace("results (default: 8)", "results, 1 to 50 (default: 8)");
+        helps += usize::from(told != stdout);
+        let end = if format!("{stdout}{stderr}").ends_with("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let argv = record["argv"].as_array().unwrap().iter();
+        let k = argv.skip_while(|a| *a != "--k").nth(1);
+        let k = k.and_then(Value::as_str).filter(|k| outside.contains(k));
+        let line = k
+            .map(|k| format!("context pull refused: --k is {k}, it must be between 1 and 50{end}"));
+        record["stdout"] = told.into();
+        if let Some(line) = line {
+            refused += 1;
+            record["exit"] = 2.into();
+            record["stdout"] = line.into();
+            record["stderr"] = "".into();
+        }
+    }
+    let uses = if cfg!(windows) { (7, 5) } else { (10, 5) };
+    assert_eq!((helps, refused), uses, "the exemption has another use");
     let mut failures = Vec::new();
     for r in records {
         let temp = tempfile::tempdir().unwrap();

@@ -49,7 +49,7 @@ const POLICY: [&str; 21] = [
     "memory_write|arguments|strict|||With strict, memory insert refuses what memory replace refuses: a subject or predicate that is not canonical, a blank object or one above 65536 bytes.",
     "plan_cursor|section|first,first_open,active,marked|first||The section of tasks/plan.md that mir loop reads: the first one, with first_open the first one with an open step, with active the first one whose heading is Active, alone or with a blank and an em dash behind it, or with marked the first one with an open step whose heading holds the word ACTIVE or IN_PROGRESS, else as first_open.",
     "context_pull|max_query_bytes|count|||The longest query in bytes that context pull takes; it refuses a longer one. Without it there is no limit. A count is a string like every value.",
-    "context_pull|max_results|count|||The largest --k that context pull takes; it refuses a larger one, and without --k it gives no more than this. Without it there is no limit.",
+    "context_pull|max_results|count|||The largest --k that context pull takes; it refuses a larger one, and without --k it gives no more than this. No --k above 50 is taken in any project.",
     "context_pull|max_answer_bytes|count|||The longest answer of context pull in bytes: it ends after the last whole hit that fits and says how many it left out. Without it there is no limit.",
     "context_pull|fail_when_only_outdated|false,true|false||With true, context pull ends with exit 1 when every hit is outdated.",
 ];

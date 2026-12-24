@@ -497,10 +497,17 @@ Family `context_pull` is read by `mir context pull` in the project whose memory 
 job either: an invalid policy file makes the pull refuse with exit 2. A count is a whole number of at
 least 1, written as a string like every value: `"max_results": "20"`.
 
+Without the family a pull still refuses, with exit 2 and one line that names the argument, a blank
+query, a `--k` outside 1 to 50, and a `--path` that names nothing inside the project: an absolute or
+blank one, or one with `..`. `max_results` can only lower the 50. When no document matches inside
+the paths that `--path` names, the answer says so and names the call without it; with `--json` the
+line stands in `notices`, and `degraded` is `true`. `--path` names a file or folder from the root of
+the project; an archive may lie in any folder there.
+
 | Key | Values | Default | Effect |
 |---|---|---|---|
 | `max_query_bytes` | a count | no limit | A longer query is refused with exit 2 before any work. The line names the limit. |
-| `max_results` | a count | no limit | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
+| `max_results` | a count | none, `--k` ends at 50 | A larger `--k` is refused in the same way. Without `--k` a pull gives at most this many hits. |
 | `max_answer_bytes` | a count | no limit | A longer answer ends after the last whole hit that fits and says how many hits it left out: in its last line, or in `left_out` with `--json`. |
 | `fail_when_only_outdated` | `false`, `true` | `false` | When every hit is outdated, the answer says so in its first line, or with `only_outdated` in the JSON. With `true` such a pull ends with exit 1, otherwise with 0. |
 

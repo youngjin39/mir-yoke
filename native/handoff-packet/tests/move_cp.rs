@@ -25,6 +25,19 @@ fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/move/cp.json")).unwrap()
 }
 
+const OUTSIDE: &str = "context pull refused: --path is '../escape', it must name a file or folder inside the project, relative to its root and without '..'\n";
+const EMPTY: &str = "[degraded] no document matches inside the requested path scope (docs/plan.md) \u{2014} retry without --path, or with --history\n";
+
+/// Exempt since 2026-12-24, six answers; the case file keeps those of before. A path outside
+/// the project is refused, it was left out with an advisory. A path without a match says so.
+fn wanted(name: &str, step: usize, before: &Value) -> Value {
+    match (name, step) {
+        ("a path outside", 3..=7) => json!([2, OUTSIDE, ""]),
+        ("pull", 4) => json!([0, format!("{}{EMPTY}", before[1].as_str().unwrap()), ""]),
+        _ => before.clone(),
+    }
+}
+
 /// A project of the case file and two services. The second one must never be asked.
 struct Project {
     data: Value,
@@ -170,7 +183,7 @@ impl Project {
                     self.outcome(mir.output().unwrap())
                 }
             };
-            assert_eq!(out, step["out"], "{id}");
+            assert_eq!(out, wanted(name, i + 1, &step["out"]), "{id}");
             let sent = self.service.requests();
             let requests = sent.as_array().unwrap().iter();
             let sizes: Vec<_> = requests.map(|r| r.as_array().unwrap().len()).collect();
@@ -242,7 +255,7 @@ fn a_pull_says_that_every_hit_is_outdated() {
 }
 
 #[test]
-fn a_path_outside_the_project_alone_finds_nothing() {
+fn a_path_outside_the_project_is_refused() {
     Project::new().play("a path outside");
 }
 

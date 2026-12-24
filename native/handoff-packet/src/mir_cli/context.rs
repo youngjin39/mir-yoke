@@ -842,19 +842,16 @@ pub(super) fn console_parent(
     main_inner(argv, cwd, None, path, parent_unknown)
 }
 const PULL_USAGE: &str = "usage: mir context pull [-h] [--history] [--json] [--k K]\n                        [--path TARGET_PATHS] [--risk {low,normal,high}]\n                        [--db DB] [--project-root PROJECT_ROOT]\n                        query\n";
-const PULL_HELP: &str = "\npositional arguments:\n  query                 search query\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results (default: 8)\n  --path TARGET_PATHS   repository-relative task target (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
+const PULL_HELP: &str = "\npositional arguments:\n  query                 search query\n\noptions:\n  -h, --help            show this help message and exit\n  --history             include expired/archived docs and facts\n  --json                machine-readable JSON output\n  --k K                 number of results, 1 to 50 (default: 8)\n  --path TARGET_PATHS   repository-relative task target (repeatable)\n  --risk {low,normal,high}\n                        main-agent task risk classification (default: normal)\n  --db DB\n  --project-root PROJECT_ROOT\n";
 /// What one pull answers from, apart from the database and the query's vector.
 struct Pull<'a> {
     query: &'a str,
     k: i64,
-    k_overflow: bool,
     history: bool,
     json_output: bool,
     scopes: Vec<String>,
     /// The named paths, whose hits come first.
     own: Vec<String>,
-    /// Every named path lies outside the project, so nothing is searched.
-    outside: bool,
     root: std::path::PathBuf,
     limits: limits::Limits,
     profile: ProfileTaskContext,
@@ -873,7 +870,7 @@ fn main_inner(
     parent_unknown: &[&str],
 ) -> Result<Output> {
     let (mut query, mut history, mut json_output, mut k) = (None, false, false, 8i64);
-    let (mut k_overflow, mut asked) = (false, None);
+    let mut asked = None;
     let (mut paths, mut risk, mut db, mut root) = (Vec::new(), "normal", None, None);
     let fail = |message: &str| {
         (
@@ -969,7 +966,6 @@ fn main_inner(
                 Action::K => match python_k(value) {
                     Some(number) => {
                         let negative = value.trim_start().starts_with('-');
-                        k_overflow = number.is_none();
                         k = number.unwrap_or(if negative { i64::MIN } else { i64::MAX });
                         asked = Some(value);
                     }
@@ -1054,7 +1050,7 @@ fn main_inner(
         let line = format!("context pull refused: {reason}\n");
         (2, line.into_bytes(), Vec::new())
     };
-    let (limits, k) = match limits::admit(&root, query, asked, k) {
+    let (limits, k) = match limits::admit(&root, query, &paths, asked, k) {
         Ok(admitted) => admitted,
         Err(reason) => return Ok(refused(reason)),
     };
@@ -1093,7 +1089,6 @@ fn main_inner(
         .iter()
         .filter_map(|p| normalise_repo_path(p))
         .collect();
-    let outside = own.is_empty() && !paths.is_empty();
     // The references of the Profile go along with a target. Without one they would hide
     // every archive that the Profile does not name.
     let scopes = if history || string_list(&profile.value["task"]["target_paths"]).is_empty() {
@@ -1105,16 +1100,6 @@ fn main_inner(
     let mut notices = Vec::<String>::new();
     if degraded {
         notices.push("[degraded] embedding unavailable \u{2014} FTS-only results".into());
-    }
-    if outside {
-        // A Profile that can be read says it already.
-        let said = string_list(&profile.value["warnings"]);
-        let ignored = |path| format!("ignored non-repository target path: {path}");
-        let lines = paths
-            .iter()
-            .map(ignored)
-            .filter(|line| !said.contains(line));
-        notices.extend(lines.map(|line| format!("[context-advisory] {line}")));
     }
     let mut backend = if embedding.is_none() && cfg["memory"]["embedding"]["enabled"] == true {
         match super::context_sync::backend(&cfg["memory"]["embedding"]) {
@@ -1136,12 +1121,10 @@ fn main_inner(
     let request = Pull {
         query,
         k,
-        k_overflow,
         history,
         json_output,
         scopes,
         own,
-        outside,
         root,
         limits,
         profile,
@@ -1204,11 +1187,9 @@ fn answer(
     let Pull {
         query,
         k,
-        k_overflow,
         history,
         json_output,
         enabled,
-        outside,
         ref limits,
         ref scopes,
         ref own,
@@ -1232,18 +1213,7 @@ fn answer(
                 message,
             })
     };
-    if k_overflow {
-        return Ok(Some(Ok((
-            1,
-            Vec::new(),
-            b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-        ))));
-    }
-    let (facts, blocked) = if outside {
-        Default::default()
-    } else {
-        search_fact_rows(c, query, k, history)?
-    };
+    let (facts, blocked) = search_fact_rows(c, query, k, history)?;
     if !blocked.is_empty() {
         notices.push(format!(
             "[unsafe-memory] unsafe fact(s) omitted: {}",
@@ -1268,7 +1238,7 @@ fn answer(
             .into(),
         );
     }
-    let hits = if archives == 0 || outside {
+    let hits = if archives == 0 {
         Vec::new()
     } else {
         let question = external_store::Question {
@@ -1277,6 +1247,7 @@ fn answer(
             scopes,
             own,
             history,
+            project: &request.root,
         };
         let mut found = es.search_for(
             &question,
@@ -1302,6 +1273,14 @@ fn answer(
             found => found.unwrap_or_default(),
         }
     };
+    // Without this line an empty scope reads like "there is no such decision".
+    if archives != 0 && hits.is_empty() && !scopes.is_empty() {
+        degraded = true;
+        notices.push(format!(
+            "[degraded] no document matches inside the requested path scope ({}) \u{2014} retry without --path, or with --history",
+            own.join(", ")
+        ));
+    }
     let (mut chunks, mut seen) = (Vec::new(), Vec::new());
     let mut outdated = false;
     for hit in hits {

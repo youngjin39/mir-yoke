@@ -233,7 +233,7 @@ ignored. [built] `src/project_policy.rs` `fn read_family`; `src/init_plan/policy
 | `delegation` | `mode` | `force_codex`, `force_claude`, `select`, `per_project`, `unrestricted`, `user_command_priority` | absent: the account-wide mode | `src/delegation_policy.rs` | [built] `fn delegation` |
 | `memory_write` | `arguments` | `strict` | absent: no check | `src/mir_cli/memory/fact.rs` `fn check_insert` | [built] `fn memory_write` |
 | `plan_cursor` | `section` | `first`, `first_open`, `active`, `marked` | `first` | `src/mir_cli/loop.rs` `fn section_choice` | [built] `fn plan_cursor` |
-| `context_pull` | `max_query_bytes`, `max_results`, `max_answer_bytes` | a count: a whole number of at least 1, as a string without sign or leading zero | absent: no limit | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
+| `context_pull` | `max_query_bytes`, `max_results`, `max_answer_bytes` | a count: a whole number of at least 1, as a string without sign or leading zero | absent: no limit of the project | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 | `context_pull` | `fail_when_only_outdated` | `false`, `true` | `false` | `src/mir_cli/context/limits.rs` `fn read` | [built] `fn context_pull` |
 
 Defaults live only in the catalogue table. [built] `src/settings_catalog.rs` `const POLICY`. The planner and

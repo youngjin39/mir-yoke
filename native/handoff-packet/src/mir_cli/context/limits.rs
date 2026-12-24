@@ -1,5 +1,7 @@
-//! What a project allows one `context pull`: the family `context_pull` of its
-//! `harness/project-policy.json`. A project that sets nothing has no limit.
+//! What one `context pull` may ask for, and what its project allows: the family
+//! `context_pull` of its `harness/project-policy.json`.
+use crate::executor_execute::repr;
+use crate::mir_core::context::profile_task_context::normalise_repo_path;
 use crate::plugin_pre_tool_entry::read_harness_object;
 use crate::project_policy::{Family, read_family};
 use serde_json::{Map, Value};
@@ -61,11 +63,13 @@ pub(crate) fn read(root: &Path) -> Result<(Limits, Map<String, Value>), String> 
     }
 }
 
-/// The limits for this question and the number of its results, or why it is refused. Only a
-/// number that was `asked` for can be too large; the default gives way.
+/// The limits for this question and the number of its results, or why it is refused. The
+/// project's own limits come first. Only a number that was `asked` for can be too large; the
+/// default gives way.
 pub(super) fn admit(
     root: &Path,
     query: &str,
+    paths: &[&str],
     asked: Option<&str>,
     k: i64,
 ) -> Result<(Limits, i64), String> {
@@ -77,13 +81,27 @@ pub(super) fn admit(
         ));
     }
     let most = limits.results.map_or(i64::MAX, i64::from);
-    match asked {
-        Some(asked) if k > most => Err(format!(
-            "--k is {}, context_pull.max_results allows {most}",
-            asked.trim()
-        )),
-        _ => Ok((limits, k.min(most))),
+    if let Some(asked) = asked.map(str::trim) {
+        if k > most {
+            return Err(format!(
+                "--k is {asked}, context_pull.max_results allows {most}"
+            ));
+        }
+        if !(1..=50).contains(&k) {
+            return Err(format!("--k is {asked}, it must be between 1 and 50"));
+        }
     }
+    if crate::python_json::python_strip(query).is_empty() {
+        return Err("the query is blank, it needs at least one word".into());
+    }
+    let outside = |path: &&&str| normalise_repo_path(path).is_none();
+    if let Some(path) = paths.iter().find(outside) {
+        return Err(format!(
+            "--path is {}, it must name a file or folder inside the project, relative to its root and without '..'",
+            repr(path)
+        ));
+    }
+    Ok((limits, k.min(most)))
 }
 
 /// The answer that `render` gives with as many of the `total` hits as the limit allows, or

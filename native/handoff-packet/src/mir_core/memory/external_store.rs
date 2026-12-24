@@ -15,6 +15,7 @@ use std::{
 };
 pub(crate) mod chunks;
 mod own;
+mod scope;
 pub const DEFAULT_CHUNK_SIZE: i64 = 800;
 pub const DEFAULT_CHUNK_OVERLAP: i64 = 100;
 pub const DEFAULT_EMBED_DIM: usize = 1024;
@@ -560,6 +561,7 @@ impl<'a> ExternalStore<'a> {
             scopes,
             own: &[],
             history,
+            project: Path::new(""),
         };
         self.search_for(&question, embed, fingerprint)
     }
@@ -2081,6 +2083,8 @@ pub(crate) struct Question<'a> {
     pub(crate) scopes: &'a [String],
     pub(crate) own: &'a [String],
     pub(crate) history: bool,
+    /// The folder that the paths start from.
+    pub(crate) project: &'a Path,
 }
 pub fn search_fts(
     conn: &rusqlite::Connection,
@@ -2095,6 +2099,7 @@ pub fn search_fts(
         scopes,
         own: &[],
         history,
+        project: Path::new(""),
     };
     search_ranked(conn, &question, None)
 }
@@ -2110,6 +2115,7 @@ fn search_ranked(
         scopes,
         own: own_paths,
         history,
+        project,
     } = question;
     if k <= 0 {
         return Ok(Vec::new());
@@ -2143,16 +2149,21 @@ fn search_ranked(
         if !history && (hit.status != "active" || is_history_path(&logical)) {
             continue;
         }
+        // A path may also start in the folder of the archive.
+        let named = scope::repository_path(project, &hit.root, &hit.relative_path);
+        let inside = |path: &String| -> Result<bool> {
+            Ok(is_within_path_scope(&logical, path)? || is_within_path_scope(&named, path)?)
+        };
         if !scopes.is_empty() {
             let mut allowed = false;
             for scope in scopes {
-                allowed |= is_within_path_scope(&logical, scope)?;
+                allowed |= inside(scope)?;
             }
             if !allowed {
                 continue;
             }
         }
-        let is_own = |path: &String| is_within_path_scope(&logical, path).unwrap_or(false);
+        let is_own = |path: &String| inside(path).unwrap_or(false);
         if own_paths.iter().any(is_own) {
             own.insert(id);
         }

@@ -5,7 +5,10 @@
 //! Unicode word characters (except underscore) are categories L and N, not the
 //! regex crate's broader Unicode word class (which also admits combining marks).
 //! Unicode database versions beyond the frozen inputs are intentionally unpinned.
-use handoff_packet::project_policy::{Family, read_family};
+use handoff_packet::{
+    mir_core::context::is_korean,
+    project_policy::{Family, read_family},
+};
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::{
@@ -114,7 +117,9 @@ pub fn run(
         .find_iter(&lower)
         .map(|token| token.as_str())
         .filter(|token| {
-            token.chars().count() > 2 && !STOPWORDS.split_whitespace().any(|s| s == *token)
+            // Many Korean words have two syllables.
+            let least = if token.chars().all(is_korean) { 2 } else { 3 };
+            token.chars().count() >= least && !STOPWORDS.split_whitespace().any(|s| s == *token)
         })
         .take(6)
         .collect();

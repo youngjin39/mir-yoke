@@ -99,7 +99,14 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `mir loop next --json` also prints `task_heading` and `step_summary`.
 - `context_pull` in `harness/project-policy.json` limits `mir context pull`:
   `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
-  Without the family nothing is limited. `mir settings` shows the values that are set.
+  Without the family the project limits nothing. `mir settings` shows the values that are set.
+- `mir context pull` knows the Korean words for code, documents, settings, tests, work and
+  risk, also with a particle on them, and shows the references of the Profile for them. New
+  English words are `catalog`, `policy`, `check`, `contract`, `gate`, `verification` and
+  `delegation`. An English word with a Korean particle on it counts, too.
+- The context pull that the prompt hook suggests keeps Korean words of two syllables.
+- When no document matches inside the paths of `mir context pull --path`, the answer says so and
+  how to ask without them. It looked as if nothing was stored.
 - The help and the usage of `mir memory`, `mir memory query`, `mir context` and
   `mir context sync` name every command and option they have. `mir test --help` lists the
   commands of `mir test`.
@@ -109,6 +116,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Changed
 
+- `mir context pull` refuses a blank query, a `--k` outside 1 to 50, and a `--path` that is
+  absolute, blank or holds `..`, with exit 2 and one line that names the argument. It answered
+  before, and left out such a path with an advisory.
 - The daily archive sync follows the project's own declaration and family. It
   admits only a proven migration ledger, keeps rows the project no longer lists,
   and refuses a missing root that still has stored documents.
@@ -150,6 +160,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- `mir context pull --path` finds the documents of an archive in any folder of the project, such
+  as `config` or `modules/clock`, and not only in `docs`, `tasks` and `.ai-harness`. No new
+  sync is needed.
 - The shell reader of the merge gate and of the raw `codex exec` check takes the
   number of a redirection for what it is (`bash 2>x -c '...'` passed as a script
   file), knows seven more programs that start another one (`arch`, `doas`, `entr`,
@@ -180,8 +193,7 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir context pull` without `--path` searches every archive. It searched only the
   references that the Profile always selects before.
 - `mir context pull --path` gives the hits in the named path first, and the references of
-  the Profile fill the rest. With a path outside the project alone it finds nothing. A pull
-  whose hits are all outdated says so in its first line.
+  the Profile fill the rest. A pull whose hits are all outdated says so in its first line.
 - A chunk whose text did not change keeps its vector through an edit, a sync without the
   service and a repair. A store that names its folders by relative paths is not indexed
   again. `mir memory doctor` counts the chunks without a vector.
