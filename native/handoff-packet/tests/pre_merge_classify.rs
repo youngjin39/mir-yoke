@@ -1,5 +1,5 @@
 //! Classifier table of the merge gate (rows c01 to c26) plus the cases the table leaves open.
-//! Since the gate reads a command as Bash does, c08, c09 and c20 are hits.
+//! Since the gate reads a command as Bash does, c08, c09, c20 and c25 are hits.
 #![forbid(unsafe_code)]
 
 #[path = "../src/pre_merge_classify.rs"]
@@ -109,6 +109,8 @@ fn the_shell_reader_and_the_word_look_complete_each_other() {
     hit("echo `gh pr merge 42`");
     hit("gh pr \\\nmerge 42");
     hit("gh pr -R o/r merge 42");
+    hit("gh pr merge \\"); // c25: Bash drops the backslash
+    hit("bash 2>x -c 'gh pr merge 42'");
     hit("printf '%s' $'don\\'t';gh pr merge 42");
     miss("printf '%s' $'don\\'t'");
     miss("git commit -m \"$(echo \"it's\")\"");
@@ -118,7 +120,6 @@ fn the_shell_reader_and_the_word_look_complete_each_other() {
 #[test]
 fn lexical_errors() {
     err("echo \"unterminated gh pr merge"); // c24
-    err("gh pr merge \\"); // c25
     err("gh pr merge 'x");
     err("gh pr merge \"x\\");
 }

@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "1e450aad1105194329fa687d961a974f2938b14e06e32c2c7f888886ac75965d"
+      "sha256": "0df499cd413f64d09b2f48e081476ca829fe4681326e426f0bb046c12fbdba51"
     },
     {
       "classification": "reference",
@@ -4283,7 +4283,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "6de52abed8a471576864f14171dfb7d3ab09dee26e28d9105b51110612c6011a"
+      "sha256": "7e108d0cd82aae48dfdfc988a213d7ff7937175b40f21a5faefb98830adf5b74"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10709,7 +10709,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/pre_merge_classify.rs",
-      "sha256": "ef88c80e9021080a4c587c78f411c51211c579b6d56ccf4ff3cdb6743ff4b324"
+      "sha256": "47272578bef5f898b21971ce1d72957fed045f6d7d816a7ae443b18c2e2e3f69"
     },
     {
       "classification": "template-maintainer-tool",

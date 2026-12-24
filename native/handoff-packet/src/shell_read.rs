@@ -1,20 +1,41 @@
-//! Reads the text of a shell command as Bash does, for the gates that look for one program in it.
+//! Reads the text of a shell command as Bash does, for the gates that look at the programs in it.
 //! The text is data: nothing here starts a program.
 //!
-//! The gates catch slips, they are no sandbox: `echo ... | bash`, `bash <(...)`, `find -exec` and
-//! `ssh` are not read.
+//! The gates catch slips, they are no sandbox: `echo ... | bash`, `bash <(...)`, `find -exec`,
+//! `parallel` and `ssh` are not read.
 //!
 //! Two repositories hold this file with the same bytes; a change in one belongs in the other, too.
 use std::ops::Range;
 
 /// The longest spelling first.
 const OPERATORS: &[&str] = &[
-    "<<<", "<<", ">>", "<&", ">&", ">|", "<>", "&&", "||", ";", "&", "|", "(", ")", "<", ">", "\n",
+    "<<<", "&>>", "<<", ">>", "<&", ">&", ">|", "<>", "&>", "&&", "||", ";", "&", "|", "(", ")",
+    "<", ">", "\n",
 ];
 const BOUNDARIES: &[&str] = &[";", "&", "&&", "|", "||", "(", ")", "\n"];
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
+pub const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 /// How deep quoted substitutions can stand in each other; deeper ones are not read.
 const DEPTH: usize = 12;
+
+/// One start of a program.
+pub struct Start<'a> {
+    /// The program without its folder. Empty when a command only has redirections: `A=1 <x`.
+    pub name: &'a str,
+    /// The words behind it.
+    pub args: &'a [String],
+    /// How many of them are its own. The other ones are the command that it starts, or for a shell
+    /// the script file with its words or the words behind the text of `-c`.
+    pub own: usize,
+    /// The name is a file that a shell reads.
+    pub script: bool,
+    /// The redirections, each with its target, at the first start of the command. `<<<` stands for
+    /// a heredoc, too.
+    pub redirections: &'a [(&'a str, &'a str)],
+    /// The text of its heredoc, or of the one that a command before the pipe reads.
+    pub stdin: Option<&'a str>,
+    /// `stdin` comes through a pipe.
+    pub piped: bool,
+}
 
 /// What a gate looks for.
 #[derive(Clone, Copy)]
@@ -53,10 +74,21 @@ impl Search {
             Self::Commit => git(name, args).first().is_some_and(|v| v == "commit"),
             Self::ForcePush => {
                 let words = git(name, args);
+                let mut value = false;
                 words.first().is_some_and(|v| v == "push")
-                    && words
-                        .iter()
-                        .any(|v| v == "-f" || v.starts_with("--force") || v.starts_with('+'))
+                    && words.iter().any(|v| {
+                        let skip = value;
+                        // `-o` is the only short flag with a value: the rest of its word, or the
+                        // next word.
+                        let flags = v.strip_prefix('-').filter(|v| !v.starts_with('-'));
+                        let flags = flags.unwrap_or("");
+                        value = !skip && flags.split_once('o').is_some_and(|(_, v)| v.is_empty());
+                        let flags = flags.split('o').next().unwrap_or("");
+                        !skip
+                            && (flags.contains('f')
+                                || v.starts_with("--force")
+                                || v.starts_with('+'))
+                    })
                     && words
                         .iter()
                         .any(|v| ["main", "master", "release"].iter().any(|b| v.contains(b)))
@@ -75,7 +107,7 @@ impl Search {
 }
 
 /// The words of `git` from its subcommand on, without the options that stand before it.
-fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
+pub fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
     if name != "git" {
         return &[];
     }
@@ -97,58 +129,92 @@ fn git<'a>(name: &str, args: &'a [String]) -> &'a [String] {
     args.get(i..).unwrap_or(&[])
 }
 
-/// Whether the command runs the program, also in a substitution, in a text that a shell, `eval` or
-/// `trap` runs, and behind a program that starts another one. `None` when a quote is not closed or
-/// the text ends with a lone backslash.
+/// Whether the command starts the program: `starts` for one search.
 pub fn runs(command: &str, search: Search) -> Option<bool> {
-    let left = command.len().saturating_mul(16).saturating_add(4096);
-    Reader { search, left }.text(command).ok()
+    starts(command, (), |start, ()| {
+        search.finds(start.name, start.args)
+    })
 }
 
-struct Reader {
-    search: Search,
+/// Shows `see` every start of a program, until it answers `true`: also in a substitution, in a text
+/// that a shell, `eval` or `trap` runs, and behind a program that starts another one. `None` when a
+/// quote is not closed.
+///
+/// The starts come in the order in which Bash runs them. `state` is what the gate knows of the
+/// shell; a shell in the command works on a copy of it.
+pub fn starts<S: Clone>(
+    command: &str,
+    state: S,
+    see: impl FnMut(&Start, &mut S) -> bool,
+) -> Option<bool> {
+    let left = command.len().saturating_mul(4).saturating_add(1 << 16);
+    Reader { see, state, left }.text(command).ok()
+}
+
+struct Reader<S, F> {
+    see: F,
+    state: S,
     /// How many bytes of texts in texts may still be read. An ordinary command needs a small part;
     /// the limit keeps a built one from taking minutes or the whole stack.
     left: usize,
 }
 
-impl Reader {
+impl<S: Clone, F: FnMut(&Start, &mut S) -> bool> Reader<S, F> {
     fn text(&mut self, command: &str) -> Result<bool, ()> {
-        let read = read(command);
-        if self.inner(&read.inner)? {
-            return Ok(true);
-        }
+        let mut read = read(command);
+        // The text of a heredoc comes last in its line, but it belongs to its command.
+        read.inner.sort_by_key(|(at, _)| *at);
+        let mut inner = read.inner.into_iter().peekable();
+        let mut complete = read.complete;
         let mut piped = None;
         let mut words = Vec::new();
-        for token in read.tokens {
-            if token.operator && BOUNDARIES.contains(&token.text.as_str()) {
-                let stdin = input(&words, piped.take());
-                if self.command(&words, stdin.as_deref()) {
-                    return Ok(true);
-                }
-                piped = stdin.filter(|_| token.text == "|" || words.is_empty());
-                words.clear();
-            } else {
+        for (i, token) in read.tokens.into_iter().enumerate() {
+            if !token.operator || !BOUNDARIES.contains(&token.text.as_str()) {
                 words.push(token);
+                continue;
             }
+            while let Some((_, text)) = inner.next_if(|(at, _)| *at < i) {
+                match self.inner(text) {
+                    Ok(true) => return Ok(true),
+                    Ok(false) => {}
+                    Err(()) => complete = false,
+                }
+            }
+            let stdin = input(&words, piped.take());
+            if self.command(&words, stdin.as_deref()) {
+                return Ok(true);
+            }
+            piped = stdin.filter(|v| words.is_empty() || token.text == "|" && self.has_room(v));
+            words.clear();
         }
-        if !read.complete {
-            return Err(());
-        }
-        let stdin = input(&words, piped);
-        Ok(self.command(&words, stdin.as_deref()))
-    }
-
-    fn inner(&mut self, texts: &[Inner]) -> Result<bool, ()> {
-        for text in texts {
-            if match text {
-                Inner::Commands(text) => self.has_room(text) && self.text(text)?,
-                Inner::Data(text) => self.has_room(text) && self.inner(&substitutions(text))?,
-            } {
+        // Bash does not run the last command of a text that does not end.
+        for (_, text) in inner {
+            if self.inner(text) == Ok(true) {
                 return Ok(true);
             }
         }
-        Ok(false)
+        if complete { Ok(false) } else { Err(()) }
+    }
+
+    fn inner(&mut self, text: Inner) -> Result<bool, ()> {
+        let state = self.state.clone();
+        let found = match text {
+            Inner::Commands(text) if self.has_room(&text) => self.text(&text),
+            Inner::Data(text) if self.has_room(&text) => {
+                let mut read = Ok(false);
+                for text in substitutions(&text) {
+                    match self.inner(text) {
+                        Ok(false) => {}
+                        Ok(true) => return Ok(true),
+                        Err(()) => read = Err(()),
+                    }
+                }
+                read
+            }
+            _ => Ok(false),
+        };
+        self.state = state;
+        found
     }
 
     fn has_room(&mut self, text: &str) -> bool {
@@ -162,87 +228,105 @@ impl Reader {
         self.has_room(code) && self.text(code) == Ok(true)
     }
 
+    fn runs_apart(&mut self, code: &str) -> bool {
+        let state = self.state.clone();
+        let found = self.runs(code);
+        self.state = state;
+        found
+    }
+
     fn command(&mut self, words: &[Token], stdin: Option<&str>) -> bool {
         let mut clean = Vec::new();
+        let mut redirections = Vec::new();
         let mut i = 0;
         while let Some(token) = words.get(i) {
-            // Every operator that is no boundary is a redirection, and one word belongs to it.
-            i += 1 + usize::from(token.operator);
-            if !token.operator {
+            i += 1;
+            if token.operator {
+                // Every operator that is no boundary is a redirection, and one word belongs to it.
+                redirections.extend(words.get(i).map(|v| (token.text.as_str(), v.text.as_str())));
+                i += 1;
+            } else {
                 clean.push(token.text.clone());
             }
         }
+        let piped = redirections.iter().all(|(operator, _)| *operator != "<<<");
+        let mut redirections = redirections.as_slice();
+        let mut start = |name, args, own, script| Start {
+            name,
+            args,
+            own,
+            script,
+            redirections: std::mem::take(&mut redirections),
+            stdin,
+            piped,
+        };
         let mut clean = clean.as_slice();
-        while let Some(first) = clean.first() {
-            let mut name = basename(first);
-            // zsh takes any letter in a name.
-            let assignment = first.split_once('=').is_some_and(|(name, _)| {
+        let (name, args) = loop {
+            let Some((first, args)) = clean.split_first() else {
+                let start = start("", &[], 0, false);
+                return !start.redirections.is_empty() && (self.see)(&start, &mut self.state);
+            };
+            // `A=1`, `A+=1` and `A[0]=1`. zsh takes any letter in a name.
+            if first.split_once('=').is_some_and(|(name, _)| {
+                let name = name.strip_suffix('+').unwrap_or(name);
+                let index = name.strip_suffix(']').and_then(|v| v.split_once('['));
+                let name = index.map_or(name, |(name, _)| name);
                 name.starts_with(|c: char| c.is_alphabetic() || c == '_')
                     && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+            }) {
+                clean = args;
+                continue;
+            }
+            let name = basename(first);
+            let next = place_of_next(name, args);
+            let own = next.unwrap_or_else(|| {
+                if SHELLS.contains(&name) {
+                    shell_code(args).1
+                } else {
+                    args.len()
+                }
             });
-            if !assignment && self.search.finds(name, &clean[1..]) {
+            if (self.see)(&start(name, args, own, false), &mut self.state) {
                 return true;
             }
-            if ["uv", "poetry"].contains(&name) && clean.get(1).is_some_and(|v| v == "run") {
-                clean = &clean[1..];
-                name = "uv run";
+            if next.is_none() {
+                break (name, args);
             }
-            let before = if assignment {
-                Some((&[] as &[&str], 0))
-            } else if name == "perl" {
-                // `perl -e 'alarm shift; exec @ARGV' 5 x`, the `timeout` of a Mac.
-                let code = clean
-                    .get(2)
-                    .filter(|v| v.contains("alarm") && v.contains("exec"));
-                code.map(|v| (&["-e"] as &[&str], usize::from(v.contains("shift"))))
-            } else {
-                wrapper(name)
-            };
-            let Some((options, operands)) = before else {
-                break;
-            };
-            clean = &clean[1..];
-            while clean.first().is_some_and(|v| v.starts_with('-')) {
-                let option = clean[0].as_str();
-                clean = &clean[1..];
-                if name == "command" && matches!(option, "-v" | "-V") {
-                    return false;
-                }
-                if options.contains(&option) && !clean.is_empty() {
-                    let value = &clean[0];
-                    clean = &clean[1..];
-                    if name == "env"
-                        && ["-S", "--split-string"].contains(&option)
-                        && self.runs(value)
-                    {
-                        return true;
-                    }
-                }
+            let (own, next) = args.split_at(own);
+            if name == "env"
+                && own.windows(2).any(|v| {
+                    ["-S", "--split-string"].contains(&v[0].as_str()) && self.runs_apart(&v[1])
+                })
+            {
+                return true;
             }
-            clean = clean.get(operands..).unwrap_or(&[]);
-        }
-        let Some(first) = clean.first() else {
-            return false;
+            clean = next;
         };
-        let name = basename(first);
-        let args = &clean[1..];
-        if ["eval", "trap"].contains(&name) {
-            // The signals of `trap` are further words of the text; that changes no answer.
-            let text: Vec<&str> = args
-                .iter()
-                .map(String::as_str)
-                .skip_while(|v| v.starts_with('-'))
-                .collect();
-            return self.runs(&text.join(" "));
+        let mut words = args
+            .iter()
+            .map(String::as_str)
+            .skip_while(|v| v.starts_with('-'));
+        if name == "trap" {
+            // Its further words are signals.
+            return words.next().is_some_and(|code| self.runs_apart(code));
+        }
+        if name == "eval" {
+            return self.runs(&words.collect::<Vec<_>>().join(" "));
         }
         if !SHELLS.contains(&name) {
             return false;
         }
         match shell_code(args) {
-            Code::Text(code) => self.runs(code),
+            (Code::Text(code), _) => self.runs_apart(code),
             // With a script file the input is data.
-            Code::File(file, args) => self.search.finds(basename(file), args),
-            Code::Input => stdin.is_some_and(|code| self.runs(code)),
+            (Code::File(file), at) => {
+                let args = &args[at + 1..];
+                (self.see)(
+                    &start(basename(file), args, args.len(), true),
+                    &mut self.state,
+                )
+            }
+            (Code::Input, _) => stdin.is_some_and(|code| self.runs_apart(code)),
         }
     }
 }
@@ -259,12 +343,37 @@ fn input(words: &[Token], piped: Option<String>) -> Option<String> {
         .or(piped)
 }
 
+/// Where the command begins that a program starts, in the words behind it.
+fn place_of_next(name: &str, args: &[String]) -> Option<usize> {
+    let (name, mut i) = match args.first() {
+        Some(run) if run == "run" && ["uv", "poetry"].contains(&name) => ("uv run", 1),
+        _ => (name, 0),
+    };
+    let (options, operands) = if name == "perl" {
+        // `perl -e 'alarm shift; exec @ARGV' 5 x`, the `timeout` of a Mac.
+        let code = args.get(1)?;
+        if !code.contains("alarm") || !code.contains("exec") {
+            return None;
+        }
+        (&["-e"] as &[&str], usize::from(code.contains("shift")))
+    } else {
+        wrapper(name)?
+    };
+    while let Some(option) = args.get(i).filter(|v| v.starts_with('-')) {
+        if name == "command" && matches!(option.as_str(), "-v" | "-V") {
+            return Some(args.len());
+        }
+        i += 1 + usize::from(options.contains(&option.as_str()));
+    }
+    Some((i + operands).min(args.len()))
+}
+
 /// The words that stand before a program: the options of each that take a value, and how many
 /// words of its own follow the options.
 fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
     Some(match name {
         "then" | "do" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" | "coproc"
-        | "time" | "command" | "builtin" | "nohup" | "setsid" => (&[], 0),
+        | "time" | "command" | "builtin" | "nohup" | "setsid" | "entr" => (&[], 0),
         "function" => (&[], 1),
         "exec" => (&["-a"], 0),
         "sudo" => (
@@ -283,6 +392,18 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
         "stdbuf" => (&["-i", "--input", "-o", "--output", "-e", "--error"], 0),
         "caffeinate" => (&["-t", "-w"], 0),
         "timeout" | "gtimeout" => (&["-k", "--kill-after", "-s", "--signal"], 1),
+        "arch" => (&["-arch", "-d", "-e"], 0),
+        "doas" => (&["-a", "-C", "-u"], 0),
+        "flock" => (
+            &["-w", "--wait", "--timeout", "-E", "--conflict-exit-code"],
+            1,
+        ),
+        "script" => (&["-t", "-T"], 1),
+        "taskpolicy" => (
+            &["-c", "-d", "-g", "-j", "-l", "-m", "-P", "-p", "-S", "-t"],
+            0,
+        ),
+        "watch" => (&["-n", "--interval", "-q", "--equexit"], 0),
         "uv run" => (
             &[
                 "--env-file",
@@ -298,27 +419,26 @@ fn wrapper(name: &str) -> Option<(&'static [&'static str], usize)> {
             ],
             0,
         ),
-        // A substitution that wrote nothing, and the 2 of `2>x gh`.
+        // A substitution that wrote nothing.
         "_" => (&[], 0),
-        _ if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) => (&[], 0),
         _ => return None,
     })
 }
 
 enum Code<'a> {
     Text(&'a str),
-    File(&'a str, &'a [String]),
+    File(&'a str),
     Input,
 }
 
-/// Where a shell with these arguments takes its commands from.
-fn shell_code(args: &[String]) -> Code<'_> {
+/// Where a shell with these arguments takes its commands from, and how many words are its own.
+fn shell_code(args: &[String]) -> (Code<'_>, usize) {
     let (mut text, mut input) = (false, false);
     let mut i = 0;
     while let Some(option) = args.get(i).filter(|v| v.starts_with(['-', '+'])) {
         i += 1;
         if option.starts_with("--") {
-            i += usize::from(["--rcfile", "--init-file"].contains(&option.as_str()));
+            i += usize::from(["--rcfile", "--init-file", "--emulate"].contains(&option.as_str()));
         } else {
             // Each o names an option in a word of its own: `-euo pipefail`.
             i += option.matches(['o', 'O']).count();
@@ -327,9 +447,9 @@ fn shell_code(args: &[String]) -> Code<'_> {
         }
     }
     match args.get(i) {
-        Some(code) if text => Code::Text(code),
-        Some(file) if !input => Code::File(file, &args[i + 1..]),
-        _ => Code::Input,
+        Some(code) if text => (Code::Text(code), i + 1),
+        Some(file) if !input => (Code::File(file), i),
+        _ => (Code::Input, i.min(args.len())),
     }
 }
 
@@ -346,8 +466,10 @@ enum Inner {
 }
 
 struct Read {
+    /// The last one of a complete text is a boundary.
     tokens: Vec<Token>,
-    inner: Vec<Inner>,
+    /// Each with the place of its word in the tokens.
+    inner: Vec<(usize, Inner)>,
     complete: bool,
 }
 
@@ -375,8 +497,8 @@ fn read(command: &str) -> Read {
         let next = chars.get(i + 1).copied();
         match c {
             '\\' => {
-                let Some(next) = next else { return out };
-                if next != '\n' {
+                // Bash and zsh drop one at the end of the text.
+                if let Some(next) = next.filter(|c| *c != '\n') {
                     word.get_or_insert_default().push(next);
                 }
                 i += 2;
@@ -397,10 +519,11 @@ fn read(command: &str) -> Read {
             }
             '"' => {
                 let word = word.get_or_insert_default();
+                let mut braces = 0;
                 i += 1;
                 loop {
                     let Some(&c) = chars.get(i) else { return out };
-                    if c == '"' {
+                    if quotes_end(&chars, i, &mut braces) {
                         break;
                     }
                     if c == '\\' {
@@ -417,10 +540,10 @@ fn read(command: &str) -> Read {
                     } else if let Some((inner, end)) = substitution(&chars, i, &mut closed) {
                         // The text stays a part of the word: `bash -c` can run it.
                         word.extend(&chars[i..end]);
-                        out.inner.push(inner);
+                        out.inner.push((out.tokens.len(), inner));
                         i = end;
                     } else {
-                        word.push(c);
+                        word.extend(Some(c).filter(|c| *c != '"'));
                         i += 1;
                     }
                 }
@@ -435,7 +558,7 @@ fn read(command: &str) -> Read {
                 if let Some((inner, end)) = substitution(&chars, i, &mut closed) {
                     // One word stands for what it writes.
                     word.get_or_insert_default().push('_');
-                    out.inner.push(inner);
+                    out.inner.push((out.tokens.len(), inner));
                     i = end;
                     continue;
                 }
@@ -447,7 +570,15 @@ fn read(command: &str) -> Read {
                     i += 1;
                     continue;
                 };
-                out.word(word.take());
+                // The 2 of `2>x` belongs to the operator; behind `>&` it is the target.
+                let before = out.tokens.last().filter(|v| v.operator);
+                let number = operator.starts_with(['<', '>'])
+                    && before.is_none_or(|v| BOUNDARIES.contains(&v.text.as_str()))
+                    && chars[i.saturating_sub(1)].is_ascii_digit();
+                out.word(
+                    word.take()
+                        .filter(|v| !(number && v.bytes().all(|b| b.is_ascii_digit()))),
+                );
                 if next == Some(c) && "()".contains(c) {
                     arithmetic = c == '(';
                 }
@@ -469,7 +600,7 @@ fn read(command: &str) -> Read {
                         let (body, end) = body(&chars, i, &label, false);
                         // Bash runs the substitutions in the text when its label has no quotes.
                         if !label.quoted {
-                            out.inner.push(Inner::Data(body.clone()));
+                            out.inner.push((at, Inner::Data(body.clone())));
                         }
                         out.tokens[at].text = body;
                         i = end;
@@ -479,6 +610,7 @@ fn read(command: &str) -> Read {
         }
     }
     out.word(word);
+    out.operator("\n");
     out.complete = true;
     out
 }
@@ -501,6 +633,16 @@ impl Read {
 fn find(chars: &[char], from: usize, wanted: char) -> Option<usize> {
     let at = chars.get(from..)?.iter().position(|c| *c == wanted)?;
     Some(from + at)
+}
+
+/// Whether the text in `"` ends at `i`. A `${...}` in it can hold further quotes: `"${a:-"b"}"`.
+fn quotes_end(chars: &[char], i: usize, braces: &mut usize) -> bool {
+    match chars[i] {
+        '$' if chars.get(i + 1) == Some(&'{') => *braces += 1,
+        '}' => *braces = braces.saturating_sub(1),
+        _ => {}
+    }
+    chars[i] == '"' && *braces == 0
 }
 
 /// The end of a `$'...'` whose text begins at `i`.
@@ -613,17 +755,17 @@ fn closing(chars: &[char], mut i: usize, depth: usize) -> Option<usize> {
             '\\' => i += 1,
             '\'' if before == '$' => i = ansi_end(chars, i)? + 1,
             '\'' => i = find(chars, i, '\'')? + 1,
-            '"' => loop {
-                match *chars.get(i)? {
-                    '"' => {
-                        i += 1;
-                        break;
-                    }
-                    '\\' => i += 2,
-                    '$' if chars.get(i + 1) == Some(&'(') => i = closing(chars, i + 2, depth + 1)?,
-                    _ => i += 1,
+            '"' => {
+                let mut braces = 0;
+                while i < chars.len() && !quotes_end(chars, i, &mut braces) {
+                    i = match chars[i] {
+                        '\\' => i + 2,
+                        '$' if chars.get(i + 1) == Some(&'(') => closing(chars, i + 2, depth + 1)?,
+                        _ => i + 1,
+                    };
                 }
-            },
+                i += 1;
+            }
             '#' if before.is_whitespace() || ";&|()".contains(before) => i = find(chars, i, '\n')?,
             '<' if arithmetic == 0 && chars.get(i) == Some(&'<') => {
                 if chars.get(i + 1) == Some(&'<') {
@@ -748,8 +890,18 @@ mod tests {
             "true;<x %",
             ">|x %",
             "2>x %",
+            "2>&1>x %",
+            "&>x %",
+            "a+=1 %",
+            "a[0]=1 %",
+            "a[0]+=1 &>x %",
+            "echo \"${x:-\"it's\"}\";% # don't",
+            "echo \"${x%'\"'}\";% # don't",
+            "echo \"${x:-${y:-\"it's\"}}\";% # don't",
+            "echo \"$(echo \"${x:-\"it's\"}\")\";% # don't",
             ">$(mktemp) %",
             "/usr/bin/%",
+            "% \\",
             "true;\\\n%",
             "echo x # don't\n%",
             "echo a#b;%",
@@ -819,8 +971,16 @@ mod tests {
             "eval %",
             "trap -- '%' EXIT",
             "builtin eval '%'",
+            "trap 'cat <<EOF |\n%\nEOF\nbash' EXIT",
             "env -S '%'",
+            "bash 2>x -c '%'",
+            "bash &>>x -c '%'",
+            "zsh --emulate sh -c '%'",
             "bash <<EOF\n%\nEOF",
+            "bash 2>&1 <<EOF\n%\nEOF",
+            "bash &>x <<EOF\n%\nEOF",
+            "bash 1>&2 2>x <<EOF\n%\nEOF",
+            "cat <<EOF | bash 2>&1\n%\nEOF",
             "cat <<EOF | bash\n%\nEOF",
             "cat <<\\EOF | bash -s x\n%\nEOF",
             "cat <<-'EOF' | tee y | sh\n\t%\n\tEOF",
@@ -839,6 +999,10 @@ mod tests {
             "eval 'echo \"';%",
             "bash -c 'echo \"';%",
             "cat <<'EOF' | bash\necho \"\nEOF\n%",
+            "echo `echo \"`;%",
+            "cat <<EOF;%\n`echo \"`\nEOF",
+            "cat <<EOF\n`echo \"` $(%)\nEOF",
+            "echo $(%) 'open",
         ];
         all(&rows, Some(true));
     }
@@ -874,6 +1038,13 @@ mod tests {
             "gtimeout 5 %",
             "perl -e 'alarm shift; exec @ARGV' $T %",
             "perl -e 'alarm 5; exec' %",
+            "arch -arch x86_64 %",
+            "doas -u me %",
+            "ls *.rs | entr -c %",
+            "flock -w 5 x %",
+            "script -q /dev/null %",
+            "taskpolicy -b -c utility %",
+            "watch -n 0.5 %",
             "uv run --with x %",
             "poetry run %",
             "$(command -v time) %",
@@ -893,14 +1064,27 @@ mod tests {
             "echo \"\\$(%)\"",
             "echo hi # % don't",
             "echo x #;%",
+            "echo % \\",
             "true >|x %",
             "echo $(date) %",
+            "1 %",
+            "a-b=1 %",
+            "a]=1 %",
+            "echo \"${x:-\"it's;%\"}\"",
+            "echo \"${x:-\";%\"}\"",
+            "echo \"$(echo \"${x:-\"%)\"}\")\"",
+            "echo \"}${x:-{a}\" ';%'",
+            "echo &>x %",
+            "bash '2'>x -c '%'",
             "command -v %",
             "timeout 5s ls %",
             "nice -n 5 ls %",
             "caffeinate -t 5 ls %",
+            "flock %",
+            "script -q %",
             "eval 'echo \"%\"'",
             "trap - EXIT",
+            "trap nice %",
             "trap 'echo \"%\"' EXIT",
             "echo $((%))",
             "echo $(( (%)+$((%)) ))",
@@ -962,8 +1146,10 @@ mod tests {
             "echo 'x",
             "echo \"x",
             "echo $'x\\'",
-            "echo x\\",
             "echo \"x\\",
+            "echo \"${x\"",
+            "echo `echo \"`",
+            "cat <<EOF\n`echo \"`\nEOF",
         ];
         all(&rows, None);
     }
@@ -1023,6 +1209,19 @@ mod tests {
             ("git push origin +HEAD:release/1.0", Search::ForcePush, true),
             ("git push +main", Search::ForcePush, true),
             ("git -C x push -f origin main", Search::ForcePush, true),
+            ("git push -fu origin main", Search::ForcePush, true),
+            ("git push -4uf origin main", Search::ForcePush, true),
+            ("git push -fo x origin main", Search::ForcePush, true),
+            ("git push -o x -f origin main", Search::ForcePush, true),
+            // The value of `-o` holds no flags.
+            ("git push -of origin main", Search::ForcePush, false),
+            ("git push -uoff origin main", Search::ForcePush, false),
+            ("git push -uo -f origin main", Search::ForcePush, false),
+            (
+                "git push --follow-tags origin main",
+                Search::ForcePush,
+                false,
+            ),
             ("git push origin main", Search::ForcePush, false),
             ("git push -f origin dev", Search::ForcePush, false),
             ("git push -f origin dev;echo main", Search::ForcePush, false),
@@ -1049,6 +1248,102 @@ mod tests {
             ("rm=1 ls", Search::Program(&["rm"]), false),
         ] {
             assert_eq!(runs(command, search), Some(expected), "{command}");
+        }
+    }
+
+    /// What a gate sees of a command, one start behind the other.
+    fn seen(command: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        starts(command, (), |start, ()| {
+            let (own, rest) = start.args.split_at(start.own);
+            let mut line = format!("{}{own:?}{rest:?}", start.name).replace('"', "");
+            if start.script {
+                line += " script";
+            }
+            for (operator, target) in start.redirections {
+                line += &format!(" {operator}{target}");
+            }
+            let from = if start.piped { '|' } else { '=' };
+            line += &start.stdin.map_or(String::new(), |v| format!(" {from}{v}"));
+            out.push(line);
+            false
+        });
+        out
+    }
+
+    #[test]
+    fn a_start_has_its_words_and_its_redirections() {
+        for (command, expected) in [
+            ("a b <c 2>d", &["a[b][] <c >d"][..]),
+            ("nice a <b", &["nice[][a] <b", "a[][]"]),
+            ("nohup <x", &["nohup[][] <x"]),
+            ("<x", &["[][] <x"]),
+            ("A=1 <x", &["[][] <x"]),
+            ("A=1;a", &["a[][]"]),
+            ("/bin/a;$(b <x)", &["a[][]", "b[][] <x", "_[][]"]),
+            ("env -u X A=1 a -u", &["env[-u, X][A=1, a, -u]", "a[-u][]"]),
+            ("xargs -a x a", &["xargs[-a, x][a]", "a[][]"]),
+            ("uv run --with x a", &["uv[run, --with, x][a]", "a[][]"]),
+            (
+                "perl -e 'alarm shift;exec' 5 a",
+                &["perl[-e, alarm shift;exec, 5][a]", "a[][]"],
+            ),
+            ("perl -e x a", &["perl[-e, x, a][]"]),
+            ("command -v a", &["command[-v, a][]"]),
+            ("env -S 'a b' c", &["env[-S, a b][c]", "a[b][]", "c[][]"]),
+            (
+                "bash -x x/y.sh a",
+                &["bash[-x][x/y.sh, a]", "y.sh[a][] script"],
+            ),
+            ("bash -c a b c", &["bash[-c, a][b, c]", "a[][]"]),
+            ("bash -s a <<<b", &["bash[-s][a] <<<b =b", "b[][]"]),
+            ("bash -o", &["bash[-o][]"]),
+            ("cat <<<x | a", &["cat[][] <<<x =x", "a[][] |x"]),
+            ("a \"${x:-\"b c\"}\" d", &["a[${x:-b c}, d][]"]),
+            ("a 1 2>&1 3<x 4&>y", &["a[1, 4][] >&1 <x &>y"]),
+            ("a 2 >b '2'>c d2>e", &["a[2, 2, d2][] >b >c >e"]),
+            ("cat <<E\nx\nE\na", &["cat[][] <<<x\n =x\n", "a[][]"]),
+        ] {
+            assert_eq!(seen(command), expected, "{command}");
+        }
+    }
+
+    // `load` stands for what a gate remembers, `use` for the start that it asks about then.
+    #[test]
+    fn the_state_follows_the_shell() {
+        for (command, expected) in [
+            ("load;use", true),
+            ("use;load", false),
+            ("load $(use)", false),
+            ("a $(use);load", false),
+            ("load;a \"$(use)\"", true),
+            ("load;cat <<E\n$(use)\nE", true),
+            ("cat <<E;load\n$(use)\nE", false),
+            ("cat <<E;load;a $(b)\n$(use)\nE", false),
+            ("load;bash -c use", true),
+            ("eval load;use", true),
+            ("a $(load);use", false),
+            ("a `load`;use", false),
+            ("a $(( $(load) $(use) ))", false),
+            ("bash -c load;use", false),
+            ("env -S load;use", false),
+            ("bash <<<load;use", false),
+            ("trap load EXIT;use", false),
+        ] {
+            let found = starts(command, false, |start, loaded| {
+                *loaded |= start.name == "load";
+                *loaded && start.name == "use"
+            });
+            assert_eq!(found, Some(expected), "{command}");
+        }
+    }
+
+    // Without the limit a deep text could need the whole stack.
+    #[test]
+    fn texts_in_texts_have_a_limit() {
+        for (depth, expected) in [(100, true), (3_000, false)] {
+            let command = "eval ".repeat(depth) + "rm x";
+            assert_eq!(runs(&command, Search::Program(&["rm"])), Some(expected));
         }
     }
 

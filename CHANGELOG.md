@@ -137,6 +137,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- The shell reader of the merge gate and of the raw `codex exec` check takes the
+  number of a redirection for what it is (`bash 2>x -c '...'` passed as a script
+  file), knows seven more programs that start another one (`arch`, `doas`, `entr`,
+  `flock`, `script`, `taskpolicy`, `watch`), and drops a lone backslash at the end
+  of a command, as Bash does.
 - Role names, descriptions and MCP values are written as TOML strings.
   Unsupported description forms are refused, and frontmatter never reaches a
   generated body.
