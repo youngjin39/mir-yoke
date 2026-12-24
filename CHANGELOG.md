@@ -91,7 +91,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
   first section with an open step instead of the first one; `active` reads only the first
   section whose heading is `Active` or starts with `Active —`, and `mark` refuses a step of
-  another section. `mir loop next --json` also prints `task_heading` and `step_summary`.
+  another section; `marked` prefers an open section whose heading holds the word `ACTIVE` or
+  `IN_PROGRESS`. A step whose status is another word in capitals (`Step 3: DOING | ...`) is open
+  work: `next` passed over it without a word, and `mark` did not find it.
+  `mir loop next --json` also prints `task_heading` and `step_summary`.
 - `context_pull` in `harness/project-policy.json` limits `mir context pull`:
   `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
   Without the family nothing is limited. `mir settings` shows the values that are set.

@@ -491,7 +491,7 @@ could hold finished or old work.
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `section` | `first`, `first_open`, `active` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, or with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
+| `section` | `first`, `first_open`, `active`, `marked` | `first` | Which section of `tasks/plan.md` the cursor reads: the first one, with `first_open` the first one that has an open step, with `active` the first one whose heading is `Active`, alone or with a blank and an em dash (U+2014) behind it, or with `marked` the first one with an open step whose heading holds the word `ACTIVE` or `IN_PROGRESS`, else the one of `first_open`. Without such a section `next` answers `BLOCKED` with the reason `no_active_section`, and `mark` refuses. With `active`, `mark` never changes a step of another section. |
 
 Family `context_pull` is read by `mir context pull` in the project whose memory it searches. It is no
 job either: an invalid policy file makes the pull refuse with exit 2. A count is a whole number of at

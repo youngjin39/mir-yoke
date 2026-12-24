@@ -83,6 +83,16 @@ fn a_project_may_read_only_its_active_section() {
 }
 
 #[test]
+fn a_marked_section_goes_before_an_open_one() {
+    check("marked", 6);
+}
+
+#[test]
+fn a_step_with_an_unknown_word_is_open_work() {
+    check("word", 4);
+}
+
+#[test]
 fn next_names_the_heading_and_the_step() {
     check("fields", 1);
 }

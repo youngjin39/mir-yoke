@@ -1938,6 +1938,292 @@
      "plan": null
     }
    ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: a marked section goes before an open one above it, for next and mark",
+   "reason": "The last answer: a marked section without an open step is finished work, so the first open section follows.",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "# P\n\n## Old\nStep 1: TODO | brief=old\n\n## X (ACTIVE)\nStep 1: TODO | brief=x\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"x\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"X (ACTIVE)\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "# P\n\n## Old\nStep 1: TODO | brief=old\n\n## X (ACTIVE)\nStep 1: DONE | brief=x\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"old\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"Old\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: IN_PROGRESS marks a section, too",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "## Old\nStep 1: TODO\n\n## IN_PROGRESS: X\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"IN_PROGRESS: X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: the first of two marked open sections",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "## A (ACTIVE)\nStep 1: DONE\n\n## B (ACTIVE)\nStep 2: TODO\n\n## C (ACTIVE)\nStep 3: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"B (ACTIVE)\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: only the whole word in capitals marks a section",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "## Old\nStep 1: TODO\n\n## X (INACTIVE)\nStep 2: TODO\n\n## Active\nStep 3: TODO\n\n## NOT_ACTIVE\nStep 4: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"TODO\", \"task_heading\": \"Old\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: without a marked section it is the first open one",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "## A\nStep 1: DONE\n\n## B\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"B\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "marked",
+   "id": "marked: the pinned section is not read",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"marked\"}}",
+   "plan": "## Pinned Tracker Policies (ACTIVE)\nStep 1: TODO\n\n## X\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "word",
+   "id": "word: a step with a word that the cursor does not know is open work",
+   "reason": "Before 2026-12-24 next named step 2, and mark said that step 1 does not exist.",
+   "policy": null,
+   "plan": "## X\nStep 1: DOING | brief=b.md\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"b.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"DOING\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "IN_PROGRESS"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] IN_PROGRESS compare-and-set requires current status TODO (got DOING)\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"TODO\", \"previous_status\": \"DOING\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## X\nStep 1: TODO | brief=b.md\nStep 2: TODO\n"
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 1}\n",
+      ""
+     ],
+     "plan": "## X\nStep 1: DONE | brief=b.md\nStep 2: TODO\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "word",
+   "id": "word: the unknown word may be the whole line, and its section is open",
+   "policy": "{\"schema_version\":1,\"plan_cursor\":{\"section\":\"first_open\"}}",
+   "plan": "## A\nStep 1: WAITING\n\n## B\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 1, \"step_summary\": \"WAITING\", \"task_heading\": \"A\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "word",
+   "id": "word: a status behind the text stands above a capital word in front",
+   "policy": null,
+   "plan": "## X\nStep 1: README | DONE\nStep 2: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 2, \"step_summary\": \"TODO\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "word",
+   "id": "word: prose is no step",
+   "policy": null,
+   "plan": "## X\nStep 1: WAITING for the owner\nStep 2: A | later\nStep 3: Waiting | later\nStep 4: TODO\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"STEP\", \"step_id\": 4, \"step_summary\": \"TODO\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
   }
  ]
 }

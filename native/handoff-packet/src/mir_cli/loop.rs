@@ -86,15 +86,17 @@ pub enum Choice {
     First,
     FirstOpen,
     Active,
+    Marked,
 }
 /// The section that the cursor reads, with its place among the task sections: the first one. With
-/// `FirstOpen` the first one that has an open step, else the first one that has a step.
+/// `FirstOpen` the first one that has an open step, else the first one that has a step. `Marked` is
+/// `FirstOpen` that takes an open section with `ACTIVE` or `IN_PROGRESS` in its heading before others.
 pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, Section)>, Error> {
-    let mut finished = None;
+    let (mut open, mut finished) = (None, None);
     let sections = archiver::parse_sections(text).into_iter();
     let sections = sections.filter(|s| is_task_heading(&s.heading, choice));
     for active in sections.enumerate() {
-        if choice != Choice::FirstOpen {
+        if matches!(choice, Choice::First | Choice::Active) {
             return Ok(Some(active));
         }
         let steps = section_steps(&active.1)?;
@@ -102,13 +104,16 @@ pub fn active_task_section(text: &str, choice: Choice) -> Result<Option<(usize, 
             .iter()
             .any(|step| !DONE_STATUSES.contains(&step.status.as_str()))
         {
-            return Ok(Some(active));
-        }
-        if finished.is_none() && !steps.is_empty() {
-            finished = Some(active);
+            let marked = r"\b(?:ACTIVE|IN_PROGRESS)\b";
+            if choice == Choice::FirstOpen || crate::has(marked, &active.1.heading, false)? {
+                return Ok(Some(active));
+            }
+            open.get_or_insert(active);
+        } else if !steps.is_empty() {
+            finished.get_or_insert(active);
         }
     }
-    Ok(finished)
+    Ok(open.or(finished))
 }
 /// What the project in `root` chose. A policy that cannot be read refuses the command: the other
 /// section would be the wrong work.
@@ -123,6 +128,7 @@ fn section_choice(root: &Path) -> Result<Choice, Error> {
                 None | Some(Some("first")) => Ok(Choice::First),
                 Some(Some("first_open")) => Ok(Choice::FirstOpen),
                 Some(Some("active")) => Ok(Choice::Active),
+                Some(Some("marked")) => Ok(Choice::Marked),
                 _ => Err("invalid section"),
             },
         )
