@@ -187,6 +187,79 @@ def exercise(route):
                     ), (route, case["scenario"], result)
                     assert state == snap(), (route, case["scenario"], "refusal wrote files")
             return
+        if name == "marked-records":
+            records = {p / ".codex-sync" / n: b"" for n in case["records"]}
+            records = {record: record.read_bytes() for record in records}
+            lines = "".join(f"changed .codex-sync/{n}\n" for n in case["records"]).encode()
+            for encoding in case["encodings"]:
+
+                def encode(encoding=encoding):
+                    for record, plain in records.items():
+                        record.write_bytes(plain.decode().encode(encoding))
+
+                # Check compares raw bytes, and a write brings the plain form back.
+                encode()
+                state = snap()
+                result = run("--check")
+                assert (result.returncode, result.stdout, result.stderr) == (1, lines, b""), (
+                    route, encoding, result
+                )
+                assert state == snap(), (route, encoding, "check wrote files")
+                result = run()
+                assert (result.returncode, result.stderr) == (0, b""), (route, encoding, result)
+                assert records == {r: r.read_bytes() for r in records}, (route, encoding)
+                # The marked records prove a removal together: mapping, receipt and grant.
+                encode()
+                role = source.read_bytes()
+                source.unlink()
+                result = run()
+                assert (result.returncode, result.stderr) == (0, b""), (route, encoding, result)
+                assert not target.exists(), (route, encoding, "the mirror stays")
+                source.write_bytes(role)
+                assert run().returncode == 0 and target.read_bytes() == before
+                assert records == {r: r.read_bytes() for r in records}, (route, encoding)
+            return
+        if name == "leftover-hook-registration":
+            renderer = "templates/common-harness/scripts/render-hook-configs.py"
+            (p / renderer).parent.mkdir(parents=True)
+            shutil.copy2(root / renderer, p / renderer)
+            definition = p / "config/project-hooks.json"
+            definition.write_text(json.dumps(case["definition"]))
+            result = run()
+            assert (result.returncode, result.stderr) == (0, b""), (route, result)
+            files = {p / n: (p / n).read_bytes() for n in case["registrations"]}
+            # A definition that lost only its renderer is not gone.
+            (p / renderer).unlink()
+            assert run("--check").stderr == b"", (route, "a live definition was reported")
+            shutil.copy2(root / renderer, p / renderer)
+            definition.unlink()
+            lines = [case["expected_line"].format(n) for n in case["registrations"]]
+            if route == "C":
+                # Settings that the Codex hooks now come from are a source, not a leftover.
+                config_change(lambda d: d["derivatives"].update(hooks="codex-from-settings"))
+                assert run("--check").stderr == b""
+                config_change(lambda d: d["derivatives"].pop("hooks"))
+                config_change(lambda d: d["derivatives"].update(preserve=[".codex/hooks.json"]))
+                assert run("--check").stderr == lines[0].encode()
+                config_change(lambda d: d["derivatives"].update(preserve=[]))
+            names = "".join(lines)
+            for _ in range(2):
+                state = snap()
+                result = run("--check")
+                assert result.returncode == 1, (route, result)
+                assert result.stderr == names.encode(), (route, result)
+                # It is no drift of its own: stdout names only what a write changes.
+                assert not any(n.encode() in result.stdout for n in case["registrations"])
+                assert state == snap(), (route, "check wrote files")
+            result = run()
+            assert (result.returncode, result.stderr) == (0, names.encode()), (route, result)
+            assert files == {f: f.read_bytes() for f in files}, (route, "a registration changed")
+            # The write drops the mapping, and with it the evidence: the files are the owner's.
+            result = run("--check")
+            assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), (
+                route, result
+            )
+            return
         if name == "duplicate-record-key":
             source.unlink()
             record = p / ".codex-sync" / case["record"]

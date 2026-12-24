@@ -94,7 +94,12 @@ fn read(project: &Path, path: &str) -> Result<Option<Vec<u8>>, Failure> {
         Ok(_) => {
             let bytes = fs::read(project.join(path)).map_err(|e| bad(path, e))?;
             reject_duplicate_keys(&bytes)?;
-            Ok(Some(bytes))
+            // The Python route reads a record in every form that its `json.loads` decodes.
+            // Other bytes stay as they are, for the error of the JSON reader.
+            Ok(Some(
+                crate::mir_cli::bootstrap_adoption::json_bytes_text(&bytes)
+                    .map_or(bytes, String::into_bytes),
+            ))
         }
     }
 }
@@ -189,6 +194,48 @@ fn reviewer_plan(project: &Path, tree: &mut BTreeMap<PathBuf, Entry>) -> Result<
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(bad(".codex/agents", e)),
+    }
+    Ok(())
+}
+
+/// Names the hook registrations that stay when their definition is gone. A path that this
+/// run renders, reads as a source or preserves is not left over. Nothing is removed.
+fn name_leftover_registrations(
+    project: &Path,
+    old: &[u8],
+    tree: &BTreeMap<PathBuf, Entry>,
+    kept: impl Fn(&Path) -> bool,
+) -> Result<(), Failure> {
+    let definition = super::hooks::DEFINITION;
+    let Some(Entry::File(current, _)) = tree.get(Path::new(MANIFEST)) else {
+        return Ok(());
+    };
+    if super::paths::metadata(&project.join(definition), 1)?.is_some() {
+        return Ok(());
+    }
+    let parse = |bytes: &[u8]| {
+        serde_json::from_slice::<serde_json::Value>(bytes).map_err(|e| bad(MANIFEST, e))
+    };
+    let (old, current) = (parse(old)?, parse(current)?);
+    let rows = |of: &serde_json::Value, source: &str| -> Vec<serde_json::Value> {
+        let rows = of["mappings"].as_array().into_iter().flatten();
+        rows.filter(|row| row["source"] == source)
+            .flat_map(|row| row["targets"].as_array().cloned().unwrap_or_default())
+            .collect()
+    };
+    for target in rows(&old, definition) {
+        let Some(target) = target.as_str() else {
+            continue;
+        };
+        let path = Path::new(target);
+        if !tree.contains_key(path)
+            && !kept(path)
+            && rows(&current, target).is_empty()
+            && super::paths::metadata(&project.join(path), 1)?.is_some()
+        {
+            let path = super::in_place::print_path(path);
+            eprintln!("kept {path} ({definition} is gone)");
+        }
     }
     Ok(())
 }
@@ -426,6 +473,9 @@ pub(super) fn plan(
             eprintln!("kept {}", super::in_place::print_path(path));
             retained.insert(target);
         }
+    }
+    if let Some(old) = &old_manifest {
+        name_leftover_registrations(project, old, tree, kept)?;
     }
     // Q3: separate tracked cleanup grants plus the old mapping; every legacy,
     // edited or unproved orphan is kept and named.

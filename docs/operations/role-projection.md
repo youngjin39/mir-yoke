@@ -24,6 +24,15 @@ and every live mirror that is not preserved equals its rendering. Reviewer-only
 composition remains keep-only and issues no sync records. Preserved role and
 sync subtrees remain untouched. External output must be fresh and empty.
 
+A hook registration has no cleanup grant. When `config/project-hooks.json` is gone,
+`--check` and the write name each registration that it made and that stays:
+`kept .codex/hooks.json (config/project-hooks.json is gone)`. The write drops the
+mapping, so later runs are silent. Remove such a file yourself when its hooks must
+not run any more.
+
+Records are JSON text in UTF-8. Every route also reads UTF-16, UTF-32 and a byte
+order mark. `--check` calls such a record changed, and the next write renews it.
+
 The copied Python generator retains its portable write path. Selected native
 routes do not fall back to Python mutation. The arbitrary-writer final interval
 remains an inherited limit; no concurrent arbitrary-writer guarantee is added.

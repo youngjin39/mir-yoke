@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -404,13 +405,35 @@ def snapshot_plan(plan: RuntimePlan) -> tuple[Snapshot, ...]:
     )
 
 
+def remove_proved(target: Path, sha256: str, refusal: str) -> None:
+    """Remove a file that the caller just read as the bytes with this digest.
+
+    The file moves aside and is read again there. Bytes that came after the caller's look
+    go back to their place, and the removal is refused.
+    """
+    aside = target.with_name(f".mir-remove-{os.getpid()}-{time.time_ns()}")
+    os.rename(target, aside)
+    try:
+        if sha256_bytes(aside.read_bytes()) != sha256:
+            raise SyncError(f"{refusal}: {target}")
+        aside.unlink()
+    except (OSError, SyncError) as error:
+        try:
+            # A link never replaces what somebody put in the place meanwhile.
+            os.link(aside, target)
+            aside.unlink()
+        except OSError as failure:
+            raise SyncError(f"{error}; the file is now {aside}: {failure}") from error
+        raise
+
+
 def remove_stale_file(identity: HomeIdentity, item: StaleFile) -> None:
     target = verified_target(identity, item.target_relative)
     if not target.exists():
         return
     if sha256_bytes(target.read_bytes()) != item.sha256:
         raise SyncError(f"diverged stale managed file; refusing removal: {target}")
-    target.unlink()
+    remove_proved(target, item.sha256, "diverged stale managed file; refusing removal")
 
 
 def apply_plan(plan: RuntimePlan) -> None:
@@ -428,7 +451,8 @@ def restore_snapshot(identity: HomeIdentity, snapshot: Snapshot) -> None:
             return
         if current != snapshot.after:
             raise SyncError(f"rollback found unexpected file: {identity.path / snapshot.relative}")
-        verified_target(identity, snapshot.relative).unlink()
+        target = verified_target(identity, snapshot.relative)
+        remove_proved(target, sha256_bytes(current), "rollback found unexpected file")
         return
     if current == snapshot.before:
         return

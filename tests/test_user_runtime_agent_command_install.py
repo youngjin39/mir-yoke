@@ -417,6 +417,42 @@ def test_allowlist_removal_keeps_diverged_prior_managed_file(
     assert (claude_home / "agents" / "retired.md").read_text(encoding="utf-8") == "custom\n"
 
 
+def test_late_bytes_survive_the_removal_of_a_stale_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The Windows body: somebody saves the file after the last look, before the removal."""
+    module = minimal_provider(tmp_path)
+    module.windows_injection = True
+    homes = tmp_path / "claude-home", tmp_path / "codex-home"
+    first, _, error = run_installer(monkeypatch, capsys, *homes, "--apply", module=module)
+    assert first == 0, error
+    write_provider_config(module.ROOT, [])
+    target = homes[0] / "agents" / "retired.md"
+    remove, digest = module.remove_stale_file, module.sha256_bytes
+    looks = []
+
+    def look(content):
+        value = digest(content)
+        if looks == ["removal"] and content == b"agent\n":
+            looks.append("late")
+            target.write_bytes(b"late\n")
+        return value
+
+    def removal(identity, item):
+        if item.target_relative == Path("agents/retired.md"):
+            looks.append("removal")
+        remove(identity, item)
+
+    monkeypatch.setattr(module, "sha256_bytes", look)
+    monkeypatch.setattr(module, "remove_stale_file", removal)
+    result, _, error = run_installer(monkeypatch, capsys, *homes, "--apply", module=module)
+
+    assert looks == ["removal", "late"]
+    assert result == 2 and f"refusing removal: {target}" in error
+    assert target.read_bytes() == b"late\n"
+    assert [path.name for path in target.parent.iterdir()] == ["retired.md"]
+
+
 @pytest.mark.parametrize("ownership", ["delivered", "edited", "unmanaged"])
 def test_role_split_retirement_respects_ownership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],

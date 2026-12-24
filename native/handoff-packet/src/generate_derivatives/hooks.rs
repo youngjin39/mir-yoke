@@ -6,7 +6,7 @@ use serde_json::value::RawValue;
 use std::path::Path;
 
 const RENDERER: &str = "templates/common-harness/scripts/render-hook-configs.py";
-const DEFINITION: &str = "config/project-hooks.json";
+pub(super) const DEFINITION: &str = "config/project-hooks.json";
 // This identifies the shipped renderer whose behavior is ported below.
 // A project can replace the script with arbitrary code; its output is then unknown.
 const RENDERER_SHA256: &str = "e5905a0cacf71420cc48741e03c692b3ce163d54560149f0acf9af8536e19905";

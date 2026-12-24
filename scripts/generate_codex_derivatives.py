@@ -620,6 +620,7 @@ class OwnershipError(ValueError):
 MANIFEST = ".codex-sync/manifest.json"
 RECEIPTS = ".codex-sync/agent-receipts.json"
 GRANTS = ".codex-sync/role-ownership.json"
+DEFINITION = "config/project-hooks.json"
 
 
 def unique_pairs(pairs):
@@ -759,6 +760,12 @@ def role_plan(output, stage):
             print(f"kept {display_path(target)}", file=sys.stderr)
             retained.add(target)
             kept_unproved = True
+    # Hook registrations that stay when their definition is gone are named, never removed.
+    if not os.path.lexists(DEFINITION):
+        for row in old_doc["mappings"]:
+            for target in row["targets"] if row.get("source") == DEFINITION else []:
+                if os.path.lexists(output / target):
+                    print(f"kept {display_path(target)} ({DEFINITION} is gone)", file=sys.stderr)
     extra = [row for row in old_doc["mappings"]
              if any(t in retained and t not in new for t in row["targets"])]
     if extra:

@@ -1,0 +1,43 @@
+{
+  "action": "leftover-hook-registration",
+  "routes": [
+    "P",
+    "N",
+    "C"
+  ],
+  "scenario": "the hook definition goes away and the generated registrations stay",
+  "ruling": "Check and write name the registration; nothing is removed.",
+  "definition": {
+    "schema_version": 1,
+    "events": {
+      "Stop": [
+        {
+          "runtimes": [
+            "claude",
+            "codex"
+          ],
+          "hooks": [
+            {
+              "script": ".claude/hooks/example.sh",
+              "timeout": 1,
+              "statusMessage": "Synthetic hook"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "registrations": [
+    ".claude/settings.json",
+    ".codex/hooks.json"
+  ],
+  "expected_line": "kept {} (config/project-hooks.json is gone)\n",
+  "expected_initial": {
+    "target": ".codex/agents/sample.toml",
+    "sha256": "d22f913447b05e4ebeb3246e286041eaf73cdd72c04b36c46a81789b07f461d3",
+    "source": ".claude/agents/sample.md",
+    "mode": 420,
+    "cleanup": "source-absent",
+    "schema": 1
+  }
+}

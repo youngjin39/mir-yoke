@@ -107,6 +107,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   once and go on.
 - A review without a role file takes model and effort from the category `final_review`
   of the settings. `--model` and `--reasoning-effort` still win.
+- When `config/project-hooks.json` is gone, the derivative generator names each hook
+  registration that stays, with and without `--check`. It removes none. The next write
+  drops the mapping, so later runs are silent.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
 - The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
@@ -185,6 +188,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   first one leaves it for the next run and says so. It put the older text back before.
 - `status`, `result`, `sweep`, `resume` and a dispatch of the Python executor facade treat a
   deeply nested `.mir/bin/executor-query.json` as every other bad pin. They ended in a traceback.
+- The account installers keep a retired file that somebody saves between the last look and
+  the removal. They removed the new text and reported success.
+- The native derivative generator reads its records in every encoding that the Python one
+  reads: UTF-16, UTF-32 and UTF-8 with a byte order mark. It refused such a record, and took
+  such a manifest for none.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
