@@ -58,8 +58,8 @@ an install names an exact commit, never the working tree, and binds committed by
    host-approval route) proves the origin of its bytes and ignores the record.
 4. A native file is taken from the copied folder when it is there, else from its address. The pinned
    size and SHA-256 decide in both cases.
-5. `tools/native_release.py --built OWNER/REPO` pins the files this machine built, under the address
-   that a prerelease of that commit would have. Such a pin commit stays local. A publication builds
+5. `tools/native_release.py --built OWNER/REPO` pins the files this machine built for its own target,
+   under the address that a prerelease of that commit would have. Such a pin commit stays local. A publication builds
    the source commit on the hosted runners and makes a pin commit of its own.
 6. `setup.sh` is unchanged: a starter project still installs a published commit over HTTPS.
 

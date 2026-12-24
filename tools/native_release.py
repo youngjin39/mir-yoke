@@ -2,8 +2,9 @@
 
 Offline: --directory contains GitHub's release.json and all downloaded assets.
 Local delivery (ADR-80 rule 2): with --built OWNER/REPO the directory holds the files that
-this machine built from --source, and no release.json. The pins name the address that a
-prerelease of them would have; the account record of local copies says where they lie.
+this machine built from --source for its own target, and no release.json. The pins name the
+address that a prerelease of them would have; the account record of local copies says where
+they lie. The pins of the other targets stay; the console pin file names this target alone.
 Online: --repo OWNER/REPO --tag native-<12-char SHA> uses read-only gh operations.
 Use --cli-pin config/cli-native-artifacts.json for a release that includes mir.
 """
@@ -22,7 +23,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from mir.core.capabilities.native import validate_artifacts
+from mir.core.capabilities.native import host_target, validate_artifacts
 
 MAC_TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
 TARGETS = (
@@ -119,7 +120,7 @@ def pin_release(
         or release.get("target_commitish") != source
     ):
         raise ValueError("release was not built from the given source commit")
-    targets = MAC_TARGETS if mac_only else TARGETS
+    targets = (host_target(),) if built else MAC_TARGETS if mac_only else TARGETS
     names_by_target = {
         target: (*BINARIES, "mir") if cli_pin and target in MAC_TARGETS else tuple(BINARIES)
         for target in targets
@@ -179,7 +180,7 @@ def pin_release(
             }
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     existing = lock.get("native_artifacts", {})
-    if mac_only:
+    if mac_only or built:
         for name, record in records.items():
             record["targets"] = {**existing.get(name, {}).get("targets", {}), **record["targets"]}
     if console_targets:
@@ -264,10 +265,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mac-only", action="store_true", help="validate only the Darwin cohort")
     parser.add_argument("--source", required=True, help="40-char source commit of the prerelease")
     parser.add_argument("--built", metavar="OWNER/REPO",
-                        help="--directory holds files that this machine built")
+                        help="--directory holds files that this machine built for its own target")
     args = parser.parse_args(argv)
-    if args.built and (args.repo or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.built)):
-        parser.error("--built OWNER/REPO requires --directory")
+    if args.built and (
+        args.repo or args.mac_only or not re.fullmatch(r"[\w.-]+/[\w.-]+", args.built)
+    ):
+        parser.error("--built OWNER/REPO goes with --directory and without --mac-only")
     try:
         if args.directory:
             if args.tag:

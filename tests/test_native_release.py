@@ -12,6 +12,8 @@ import pytest
 import yaml
 from e02a_binary import binary
 
+from mir.core.capabilities.native import host_target
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (
     'aarch64-apple-darwin', 'x86_64-apple-darwin',
@@ -24,6 +26,7 @@ NAMES = (
 SOURCE = 'a' * 40
 TAG = 'native-' + SOURCE[:12]
 BASE = f'https://github.com/example/provider/releases/download/{TAG}'
+HOST = host_target()
 
 
 @pytest.fixture
@@ -198,25 +201,33 @@ def test_console_without_host_pin_skips_placement(assets, monkeypatch, capsys, t
     (None, None), ('digest', b'SHA256 mismatch'), ('missing', b'incomplete release'),
     ('stranger', b'unexpected or duplicate'), ('downloaded', b'not for a downloaded release'),
 ])
+@pytest.mark.skipif(HOST not in TARGETS[:2], reason='the console is built on a Mac')
 def test_built_files_get_the_address_that_their_prerelease_would_have(assets, damage, message):
-    """ADR-80 rule 2: local delivery pins what this machine built."""
+    """ADR-80 rule 2: local delivery pins what this machine built, for its own target."""
     directory, lock = assets
+    other = next(target for target in TARGETS[:2] if target != HOST)
     console = add_console(directory)
+    del console['targets'][other]
+    kept = {'url': 'https://example.com/old', 'sha256': 'd' * 64, 'size': 1}
+    record = {'plugin': 'mir-lifecycle-hooks', 'install_path': 'bin/project-hooks',
+              'targets': {other: kept, HOST: kept}}
+    lock.write_text(json.dumps({
+        **json.loads(lock.read_text()), 'native_artifacts': {'project-hooks': record}}))
     if damage != 'downloaded':
         (directory / 'release.json').unlink()
     for path in directory.iterdir():
-        if not re.search('-apple-darwin', path.name) and path.name != 'release.json':
+        if HOST not in path.name and path.name != 'release.json':
             path.unlink()
     if damage == 'digest':
-        (directory / f'mir-{TARGETS[0]}').write_bytes(b'x' * len(f'mir-{TARGETS[0]}'))
+        (directory / f'mir-{HOST}').write_bytes(b'x' * len(f'mir-{HOST}'))
     elif damage == 'missing':
-        (directory / f'project-hooks-{TARGETS[1]}').unlink()
+        (directory / f'project-hooks-{HOST}').unlink()
     elif damage == 'stranger':
         (directory / 'notes.txt').write_text('x')
     before = lock.read_bytes()
     pin = lock.with_name('cli.json')
     result = run_tool(directory, lock, options=(
-        '--mac-only', '--cli-pin', str(pin), '--built', 'example/provider'))
+        '--cli-pin', str(pin), '--built', 'example/provider'))
     if message:
         assert result.returncode == 1 and message in result.stderr
         assert lock.read_bytes() == before and not pin.exists()
@@ -224,8 +235,9 @@ def test_built_files_get_the_address_that_their_prerelease_would_have(assets, da
     assert result.returncode == 0, result.stderr
     assert json.loads(pin.read_text()) == console
     hooks = json.loads(lock.read_text())['native_artifacts']['project-hooks']['targets']
+    assert hooks.pop(other) == kept
     assert {target: record['url'] for target, record in hooks.items()} == {
-        target: f'{BASE}/project-hooks-{target}' for target in TARGETS[:2]}
+        HOST: f'{BASE}/project-hooks-{HOST}'}
 
 
 @pytest.mark.parametrize('alias', ['same-path', 'symlink', 'hardlink'])

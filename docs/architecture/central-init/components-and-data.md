@@ -514,7 +514,8 @@ Not release assets: `run-python`, `run-python-launcher`, `runtime-manifest`, `ad
 
 Pinning needs a `native-<12 hex>` prerelease of the given commit, exactly the expected assets, one `SHA256-<target>.txt`
 per target, one URL base, matching sizes and digests. [built] `fn pin_release`. With `--built OWNER/REPO` the files are
-those this machine built, and the pins name the address that their prerelease would have. [built] `fn built_release`
+those this machine built for its own target, the pins name the address that their prerelease would have, and the pins
+of the other targets stay. [built] `fn built_release`
 
 The readiness check runs every `command` of a `skills-hooks` plugin's `hooks.json` under `/bin/sh` in a scratch install
 with a synthetic event: one double-quoted executable under the plugin root, one `exec`, the warmup, then

@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "6eba76b9b6ae72ed389835084c35154da68c8c7c3f2cb99caeb042ff5225a217"
+      "sha256": "ed2584163869080faa9410d4ae2db5497791b7127ab231f0c5a71f9e9fa2b183"
     },
     {
       "classification": "reference",
@@ -1175,7 +1175,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/central-init/components-and-data.md",
-      "sha256": "e139eab75d6f9053c3f6682e15fb5e509c0d1b63acf7bcbda3b1225cff7fe248"
+      "sha256": "47cf87d88073b03bed703457988f6001f58d95d4d4ab6c49a9e1ac79b34167c1"
     },
     {
       "classification": "reference",
@@ -1607,7 +1607,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-80-release-runtime-isolation-and-adopter-ownership.md",
-      "sha256": "a31689f1ce5c9739f729e0c4c4d892f145d7d52ca9066470bf0cf7073e80dfd9"
+      "sha256": "5b32a9457635c365736ec05a81886868c079c3b06dd32fdf4e472620a687fd1a"
     },
     {
       "classification": "reference",
@@ -14309,7 +14309,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_native_release.py",
-      "sha256": "ae6d75da07a6566ef192f3db7a179fd6e46975809171aa02b9a5f70775eaef85"
+      "sha256": "aae6b4d55f8558dd20c2767bbbf5ebcd31f42b0f288b7675c2541336487d614d"
     },
     {
       "classification": "template-maintainer-tool",
@@ -15359,7 +15359,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tools/native_release.py",
-      "sha256": "f0687a6c5b4f00804e8cf58b7bf30aaea1eb39d3c3271ecd66fb7313964af8fa"
+      "sha256": "b67032bd9caba0898232532636e3c1900940aa9ec901148a6a66f32175711496"
     },
     {
       "classification": "optional-consumer-tool",
