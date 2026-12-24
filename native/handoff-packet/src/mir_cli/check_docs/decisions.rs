@@ -9,7 +9,7 @@ use std::{
 const FOLDER: &str = "docs/decisions/";
 const LINK: &str = "decision link";
 const STATUS: &str = "decision status";
-const KNOWN: [&str; 7] = [
+const KNOWN: [&str; 8] = [
     "proposed",
     "accepted",
     "deferred",
@@ -17,6 +17,7 @@ const KNOWN: [&str; 7] = [
     "rejected",
     "deprecated",
     "draft",
+    "archived",
 ];
 
 /// A value of the front matter with its line.

@@ -311,7 +311,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/capability-lock.json",
-      "sha256": "a37ed591f798ee9acea8e8624bd377e3a9bdf89d4b77c8acc49318a9e5a186ca"
+      "sha256": "52e55e5f3305e0582acf9a0ca885a3319c89530f77bcb2e1df7eaa8d45e05ee5"
     },
     {
       "classification": "reference",
@@ -3629,7 +3629,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/mir_cli/check_docs/decisions.rs",
-      "sha256": "ec0ef15df6cbd0b46f35bc130cc7f97dfbe6c209d0da8ca2155f4c0c3ae05451"
+      "sha256": "fe07447cae40a37a50832a581b3ed888fe727029f09747595e3674feca025f2c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4961,7 +4961,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/check_docs.json",
-      "sha256": "60a32ca8a4300349c999a399314e5dbbd062161e497f718ba5ba5004cfa18274"
+      "sha256": "42382d543629e3a95939512cad7fb596761cdfd40b7d4328e6fa21a7aacd7612"
     },
     {
       "classification": "template-maintainer-tool",

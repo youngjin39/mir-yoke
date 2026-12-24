@@ -237,14 +237,15 @@
     "docs/decisions/adr-1-first.md": "---\nstatus: done\nsuperseded_by: adr-2-second\n---\n",
     "docs/decisions/adr-3-third.md": "# Third\n\nstatus: accepted\n",
     "docs/decisions/adr-4-fourth.md": "---\ntitle: Fourth\nstatus: \"draft\" # until May\n---\n",
-    "docs/decisions/README.md": "adr-1-first.md adr-2-second.md adr-3-third.md adr-4-fourth.md\n"
+    "docs/decisions/adr-5-fifth.md": "---\nstatus: archived\n---\n",
+    "docs/decisions/README.md": "adr-1-first.md adr-2-second.md adr-3-third.md adr-4-fourth.md adr-5-fifth.md\n"
    },
    "argv": [
     "docs"
    ],
    "want": [
     1,
-    "docs/decisions/adr-1-first.md:2: decision status: `done` is none of proposed, accepted, deferred, superseded, rejected, deprecated, draft\ndocs/decisions/adr-3-third.md:1: decision status: the record has no status\nchecked 8 documents, 4 paths and 4 decisions: 2 findings, 0 warnings\n",
+    "docs/decisions/adr-1-first.md:2: decision status: `done` is none of proposed, accepted, deferred, superseded, rejected, deprecated, draft, archived\ndocs/decisions/adr-3-third.md:1: decision status: the record has no status\nchecked 9 documents, 4 paths and 5 decisions: 2 findings, 0 warnings\n",
     ""
    ]
   },
