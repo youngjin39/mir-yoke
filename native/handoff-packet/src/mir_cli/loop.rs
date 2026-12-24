@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 pub const PLAN_PATH: &str = "tasks/plan.md";
 pub const MARK_STATUSES: [&str; 5] = STEP_STATUS_VOCAB;
-pub const DONE_STATUSES: [&str; 2] = ["DONE", "CLOSED"];
+/// The words with which projects close a step. `mark` writes only the first.
+pub const DONE_STATUSES: [&str; 5] = ["DONE", "CLOSED", "COMPLETED", "COMPLETE", "SUPERSEDED"];
 #[derive(Clone, Debug)]
 pub struct PlanStep {
     pub step_id: u64,

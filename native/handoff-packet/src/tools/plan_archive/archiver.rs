@@ -40,7 +40,7 @@ pub fn heading_complete(heading: &str) -> Result<bool, crate::Error> {
 }
 /// Status byte range: the word behind the number, with Python's word-boundary semantics, else the
 /// first ` | ` part that is exactly a status, with or without more blanks around it, else a word in
-/// capitals that stands alone before the first `|`: a word of the project, so open work.
+/// capitals that stands alone before the first `|`: a word of the project.
 pub fn step_match(line: &str) -> Result<Option<(u64, &str, usize, usize)>, crate::Error> {
     let Some(m) = crate::captures(
         r"^Step (\d+): (?:(?:TODO|IN_PROGRESS|DONE|FAILED|BLOCKED|CLOSED)\b)?",

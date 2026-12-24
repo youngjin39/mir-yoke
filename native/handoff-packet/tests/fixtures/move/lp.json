@@ -2089,6 +2089,69 @@
   },
   {
    "group": "word",
+   "id": "word: a step that is closed with another word is done",
+   "reason": "Projects closed their steps with these words too; next named such a step as open work.",
+   "policy": null,
+   "plan": "## X\nStep 1: COMPLETED | brief=a.md\nStep 2: COMPLETE | brief=b.md\nStep 3: SUPERSEDED\nStep 4: TODO | brief=d.md\n",
+   "runs": [
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": \"d.md\", \"reason\": null, \"status\": \"STEP\", \"step_id\": 4, \"step_summary\": \"TODO\", \"task_heading\": \"X\", \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "1",
+      "--status",
+      "TODO"
+     ],
+     "want": [
+      1,
+      "",
+      "[mir loop] refusing to rewrite completed step 1\n"
+     ],
+     "plan": null
+    },
+    {
+     "argv": [
+      "mark",
+      "--step",
+      "4",
+      "--status",
+      "DONE"
+     ],
+     "want": [
+      0,
+      "{\"changed\": true, \"new_status\": \"DONE\", \"previous_status\": \"TODO\", \"status\": \"OK\", \"step_id\": 4}\n",
+      ""
+     ],
+     "plan": "## X\nStep 1: COMPLETED | brief=a.md\nStep 2: COMPLETE | brief=b.md\nStep 3: SUPERSEDED\nStep 4: DONE | brief=d.md\n"
+    },
+    {
+     "argv": [
+      "next",
+      "--json"
+     ],
+     "want": [
+      0,
+      "{\"brief\": null, \"reason\": null, \"status\": \"COMPLETE\", \"step_id\": null, \"step_summary\": null, \"task_heading\": null, \"tdd_category\": null, \"tdd_change_id\": null}\n",
+      ""
+     ],
+     "plan": null
+    }
+   ]
+  },
+  {
+   "group": "word",
    "id": "word: a step with a word that the cursor does not know is open work",
    "reason": "Before 2026-12-24 next named step 2, and mark said that step 1 does not exist.",
    "policy": null,

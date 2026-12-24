@@ -98,7 +98,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   section whose heading is `Active` or starts with `Active —`, and `mark` refuses a step of
   another section; `marked` prefers an open section whose heading holds the word `ACTIVE` or
   `IN_PROGRESS`. A step whose status is another word in capitals (`Step 3: DOING | ...`) is open
-  work: `next` passed over it without a word, and `mark` did not find it.
+  work: `next` passed over it without a word, and `mark` did not find it. `COMPLETED`, `COMPLETE`
+  and `SUPERSEDED` close a step like `DONE` and `CLOSED`.
   `mir loop next --json` also prints `task_heading` and `step_summary`.
 - `mir check docs` finds missing paths in the documents and decision records that disagree. In a project
   without its own `tools/harness_consistency` a finding stops the merge gate. The new family `documents` of the

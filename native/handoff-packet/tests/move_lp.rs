@@ -89,7 +89,7 @@ fn a_marked_section_goes_before_an_open_one() {
 
 #[test]
 fn a_step_with_an_unknown_word_is_open_work() {
-    check("word", 4);
+    check("word", 5);
 }
 
 #[test]
