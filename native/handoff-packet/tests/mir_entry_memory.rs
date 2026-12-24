@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[path = "support/console_captures.rs"]
+mod console_captures;
 #[cfg(unix)]
 #[path = "support/shared_program.rs"]
 mod shared_program;
@@ -85,6 +87,7 @@ fn platform_text(s: &str) -> String {
 #[test]
 fn frozen_memory_console() {
     let data: Value = serde_json::from_str(include_str!("fixtures/memory-console.json")).unwrap();
+    let data = console_captures::current(data);
     let temp = tempfile::tempdir().unwrap();
     let base = handoff_packet::supply::plain(temp.path().canonicalize().unwrap());
     let bin = base.join("bin");
@@ -146,9 +149,6 @@ fn frozen_memory_console() {
         // D-013: preserve the error without Python stack frames.
         let stderr = match name.as_str() {
             "query.no-schema" => "OperationalError: no such table: facts_fts\n",
-            "query.overflow" => {
-                "OverflowError: Python int too large to convert to SQLite INTEGER\n"
-            }
             _ if name.ends_with(".invalid") => "DatabaseError: file is not a database\n",
             _ => case["stderr"].as_str().unwrap(),
         };

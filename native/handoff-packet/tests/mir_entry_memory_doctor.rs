@@ -298,11 +298,12 @@ fn linked_database_leaf_uses_external_wal() {
             0,
             "fact id=1\n",
         ),
-        (&["memory", "query", "p"], 0, "no matches for 'p'\n"),
+        // `p` is the name of the subject.
+        (&["memory", "query", "p"], 0, "  #1  q  r\n"),
         (
             &["memory", "query", "p", "--db", ".mir/memory.db"],
             0,
-            "no matches for 'p'\n",
+            "  #1  q  r\n",
         ),
         (
             &["memory", "gc"],

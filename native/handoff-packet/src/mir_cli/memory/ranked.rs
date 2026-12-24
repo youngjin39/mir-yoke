@@ -1,7 +1,7 @@
 //! `memory query --semantic` and `--hybrid`: facts by vector, alone or merged with the text.
 use super::vector::{LOADED, embedding, encode, failed};
 use super::{Caller, Error, Output};
-use crate::mir_core::memory::{fact_search, store};
+use crate::mir_core::memory::{fact_search, store, subject_search};
 use std::path::Path;
 
 pub(super) const HELP: &str = "  --semantic     search the stored vectors
@@ -31,7 +31,7 @@ impl Rank {
 }
 pub(super) struct Search<'a> {
     pub(super) keyword: &'a str,
-    pub(super) limit: Option<i64>,
+    pub(super) limit: i64,
     pub(super) history: bool,
     pub(super) rank: Rank,
 }
@@ -40,16 +40,12 @@ type Vector = Result<Option<Vec<f64>>, String>;
 
 impl Search<'_> {
     pub(super) fn run(&self, db: &Path) -> Result<Output, Output> {
-        let limit = self.limit.ok_or_else(|| {
-            let line = "OverflowError: Python int too large to convert to SQLite INTEGER\n";
-            (1, vec![], line.into())
-        })?;
         let cwd = std::env::current_dir().map_err(|e| failed(Error(e.into())))?;
         let settings = embedding(db, &cwd)?;
         let encoder = settings["fingerprint"].as_str().unwrap_or_default().trim();
         let read = |vector: &Vector| {
             store::read(db, &store::lock_root(), LOADED, |c| {
-                Ok(self.answer(&c.conn, limit, encoder, vector))
+                Ok(self.answer(&c.conn, encoder, vector))
             })
             .unwrap_or_else(|e| Err(e.into()))
             .map_err(|e| failed(Error(e)))
@@ -69,10 +65,10 @@ impl Search<'_> {
     fn answer(
         &self,
         c: &rusqlite::Connection,
-        limit: i64,
         encoder: &str,
         vector: &Vector,
     ) -> Result<Option<Output>, Box<dyn std::error::Error>> {
+        let limit = self.limit;
         let vector = match vector {
             Err(reason) => Err(reason.as_str()),
             Ok(vector) => match (fact_search::unusable(c, encoder)?, vector) {
@@ -88,7 +84,7 @@ impl Search<'_> {
             (Rank::Semantic, Err(_)) => return Ok(Some((1, vec![], notice))),
             (Rank::Semantic, Ok(vector)) => fact_search::nearest(c, vector, limit)?,
             (Rank::Hybrid, vector) => {
-                let text = fact_search::matching(c, self.keyword, limit, self.history)?;
+                let text = subject_search::matching(c, self.keyword, limit, self.history)?;
                 // Ten vectors whatever the limit is, as in the reference.
                 let vectors = vector.map_or(Ok(vec![]), |v| fact_search::nearest(c, v, 10))?;
                 fact_search::merge(&text, &vectors)

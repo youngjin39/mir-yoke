@@ -1,0 +1,617 @@
+{
+ "sources": [
+  "src/mir/cli/memory.py _validate_command of a project's local copy of this console, sha256 2707425a51444443748065853b52b449bbb477fd8da36af8e68f58f3f22c4b9d"
+ ],
+ "replay": "As memory-names.json.",
+ "recipe": "refused: the command ends with exit 2, writes nothing on standard output, ends standard error with one line about the argument and changes no file. accepted: the commands run in their order.",
+ "differences": "The reference also refused every subject and predicate that is not canonical. Here that is the setting memory_write.arguments. It printed no usage before its line, and its lines did not name the argument as the command line does.",
+ "files": {
+  "harness_a.toml": "[memory]\n"
+ },
+ "seed": "INSERT INTO entities(id,slug) VALUES (1,'fruit'); INSERT INTO facts(id,subject_entity_id,predicate,object_literal,polarity,status) VALUES (1,1,'p','plum','asserted','active'),(2,1,'p','plum two','asserted','active'),(3,1,'p','plum number three','asserted','expired');",
+ "refused": [
+  [
+   [
+    "memory",
+    "query",
+    ""
+   ],
+   "keyword: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    " \t"
+   ],
+   "keyword: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "\u3000\n"
+   ],
+   "keyword: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "",
+    "--history"
+   ],
+   "keyword: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "",
+    "--hybrid"
+   ],
+   "keyword: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "0"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "-1"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "1001"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "-\u0663"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "9223372036854775808"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit=0",
+    "--semantic"
+   ],
+   "--limit: must be from 1 to 1000"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    " \n",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "",
+    "--object",
+    "o"
+   ],
+   "--predicate: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    " ",
+    "--object",
+    "o"
+   ],
+   "--predicate: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "p",
+    "--object",
+    ""
+   ],
+   "--object: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "p",
+    "--object",
+    "\n\t "
+   ],
+   "--object: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "..",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: '..'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "../bad",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: '../bad'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a/../b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: 'a/../b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a/..",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: 'a/..'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\\..\\b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: 'a\\\\..\\\\b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "/etc/plum",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: '/etc/plum'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    " /etc/plum",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: ' /etc/plum'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "\\\\host\\plum",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: '\\\\\\\\host\\\\plum'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\nb",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\nb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\r",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\r'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\tb",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\tb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\u001b[2Jb",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\x1b[2Jb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\u0085b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\x85b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\u2028b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\u2028b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "a\u2029b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must stay on its line: 'a\\u2029b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\nb",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\nb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\r",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\r'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\tb",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\tb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\u001b[2Jb",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\x1b[2Jb'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\u0085b",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\x85b'"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\u2028b",
+    "--object",
+    "o"
+   ],
+   "--predicate: must stay on its line: 'a\\u2028b'"
+  ],
+  [
+   [
+    "memory",
+    "replace",
+    "--subject",
+    "a/../b",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: must not lead out of the project: 'a/../b'"
+  ],
+  [
+   [
+    "memory",
+    "replace",
+    "--subject",
+    "s",
+    "--predicate",
+    "p",
+    "--object",
+    " "
+   ],
+   "--object: must not be blank"
+  ],
+  [
+   [
+    "memory",
+    "replace",
+    "--subject",
+    "a\nb",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "--subject: not canonical: 'a\\nb' (a-z, 0-9 and -_.:/, first a letter or digit)"
+  ],
+  [
+   [
+    "memory",
+    "replace",
+    "--subject",
+    "s",
+    "--predicate",
+    "a\nb",
+    "--object",
+    "o"
+   ],
+   "--predicate: not canonical: 'a\\nb' (a-z, 0-9 and -_.:/, first a letter or digit)"
+  ]
+ ],
+ "accepted": [
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "1"
+   ],
+   "  #1  p  plum\n"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "1000"
+   ],
+   "  #1  p  plum\n  #2  p  plum two\n"
+  ],
+  [
+   [
+    "memory",
+    "query",
+    "plum",
+    "--limit",
+    "1000",
+    "--history"
+   ],
+   "  #1  [active]  p  plum\n  #2  [active]  p  plum two\n  #3  [expired]  p  plum number three\n"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "Kiwi Fruit",
+    "--predicate",
+    "Uses",
+    "--object",
+    "rain"
+   ],
+   "fact id=4\n"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "v1..v2",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "fact id=5\n"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "docs/a.md",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "fact id=6\n"
+  ],
+  [
+   [
+    "memory",
+    "insert",
+    "--subject",
+    "s",
+    "--predicate",
+    "p",
+    "--object",
+    "two\nlines"
+   ],
+   "fact id=7\n"
+  ],
+  [
+   [
+    "memory",
+    "replace",
+    "--subject",
+    "a..b/c",
+    "--predicate",
+    "p",
+    "--object",
+    "o"
+   ],
+   "fact id=8 superseded=0\n"
+  ]
+ ]
+}

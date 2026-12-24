@@ -1,5 +1,5 @@
 //! `mir memory inspect`, `replace` and `retire`: see, replace and retire single facts.
-use super::{Caller, Error, Output, diagnostic, missing, option_like, python_path};
+use super::{Caller, Error, Output, arguments, diagnostic, missing, option_like, python_path};
 use crate::{
     executor_brief_authority::python_space,
     executor_execute::repr,
@@ -116,7 +116,6 @@ fn problem(option: &str, value: &str) -> Option<String> {
         "--consent" if !matches!(value, "ephemeral" | "persistent") => {
             format!("invalid choice: {quoted} (choose from ephemeral, persistent)")
         }
-        "--object" if value.trim_matches(python_space).is_empty() => "must not be blank".into(),
         "--object" if value.len() > 65_536 => format!("{} bytes, more than 65536", value.len()),
         "--subject" | "--predicate" if !value.starts_with(letter) || !value.chars().all(plain) => {
             format!("not canonical: {quoted} (a-z, 0-9 and -_.:/, first a letter or digit)")
@@ -125,7 +124,7 @@ fn problem(option: &str, value: &str) -> Option<String> {
             let canonical = repr(&predicates::canonicalize(value));
             format!("not canonical: {quoted} (use {canonical})")
         }
-        _ => return None,
+        _ => return arguments::refused([(option, value)]),
     };
     Some(format!("argument {option}: {problem}"))
 }

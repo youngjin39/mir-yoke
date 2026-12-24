@@ -1,5 +1,4 @@
 //! Facts by meaning: the nearest usable vectors, alone or merged with the text search.
-use super::distill::{SearchError, fts_search};
 use super::{fact_vectors, fact_vectors::ELIGIBLE, vector_index::pack_vector};
 use rusqlite::{Connection, Result, params};
 
@@ -27,17 +26,6 @@ pub(crate) fn nearest(c: &Connection, vector: &[f64], limit: i64) -> Result<Vec<
     ))?
     .query_map(params![pack_vector(vector), limit], |r| r.get(0))?
     .collect()
-}
-
-/// The facts of plain `memory query` in its order. Only their ids: a relation has no text.
-pub(crate) fn matching(
-    c: &Connection,
-    query: &str,
-    limit: i64,
-    history: bool,
-) -> std::result::Result<Vec<i64>, SearchError> {
-    let found = fts_search(c, query, limit, history)?;
-    Ok(found.into_iter().map(|(id, ..)| id).collect())
 }
 
 /// Reciprocal rank fusion with k = 60. Equal scores keep the order of arrival, text first.

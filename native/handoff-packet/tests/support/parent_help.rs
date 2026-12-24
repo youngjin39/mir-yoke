@@ -68,10 +68,31 @@ options:
     ),
 ];
 
-/// Each capture has the line ends of its platform.
+/// What the help of `mir memory query` says since it finds names and refuses limits.
+const QUERY: [(&str, &str); 2] = [
+    (
+        "positional arguments:\n  keyword\n",
+        "positional arguments:\n  keyword        words of a fact, or the name of its subject\n",
+    ),
+    (
+        "  --limit LIMIT\n  --history      include",
+        "  --limit LIMIT  1 to 1000 facts (default: 10)\n  --history      include",
+    ),
+];
+
 pub fn text(captured: &str) -> String {
+    query(&replaced(captured, &LATER))
+}
+
+/// For the captures that have all of `LATER` already.
+pub fn query(captured: &str) -> String {
+    replaced(captured, &QUERY)
+}
+
+/// Each capture has the line ends of its platform.
+fn replaced(captured: &str, pairs: &[(&str, &str)]) -> String {
     let mut text = captured.to_owned();
-    for (old, new) in LATER {
+    for (old, new) in pairs {
         text = text.replace(old, new);
         text = text.replace(&old.replace('\n', "\r\n"), &new.replace('\n', "\r\n"));
     }

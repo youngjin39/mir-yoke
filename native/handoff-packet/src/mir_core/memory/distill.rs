@@ -371,7 +371,7 @@ pub fn fts_search(
         .prepare(&format!(
             "SELECT f.id, f.predicate, f.object_literal FROM facts_fts s
          JOIN facts f ON f.id = s.rowid WHERE facts_fts MATCH ? {status_clause}
-         ORDER BY bm25(facts_fts) LIMIT ?"
+         ORDER BY bm25(facts_fts), f.id LIMIT ?"
         ))
         .map_err(SearchError::Sql)?;
     statement

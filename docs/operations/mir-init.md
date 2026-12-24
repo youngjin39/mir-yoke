@@ -485,6 +485,11 @@ does not say whether it asks for the check.
 |---|---|---|---|
 | `arguments` | `strict` | none | With `strict`, `mir memory insert` refuses what `mir memory replace` refuses: a subject or predicate that is not canonical, a blank object or one above 65,536 bytes. |
 
+Without the family both commands still refuse what no project can want: a blank subject, predicate or
+object, a subject or predicate that holds a control character or a line end, and a subject that starts
+with a slash or has a part `..`. `mir memory query` refuses a blank question and a `--limit` outside
+1 to 1000. The exit code is 2.
+
 Family `plan_cursor` is read by `mir loop next` and `mir loop mark` in the current directory. It is no
 job either: an invalid policy file makes both refuse with exit 1, because the other section of the plan
 could hold finished or old work.

@@ -135,7 +135,7 @@ use crate::mir_core::{
         approval::Mismatch,
         distill, external_store,
         family::{self, Family},
-        store, vector_index,
+        store, subject_search, vector_index,
     },
 };
 use serde_json::json;
@@ -654,37 +654,33 @@ fn search_fact_rows(
     k: i64,
     history: bool,
 ) -> Result<(Vec<Value>, Vec<i64>)> {
-    let status = if history {
-        ""
-    } else {
-        "AND f.status = 'active'"
-    };
-    let sql = format!(
-        "SELECT f.id,f.status,COALESCE(s.slug,s.canonical_name,'unknown-subject'),
+    let ids =
+        subject_search::matching(c, q, k, history).map_err(|e| -> Box<dyn std::error::Error> {
+            match e {
+                distill::SearchError::Sql(e) => e.into(),
+                e => e.into(),
+            }
+        })?;
+    let mut stmt = c.prepare(
+        "SELECT f.id,COALESCE(f.status,'unknown'),
+         COALESCE(s.slug,s.canonical_name,'unknown-subject'),
          f.predicate,COALESCE(f.object_literal,o.slug,''),COALESCE(
          (SELECT GROUP_CONCAT(DISTINCT p.content_item_id) FROM provenance p
          WHERE p.fact_id=f.id AND p.content_item_id IS NOT NULL),CAST(f.created_from AS TEXT),'')
-         FROM facts_fts x JOIN facts f ON f.id=x.rowid
-         LEFT JOIN entities s ON s.id=f.subject_entity_id
-         LEFT JOIN entities o ON o.id=f.object_entity_id WHERE facts_fts MATCH ? {status}
-         ORDER BY bm25(facts_fts), f.id ASC LIMIT ?"
-    );
-    let mut stmt = c.prepare(&sql)?;
-    let rows = stmt.query_map(
-        rusqlite::params![
-            distill::sanitize_fts_query(q).map_err(|e| std::io::Error::other(format!("{e:?}")))?,
-            k
-        ],
-        |r| {
+         FROM facts f LEFT JOIN entities s ON s.id=f.subject_entity_id
+         LEFT JOIN entities o ON o.id=f.object_entity_id WHERE f.id=?",
+    )?;
+    let rows = ids.iter().map(|id| {
+        stmt.query_row([id], |r| {
             let ids: String = r.get(5)?;
             Ok(
                 json!({"id":r.get::<_,i64>(0)?,"status":r.get::<_,String>(1)?,
-            "subject":r.get::<_,String>(2)?,"predicate":r.get::<_,String>(3)?,
+            "subject":r.get::<_,String>(2)?,"predicate":r.get::<_,Option<String>>(3)?,
             "object":r.get::<_,String>(4)?,"source_content_ids":ids.split(',')
                 .filter_map(|s| s.parse::<i64>().ok()).collect::<Vec<_>>()}),
             )
-        },
-    )?;
+        })
+    });
     let patterns = UNSAFE_PATTERNS
         .iter()
         .map(|p| regex::Regex::new(p))

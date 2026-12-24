@@ -1,5 +1,7 @@
 #![cfg(unix)]
 #![forbid(unsafe_code)]
+#[path = "support/console_captures.rs"]
+mod console_captures;
 #[path = "support/executable.rs"]
 mod executable;
 #[allow(dead_code)]

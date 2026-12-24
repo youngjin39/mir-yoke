@@ -1,4 +1,4 @@
-use crate::{executable, external_replay::rows, shared_program};
+use crate::{console_captures, executable, external_replay::rows, shared_program};
 use handoff_packet::mir_core::memory::store;
 use handoff_packet::user_runtime_install::sha256_bytes;
 use rusqlite::Connection;
@@ -32,9 +32,13 @@ pub struct Package {
 }
 impl Package {
     pub fn new() -> Self {
-        let j2: Value = serde_json::from_str(include_str!("../fixtures/move/j2.json")).unwrap();
+        let mut j2: Value = serde_json::from_str(include_str!("../fixtures/move/j2.json")).unwrap();
         let a: Value =
             serde_json::from_str(include_str!("../fixtures/memory-console.json")).unwrap();
+        // This limit is refused now, with the line of `console_captures`.
+        let errors = j2["errors"].as_object_mut().unwrap();
+        errors.remove("query.overflow").unwrap();
+        let a = console_captures::current(a);
         let wrapper =
             include_bytes!("../../../../recipes/project-agent-kit/central/scripts/mir.sh");
         assert_eq!(j2["wrapper_sha256"], sha256_bytes(wrapper));

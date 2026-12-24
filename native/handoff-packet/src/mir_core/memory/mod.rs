@@ -11,4 +11,5 @@ pub mod predicates;
 pub mod relation_facts;
 pub mod sanitize;
 pub mod store;
+pub(crate) mod subject_search;
 pub mod vector_index;

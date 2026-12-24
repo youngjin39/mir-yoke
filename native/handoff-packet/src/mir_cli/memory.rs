@@ -1,8 +1,9 @@
 //! Console and library branches of cli/memory.py.
 use super::argparse::{names, parent_help};
 use super::context_sync::python_path;
-use crate::mir_core::memory::{distill, store};
+use crate::mir_core::memory::{distill, fact_search, store, subject_search};
 use std::{fmt, path::Path};
+mod arguments;
 mod doctor;
 mod fact;
 
@@ -668,7 +669,7 @@ const OPTIONS: &[OptionSpec] = &[
         action: Action::Limit,
         name: "--limit",
         metavar: Some("LIMIT"),
-        help: "",
+        help: "1 to 1000 facts (default: 10)",
     },
     OptionSpec {
         action: Action::History,
@@ -696,7 +697,10 @@ fn diagnostic(message: &str, parent: bool) -> Output {
     )
 }
 fn help() -> Output {
-    let mut text = format!("{QUERY_USAGE}\npositional arguments:\n  keyword\n\noptions:\n");
+    let mut text = format!(
+        "{QUERY_USAGE}\npositional arguments:\n  {:15}{}\n\noptions:\n",
+        "keyword", "words of a fact, or the name of its subject"
+    );
     for option in OPTIONS {
         let label = match option.metavar {
             Some(value) => format!("{} {value}", option.name),
@@ -828,6 +832,9 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
                         })?;
                     // argparse accepts arbitrary precision. SQLite binds an i64.
                     limit = integer.parse().ok();
+                    if let (Caller::Console(_), Some(problem)) = (caller, arguments::limit(limit)) {
+                        return Err(diagnostic(problem, false));
+                    }
                 }
             }
         } else if keyword.is_none() {
@@ -844,6 +851,11 @@ fn parse<'a>(argv: &[&'a str], caller: Caller) -> Result<Query<'a>, Output> {
             &format!("unrecognized arguments: {}", unknown.join(" ")),
             true,
         ));
+    }
+    if let (Caller::Console(_), Some(problem)) =
+        (caller, arguments::refused([("keyword", keyword)]))
+    {
+        return Err(diagnostic(&problem, false));
     }
     Ok(Query {
         keyword,
@@ -891,6 +903,13 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
             vec![],
         ));
     }
+    let Some(limit) = limit else {
+        return Ok((
+            1,
+            vec![],
+            b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
+        ));
+    };
     if let Some(rank) = rank {
         let search = ranked::Search {
             keyword,
@@ -901,38 +920,13 @@ fn query_main(argv: &[&str], explicit_db: &Path, caller: Caller) -> Result<Outpu
         return Ok(search.run(&path).unwrap_or_else(|out| out));
     }
     let run = |conn: &rusqlite::Connection| -> Result<Output, Box<dyn std::error::Error>> {
-        let Some(limit) = limit else {
-            return Ok((
-                1,
-                vec![],
-                b"OverflowError: Python int too large to convert to SQLite INTEGER\n".to_vec(),
-            ));
-        };
-        let rows = distill::fts_search(conn, keyword, limit, history)?;
-        let mut out = String::new();
-        if rows.is_empty() {
+        let ids = subject_search::matching(conn, keyword, limit, history)?;
+        let mut out = fact_search::lines(conn, &ids, history)?;
+        if ids.is_empty() {
             out = format!(
                 "no matches for {}\n",
                 crate::executor_execute::repr(keyword)
             );
-        }
-        for (fid, predicate, body) in rows {
-            let status = if history {
-                let status: Option<String> =
-                    conn.query_row("SELECT status FROM facts WHERE id = ?", [fid], |r| r.get(0))?;
-                format!(
-                    "[{}]  ",
-                    status
-                        .filter(|s| !s.is_empty())
-                        .as_deref()
-                        .unwrap_or("unknown")
-                )
-            } else {
-                String::new()
-            };
-            // Python prints the missing value as `None`.
-            let [predicate, body] = [predicate, body].map(|v| v.unwrap_or_else(|| "None".into()));
-            out.push_str(&format!("  #{fid}  {status}{predicate}  {body}\n"));
         }
         Ok((0, out.into_bytes(), caller.warning(WARNING)))
     };
@@ -1106,6 +1100,11 @@ fn dispatch(
         return Ok(diagnostic(&message, true));
     }
     if insert && matches!(caller, Caller::Console(_)) {
+        if let Some(problem) =
+            arguments::refused(fields.iter().map(|(name, value)| (*name, *value)))
+        {
+            return Ok(fail(problem));
+        }
         match fact::check_insert(root, &fields) {
             Ok(None) => (),
             Ok(Some(problem)) => return Ok(fail(problem)),

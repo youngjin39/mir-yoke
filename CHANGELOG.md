@@ -89,6 +89,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `post_edit_memory_sync.fact_scope` in `harness/project-policy.json` turns an edited
   decision record into facts, through `mir memory ingest-md` before the sync. It is `off`
   by default. What is not stored is named with the command that repeats it.
+- `mir memory query` and `mir context pull` find a fact by the name of its subject, as
+  `tasks/lessons.md` and `docs/memory-map.md` print it: the whole name first, then the text
+  search as before, then names that hold half of the question or a name that stands in it.
 - `mir loop` reads step lines with the status behind the text (`Step 8: read it | TODO |
   brief=...`). `plan_cursor.section` = `first_open` in `harness/project-policy.json` reads the
   first section with an open step instead of the first one; `active` reads only the first
@@ -151,6 +154,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   it before wherever it led, the others when it led to a file in `.mir`. `mir migrate up` no
   longer makes the missing file of a link. A link outside `.mir` that `--db` names is
   treated as before.
+- `mir memory query` refuses a blank question and a `--limit` outside 1 to 1000. `mir memory
+  insert` refuses a blank subject, predicate or object, and like `replace` a subject or
+  predicate that holds a control character or a line end and a subject that starts with a
+  slash or has a part `..`.
 - `mir migrate status` without a database prints the line of `mir memory query` and ends with
   exit 2. It ended with exit 1 and an error of SQLite. `status`, `result` and `list-jobs` of
   the executor no longer make a `tasks/jobs.db` when there is none.
