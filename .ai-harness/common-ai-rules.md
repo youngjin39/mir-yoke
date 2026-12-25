@@ -1,6 +1,7 @@
 # Common AI rules
 
-Loaded on every task — code or non-code. CLI-agnostic.
+Working rules for code and other tasks in either CLI. No hook or instruction file loads this file;
+read it when a task needs it.
 
 ## Cardinal rules
 

@@ -15,12 +15,12 @@ Recurring AI mistakes the harness was built to prevent. Add new entries when the
 ## Silent error swallow
 **Shape**: `try/except: pass` or empty catch block.
 **Trigger**: agent wants the test to pass quickly.
-**Mitigation**: development-ai-rules.md "no silent error swallowing" + post-edit-check warns on bare `except`.
+**Mitigation**: `development-ai-rules.md`, "Do not silently swallow errors"; no hook checks it.
 
 ## TDD-after-the-fact
 **Shape**: agent writes the implementation, then writes tests that pass against it without reading the spec.
 **Trigger**: agent skipped the planning step.
-**Mitigation**: composite TDD ledger written before code. The hook blocks implementation edits without an entry — but the *quality* of the entry is on the planner.
+**Mitigation**: a composite TDD ledger, where the repository uses one, is written before the code. No hook blocks the edit, and the quality of the entry is on the planner.
 
 ## Hook bypass
 **Shape**: `git commit --no-verify`, or rewriting the hook to no-op.
@@ -30,7 +30,7 @@ Recurring AI mistakes the harness was built to prevent. Add new entries when the
 ## Unrecorded override
 **Shape**: agent flips Claude/Codex roles without writing the override into `tasks/plan.md`.
 **Trigger**: one CLI is unavailable, agent silently switches.
-**Mitigation**: role-policy section in CLAUDE.md / AGENTS.md mandates a recorded override. Reviewers must look for the line.
+**Mitigation**: `override_requires_record` in `.mir/repo-profile.toml` asks for a recorded override. Reviewers must look for the line.
 
 ## Invalidated session resume
 **Shape**: new session starts work on a stale plan because the snapshot was never updated.
@@ -40,46 +40,15 @@ Recurring AI mistakes the harness was built to prevent. Add new entries when the
 ## Format mismatch in ledger
 **Shape**: ledger entry has 5 of the 12 categories, missing 7 silently.
 **Trigger**: agent copies an existing entry and edits the parts it cares about.
-**Mitigation**: pre-commit hook validates all 12 categories are present per entry. Schema in `.ai-harness/tdd-matrix.md`.
+**Mitigation**: name the categories that apply; schema in `.ai-harness/tdd-matrix.md`.
 
 ## Renderer overwrites manual fix
 **Shape**: agent edits a generated file (`.codex/hooks.json`, `.claude/settings.json`) directly. Next compile run wipes it.
 **Trigger**: the renderer is hidden behind a tool; agent does not realize the file is generated.
 **Mitigation**: GENERATED notice at the top of every renderer-emitted file + entry in `.ai-harness/failure-patterns.md`.
 
-## 2026-07-13 - Transport progress is not artifact progress; preservation must be deterministic
+## Transport progress is not artifact progress
+Measure progress by the requested artifact (file, hash, ref), not by transport activity.
 
-### Failure
-Two backup dispatch waves emitted transport activity but produced no usable backup artifact. States such as `created` and `codex_completed` described delivery or model lifecycle, not a verified file, ref, index/worktree snapshot, or evidence package. Retrying the same model lane consumed time without improving recoverability.
-
-### Why It Happened
-The progress signal measured the transport and model process instead of the requested artifact. Preservation was also assigned to a generative lane even though its acceptance criteria were deterministic: exact Git objects, binary diffs, file metadata, hashes, and a replayed restore.
-
-### Rule
-Measure progress only through artifact fingerprints: expected file existence and hash, safety ref or bundle identity, index/worktree status, manifest counts and hashes, and completed verification evidence. A live transport with no changed artifact fingerprint is `STALL`; a completed transport without the required artifact is `EVIDENCE_MISSING`. Stop same-shape model retries. Route preservation to deterministic machinery that creates a Git bundle, staged and unstaged `--binary --full-index` patches, an untracked-file manifest/archive containing path, type, mode, size, and SHA-256, and disposable restore proof. `REDISPATCH` only after decomposing the failed task into a materially smaller or different lane. Use `ESCALATE_HUMAN` when no deterministic lane is available.
-
-### Scope
-Backup and restore gates, dirty-worktree reconciliation, delegated dispatch monitoring, artifact-producing automation, and session closeout.
-
-### Failure Class
-EVIDENCE_MISSING
-
-### Recommended Action
-REDISPATCH
-
-## 2026-07-13 - Shell-text guards must stay narrow and non-authoritative
-
-### Failure
-A scanner expansion blocked harmless shell text while trying to classify every possible invocation form.
-
-### Why It Happened
-Shell text alone is not a reliable process-spawn model.
-
-### Rule
-Shell-text guards must remain narrow and non-authoritative. Block only the explicit,
-direct command forms they are intended to catch; unknown syntax is allowed rather than
-blocked solely because it cannot be classified. MCP/native routing policy, not a shell
-text scanner, is the authoritative boundary.
-
-### Scope
-Shell-command policy hooks and other guards that distinguish executable argv from comments or data.
+## Shell-text guards stay narrow
+Shell-text guards block only explicit direct forms; unknown syntax passes.

@@ -4,8 +4,6 @@ Codex-CLI mirror of `CLAUDE.global.md`. Copy or merge into your own global `~/.c
 Same rules, applied by Codex CLI.
 
 ## Think Before Coding
-- Do not assume hidden requirements.
-- State assumptions when they affect the implementation.
 - If multiple interpretations are plausible, surface them instead of picking silently.
 - Prefer the simpler path when it satisfies the request.
 - If the task is unclear, stop and ask.
@@ -35,9 +33,10 @@ Same rules, applied by Codex CLI.
 - The Main owns user intent, final judgment, and acceptance. It works directly, or delegates when isolation, parallel work, or a free context is worth the cost.
 - Read `delegation` in the account file `~/.mir/model-routing/sub-agent-policy.json` (`mir settings` shows it); never hardcode a backend or edit the lock's generated copy. `mode` is the only policy switch: `user_command_priority`, `unrestricted`, `force_codex`, or `per_project`.
 - `user_command_priority` resolves backend selection from the session's explicit user command, then the project declaration, then `default_backend`. `per_project` uses the project declaration, falling back to `default_backend`; `unrestricted` lets the Main choose an available backend. Under `force_codex`, every delegated execution step from a Claude Main goes to Codex; a different backend requires an explicit user override recorded in the session.
+- A project sets its own mode in the family `delegation` of `harness/project-policy.json`; without it the account file decides, then the default `unrestricted`.
 - The project declaration is `delegated_execution_contract` under `[execution]` in `.mir/repo-profile.toml`; it states a backend for the modes that read it, not who does a task. Give each delegated step a clear outcome, owned scope, and required evidence.
-- When `tools/mir_executor` is present, a Claude Main delegates directly from its shell tool (Bash or PowerShell): `python -m tools.mir_executor execute --dispatch --dispatch-brief brief.json --background`. Run from the repository root using the shell tool's background execution; the flag does not detach dispatch. Find the job ID with `python -m tools.mir_executor list-jobs`, then read `status --job-id <id>` and `result --job-id <id>` through the same module. A Codex Main uses native `spawn_agent`.
-- Without `tools/mir_executor`, a Claude Main starts Codex directly from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`. App-server-backed executor dispatch is admitted; ADR-69 bans raw `codex exec`.
+- With the `mir` console, a Claude Main delegates from its shell tool (Bash or PowerShell): `mir executor execute --dispatch --dispatch-brief brief.json --background`. Run it from the repository root using the shell tool's background execution; the flag does not detach dispatch. Find the job with `mir executor list-jobs`, then read `mir executor status --job-id <id>` and `mir executor result --job-id <id>`. A Codex Main uses native `spawn_agent`.
+- Without the console, a Claude Main starts Codex directly from the shell tool with `node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`. App-server-backed executor dispatch is admitted; ADR-69 bans raw `codex exec`.
 - The Main accepts work only after reading or re-running filesystem state, `git diff`, and relevant test command output. A sub-agent's narrative or status JSON alone is never acceptance evidence.
 
 ## Remote Channel Rules (Discord / Slack / any chat surface)

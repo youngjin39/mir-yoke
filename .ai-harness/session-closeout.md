@@ -3,9 +3,8 @@
 At the end of a substantial session, update the canonical handoff at
 `tasks/handoffs/session-handoff-LATEST.md`; do not create a competing session summary.
 
-`config/project-hooks.json` registers `.claude/hooks/session-end.sh` for `SessionEnd` in both
-Claude and Codex; the generated configurations use 60-second and 3-second timeouts, respectively.
-Previous runtime guidance is preserved in `tasks/change_log.md`, "Preserved stale closeout guidance".
+The plugin `mir-lifecycle-hooks` runs the `session-end` job for this repository
+(`harness/project-hooks.json`, 3 seconds).
 
 Keep only the state needed to resume:
 

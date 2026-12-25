@@ -11,13 +11,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".ai-harness/bluebricks.md",
-      "sha256": "744beeb632997af71d5fc074d9c995d4bbe4a5edd427fdc5f95c785106c257ef"
+      "sha256": "ecb478896fa94315b6204774d1c6f5e394c14a2793a411dd1872eb587eaf5f1a"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".ai-harness/common-ai-rules.md",
-      "sha256": "c0697243d03750d49a4a7a1b57d5ee6ba542fe85b9381808e1303b00d341b81c"
+      "sha256": "ef55f93e5b2cf2e53eb8629356c980d33366ac3489c21575a3f0a46bf39e2f85"
     },
     {
       "classification": "reference",
@@ -35,13 +35,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".ai-harness/failure-patterns.md",
-      "sha256": "e95e0ec66f2abd8a994ac8ef095445a0a97b2ff85487a78eaf2731157711f4e5"
+      "sha256": "f3a873b6dd19f5bb369d57068fe15a8f55d0b6b41ee79e0341d750970ab4abed"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".ai-harness/session-closeout.md",
-      "sha256": "0c08d8a38d2b0ccfdf4acf565d48290a6c3b7f80ae40823a7094a34653d13b09"
+      "sha256": "b1028841f05782a77415c42e97fdf689e2596f8018c9d363a18cfdf482900a50"
     },
     {
       "classification": "reference",
@@ -305,7 +305,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/boundary.md",
-      "sha256": "2ba402ff4f685e7f8a6123c17931eb681e7a7d8583739362d856a9da62a57162"
+      "sha256": "7ff8ab08dade8bc321c06f7262790e938fafe4e38ef7a97189b46a623672fed2"
     },
     {
       "classification": "reference",
@@ -323,7 +323,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/repo-profile.toml",
-      "sha256": "64dd7b095000d78a58e6f519574a30f9af0f8c5d1c19b34a1dbb98ba854d86ce"
+      "sha256": "77f6313e7918ac9ed7ff989047e6a7bdaa1be05ba748a6790d0a2f7d4a3028ca"
     },
     {
       "classification": "template-maintainer-tool",
@@ -335,7 +335,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "AGENTS.md",
-      "sha256": "4ee8da831f2a124c293a09ff1b60ea30fa541943a4f779211b7f6e639046ab68"
+      "sha256": "850e8b9fe48c213ff9152a6e15062d3c2420d40b951495ed8f0a2309ad2ea8eb"
     },
     {
       "classification": "reference",
@@ -359,7 +359,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CLAUDE.md",
-      "sha256": "18d3b3917b0cd8fdeb0d3cbbaf3e61ce68e84f4372b8d3a3a96910dd7f81455c"
+      "sha256": "6a899cca9ee1e84dae594a9d1fda1085ca154413496bb9466e2cd8605da896a7"
     },
     {
       "classification": "reference",
@@ -3077,13 +3077,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/AGENTS.global.md",
-      "sha256": "1725ea61d34a0f23ddd114e23a33c571c9923e2f6f1b9dbedeb680e7d916b9e9"
+      "sha256": "2bde0295451fed83d2df7bd1a60d339a455d9d5f8213f96eed97522735e949e5"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "global-rules/CLAUDE.global.md",
-      "sha256": "f502421f212cb05d6f1a63693dc1999d74c45835b0daa503233d134e9028ef67"
+      "sha256": "d517001bcee847d82846fdfa181f958e776afd490d7e4ef22b10f09be792f5f8"
     },
     {
       "classification": "reference",
@@ -12977,7 +12977,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/cli/context.py",
-      "sha256": "2e2626d8d5f49974211df1de45ad97423b3be7776a13b959acfbe2b27e9fefb3"
+      "sha256": "ec3226801c25e07bc7a69214b0ba9546a3ebd77222eb34c4415b29ef9ea3d4f3"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13241,7 +13241,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/engine/memory/external_store.py",
-      "sha256": "706f4b92b918570987e88b76217a7a4dca4f60b381ebd1daf69c35b2b7b7adf6"
+      "sha256": "c33d264ccbd3452976bee1ea38a795e1f02138936b3fbb51bf4a439f0cb385a8"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13325,7 +13325,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/core/engine/memory/store.py",
-      "sha256": "e0961c3a72c6b2e6aed8d5d3fa90e2f8553b990869acf0a1d5728fc235b14fa5"
+      "sha256": "e65c77a02743d0836f8624044de5669bc83c08b6f2d723f18f7ea3b2ba035b22"
     },
     {
       "classification": "optional-consumer-tool",
@@ -13373,7 +13373,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/change_log.md",
-      "sha256": "470d521b8f8f9232f4e9494096840b177e1fefba28d4210033f653179bac8abe"
+      "sha256": "ab1f758eb9461570d911664abe4f5281abff22e57061160cbe470b27520f80b5"
     },
     {
       "classification": "reference",
