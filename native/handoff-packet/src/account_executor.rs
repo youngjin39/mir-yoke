@@ -8,10 +8,7 @@ use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::{
-        fs::{MetadataExt, OpenOptionsExt},
-        process::CommandExt,
-    },
+    os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{self, Command},
 };
@@ -92,14 +89,14 @@ fn open_regular(path: &Path) -> Option<File> {
     file.metadata().ok()?.is_file().then_some(file)
 }
 
-pub(crate) fn file_limit(member: &str, bound: u64) -> io::Error {
+fn file_limit(member: &str, bound: u64) -> io::Error {
     io::Error::new(
         io::ErrorKind::FileTooLarge,
         format!("{member} exceeds {bound} bytes"),
     )
 }
 
-pub(crate) fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<Vec<u8>> {
+fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<Vec<u8>> {
     if file.metadata()?.len() > bound {
         return Err(file_limit(member, bound));
     }
@@ -109,21 +106,6 @@ pub(crate) fn read_bounded(file: File, member: &str, bound: u64) -> io::Result<V
         return Err(file_limit(member, bound));
     }
     Ok(bytes)
-}
-
-pub(crate) fn sweep_file(path: &Path, member: &str, bound: u64) -> io::Result<Option<Vec<u8>>> {
-    let single_file = |metadata: &fs::Metadata| metadata.is_file() && metadata.nlink() == 1;
-    let invalid = || io::Error::new(io::ErrorKind::PermissionDenied, "unsafe sweep file");
-    match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Ok(metadata) if single_file(&metadata) => (),
-        _ => return Err(invalid()),
-    }
-    let file = open_regular(path).ok_or_else(invalid)?;
-    if !single_file(&file.metadata()?) {
-        return Err(invalid());
-    }
-    read_bounded(file, member, bound).map(Some)
 }
 
 fn supply_bound<T>(result: io::Result<T>) -> Option<T> {
@@ -397,39 +379,6 @@ impl Scope {
 
 fn git_probe_environment() -> BTreeMap<OsString, OsString> {
     BTreeMap::from([("PATH".into(), SYSTEM_PATH.into())])
-}
-
-pub(crate) fn sweep_git() -> Command {
-    let mut command = Command::new("/usr/bin/git");
-    command
-        .env_clear()
-        .envs(git_probe_environment())
-        .envs([
-            ("LC_ALL", "C"),
-            ("GIT_CONFIG_NOSYSTEM", "1"),
-            ("GIT_CONFIG_GLOBAL", "/dev/null"),
-            ("GIT_ATTR_NOSYSTEM", "1"),
-            ("GIT_TERMINAL_PROMPT", "0"),
-            ("GIT_OPTIONAL_LOCKS", "0"),
-            ("GIT_NO_LAZY_FETCH", "1"),
-        ])
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.attributesFile=/dev/null",
-            "-c",
-            "core.excludesFile=/dev/null",
-            "-c",
-            "maintenance.auto=false",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "diff.ignoreSubmodules=all",
-        ]);
-    command
 }
 
 /// Scope refusal text, also used by the policy query output adapter.

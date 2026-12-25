@@ -55,7 +55,7 @@
     "native/handoff-packet/src/digest.rs": "712b06c2200f7873923489bbfa72c53287c6c090b261e743cf0d9798df58da98",
     "native/handoff-packet/src/executor_packet_preflight.rs": "d7821b334741fdaaea710e8eec22030fbaa91a58ad857bf03d41bfa95c8d0a23",
     "native/handoff-packet/src/executor_dispatch_cli.rs": "44ab52f88577486f070be12449cdd3d40514028c9080dbc2ff3f756f46d52cef",
-    "native/handoff-packet/src/executor_sweep.rs": "a06ee1520b464272b0b51d502609e83a8856a4cc1e1604ecf288a3338a99c76b",
+    "native/handoff-packet/src/executor_sweep.rs": "af5fe7365661b0ec23af36c614d91e345f28b7561335bfc4b97fd75a81858a3e",
     "native/handoff-packet/src/stop_tools.rs": "8ba411fdc9d1b1ceb66224c5a340d385d0edccd1366c42199bedf118480573a6",
     "native/handoff-packet/src/executor_brief_render.rs": "c99828488761f9af5589fec45870e824df009a99cf338986d6f90671638e266c",
     "native/handoff-packet/src/executor_local.rs": "3a5e4339a91873e2a8d7d2f6c8b1fc23f210114076a39597e2397915146ab811",
