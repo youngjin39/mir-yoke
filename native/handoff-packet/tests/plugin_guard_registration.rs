@@ -75,6 +75,15 @@ fn registers_one_silent_guard_command() {
     assert_eq!(guard["commandWindows"].as_str(), Some(WINDOWS));
     assert!(guard["timeout"].as_u64().unwrap() >= 8);
     assert_eq!(guard["type"].as_str(), Some("command"));
+    // Codex runs a tool call when it refuses to start a hook, for example in a session that was
+    // open while the plugin changed. This setting makes Codex refuse the call instead.
+    assert_eq!(guard["onFailure"].as_str(), Some("block"));
+    let others = hooks.iter().filter(|hook| hook["onFailure"].is_null());
+    assert_eq!(
+        others.count(),
+        hooks.len() - 1,
+        "only the guard stops a call"
+    );
 }
 
 enum Binary {

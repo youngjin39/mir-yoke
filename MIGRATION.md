@@ -13,6 +13,7 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | Models, efforts, routes and limits come from the same account file. | Nothing, when the control plane or a release wrote the file. The lock of a project keeps its own `routes`, `claude` and `agent_criteria`. |
 | `mir context pull` and `mir memory` refuse blank or impossible arguments. | Correct scripts that passed them. |
 | `.mir/memory.db` may be a link only under one rule. | Read the entry in the changelog before you link it. |
+| Codex refuses tool calls when it cannot run the guard of the plugin. | After an update approve the hooks in Codex and start open Codex sessions again. See [When Codex cannot run the guard](docs/operations/mir-init.md#when-codex-cannot-run-the-guard). |
 | `mir ontology` replaces the copied `scripts/mir_ontology.py`. | A project can delete its copy. |
 
 ## 0.17.0 to 0.18.0 generated config and README fidelity

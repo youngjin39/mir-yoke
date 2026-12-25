@@ -204,6 +204,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 
 ### Fixed
 
+- Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`
+  (`"onFailure": "block"`, Codex 0.173.0 and later). A Codex session that was open during an
+  update of the plugin ran every command without the guard before.
 - `mir context sync` makes no table for chunk vectors in a store without an archive. A
   program that has no sqlite-vec could not copy such a store any more.
 - `mir context pull --path` finds the documents of an archive in any folder of the project, such
@@ -2397,7 +2400,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 Added the `force_codex` sub-agent execution policy to the template:
 
 - `config/sub-agent-policy.json` global switch (`force_codex` / `select` / `per_project` /
-  `unrestricted`) with a `MIR_SUB_AGENT_POLICY` home-server overlay, fail-closed to `force_codex`.
+  `unrestricted`) with an overlay file named by `MIR_SUB_AGENT_POLICY`, fail-closed to `force_codex`.
 - `.claude/hooks/sub-agent-policy-gate.sh` — a slug-free, family-invariant PreToolUse hook that
   hard-blocks Claude `Agent`/`Task` sub-agent spawns under `force_codex` (`exit 2`), with a
   `MIR_R3_FALLBACK=1` escape, wired via a new `^(Agent|Task)$` settings entry.

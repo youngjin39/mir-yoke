@@ -127,6 +127,8 @@ def test_lifecycle_hook_plugin_uses_one_exact_shared_hook_file() -> None:
             "guard-launcher PreToolUse ; exit $LASTEXITCODE"
         ),
         "timeout": 8,
+        # Codex refuses the tool call when it cannot start or finish the guard.
+        "onFailure": "block",
     }
     project_command = hooks["hooks"]["SessionStart"][1]["hooks"][0]["command"]
     for event, index, matcher, registrations in (

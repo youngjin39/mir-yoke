@@ -344,7 +344,8 @@ The `post-edit-memory-sync` form does nothing in a project that has no `harness_
 The binary also accepts the side-job forms `project-hooks plugin pre-tool-use`,
 `project-hooks plugin session-start` and `project-hooks plugin pre-merge-gate`; each acts only
 when the declaration serves its job. The plugin's hooks file registers `guard-launcher
-PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker,
+PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `project-hooks` worker
+(see [When Codex cannot run the guard](#when-codex-cannot-run-the-guard)),
 `session-start` on `SessionStart` without a matcher, beside the common continuity handler, and
 `pre-merge-gate` on `PreToolUse` with matcher `^Bash$`.
 `session-start` prints the read-only project memory index in a Codex session and refreshes the
@@ -363,6 +364,24 @@ it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on stan
 the `PreToolUse` and `Stop` pairs, nothing for the others, and exits 0. Off unix the guard
 launcher itself exits 0 without evaluating the call, so the plugin guard does not check any
 call on Windows; this is a current limit.
+
+### When Codex cannot run the guard
+
+The registration of `guard-launcher` has `"onFailure": "block"`. Codex 0.173.0 and later then refuse a
+tool call when Codex does not start the hook, when the hook runs out of time or when it ends with a
+status that is neither 0 nor 2. Without the setting, Codex runs the call. An older Codex and Claude Code
+ignore the key. A missing or switched-off guard program still ends with 0, so it refuses nothing.
+
+Codex keeps the approval of a plugin's hooks for one content of the plugin, and a session reads it once,
+when it starts. So an update of the plugin has these effects:
+
+| Codex session | Until you approve the hooks again | After the approval |
+|---|---|---|
+| open since before the update | every tool call is refused, in every folder | still refused: start the session again |
+| new | every tool call is refused, in every folder | works |
+
+A session that is open since before the first version with this setting keeps the old behaviour. Hooks
+that nobody ever approved do not run and refuse nothing.
 
 ### A project's own values
 

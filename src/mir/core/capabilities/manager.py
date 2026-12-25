@@ -193,6 +193,8 @@ _HOOKS_SCHEMA = {
                             "guard-launcher", "PreToolUse"
                         ),
                         "timeout": 8,
+                        # Codex refuses a tool call when it cannot run the guard.
+                        "onFailure": "block",
                     },
                 ]
             },

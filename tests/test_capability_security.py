@@ -689,6 +689,7 @@ def test_active_package_rejects_project_hook_registration_drift(tmp_path):
         "commandWindows": lambda events: events["SessionStart"][1]["hooks"][0].update(
             commandWindows=events["SessionStart"][1]["hooks"][0]["commandWindows"] + " --other"),
         "timeout": lambda events: events["SessionStart"][1]["hooks"][0].update(timeout=99),
+        "failure policy": lambda events: events["PreToolUse"][0]["hooks"][1].pop("onFailure"),
         "changed matcher": lambda events: events["SessionStart"][1].update(matcher="compact"),
         "missing matcher": lambda events: events["SessionStart"][1].pop("matcher"),
         "added matcher": lambda events: events["PreCompact"][0].update(matcher="*"),
