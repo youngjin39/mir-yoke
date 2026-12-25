@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
-from support_w2 import FORMER_PROFILE, former_profile
+from support_w2 import FORMER_PROFILE, former_contract, former_profile
 
 from mir.cli import bootstrap as M
 
@@ -185,7 +185,8 @@ def ownership(tmp, mode):
 
 for p in M._PROFILE_CHOICES:
     CASES['memory.' + p] = lambda tmp, p=p: M._memory_config_text('sample', p, ONBOARDING)
-    CASES['contract.' + p] = lambda tmp, p=p: M._product_contract_text('sample', p, 'Build tools')
+    CASES['contract.' + p] = lambda tmp, p=p: former_contract(
+        M._product_contract_text('sample', p, 'Build tools'))
     for i, stack in enumerate([[], ['Rust'], ['Rust', 'SQL', '\u00e9']]):
         CASES[f'profile_text.{p}.{i}'] = lambda tmp, p=p, s=stack: former_profile(
             M._repo_profile_text(tmp, 'sample-project', p, 'Build "tools"\n\u00e9', s,

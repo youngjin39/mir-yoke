@@ -274,7 +274,7 @@ def _write_run_evidence(
         "provider-revision",
         "product-in-probe",
         "conditional-memory-hook",
-        "missing-fresh-session-context",
+        "missing-task-context",
     ),
 )
 def test_release_evidence_rejects_an_invalid_bundled_kit(

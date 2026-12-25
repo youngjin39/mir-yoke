@@ -158,6 +158,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The five tools of `mir-mcp` say what they return and when to use them, and the server
   explains its refusal codes and paging in its instructions. Names, parameters and limits
   are the same.
+- The `CLAUDE.md` that `mir bootstrap` drafts holds no notes on Yoke's own bootstrap. The
+  recipe of the Project Agent Kit names the context pull for tasks that a past decision
+  could change; it asked for one at the start of each session before.
 - The plugin's retrieval advisory asks for the files, decisions and ADRs that the prompt
   names. It asked for the first words of the prompt before.
 - The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
