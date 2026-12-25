@@ -523,7 +523,6 @@ def test_hook_file_reachability_real_repo_orphans_are_supply_sources() -> None:
             "mir-stop.sh",
             "post-compact.sh",
             "post-edit-check.sh",
-            "post-edit-self-ingest.sh",
             "pre-commit-verification.sh",
             "pre-compact.sh",
             "pre-tool-use.sh",

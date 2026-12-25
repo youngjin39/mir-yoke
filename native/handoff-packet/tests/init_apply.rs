@@ -1506,12 +1506,24 @@ fn adoption_settings(codex: bool, copies: &[&str], guard: bool) -> serde_json::V
     json!({"hooks":hooks,"projectSetting":"keep"})
 }
 
+// The last bytes this repository shipped. A script that left the package is in the archive.
+fn shipped_bytes(path: &str) -> Vec<u8> {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let live = repository.join(path);
+    if live.is_file() {
+        return fs::read(live).unwrap();
+    }
+    fs::read(
+        repository
+            .join("docs/_archive/before-mir-central")
+            .join(path),
+    )
+    .unwrap()
+}
+
 fn write_shipped(root: &Path, script: &str) {
     let path = adoption_path(script);
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(&path);
-    write(root, &path, fs::read(source).unwrap());
+    write(root, &path, shipped_bytes(&path));
 }
 
 fn adoption_fixture() -> (TempDir, PathBuf) {
@@ -1884,8 +1896,7 @@ fn adoption_catalogue_is_sorted_unique_and_covers_the_current_scripts() {
     }
     for &(_, script) in ADOPTION_JOBS {
         let path = adoption_path(script);
-        let bytes = fs::read(root.join("../..").join(&path)).unwrap();
-        let digest = digest::sha256(&bytes);
+        let digest = digest::sha256(&shipped_bytes(&path));
         assert!(rows.contains(&(path.as_str(), digest.as_str())), "{path}");
     }
 }

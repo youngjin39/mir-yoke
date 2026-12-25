@@ -161,10 +161,10 @@ def test_staged_payload_retires_python_tdd_helper() -> None:
     boundary = json.loads((ROOT / "config/adopter-boundary.json").read_text())
     staged = build_adopter_payload(ROOT, manifest, boundary)
     paths = {item["path"]: item for item in staged["files"]}
-    assert ".claude/hooks/tdd-matrix-guard.py" not in paths
-    for name in ("tdd-guard.sh", "pre-commit-verification.sh"):
-        entry = paths[f".claude/hooks/{name}"]
-        assert (entry["classification"], entry["disposition"]) == ("reference", "remove")
+    for name in ("tdd-matrix-guard.py", "tdd-guard.sh", "post-edit-self-ingest.sh"):
+        assert f".claude/hooks/{name}" not in paths
+    entry = paths[".claude/hooks/pre-commit-verification.sh"]
+    assert (entry["classification"], entry["disposition"]) == ("reference", "remove")
 
 
 # @spec FR-001 FR-003

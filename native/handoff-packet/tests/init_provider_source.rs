@@ -16,14 +16,12 @@ const HOOKS: &[&str] = &[
     ".claude/hooks/user-prompt-submit.sh",
     ".claude/hooks/session-end.sh",
     ".claude/hooks/post-edit-check.sh",
-    ".claude/hooks/post-edit-self-ingest.sh",
     ".claude/hooks/pre-tool-use.sh",
     ".claude/hooks/_lib/bootstrap-gate.sh",
     ".claude/hooks/_lib/invocation_log.sh",
     ".claude/hooks/_lib/run-python.sh",
     ".claude/hooks/_lib/tier_dispatch.sh",
     ".claude/hooks/pre-commit-verification.sh",
-    ".claude/hooks/tdd-guard.sh",
 ];
 
 fn git(root: &Path, args: &[&str]) {

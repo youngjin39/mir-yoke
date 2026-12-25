@@ -1,4 +1,4 @@
-//! Replay the TDD shell routes with synthetic projects and no Python helper.
+//! Replay the commit check of the shell and the native edit advice with synthetic projects.
 #![cfg(unix)]
 
 #[path = "support/executable.rs"]
@@ -15,7 +15,6 @@ use std::{
 };
 
 const HOOKS: &str = ".claude/hooks";
-const GUARD: &str = ".claude/hooks/tdd-guard.sh";
 const PRECOMMIT: &str = ".claude/hooks/pre-commit-verification.sh";
 const TARGET: &str = "apps/web/main.ts";
 const INCOMPLETE: &str =
@@ -93,39 +92,42 @@ impl Fixture {
         fs::write(self.project.join("tasks/tdd.json"), ledger.to_string()).unwrap();
     }
 
-    fn replay(&self, disabled: bool, check: impl Fn(&str, Output, Output)) {
+    // The advice on an edit has no shell form any more.
+    fn advice(&self) -> Output {
+        self.command(self.native.to_str().unwrap())
+            .args(["tdd-guard", TARGET])
+            .output()
+            .unwrap()
+    }
+
+    fn replay(&self, disabled: bool, check: impl Fn(&str, Output)) {
         let manifest: Value =
             serde_json::from_str(include_str!("../../../config/adopter-payload.json")).unwrap();
         let staged_hooks = self.project.join(HOOKS);
         fs::create_dir_all(&staged_hooks).unwrap();
         // Replay staged reference assets before adoption removes them. Copy the
         // candidate source bytes, since the checked-in inventory can predate them.
-        for hook in [GUARD, PRECOMMIT] {
-            let entry = manifest["files"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|entry| entry["path"] == hook)
-                .unwrap();
-            assert_eq!(entry["disposition"], "remove");
-            fs::copy(self.repository.join(hook), self.project.join(hook)).unwrap();
-        }
+        let entry = manifest["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["path"] == PRECOMMIT)
+            .unwrap();
+        assert_eq!(entry["disposition"], "remove");
+        fs::copy(
+            self.repository.join(PRECOMMIT),
+            self.project.join(PRECOMMIT),
+        )
+        .unwrap();
         for (label, source) in [
             ("repository source", &self.repository),
             ("staged adopter source", &self.project),
         ] {
-            let invoke = |hook, arguments: &[&str]| {
-                let mut command = self.command("/bin/bash");
-                if disabled {
-                    command.env("MIR_NATIVE_HOOKS", "0");
-                }
-                command
-                    .arg(source.join(hook))
-                    .args(arguments)
-                    .output()
-                    .unwrap()
-            };
-            check(label, invoke(GUARD, &[TARGET]), invoke(PRECOMMIT, &[]));
+            let mut command = self.command("/bin/bash");
+            if disabled {
+                command.env("MIR_NATIVE_HOOKS", "0");
+            }
+            check(label, command.arg(source.join(PRECOMMIT)).output().unwrap());
         }
     }
 }
@@ -151,10 +153,10 @@ fn valid_evidence_advises_silently_and_runs_the_ledger_command() {
     let fixture = Fixture::new();
     fixture.install_native();
     fixture.write_ledger(json!({"status":"pass","command":"echo tdd-ran"}));
-    fixture.replay(false, |label, guard, commit| {
+    assert_guard("valid", &fixture.advice(), "");
+    fixture.replay(false, |label, commit| {
         assert_eq!(commit.status.code(), Some(0), "{label}: {commit:?}");
         assert_eq!(commit.stdout, b"tdd-ran\n", "{label}");
-        assert_guard(label, &guard, "");
     });
 }
 
@@ -163,9 +165,9 @@ fn planned_evidence_allows_edits_and_blocks_commits() {
     let fixture = Fixture::new();
     fixture.install_native();
     fixture.write_ledger(json!({"status":"planned"}));
-    fixture.replay(false, |label, guard, commit| {
+    assert_guard("planned", &fixture.advice(), "");
+    fixture.replay(false, |label, commit| {
         assert_blocked(label, &commit, "Category 'unit' is still planned");
-        assert_guard(label, &guard, "");
     });
 }
 
@@ -174,8 +176,8 @@ fn incomplete_evidence_warns_on_edit_and_blocks_commit() {
     let fixture = Fixture::new();
     fixture.install_native();
     fixture.write_ledger(json!({"status":"pass"}));
-    fixture.replay(false, |label, guard, commit| {
-        assert_guard(label, &guard, INCOMPLETE);
+    assert_guard("incomplete", &fixture.advice(), INCOMPLETE);
+    fixture.replay(false, |label, commit| {
         assert_blocked(
             label,
             &commit,
@@ -209,36 +211,13 @@ fn a_file_of_the_project_warns_however_the_project_path_is_written() {
         (project.into(), format!("{project}s/{TARGET}"), ""),
         ("/".into(), format!("/{TARGET}"), INCOMPLETE),
     ] {
-        // The shell looks for its validator below the project, and there is none below `/`.
-        let unavailable = format!("[TddGuard WARN] {UNAVAILABLE} (advisory only)\n");
-        let in_shell = if written == "/" {
-            unavailable.as_str()
-        } else {
-            expected
-        };
-        let native = fixture.native.to_str().unwrap();
-        let guard = fixture.repository.join(GUARD).display().to_string();
-        for (label, program, arguments, expected) in [
-            (
-                "native",
-                native,
-                ["tdd-guard".into(), target.clone()],
-                expected,
-            ),
-            ("shell", "/bin/bash", [guard, target.clone()], in_shell),
-        ] {
-            let output = fixture
-                .command(program)
-                .env("CLAUDE_PROJECT_DIR", &written)
-                .args(arguments)
-                .output()
-                .unwrap();
-            assert_guard(
-                &format!("{label}: {target} in {written}"),
-                &output,
-                expected,
-            );
-        }
+        let output = fixture
+            .command(fixture.native.to_str().unwrap())
+            .env("CLAUDE_PROJECT_DIR", &written)
+            .args(["tdd-guard", &target])
+            .output()
+            .unwrap();
+        assert_guard(&format!("{target} in {written}"), &output, expected);
     }
     // The check of the ledger finds the record of such a file, too. It asks for the real path.
     fixture.write_ledger(json!({"status":"planned"}));
@@ -265,15 +244,15 @@ fn missing_and_malformed_ledgers_warn_on_edit_and_block_commit() {
         if let Some(contents) = ledger {
             fs::write(fixture.project.join("tasks/tdd.json"), contents).unwrap();
         }
-        fixture.replay(false, |label, guard, commit| {
-            assert_guard(label, &guard, INCOMPLETE);
+        assert_guard(expected, &fixture.advice(), INCOMPLETE);
+        fixture.replay(false, |label, commit| {
             assert_blocked(label, &commit, expected);
         });
     }
 }
 
 #[test]
-fn unavailable_native_advises_on_edit_and_blocks_implementation_commits() {
+fn unavailable_native_blocks_implementation_commits() {
     for case in [
         "missing",
         "disabled",
@@ -311,25 +290,22 @@ fn unavailable_native_advises_on_edit_and_blocks_implementation_commits() {
                 symlink(original, path).unwrap();
             }
         }
-        fixture.replay(case == "disabled", |source, guard, commit| {
-            let label = format!("{case}, {source}");
-            let expected = format!("[TddGuard WARN] {UNAVAILABLE} (advisory only)\n");
+        fixture.replay(case == "disabled", |source, commit| {
             assert_blocked(
-                &label,
+                &format!("{case}, {source}"),
                 &commit,
                 &format!("[PreCommitVerification BLOCK] {UNAVAILABLE}"),
             );
-            assert_guard(&label, &guard, &expected);
         });
         let attempts = fixture.project.join("native-attempts");
         match case {
             "warmup" => assert_eq!(
                 fs::read_to_string(attempts).unwrap(),
-                "--mir-warmup\n".repeat(4)
+                "--mir-warmup\n".repeat(2)
             ),
             "capability" => assert_eq!(
                 fs::read_to_string(attempts).unwrap(),
-                "--mir-warmup\ncapabilities\n".repeat(4)
+                "--mir-warmup\ncapabilities\n".repeat(2)
             ),
             _ => assert!(!attempts.exists(), "{case} executed the native hook"),
         }

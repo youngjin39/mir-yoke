@@ -106,12 +106,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": ".claude/hooks/post-edit-self-ingest.sh",
-      "sha256": "6b673fce91135f2d0bae69abca16076ee3da49ad5b99aebcf2e0f91b97fe8b8a"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": ".claude/hooks/pre-commit-verification.sh",
       "sha256": "8bc23655824db2bb65dc293fd9498acb0917c661ac7d669e94de7aca608350ce"
     },
@@ -156,12 +150,6 @@
       "disposition": "remove",
       "path": ".claude/hooks/sub-agent-policy-gate.sh",
       "sha256": "83951a845c3f4500d295b40fbbc7463d8dfc887cb33a8469fe1599dde121a87d"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".claude/hooks/tdd-guard.sh",
-      "sha256": "a71c5060ab3d9a2d5ea3eec65e7fb426e261aa97014964932a70d2c23f945c4e"
     },
     {
       "classification": "reference",
@@ -317,7 +305,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "bdb7991505609a5d4d23660c4ba252ba2eeb4c4261bd58e71665607502991bbd"
+      "sha256": "aed3c2603ab74f4dc7b0ececcbc80b654be66077631838da3f2e3c5b0ac0b1d7"
     },
     {
       "classification": "reference",
@@ -341,7 +329,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "MIGRATION.md",
-      "sha256": "89d19baa93686326f31d5b4300d57020f89257687bbf6dfc1578fd236b7aeae9"
+      "sha256": "4ca179d68f7af3eceae5eca6ee2dd9d45d4c104b65b87dc8e0271c908db8cba4"
     },
     {
       "classification": "reference",
@@ -401,7 +389,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/harness-consistency.json",
-      "sha256": "2dcb691db16360691eaa919f11535ad6a93cbc62d3b69cb1a7621e86a7546d8b"
+      "sha256": "2efa1600544ccba840667e854e59109f19e2b5bdb971583157564d59e6bf5d1b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -521,7 +509,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "4f45387b41204fa2209c7131507949eab5d7caff3223bf76af3850adef6ecd92"
+      "sha256": "36289ee67e3e4495426639475ce616240b17e4c215078d7ec2d23313d012c4cd"
     },
     {
       "classification": "historical",
@@ -570,6 +558,18 @@
       "disposition": "remove",
       "path": "docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md",
       "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/.claude/hooks/post-edit-self-ingest.sh",
+      "sha256": "6b673fce91135f2d0bae69abca16076ee3da49ad5b99aebcf2e0f91b97fe8b8a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/.claude/hooks/tdd-guard.sh",
+      "sha256": "a71c5060ab3d9a2d5ea3eec65e7fb426e261aa97014964932a70d2c23f945c4e"
     },
     {
       "classification": "historical",
@@ -10163,7 +10163,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_apply.rs",
-      "sha256": "3b5c2f624c083d199159ca327baea850918f22a9a61e69cf6fcae75cd7b7f5e8"
+      "sha256": "216b6fbac8abeca82247c04034c9cb721951c2677b5c1c7ec385e05fce4fb39e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10223,7 +10223,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/init_provider_source.rs",
-      "sha256": "048bb8d35ab69d9087b4d981a70edda7b1c881d5a07f01aba50d1b34c078cdd8"
+      "sha256": "3db960c4bdecf3dbce4f34a76acada525aaef402b5a876a0729e415433185ce3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10901,7 +10901,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/post_edit_memory_sync.rs",
-      "sha256": "39e65507b80f992c80340ffbaca56f0a7972ed18ce17a4d0ee6bc9186ee1b141"
+      "sha256": "6eccf3182f696b3437b352ec90fa1aeff69e51510ba3831060a61ec183ecd851"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11309,7 +11309,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/tdd_shell_cutover.rs",
-      "sha256": "38600dd83591ba6ae03dbed0c96ce9ed4dcec109c952d912297fb0d0f50677c5"
+      "sha256": "e4e8460ea5ec455943157047d5fc50f84c61ff7c735a09b9748b09831bb15549"
     },
     {
       "classification": "template-maintainer-tool",
@@ -13499,7 +13499,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_bootstrap_start_gate.py",
-      "sha256": "1e08ae60f0e3641facf3a811744cf25626809248364fbc228a9631e9c322e999"
+      "sha256": "9f5ab7194d2d0ff59b47bb1b40a3f69bb13d789047d1ef2f3d4e0f1f9e7cb28e"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14081,7 +14081,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_public_template_authority.py",
-      "sha256": "6066ea5eb7abc97dac895259cf1a95d4c3dc90a4d7c87bd3aa83c6ab5bb764fe"
+      "sha256": "9685d5821db5d9627c5e0ef949e325b380067f3a1c985b3a50fb892968f501fc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14249,7 +14249,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_template_asset_classification.py",
-      "sha256": "38f8d787c7c15416c3495c07d9d0a1edbb97ed419ba1b7b0f502a19485d46ab3"
+      "sha256": "4e4cf529d2efaebb387d0de8bce341a4d2ede82deb826c326d06097940a79a18"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14657,7 +14657,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tools/harness_consistency/tests/test_rules.py",
-      "sha256": "6fc0d2bb62da78a76f6db53b97231ca98c5244659d9b00766258523e24379743"
+      "sha256": "a96df421d7a8d4ea5fc6438b960b93415e57f8e2ad0398bd7b755b84a29e20c5"
     },
     {
       "classification": "reference",

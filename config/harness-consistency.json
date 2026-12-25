@@ -257,7 +257,6 @@
       "manual_trigger_allowlist": [
         ".claude/hooks/sub-agent-policy-gate.sh",
         ".claude/hooks/pre-merge-gate.sh",
-        ".claude/hooks/tdd-guard.sh",
         ".claude/hooks/tdd-task-created.sh",
         ".claude/hooks/tdd-task-completed.sh"
       ]
