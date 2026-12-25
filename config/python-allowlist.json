@@ -72,9 +72,6 @@
       "verify_release_readiness.py",
       "verify_repo_agent_management.py"
     ],
-    "src": [
-      "__init__.py"
-    ],
     "src/mir": [
       "__init__.py",
       "__main__.py"
