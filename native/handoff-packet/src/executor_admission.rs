@@ -993,3 +993,46 @@ fn policy_refusal(
         refusal(format!("{}: {}", error.kind, error.message))
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Nothing sets `dispatch` on this route today; the guard holds that for a later policy.
+    #[test]
+    fn account_execute_refuses_arguments_that_ask_for_a_dispatch() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let init = Command::new("git").args(["init", "-q"]).arg(&root).status();
+        assert!(init.unwrap().success());
+        fs::create_dir(root.join("tasks")).unwrap();
+        fs::write(root.join("tasks/tdd.json"), "{}").unwrap();
+        let argv = ["execute".to_owned()];
+        let environment = std::env::vars_os().collect();
+        let admit = |dispatch: bool| {
+            let request = Request {
+                argv: &argv,
+                cwd: &root,
+                invoking_home: &root,
+                environment: &environment,
+                interpreter: Path::new(""),
+                bridge_script: Path::new(""),
+            };
+            let args = json!({
+                "subcommand": "execute", "change_id": "sample", "category": "unit",
+                "repo_root": root.to_str(), "dispatch": dispatch,
+            });
+            admit_account_execute(request, args, root.clone(), &mut None).unwrap()
+        };
+        let plain = admit(false);
+        assert!(matches!(plain, Admission::Admitted { .. }), "{plain:?}");
+        let Admission::Refused { code, stderr } = admit(true) else {
+            panic!("the account route admitted a dispatch");
+        };
+        assert_eq!(code, 2);
+        assert_eq!(
+            stderr,
+            crate::account_executor::compatibility_text("execute --dispatch").as_bytes()
+        );
+    }
+}

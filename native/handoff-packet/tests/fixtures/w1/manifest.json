@@ -85,7 +85,7 @@
     "native/handoff-packet/src/supply.rs": "ea78c74ab7be5cfdd57f5eb3505db8a27fa2acd358a4d161443effaf3a3d7ab7",
     "native/handoff-packet/src/executor_registry.rs": "c922d2d1faaab3b6f59732d65705e6edbcb5460269b9a0f0d0f6735d9d76f047",
     "native/handoff-packet/src/adoption.rs": "c9a3cb00e4dbbd701769507464c7325b7f8b6aedc71ab514d9f610f6b5bc00a3",
-    "native/handoff-packet/src/executor_admission.rs": "8ba1bcd54fa0710842f6d132489dead0d0d3c6b204e1b5b505dff35523fbefec",
+    "native/handoff-packet/src/executor_admission.rs": "82e598e67912084c685caa33c003af393bdcf683cf678b3e02bac8385946bdc5",
     "native/handoff-packet/src/executor_dispatch.rs": "1f624f729eb9302ea82288e62ed8b9cf1eb6bfe12586014f5ff4c3c3ccbdf99a",
     "native/handoff-packet/src/executor_query.rs": "5f9be9aa50e47d54eb0d510921134a7396a0c2dd0a1322064f3bbb540ae20edb",
     "native/handoff-packet/Cargo.toml": "6f467f0dc1a7f4eeaa62134e14f9104e12a6b8e33285ec604b60429cc1991773",
