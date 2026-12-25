@@ -992,18 +992,67 @@ fn account_executor_native_execute_parity() {
     );
     assert_eq!(fs::read(ledger).unwrap(), pinned_ledger);
 
-    for args in [
-        &["execute"][..],
-        &["execute", "--dispatc"],
-        &["execute", "--", "--dispatch"],
-        &["execute", "--codex-args=--dispatch"],
-    ] {
-        let actual = fixture.run(args);
-        let expected = fixture.pinned(args).output().unwrap();
-        assert_eq!(actual.status, expected.status, "{args:?}");
-        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
-        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+    for args in [&["execute"][..], &["execute", "--codex-args=--dispatch"]] {
+        refusal(
+            fixture.run(args),
+            1,
+            "[mir_executor] --change-id and --category are required\n",
+        );
     }
+}
+
+/// `mir executor` runs one direct change. What only a dispatch read is an unknown option.
+#[test]
+fn account_executor_has_no_dispatch_option() {
+    const USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,list-jobs} ...\n";
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    fixture.decoys();
+    let before = sweep_snapshot(&fixture.project);
+    for extra in [
+        &["--dispatch"][..],
+        &["--dispatc"],
+        &["--dispatch", "--dispatch-brief=brief.json"],
+        &["--dispatch", "--background", "--repo-root=../target"],
+        &["--dispatch-brief=brief.json"],
+        &["--artifacts-dir=elsewhere"],
+        &["--max-codex-attempts=2"],
+        &["--finalize-lock-timeout=1"],
+        &["--execution-backend=codex"],
+        &["--expect-changes"],
+        &["--no-expect-changes"],
+        &["--allow-harness-self-modify"],
+        &["--allow-path=src"],
+        &["--verify-cmd=true"],
+    ] {
+        // The options of a direct run stay known.
+        let unknown: Vec<_> = extra
+            .iter()
+            .filter(|option| !matches!(**option, "--background" | "--repo-root=../target"))
+            .copied()
+            .collect();
+        for args in [
+            [EXECUTE, extra].concat(),
+            [&["execute"][..], extra].concat(),
+        ] {
+            refusal(
+                fixture.run(&args),
+                2,
+                &format!(
+                    "{USAGE}mir executor: error: unrecognized arguments: {}\n",
+                    unknown.join(" ")
+                ),
+            );
+        }
+    }
+    for args in [&["execute", "--help"][..], &["--help", "execute"]] {
+        let help = success(fixture.run(args), "usage: mir executor ");
+        for gone in ["--dispatch", "backend", "python", "resume", "sweep"] {
+            assert!(!help.contains(gone), "{args:?}: {gone}: {help}");
+        }
+    }
+    assert_eq!(sweep_snapshot(&fixture.project), before);
+    fixture.untouched();
 }
 
 #[test]
@@ -1135,6 +1184,29 @@ fn account_executor_execute_refuses_external_ledger_parent() {
     assert_eq!(fs::read_link(outside.join("tdd.json")).unwrap(), inside);
     assert_eq!(fs::read(inside).unwrap(), seed);
     assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[test]
+fn account_executor_starts_codex_in_the_main_worktree_only_for_the_main_process() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    let started = fixture.root.join("tmp/provider-ran");
+    for main in [None, Some("0"), Some("")] {
+        let mut command = fixture.provider(fixture.invocation(&fixture.project, EXECUTE));
+        match main {
+            None => command.env_remove("MIR_CODEX_MAIN"),
+            Some(value) => command.env("MIR_CODEX_MAIN", value),
+        };
+        refusal(
+            command.output().unwrap(),
+            1,
+            "RuntimeError: Codex refused in the main worktree (ADR-60 section 16 D3). Start it in a linked Git worktree, or set MIR_CODEX_MAIN=1 for the main process itself.\n",
+        );
+        assert!(!started.exists(), "{main:?}");
+    }
+    let command = fixture.provider(fixture.invocation(&fixture.project, EXECUTE));
+    success({ command }.output().unwrap(), "sample output");
+    assert!(started.exists());
 }
 
 fn checkout_entries(root: &Path) -> Vec<PathBuf> {
@@ -1408,34 +1480,27 @@ fn account_executor_background_marker_refuses_unverified_image() {
 }
 
 #[test]
-fn account_executor_dispatch_refusal_precedes_target_scope() {
+fn account_executor_malformed_mutation_prints_its_usage() {
     let fixture = Fixture::new();
-    let target = fixture.root.join("target");
-    fixture.checkout(&target, "target-output");
-    compatibility(
-        fixture.run(&["execute", "--dispatch", "--repo-root=../target"]),
-        "execute --dispatch",
-    );
-}
-
-#[test]
-fn account_executor_malformed_mutation_usage_matches_native_pin() {
-    let fixture = Fixture::new();
-    let execute = ["execute", "--timeout"];
-    let cancel = ["cancel", "--job-id=sample-job", "--unknown-option"];
-    let expected_execute = fixture.pinned(&execute).output().unwrap();
-    let expected_cancel = fixture.pinned(&cancel).output().unwrap();
     fixture.stub(&fixture.project.join("tools/mir_executor/local.py"));
-    for (args, expected) in [
-        (&execute[..], expected_execute),
-        (&cancel[..], expected_cancel),
+    for (args, usage, error) in [
+        (
+            &["execute", "--timeout"][..],
+            "usage: mir executor execute [--change-id ID] ",
+            "\nmir executor execute: error: argument --timeout: expected one argument\n",
+        ),
+        (
+            &["cancel", "--job-id=sample-job", "--unknown-option"],
+            "usage: mir executor [-h] [--jobs-db PATH]\n",
+            "\nmir executor: error: unrecognized arguments: --unknown-option\n",
+        ),
     ] {
-        assert_eq!(expected.status.code(), Some(2), "{expected:?}");
-        assert!(expected.stderr.starts_with(b"usage: "), "{expected:?}");
         let actual = fixture.run(args);
-        assert_eq!(actual.status, expected.status, "{args:?}");
-        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
-        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+        assert_eq!(actual.status.code(), Some(2), "{actual:?}");
+        assert!(actual.stdout.is_empty(), "{actual:?}");
+        let stderr = String::from_utf8(actual.stderr).unwrap();
+        assert!(stderr.starts_with(usage), "{stderr}");
+        assert!(stderr.ends_with(error), "{stderr}");
     }
     fixture.untouched();
 }
@@ -1975,20 +2040,8 @@ int stat64(const char *path, struct stat64 *buf) {
 
 #[test]
 fn account_executor_refuses_unsupported_facade_forms() {
-    // Resolve the staged finalizer from the normal library build while exercising the public refusals.
-    let _finalizer = handoff_packet::executor_worktree::finalize_account_dispatch;
     let fixture = Fixture::new();
     fixture.decoys();
-    for (args, action) in [
-        (&["execute", "--dispatch"][..], "execute --dispatch"),
-        (&["resume"][..], "resume"),
-        (
-            &["resume", "--job-id=sample-job", "--background"][..],
-            "resume",
-        ),
-    ] {
-        compatibility(fixture.run(args), action);
-    }
     for encoding in ["cp437", "utf-8:custom_error"] {
         compatibility(
             fixture
@@ -2078,13 +2131,28 @@ fn account_executor_policy_refuses_non_utf8_stream() {
 #[test]
 fn account_executor_unknown_action() {
     let fixture = Fixture::new();
-    for args in [&[][..], &["unknown"][..], &["--jobs-db", "status"][..]] {
+    fixture.decoys();
+    for args in [
+        &[][..],
+        &["unknown"][..],
+        &["--jobs-db", "status"][..],
+        &["resume"][..],
+        &["resume", "--job-id=sample-job"][..],
+        &["resume", "--job-id=sample-job", "--timeout=15"][..],
+        &["resume", "--help"][..],
+        &["--jobs-db=tasks/jobs.db", "resume", "--job-id=sample-job"][..],
+        &["sweep"][..],
+        &["sweep", "--apply"][..],
+        &["sweep", "--help"][..],
+        &["--jobs-db=tasks/jobs.db", "sweep", "--grace-seconds=1"][..],
+    ] {
         refusal(
             fixture.run(args),
             2,
             "mir executor: expected a supported executor subcommand\n",
         );
     }
+    fixture.untouched();
 }
 
 #[test]
@@ -2100,13 +2168,13 @@ fn account_executor_non_account_control() {
             .args(STATUS)
             .output()
             .unwrap(),
-        1,
-        "mir: cannot execute bound Python interpreter: missing or non-executable\n",
+        127,
+        "mir: account executor unavailable; sync Mir capabilities for this account\n",
     );
 }
 
 #[test]
-fn account_shaped_link_to_non_account_console_matches_old_route() {
+fn account_shaped_link_to_non_account_console_is_refused_like_the_console() {
     let fixture = Fixture::new();
     let console = fixture.root.join("mir");
     shared_program::link(env!("CARGO_BIN_EXE_mir"), &console);
@@ -2129,29 +2197,15 @@ fn account_shaped_link_to_non_account_console_matches_old_route() {
     assert_eq!(actual.stderr, expected.stderr);
     refusal(
         expected,
-        1,
-        "mir: cannot execute bound Python interpreter: missing or non-executable\n",
+        127,
+        "mir: account executor unavailable; sync Mir capabilities for this account\n",
     );
 }
 
 const SWEEP_RUNNING: &str = "11111111111111111111111111111111";
 const SWEEP_EXPIRED: &str = "22222222222222222222222222222222";
-const SWEEP_FRESH: &str = "33333333333333333333333333333333";
-const SWEEP_TREE: &str = "44444444444444444444444444444444";
-const SWEEP_FOREIGN: &str = "55555555555555555555555555555555";
 
 impl Fixture {
-    fn sweep_query(&self, args: &[&str]) -> Command {
-        let mut command = self.direct_query();
-        command
-            .arg("--account-executor")
-            .arg(&self.home)
-            .arg("--home-root")
-            .arg(&self.project)
-            .args(args);
-        command
-    }
-
     fn sweep_git(&self, args: &[&str]) {
         let output = self
             .command("/usr/bin/git")
@@ -2175,23 +2229,6 @@ impl Fixture {
             "-qm",
             "fixture",
         ]);
-    }
-
-    fn sweep_worktree(&self, path: &Path, id: &str) {
-        self.sweep_git(&[
-            "worktree",
-            "add",
-            "-qb",
-            &format!("mir-dispatch/{id}"),
-            path.to_str().unwrap(),
-        ]);
-    }
-
-    fn sweep_artifact(&self, id: &str) -> PathBuf {
-        let path = self.project.join("tasks/dispatch").join(id);
-        fs::create_dir_all(&path).unwrap();
-        fs::write(path.join("sample.txt"), "artifact").unwrap();
-        path
     }
 
     fn sweep_job(&self, id: &str, root: &Path, status: &str, completed: Option<&str>) {
@@ -2233,572 +2270,11 @@ fn sweep_snapshot(root: &Path) -> Vec<(PathBuf, u32, Vec<u8>, Option<std::time::
         .collect()
 }
 
-fn split_sweep_index(fixture: &Fixture, tree: &Path, git_dir: &Path) {
-    fixture.sweep_git(&[
-        "-C",
-        tree.to_str().unwrap(),
-        "update-index",
-        "--split-index",
-    ]);
-    let shared: Vec<_> = fs::read_dir(git_dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.file_name()
-                .unwrap()
-                .as_encoded_bytes()
-                .starts_with(b"sharedindex.")
-        })
-        .collect();
-    assert_eq!(shared.len(), 1);
-    fs::File::open(&shared[0])
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(946_684_800))
-        .unwrap();
-}
-
 fn sweep_report(output: Output) -> Value {
     serde_json::from_str(&success(output, "\"terminal_artifacts\"")).unwrap()
 }
 
-#[test]
-fn account_sweep_preview_parity() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    fixture.sweep_job(SWEEP_RUNNING, &fixture.project, "running", None);
-    fixture.sweep_job(
-        SWEEP_EXPIRED,
-        &fixture.project,
-        "completed",
-        Some("2000-01-01"),
-    );
-    fixture.sweep_job(SWEEP_FRESH, &fixture.project, "failed", Some("9999-01-01"));
-    fixture.sweep_artifact(SWEEP_EXPIRED);
-    fixture.sweep_artifact(SWEEP_FRESH);
-    fixture.set_authorization(r#"{"artifact_retention_days":7}"#);
-    let mut pinned = fixture.pinned(&["sweep"]);
-    let db = fixture.project.join("tasks/jobs.db");
-    fs::set_permissions(&db, fs::Permissions::from_mode(0o644)).unwrap();
-    let seed = fs::read(&db).unwrap();
-    let before = sweep_snapshot(&fixture.project);
-    let expected = pinned.output().unwrap();
-    let actual = sweep_observed(&fixture, &["sweep"], None, Some(&db));
-    assert_eq!(actual.status, expected.status, "{actual:?} vs {expected:?}");
-    assert_eq!(actual.stdout, expected.stdout);
-    assert_eq!(actual.stderr, expected.stderr);
-    let report = sweep_report(actual);
-    assert_eq!(report["stale_jobs"], json!([SWEEP_RUNNING]));
-    assert_eq!(report["reaped_jobs"], json!([]));
-    assert_eq!(report["removable_worktrees"], json!([tree]));
-    assert_eq!(report["terminal_artifacts"]["retention_days"], 7);
-    assert_eq!(
-        report["terminal_artifacts"]["expired"],
-        json!([SWEEP_EXPIRED])
-    );
-    assert_eq!(sweep_report(fixture.run(&["sweep"])), report);
-    let below = fixture.project.join("tasks");
-    assert_eq!(
-        sweep_report(
-            fixture
-                .invocation(&below, &["--jobs-db=jobs.db", "sweep", "--repo-root", ".."])
-                .output()
-                .unwrap()
-        ),
-        report
-    );
-    assert_eq!(fs::read(&db).unwrap(), seed);
-    assert_eq!(sweep_snapshot(&fixture.project), before);
-
-    // A readable pre-metadata schema stays byte-identical, and a missing ledger
-    // produces no job or artifact entries.
-    let old = fixture.project.join("tasks/old.db");
-    let connection = rusqlite::Connection::open(&old).unwrap();
-    connection.execute_batch(
-        "CREATE TABLE jobs(job_id TEXT, repo_root TEXT, status TEXT, started_at TEXT, completed_at TEXT, timeout_seconds INTEGER);"
-    ).unwrap();
-    connection
-        .execute(
-            "INSERT INTO jobs VALUES (?1,?2,'running','2000-01-01',NULL,1)",
-            rusqlite::params![SWEEP_RUNNING, fixture.project.to_str().unwrap()],
-        )
-        .unwrap();
-    drop(connection);
-    let wal = fixture.project.join("tasks/wal ?#.db");
-    fs::copy(&old, &wal).unwrap();
-    let connection = rusqlite::Connection::open(&wal).unwrap();
-    let journal: String = connection
-        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(journal, "wal");
-    drop(connection);
-    let before = sweep_snapshot(&fixture.project);
-    let wal_report = sweep_report(fixture.run(&["--jobs-db=tasks/wal ?#.db", "sweep"]));
-    assert_eq!(wal_report["stale_jobs"], json!([SWEEP_RUNNING]));
-    let old_report = sweep_report(fixture.run(&["--jobs-db=tasks/old.db", "sweep"]));
-    assert_eq!(old_report["stale_jobs"], json!([SWEEP_RUNNING]));
-    let missing = sweep_report(fixture.run(&["--jobs-db=new/absent.db", "sweep"]));
-    assert_eq!(missing["stale_jobs"], json!([]));
-    assert_eq!(missing["terminal_artifacts"]["expired"], json!([]));
-    assert_eq!(sweep_snapshot(&fixture.project), before);
-}
-
-#[test]
-fn account_sweep_excludes_split_worktree_index_without_touching_git_metadata() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    assert_eq!(
-        sweep_report(fixture.run(&["sweep"]))["removable_worktrees"],
-        json!([tree])
-    );
-    let registration = fixture.project.join(".git/worktrees").join(SWEEP_TREE);
-    split_sweep_index(&fixture, &tree, &registration);
-    let before = sweep_snapshot(&fixture.project);
-    let output = fixture.run(&["sweep"]);
-    assert!(
-        sweep_snapshot(&fixture.project) == before,
-        "Git metadata changed"
-    );
-    assert_eq!(sweep_report(output)["orphan_worktrees"], json!([]));
-}
-
-#[test]
-fn account_sweep_refuses_split_root_index_without_touching_git_metadata() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    split_sweep_index(&fixture, &fixture.project, &fixture.project.join(".git"));
-    let before = sweep_snapshot(&fixture.project);
-    let output = fixture.run(&["sweep"]);
-    assert!(
-        sweep_snapshot(&fixture.project) == before,
-        "Git metadata changed"
-    );
-    refusal(output, 2, SCOPE);
-}
-
-#[test]
-fn account_sweep_preview_fences_git_and_db() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let target = fixture.root.join("target");
-    fixture.checkout(&target, "foreign");
-    fixture.sweep_job(SWEEP_FOREIGN, &target, "running", None);
-    fixture.sweep_job(SWEEP_EXPIRED, &target, "completed", Some("2000-01-01"));
-    fixture.sweep_artifact(SWEEP_EXPIRED);
-
-    let external = target.join("trees").join(SWEEP_FOREIGN);
-    fs::create_dir(external.parent().unwrap()).unwrap();
-    fixture.sweep_worktree(&external, SWEEP_FOREIGN);
-    let reserved = fixture.project.join(".mir/dispatch-worktrees");
-    let nested = reserved.join(SWEEP_TREE);
-    fixture.sweep_worktree(&nested, SWEEP_TREE);
-    fixture.checkout(&nested.join("nested"), "nested");
-    let before = sweep_snapshot(&target);
-
-    let args = ["sweep"];
-    let report = sweep_report(sweep_observed(&fixture, &args, Some(&target), None));
-    assert_eq!(report["stale_jobs"], json!([]));
-    assert_eq!(report["orphan_worktrees"], json!([]));
-    assert_eq!(report["terminal_artifacts"]["expired"], json!([]));
-
-    let moved = fixture.root.join("moved");
-    fs::rename(&reserved, &moved).unwrap();
-    symlink(&moved, &reserved).unwrap();
-    fs::remove_dir_all(moved.join(SWEEP_TREE).join("nested")).unwrap();
-    assert_eq!(
-        sweep_report(fixture.run(&args))["orphan_worktrees"],
-        json!([])
-    );
-    fs::remove_file(&reserved).unwrap();
-    fs::rename(moved, &reserved).unwrap();
-
-    // The Git child must ignore caller redirection and project config.
-    fixture.stub(&fixture.root.join("path/git"));
-    let redirected = fixture
-        .sweep_query(&args)
-        .env("GIT_DIR", target.join(".git"))
-        .env("GIT_WORK_TREE", &target)
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "core.fsmonitor")
-        .env("GIT_CONFIG_VALUE_0", fixture.root.join("path/git"))
-        .output()
-        .unwrap();
-    assert_eq!(
-        sweep_report(redirected)["removable_worktrees"],
-        json!([nested])
-    );
-    fixture.untouched();
-    let config = fixture.project.join(".git/config");
-    let original = fs::read_to_string(&config).unwrap();
-    let marker = fixture.root.join("git-config-ran");
-    let command = fixture.root.join("config-hook");
-    fs::write(&command, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
-    fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(
-        &config,
-        format!("{original}\n[core]\n\tfsmonitor = {}\n", command.display()),
-    )
-    .unwrap();
-    refusal(fixture.run(&args), 2, SCOPE);
-    assert!(!marker.exists());
-    fs::write(config, original).unwrap();
-
-    for root in ["--repo-root=../target", "--repo-root=../missing"] {
-        refusal(fixture.run(&["sweep", root]), 2, SCOPE);
-        fixture.set_authorization(AUTHORIZATION);
-        refusal(fixture.run(&["sweep", root]), 2, SCOPE);
-    }
-    let nested_db = fixture.project.join("deps/nested");
-    fixture.checkout(&nested_db, "nested");
-    symlink(target.join("tasks"), fixture.project.join("outside-db")).unwrap();
-    let db = fixture.project.join("tasks/jobs.db");
-    fs::hard_link(&db, fixture.root.join("hardlink")).unwrap();
-    for db_arg in [
-        "--jobs-db=deps/nested/tasks/jobs.db",
-        "--jobs-db=outside-db/jobs.db",
-        "--jobs-db=tasks/jobs.db",
-    ] {
-        refusal(fixture.run(&[db_arg, "sweep"]), 2, SCOPE);
-    }
-    assert_eq!(sweep_snapshot(&target), before);
-}
-
-#[test]
-fn account_sweep_checks_supply_before_scope() {
-    let fixture = Fixture::new();
-    let other = fixture.root.join("other");
-    fixture.checkout(&other, "foreign");
-    fs::remove_file(fixture.home.join("active.json")).unwrap();
-    for (cwd, args) in [
-        (&fixture.project, &["sweep", "--apply"][..]),
-        (&fixture.project, &["sweep", "--repo-root=../other"][..]),
-        (&other, &["sweep", "--apply", "--repo-root=../other"][..]),
-        (&other, &["sweep", "--unknown"][..]),
-    ] {
-        fixture.supply_refusal(fixture.sweep_query(args).current_dir(cwd).output().unwrap());
-    }
-}
-
-#[test]
-fn account_sweep_apply_stays_refused() {
-    let fixture = Fixture::new();
-    fixture.sweep_job(
-        SWEEP_EXPIRED,
-        &fixture.project,
-        "completed",
-        Some("2000-01-01"),
-    );
-    fixture.sweep_artifact(SWEEP_EXPIRED);
-    let before = sweep_snapshot(&fixture.project);
-    for args in [
-        &["sweep", "--apply"][..],
-        &["--jobs-db=missing/jobs.db", "sweep", "--apply"][..],
-        &["sweep", "--apply", "--repo-root=../outside"][..],
-        &["sweep", "--app"][..],
-        &["sweep", "--help"][..],
-    ] {
-        compatibility(fixture.sweep_query(args).output().unwrap(), "sweep");
-    }
-    assert_eq!(sweep_snapshot(&fixture.project), before);
-}
-
-#[test]
-fn account_sweep_never_starts_python() {
-    let fixture = Fixture::new();
-    fixture.decoys();
-    let hooks = fixture.project.join("tools/mir_executor");
-    fs::create_dir_all(&hooks).unwrap();
-    fixture.stub(&hooks.join("local.py"));
-    fixture.stub(&hooks.join("local_bridge.py"));
-    let run = || {
-        fixture
-            .sweep_query(&["sweep"])
-            .env("MIR_EXECUTOR_PYTHON", fixture.project.join("python"))
-            .output()
-            .unwrap()
-    };
-    let with_hooks = run();
-    fixture.untouched();
-    compatibility(with_hooks, "sweep");
-    fixture.set_authorization(r#"{"python_local_hooks":false}"#);
-    sweep_report(run());
-    for encoding in ["cp437", "latin-1", "utf-8:namereplace"] {
-        compatibility(
-            fixture
-                .sweep_query(&["sweep"])
-                .env("PYTHONIOENCODING", encoding)
-                .output()
-                .unwrap(),
-            "sweep",
-        );
-    }
-    fixture.untouched();
-}
-
-fn sweep_observed(
-    fixture: &Fixture,
-    args: &[&str],
-    foreign: Option<&Path>,
-    db: Option<&Path>,
-) -> Output {
-    sweep_observed_with(fixture, fixture.sweep_query(args), foreign, db)
-}
-
-fn sweep_observed_with(
-    fixture: &Fixture,
-    mut command: Command,
-    foreign: Option<&Path>,
-    db: Option<&Path>,
-) -> Output {
-    #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
-    {
-        let library = build_query_probe(
-            fixture,
-            r#"
-#define _GNU_SOURCE
-#include <dirent.h>
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <stdarg.h>
-#include <spawn.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-static void record(const char *name) {
-    const char *tmp = getenv("TMPDIR");
-    if (!tmp) return;
-    char path[4096];
-    if (snprintf(path, sizeof(path), "%s/%s", tmp, name) >= (int)sizeof(path)) return;
-    FILE *file = fopen(path, "w");
-    if (file) fclose(file);
-}
-static void foreign_access(const char *path) {
-    const char *foreign = getenv("FIXTURE_FOREIGN");
-    if (!foreign || !path) return;
-    size_t len = strlen(foreign);
-    if (!strncmp(path, foreign, len) && (path[len] == 0 || path[len] == '/'))
-        record("foreign-access");
-}
-static void spawning(const char *program, char *const argv[]) {
-    if (!argv) return;
-    if (!strcmp(program, "/usr/bin/git") && getenv("FIXTURE_TRACE_GIT")) {
-        char path[4096];
-        const char *tmp = getenv("TMPDIR");
-        if (tmp && snprintf(path, sizeof(path), "%s/git-argv", tmp) < (int)sizeof(path)) {
-            FILE *file = fopen(path, "a");
-            if (file) {
-                for (char *const *arg = argv; *arg; arg++)
-                    fprintf(file, "%s%s", arg == argv ? "" : "\t", *arg);
-                fputc('\n', file);
-                fclose(file);
-            }
-        }
-    }
-    const char *head = getenv("FIXTURE_DROP_HEAD");
-    for (char *const *arg = argv; *arg; arg++) {
-        foreign_access(*arg);
-        if (head && !strcmp(*arg, "rev-parse") && !unlink(head))
-            record("git-head-dropped");
-    }
-}
-static int delay_git(char *const argv[]) {
-    if (getenv("FIXTURE_DELAY_GIT") && argv)
-        for (char *const *arg = argv; *arg; arg++)
-            if (!strcmp(*arg, "rev-parse")) return 1;
-    return 0;
-}
-static void record_pid(pid_t pid) {
-    const char *tmp = getenv("TMPDIR");
-    if (!tmp) return;
-    char path[4096];
-    if (snprintf(path, sizeof(path), "%s/git-child", tmp) >= (int)sizeof(path)) return;
-    FILE *file = fopen(path, "w");
-    if (file) {
-        fprintf(file, "%d", (int)pid);
-        fclose(file);
-    }
-}
-static void opening(const char *path, int flags) {
-    foreign_access(path);
-    const char *db = getenv("FIXTURE_DB");
-    if (db && path && !strcmp(path, db)) {
-        record((flags & O_ACCMODE) == O_RDONLY ? "db-read-only" : "db-write-open");
-        if (getenv("FIXTURE_GROW_DB") && !truncate(path, 268500992))
-            record("db-grown");
-    }
-}
-
-#ifdef __APPLE__
-static char *observe_realpath(const char *path, char *resolved) {
-    foreign_access(path);
-    return realpath(path, resolved);
-}
-static ssize_t observe_readlink(const char *path, char *buf, size_t size) {
-    foreign_access(path);
-    return readlink(path, buf, size);
-}
-static int observe_open(const char *path, int flags, ...) {
-    opening(path, flags);
-    if (!(flags & O_CREAT)) return open(path, flags);
-    va_list ap;
-    va_start(ap, flags);
-    int mode = va_arg(ap, int);
-    va_end(ap);
-    return open(path, flags, mode);
-}
-static int observe_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
-                         const posix_spawnattr_t *attr, char *const argv[], char *const envp[]) {
-    spawning(path, argv);
-    if (delay_git(argv)) {
-        char *sleep_args[] = {"/bin/sleep", "12", NULL};
-        int result = posix_spawn(pid, sleep_args[0], actions, attr, sleep_args, envp);
-        if (!result) record_pid(*pid);
-        return result;
-    }
-    return posix_spawn(pid, path, actions, attr, argv, envp);
-}
-static DIR *observe_opendir(const char *path) {
-    foreign_access(path);
-    return opendir(path);
-}
-static int observe_stat(const char *path, struct stat *buf) {
-    foreign_access(path);
-    return stat(path, buf);
-}
-__attribute__((used, section("__DATA,__interpose")))
-static const struct { const void *replacement; const void *original; } hooks[] = {
-    {observe_open, open}, {observe_opendir, opendir}, {observe_stat, stat},
-    {observe_realpath, realpath}, {observe_readlink, readlink},
-};
-#define FIXTURE_OBSERVE_SPAWN observe_spawn
-#else
-#define OBSERVE_OPEN(name) \
-int name(const char *path, int flags, ...) { \
-    int (*next)(const char *, int, ...) = dlsym(RTLD_NEXT, #name); \
-    opening(path, flags); \
-    if (!(flags & O_CREAT)) return next(path, flags); \
-    va_list ap; \
-    va_start(ap, flags); \
-    int mode = va_arg(ap, int); \
-    va_end(ap); \
-    return next(path, flags, mode); \
-}
-OBSERVE_OPEN(open)
-OBSERVE_OPEN(open64)
-char *realpath(const char *path, char *resolved) {
-    char *(*next)(const char *, char *) = dlsym(RTLD_NEXT, "realpath");
-    foreign_access(path);
-    return next(path, resolved);
-}
-ssize_t readlink(const char *path, char *buf, size_t size) {
-    ssize_t (*next)(const char *, char *, size_t) = dlsym(RTLD_NEXT, "readlink");
-    foreign_access(path);
-    return next(path, buf, size);
-}
-
-int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
-                const posix_spawnattr_t *attr, char *const argv[], char *const envp[]) {
-    int (*next)(pid_t *, const char *, const posix_spawn_file_actions_t *,
-                const posix_spawnattr_t *, char *const [], char *const []) =
-        dlsym(RTLD_NEXT, "posix_spawn");
-    spawning(path, argv);
-    if (delay_git(argv)) {
-        char *sleep_args[] = {"/bin/sleep", "12", NULL};
-        int result = next(pid, sleep_args[0], actions, attr, sleep_args, envp);
-        if (!result) record_pid(*pid);
-        return result;
-    }
-    return next(pid, path, actions, attr, argv, envp);
-}
-DIR *opendir(const char *path) {
-    DIR *(*next)(const char *) = dlsym(RTLD_NEXT, "opendir");
-    foreign_access(path);
-    return next(path);
-}
-int statx(int dirfd, const char *path, int flags, unsigned mask, struct statx *buf) {
-    int (*next)(int, const char *, int, unsigned, struct statx *) = dlsym(RTLD_NEXT, "statx");
-    foreign_access(path);
-    return next(dirfd, path, flags, mask, buf);
-}
-int stat64(const char *path, struct stat64 *buf) {
-    int (*next)(const char *, struct stat64 *) = dlsym(RTLD_NEXT, "stat64");
-    foreign_access(path);
-    return next(path, buf);
-}
-#endif
-"#,
-        );
-        fixture.set_query_probe(&mut command, library);
-        if let Some(foreign) = foreign {
-            command.env("FIXTURE_FOREIGN", foreign);
-        }
-        if let Some(db) = db {
-            command.env("FIXTURE_DB", db);
-        }
-    }
-    let output = command.output().unwrap();
-    #[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
-    {
-        assert!(!fixture.root.join("tmp/foreign-access").exists());
-        assert!(!fixture.root.join("tmp/db-write-open").exists());
-        if db.is_some() && output.status.success() {
-            assert!(fixture.root.join("tmp/db-read-only").is_file());
-        }
-    }
-    #[cfg(not(any(target_os = "macos", all(target_os = "linux", target_env = "gnu"))))]
-    let _ = (foreign, db);
-    output
-}
-
-#[test]
-fn account_sweep_confines_local_configuration() {
-    let fixture = Fixture::new();
-    fixture.set_authorization("{}");
-    let config = fixture.project.join("config/mir-executor.local.json");
-    let outside = fixture.root.join("outside.json");
-    fs::write(&outside, "{}").unwrap();
-    fs::remove_file(&config).unwrap();
-    symlink(&outside, &config).unwrap();
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-    fs::remove_file(&config).unwrap();
-    fs::hard_link(&outside, &config).unwrap();
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-    fs::remove_file(&config).unwrap();
-    fs::write(&config, " ".repeat(65_537)).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), "mir-executor.local.json", "65536");
-    fs::remove_file(&config).unwrap();
-    assert!(
-        fixture
-            .command("/usr/bin/mkfifo")
-            .arg(&config)
-            .status()
-            .unwrap()
-            .success()
-    );
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-    fs::remove_file(config).unwrap();
-    let tools = fixture.root.join("outside-tools");
-    fs::create_dir_all(tools.join("mir_executor")).unwrap();
-    symlink(&tools, fixture.project.join("tools")).unwrap();
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-    fs::remove_file(fixture.project.join("tools")).unwrap();
-    fs::write(fixture.project.join("config/.git"), "nested marker").unwrap();
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-}
-
-fn sweep_bound(output: Output, member: &str, bound: &str) {
+fn supply_bound(output: Output, member: &str, bound: &str) {
     assert!(!output.status.success(), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -2809,67 +2285,13 @@ fn sweep_bound(output: Output, member: &str, bound: &str) {
 }
 
 #[test]
-fn account_sweep_requires_local_git_metadata() {
-    let fixture = Fixture::new();
-    fs::remove_file(fixture.project.join(".git/HEAD")).unwrap();
-    refusal(fixture.run(&["sweep"]), 2, SCOPE);
-}
-
-#[test]
-fn account_sweep_rejects_git_registration_carriage_return() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    let worktrees = fixture.project.join(".git/worktrees");
-    let original = worktrees.join(SWEEP_TREE);
-    let ambiguous = worktrees.join(format!("{SWEEP_TREE}\r"));
-    fs::rename(&original, &ambiguous).unwrap();
-    fs::write(
-        tree.join(".git"),
-        format!("gitdir: {}\n", ambiguous.display()),
-    )
-    .unwrap();
-    let report = sweep_report(fixture.run(&["sweep"]));
-    assert_eq!(report["orphan_worktrees"], json!([]));
-}
-
-#[test]
-fn account_sweep_confines_resolution_steps() {
-    let fixture = Fixture::new();
-    let outside = fixture.root.join("outside");
-    fixture.checkout(&outside, "outside");
-    symlink(outside.join("tasks"), fixture.project.join("alias")).unwrap();
-    for args in [
-        vec!["sweep", "--repo-root", outside.to_str().unwrap()],
-        vec!["sweep", "--repo-root=alias/../.."],
-        vec!["sweep", "--jobs-db=alias/jobs.db"],
-    ] {
-        refusal(
-            sweep_observed(&fixture, &args, Some(&outside), None),
-            2,
-            SCOPE,
-        );
-    }
-    fs::remove_file(fixture.project.join("alias")).unwrap();
-    symlink("tasks", fixture.project.join("alias")).unwrap();
-    assert_eq!(
-        sweep_report(fixture.run(&["sweep", "--jobs-db=alias/jobs.db"])),
-        sweep_report(fixture.run(&["sweep"]))
-    );
-}
-
-#[test]
-fn account_sweep_stops_at_nearest_git_marker() {
+fn account_executor_stops_at_nearest_git_marker() {
     let fixture = Fixture::new();
     let nested = fixture.project.join("nested");
     fs::create_dir(&nested).unwrap();
     let marker = nested.join(".git");
     symlink(fixture.project.join(".git"), &marker).unwrap();
-    let run = || fixture.invocation(&nested, &["sweep"]).output().unwrap();
+    let run = || fixture.invocation(&nested, STATUS).output().unwrap();
     refusal(run(), 2, SCOPE);
     fs::remove_file(&marker).unwrap();
     assert!(
@@ -2884,169 +2306,36 @@ fn account_sweep_stops_at_nearest_git_marker() {
 }
 
 #[test]
-fn account_sweep_bounds_the_jobs_reader() {
-    let fixture = Fixture::new();
-    let path = fixture.project.join("tasks/jobs.db");
-    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    let length = file.metadata().unwrap().len();
-    file.set_len(268_435_457).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), "jobs.db", "268435456");
-    file.set_len(length).unwrap();
-
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute("UPDATE jobs SET started_at=?1", ["x".repeat(65_537)])
-        .unwrap();
-    drop(db);
-    sweep_bound(fixture.run(&["sweep"]), "started_at", "65536");
-
-    fs::remove_file(&path).unwrap();
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch(
-        "CREATE TABLE stored(job_id TEXT, repo_root TEXT, status TEXT, started_at TEXT,
-                             completed_at TEXT, timeout_seconds INTEGER);
-         CREATE VIEW jobs AS SELECT * FROM stored;",
-    )
-    .unwrap();
-    drop(db);
-    compatibility(fixture.run(&["sweep"]), "sweep");
-    fs::remove_file(&path).unwrap();
-    let db = rusqlite::Connection::open(&path).unwrap();
-    db.execute_batch(
-        "CREATE TABLE jobs(job_id TEXT, repo_root TEXT, status TEXT, started_at TEXT,
-                           completed_at TEXT, timeout_seconds INTEGER GENERATED ALWAYS AS (1));",
-    )
-    .unwrap();
-    drop(db);
-    compatibility(fixture.run(&["sweep"]), "sweep");
-}
-
-#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
-#[test]
-fn account_sweep_bounds_database_that_grows_at_open() {
-    use std::os::unix::fs::FileExt;
-
-    let fixture = Fixture::new();
-    let path = fixture.project.join("tasks/jobs.db");
-    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    // A zero header page count tells SQLite to derive it from the opened file.
-    file.write_all_at(&[0; 4], 28).unwrap();
-    assert!(file.metadata().unwrap().len() < 268_435_456);
-    let mut command = fixture.sweep_query(&["sweep"]);
-    command.env("FIXTURE_GROW_DB", "1");
-    let output = sweep_observed_with(&fixture, command, None, Some(&path));
-    assert!(fixture.root.join("tmp/db-grown").is_file());
-    assert_eq!(file.metadata().unwrap().len(), 268_500_992);
-    sweep_bound(output, "jobs.db", "268435456");
-}
-
-#[test]
-fn account_sweep_bounds_scope_text_before_filtering() {
-    let fixture = Fixture::new();
-    let path = fixture.project.join("tasks/jobs.db");
-    let db = rusqlite::Connection::open(&path).unwrap();
-    let query = "UPDATE jobs SET repo_root=?1";
-    db.execute(query, ["\u{e9}".repeat(32_768)]).unwrap();
-    assert_eq!(
-        sweep_report(fixture.run(&["sweep"]))["stale_jobs"],
-        json!([])
-    );
-    db.execute(query, [format!("{}x", "\u{e9}".repeat(32_768))])
-        .unwrap();
-    drop(db);
-    sweep_bound(fixture.run(&["sweep"]), "repo_root", "65536");
-}
-
-#[test]
-fn account_sweep_bounds_supply_and_git_metadata() {
+fn account_executor_bounds_the_supply() {
     let fixture = Fixture::new();
     let receipt = fixture.receipt();
     let mut padded = serde_json::to_vec(&receipt).unwrap();
     padded.resize(1_048_577, b' ');
     fs::write(fixture.home.join("active.json"), padded).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), "active.json", "1048576");
+    supply_bound(fixture.run(STATUS), "active.json", "1048576");
     let mut oversized = receipt.clone();
     oversized["native_artifacts"]["executor-query"]["targets"][target_triple().unwrap()]["size"] =
         json!(268_435_457);
     fixture.write_receipt(&oversized);
-    sweep_bound(fixture.run(&["sweep"]), "executor-query", "268435456");
+    supply_bound(fixture.run(STATUS), "executor-query", "268435456");
     fixture.write_receipt(&receipt);
-
-    let config = fixture.project.join(".git/config");
-    let original = fs::read(&config).unwrap();
-    let mut padded = original.clone();
-    padded.resize(65_537, b' ');
-    fs::write(&config, padded).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), ".git/config", "65536");
-    fs::write(config, original).unwrap();
-
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    let registration = fixture
-        .project
-        .join(".git/worktrees")
-        .join(SWEEP_TREE)
-        .join("gitdir");
-    let original = fs::read(&registration).unwrap();
-    let mut padded = original.clone();
-    padded.resize(4097, b'\n');
-    fs::write(&registration, padded).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), "gitdir", "4096");
-    fs::write(registration, original).unwrap();
-    let deep = tree.join("one/two/three/four/five");
-    fs::create_dir_all(&deep).unwrap();
-    sweep_bound(fixture.run(&["sweep"]), "five", "depth 4");
-    fs::remove_dir_all(tree.join("one")).unwrap();
-
-    let objects = fixture.project.join(".git/objects");
-    for index in 0..10_001 {
-        fs::write(objects.join(format!("entry-{index}")), "").unwrap();
-    }
-    sweep_bound(fixture.run(&["sweep"]), "entries", "10000");
+    success(fixture.run(STATUS), "job_id=sample-job");
 }
 
+/// The account command has no `sweep`; this is the program of a project's own copy.
 #[test]
-fn account_sweep_keeps_artifact_row_diagnostics_without_directory() {
-    let fixture = Fixture::new();
-    fixture.sweep_job(
-        SWEEP_EXPIRED,
-        &fixture.project,
-        "completed",
-        Some("invalid"),
-    );
-    let expected = fixture.pinned(&["sweep"]).output().unwrap();
-    let actual = fixture.run(&["sweep"]);
-    assert_eq!(actual.status, expected.status);
-    assert_eq!(actual.stderr, expected.stderr);
-    assert_eq!(actual.stdout, expected.stdout);
-    assert_eq!(
-        sweep_report(actual)["terminal_artifacts"]["errors"],
-        json!([format!("unparseable completed_at for {SWEEP_EXPIRED}")])
-    );
-}
-
-#[test]
-fn account_sweep_orders_tied_artifact_diagnostics_in_both_routes() {
+fn project_sweep_orders_tied_artifact_diagnostics() {
     let fixture = Fixture::new();
     fixture.sweep_job(SWEEP_RUNNING, &fixture.project, "completed", Some("bad"));
     fixture.sweep_job(SWEEP_EXPIRED, &fixture.project, "completed", Some("bad"));
     let db = rusqlite::Connection::open(fixture.project.join("tasks/jobs.db")).unwrap();
-    let pinned = || fixture.pinned(&["sweep"]).output().unwrap();
     for schema in [
         "CREATE INDEX diagnostic_order ON jobs(repo_root, started_at DESC, job_id DESC);",
         "DROP INDEX diagnostic_order;",
     ] {
         db.execute_batch(schema).unwrap();
-        let expected = pinned();
-        let actual = fixture.run(&["sweep"]);
-        assert_eq!(actual.status, expected.status);
-        assert_eq!(actual.stderr, expected.stderr);
-        assert_eq!(actual.stdout, expected.stdout);
         assert_eq!(
-            sweep_report(actual)["terminal_artifacts"]["errors"],
+            sweep_report(fixture.pinned(&["sweep"]).output().unwrap())["terminal_artifacts"]["errors"],
             json!([
                 format!("unparseable completed_at for {SWEEP_EXPIRED}"),
                 format!("unparseable completed_at for {SWEEP_RUNNING}")
@@ -3055,1262 +2344,15 @@ fn account_sweep_orders_tied_artifact_diagnostics_in_both_routes() {
     }
 }
 
-#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
 #[test]
-fn account_sweep_git_cannot_discover_enclosing_repository() {
-    let mut fixture = Fixture::new();
-    fixture.sweep_commit();
-    fixture.sweep_git(&["branch", &format!("mir-dispatch/{SWEEP_TREE}")]);
-    let outer = fixture.project.clone();
-    fixture.project = outer.join("inner");
-    fixture.checkout(&fixture.project, "inner");
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-
-    let log = fixture.root.join("tmp/git-argv");
-    let root_git = fixture.project.join(".git");
-    let linked_git = root_git.join("worktrees").join(SWEEP_TREE);
-    let trace = |expected: &[&str]| {
-        let calls = fs::read_to_string(&log).unwrap();
-        let mut seen = Vec::new();
-        for line in calls.lines() {
-            let args: Vec<_> = line.split('\t').collect();
-            assert_eq!(args[0], "/usr/bin/git");
-            let position = args
-                .iter()
-                .position(|arg| *arg == "--git-dir")
-                .unwrap_or_else(|| panic!("Git child is missing --git-dir: {args:?}"));
-            let action = args[position + 4];
-            let (git_dir, worktree) = if action == "status" {
-                (&linked_git, &tree)
-            } else {
-                (&root_git, &fixture.project)
-            };
-            assert_eq!(
-                &args[position..position + 4],
-                [
-                    "--git-dir",
-                    git_dir.to_str().unwrap(),
-                    "--work-tree",
-                    worktree.to_str().unwrap()
-                ]
-            );
-            seen.push(action);
-        }
-        assert_eq!(seen, expected);
-        fs::remove_file(&log).unwrap();
-    };
-    let command = || {
-        let mut command = fixture.sweep_query(&["sweep"]);
-        command.env("FIXTURE_TRACE_GIT", "1");
-        command
-    };
-    let baseline = sweep_report(sweep_observed_with(&fixture, command(), None, None));
-    trace(&["config", "rev-parse", "merge-base", "status", "status"]);
-    assert_eq!(baseline["removable_worktrees"], json!([tree]));
-
-    let mut interrupted = command();
-    interrupted.env("FIXTURE_DROP_HEAD", root_git.join("HEAD"));
-    let output = sweep_observed_with(&fixture, interrupted, None, None);
-    assert!(fixture.root.join("tmp/git-head-dropped").is_file());
-    trace(&["config", "rev-parse", "status", "status"]);
-
-    // Positive control: discovery from the inner cwd finds the outer repository.
-    let discovery = |cwd: &Path| {
-        fixture
-            .command("/usr/bin/git")
-            .current_dir(cwd)
-            .args(["rev-parse", "--show-toplevel"])
-            .output()
-            .unwrap()
-    };
-    let enclosing = discovery(&outer);
-    let fallback = discovery(&fixture.project);
-    assert!(enclosing.status.success() && fallback.status.success());
-    assert_eq!(fallback.stdout, enclosing.stdout);
+fn synthetic_project_pin_is_restored_on_each_call() {
+    let fixture = Fixture::new();
+    let pin = fixture.pin_query();
+    let expected = fs::read(&pin).unwrap();
+    fs::remove_file(&pin).unwrap(); // A link: the change must not reach the shared program.
+    fs::write(&pin, b"changed pin").unwrap();
     assert!(
-        String::from_utf8(fallback.stdout)
-            .unwrap()
-            .trim()
-            .ends_with("/project")
+        fs::read(fixture.pin_query()).unwrap() == expected,
+        "a second call must restore the synthetic query bytes"
     );
-
-    let report = sweep_report(output);
-    assert_eq!(report["removable_worktrees"], json!([]));
-    assert_eq!(
-        report["preserved_worktrees"][0]["reasons"],
-        json!(["inspection-failed:branch-tip"])
-    );
-}
-
-#[test]
-fn account_sweep_refuses_oversized_git_output() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    let prefix = "sample".repeat(32);
-    for index in 0..5_500 {
-        fs::write(tree.join(format!("{prefix}-{index:04}")), "").unwrap();
-    }
-    sweep_bound(fixture.run(&["sweep"]), "git output", "1048576");
-}
-
-#[cfg(any(target_os = "macos", all(target_os = "linux", target_env = "gnu")))]
-#[test]
-fn account_sweep_reaps_timed_out_git() {
-    let fixture = Fixture::new();
-    fixture.sweep_commit();
-    let tree = fixture
-        .project
-        .join(".mir/dispatch-worktrees")
-        .join(SWEEP_TREE);
-    fixture.sweep_worktree(&tree, SWEEP_TREE);
-    let mut command = fixture.sweep_query(&["sweep"]);
-    command.env("FIXTURE_DELAY_GIT", "1");
-    let output = sweep_observed_with(&fixture, command, None, None);
-    let pid = fs::read_to_string(fixture.root.join("tmp/git-child")).unwrap();
-    assert!(pid.parse::<u32>().is_ok_and(|pid| pid > 0));
-    let check = fixture
-        .command("/bin/kill")
-        .args(["-0", &pid])
-        .output()
-        .unwrap();
-    assert!(!check.status.success(), "Git child is still present: {pid}");
-    sweep_bound(output, "git", "10 seconds");
-}
-
-mod dispatch_gate {
-    use super::*;
-    use handoff_packet::{
-        account_executor::{DispatchGateError, VerifiedCodex},
-        executor_brief_profile::prepare_account_brief,
-        executor_dispatch::CodexAttempt,
-        executor_dispatch_provider::{
-            AccountCodexRun, AccountWorkerError, CodexRequest, account_agent_route,
-            account_codex_attempt,
-        },
-        executor_local::LocalConfig,
-        executor_policy::Policy,
-        executor_verifier::ProviderGroupConfirmed,
-        executor_worktree::{
-            CheckedWorktree, RecheckedWorktree, create_account_dispatch_worktree,
-            recheck_account_worktree,
-        },
-    };
-    use std::{collections::BTreeMap, time::Duration};
-
-    const COMPATIBILITY: &str = "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n";
-    const LIMIT: usize = 1_048_576;
-    const SAMPLE: &str = r#"{"version":2,"task_id":"sample","slice_id":"first","target_agent":"sample-agent","user_intent":"Sample request","expanded_goal":"  Sample goal.  ","owned_scope":["src"],"verification_ids":["git-diff-check"],"stop_conditions":["done"],"resume_state_ref":"tasks/dispatch/sample/first.json","source_refs":{"task_spec":"spec.md","phase":"phase.md"}}"#;
-    const PROVIDER: &str = include_str!("fixtures/account_provider.c");
-
-    #[test]
-    fn synthetic_project_pin_is_restored_on_each_call() {
-        let fixture = Fixture::new();
-        let pin = fixture.pin_query();
-        let expected = fs::read(&pin).unwrap();
-        fs::remove_file(&pin).unwrap(); // A link: the change must not reach the shared program.
-        fs::write(&pin, b"changed pin").unwrap();
-        assert!(
-            fs::read(fixture.pin_query()).unwrap() == expected,
-            "a second call must restore the synthetic query bytes"
-        );
-    }
-
-    fn provision(fixture: &Fixture) -> (PathBuf, Value) {
-        let codex = fixture.home.join(BIN).join("codex");
-        let file = fixture.root.join("provider.c");
-        fs::write(&file, PROVIDER).unwrap();
-        let output = fixture
-            .command("/usr/bin/cc")
-            .arg(file)
-            .arg("-o")
-            .arg(&codex)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        fs::create_dir_all(fixture.home.join("provider-home/.codex")).unwrap();
-        let mut receipt = fixture.receipt();
-        let bytes = fs::read(&codex).unwrap();
-        receipt["native_artifacts"]["codex"] = json!({
-            "plugin":"mir-lifecycle-hooks", "install_path":"bin/codex",
-            "targets":{(target_triple().unwrap()):{"size":bytes.len(),"sha256":sha256_bytes(&bytes)}}
-        });
-        fixture.write_receipt(&receipt);
-        (codex, receipt)
-    }
-
-    fn refused<T>(result: Result<T, DispatchGateError>, code: i32, stderr: &str) {
-        assert_eq!(
-            result.err().expect("expected a refusal").refusal_output(),
-            Some((String::new(), stderr.to_owned(), code))
-        );
-    }
-
-    fn allocate(fixture: &Fixture) -> CheckedWorktree {
-        fixture.sweep_commit();
-        create_account_dispatch_worktree(&fixture.project, SWEEP_TREE, "Sample goal.").unwrap()
-    }
-
-    fn run(
-        root: &Path,
-        provider: &VerifiedCodex,
-        request: &CodexRequest<'_>,
-        held: &RecheckedWorktree<'_>,
-        backend: &str,
-        approvals: Option<&str>,
-        session: &str,
-    ) -> Result<(CodexAttempt, ProviderGroupConfirmed), DispatchGateError> {
-        account_codex_attempt(
-            provider,
-            root,
-            request,
-            &AccountCodexRun {
-                backend,
-                approvals,
-                session,
-                worktree: held,
-                initialize_timeout: Duration::from_secs(5),
-                kill_timeout: Duration::from_secs(1),
-            },
-        )
-        .map_err(|error| match error {
-            AccountWorkerError::Refused(gate) => gate,
-            other => panic!("unexpected worker error: {other:?}"),
-        })
-    }
-
-    #[test]
-    fn account_provider_rejects_unpinned_or_changed_binary() {
-        let fixture = Fixture::new();
-        fixture.decoys();
-        let (codex, receipt) = provision(&fixture);
-        let target = target_triple().unwrap();
-        let verify = || VerifiedCodex::verify(&fixture.home);
-        for (field, invalid) in [("size", json!(1)), ("sha256", json!("0".repeat(64)))] {
-            let mut changed = receipt.clone();
-            changed["native_artifacts"]["codex"]["targets"][&target][field] = invalid;
-            fixture.write_receipt(&changed);
-            refused(verify(), 127, SUPPLY);
-        }
-        let mut missing = receipt.clone();
-        missing["native_artifacts"]
-            .as_object_mut()
-            .unwrap()
-            .remove("codex");
-        fixture.write_receipt(&missing);
-        refused(verify(), 127, SUPPLY);
-        let output = fixture_child(&fixture, "unpinned")
-            .env("CODEX_BIN", fixture.root.join("path/codex"))
-            .output()
-            .unwrap();
-        assert_fixture_child_passed(&output);
-        fixture.untouched();
-        fixture.write_receipt(&receipt);
-        refused(
-            VerifiedCodex::verify(Path::new("relative-capabilities")),
-            127,
-            SUPPLY,
-        );
-
-        let backup = fixture.root.join("codex-copy");
-        fs::rename(&codex, &backup).unwrap();
-        symlink(&backup, &codex).unwrap();
-        refused(verify(), 127, SUPPLY);
-        fs::remove_file(&codex).unwrap();
-        fs::rename(&backup, &codex).unwrap();
-        fs::set_permissions(&codex, fs::Permissions::from_mode(0o644)).unwrap();
-        refused(verify(), 127, SUPPLY);
-        fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    #[test]
-    fn account_dispatch_sinks_refuse_unsafe_slots() {
-        let fixture = Fixture::new();
-        provision(&fixture);
-        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        let request = CodexRequest::new("Sample goal.", &job.path);
-        let dispatch = job.path.join(".mir-dispatch");
-        let events = dispatch.join("events.jsonl");
-        let tmp = dispatch.join("tmp");
-        let parked = dispatch.join("parked");
-        let outside = fixture.root.join("canary");
-        fs::write(&outside, b"canary").unwrap();
-        fs::write(tmp.join("count-spawns"), "").unwrap();
-
-        for kind in ["symlink", "directory", "hardlink", "tmp", "replaced-tmp"] {
-            match kind {
-                "symlink" => symlink(&outside, &events).unwrap(),
-                "directory" => fs::create_dir(&events).unwrap(),
-                "hardlink" => fs::hard_link(&outside, &events).unwrap(),
-                "tmp" => {
-                    fs::rename(&tmp, &parked).unwrap();
-                    symlink(&parked, &tmp).unwrap();
-                }
-                "replaced-tmp" => {
-                    fs::rename(&tmp, &parked).unwrap();
-                    fs::create_dir(&tmp).unwrap();
-                    fs::write(tmp.join("count-spawns"), "").unwrap();
-                }
-                _ => unreachable!(),
-            }
-            let result = account_codex_attempt(
-                &provider,
-                &fixture.project,
-                &request,
-                &AccountCodexRun {
-                    backend: "codex",
-                    approvals: None,
-                    session: "sample",
-                    worktree: &held,
-                    initialize_timeout: Duration::from_secs(5),
-                    kill_timeout: Duration::from_secs(1),
-                },
-            );
-            assert!(!tmp.join("transport-spawns").exists(), "{kind}");
-            assert!(
-                matches!(
-                    result,
-                    Err(AccountWorkerError::Refused(DispatchGateError::Scope))
-                ),
-                "{kind}"
-            );
-            assert_eq!(fs::read(&outside).unwrap(), b"canary");
-            match kind {
-                "directory" => fs::remove_dir(&events).unwrap(),
-                "tmp" => {
-                    fs::remove_file(&tmp).unwrap();
-                    fs::rename(&parked, &tmp).unwrap();
-                }
-                "replaced-tmp" => {
-                    fs::remove_file(tmp.join("count-spawns")).unwrap();
-                    fs::remove_dir(&tmp).unwrap();
-                    fs::rename(&parked, &tmp).unwrap();
-                }
-                _ => fs::remove_file(&events).unwrap(),
-            }
-        }
-    }
-
-    #[test]
-    fn account_worker_refuses_replaced_supply_before_spawn() {
-        let fixture = Fixture::new();
-        let (codex, _) = provision(&fixture);
-        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        let request = CodexRequest::new("Sample goal.", &job.path);
-        let tmp = job.path.join(".mir-dispatch/tmp");
-        fs::write(tmp.join("count-spawns"), "").unwrap();
-        for path in [fixture.home.join("active.json"), codex] {
-            let backup = path.with_extension("saved");
-            fs::rename(&path, &backup).unwrap();
-            for replaced in [false, true] {
-                if replaced {
-                    fs::copy(&backup, &path).unwrap();
-                }
-                refused(
-                    run(
-                        &fixture.project,
-                        &provider,
-                        &request,
-                        &held,
-                        "codex",
-                        None,
-                        "sample-attempt",
-                    ),
-                    127,
-                    SUPPLY,
-                );
-                assert!(!tmp.join("transport-spawns").exists());
-            }
-            fs::rename(&backup, &path).unwrap();
-            let original = fs::read(&path).unwrap();
-            let mut edited = original.clone();
-            *edited.last_mut().unwrap() ^= 1;
-            fs::write(&path, edited).unwrap();
-            refused(
-                run(
-                    &fixture.project,
-                    &provider,
-                    &request,
-                    &held,
-                    "codex",
-                    None,
-                    "sample-attempt",
-                ),
-                127,
-                SUPPLY,
-            );
-            assert!(!tmp.join("transport-spawns").exists());
-            fs::write(&path, original).unwrap();
-        }
-        assert!(!job.path.join(".mir-dispatch/events.jsonl").exists());
-    }
-
-    #[test]
-    fn account_provider_rejects_pinned_script_and_hard_link() {
-        let fixture = Fixture::new();
-        let (codex, mut receipt) = provision(&fixture);
-        let alias = fixture.root.join("provider-alias");
-        fs::hard_link(&codex, &alias).unwrap();
-        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-        fs::remove_file(alias).unwrap();
-        let script = b"#!/bin/sh\nexit 0\n";
-        fs::write(codex, script).unwrap();
-        receipt["native_artifacts"]["codex"]["targets"][target_triple().unwrap()] =
-            json!({"size":script.len(),"sha256":sha256_bytes(script)});
-        fixture.write_receipt(&receipt);
-        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-    }
-
-    #[test]
-    fn account_provider_rejects_wrong_target_and_malformed_pin() {
-        let fixture = Fixture::new();
-        let (_, receipt) = provision(&fixture);
-        let target = target_triple().unwrap();
-        let mut wrong_target = receipt.clone();
-        let targets = &mut wrong_target["native_artifacts"]["codex"]["targets"];
-        let row = targets.as_object_mut().unwrap().remove(&target).unwrap();
-        targets["sample-other-target"] = row;
-        fixture.write_receipt(&wrong_target);
-        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-
-        for (field, invalid) in [
-            ("size", json!(0)),
-            ("size", json!(-1)),
-            ("size", json!("1")),
-            ("sha256", json!("A".repeat(64))),
-            ("sha256", json!("abcd")),
-            ("sha256", json!("g".repeat(64))),
-        ] {
-            let mut changed = receipt.clone();
-            changed["native_artifacts"]["codex"]["targets"][&target][field] = invalid;
-            fixture.write_receipt(&changed);
-            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-        }
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn account_provider_rejects_pinned_truncated_native_image() {
-        let fixture = Fixture::new();
-        let (codex, mut receipt) = provision(&fixture);
-        let bytes = fs::read(&codex).unwrap();
-        #[cfg(target_os = "macos")]
-        let header_size = {
-            assert_eq!(&bytes[..4], &[0xcf, 0xfa, 0xed, 0xfe]);
-            32
-        };
-        #[cfg(target_os = "linux")]
-        let header_size = {
-            assert_eq!(&bytes[..5], b"\x7fELF\x02");
-            64
-        };
-        let image = &bytes[..header_size];
-        fs::write(codex, image).unwrap();
-        receipt["native_artifacts"]["codex"]["targets"][target_triple().unwrap()] =
-            json!({"size":image.len(),"sha256":sha256_bytes(image)});
-        fixture.write_receipt(&receipt);
-        refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-    }
-
-    #[test]
-    fn account_provider_rejects_linked_supply_ancestor() {
-        let fixture = Fixture::new();
-        provision(&fixture);
-        for path in [&fixture.home, &fixture.home.join(BIN)] {
-            let moved = fixture.root.join("moved");
-            fs::rename(path, &moved).unwrap();
-            symlink(&moved, path).unwrap();
-            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-            fs::remove_file(path).unwrap();
-            fs::rename(moved, path).unwrap();
-        }
-    }
-
-    fn fixture_child(fixture: &Fixture, mode: &str) -> Command {
-        let mut child = fixture.command(std::env::current_exe().unwrap());
-        child
-            .args([
-                "--ignored",
-                "--exact",
-                "dispatch_gate::account_provider_fixture_child",
-            ])
-            .env("MIR_SYNTHETIC_CHILD_MODE", mode);
-        child
-    }
-
-    fn assert_fixture_child_passed(output: &Output) {
-        assert!(output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-            "{output:?}"
-        );
-    }
-
-    #[test]
-    #[ignore = "subprocess-only fixture entry"]
-    fn account_provider_fixture_child() {
-        let mode = std::env::var("MIR_SYNTHETIC_CHILD_MODE").unwrap();
-        assert!(matches!(mode.as_str(), "unpinned" | "environment"));
-        let cwd = std::env::current_dir().unwrap();
-        let scratch = std::env::temp_dir();
-        assert!(
-            scratch == cwd.join("tmp")
-                && scratch.canonicalize().unwrap() == scratch
-                && scratch.ancestors().all(|parent| matches!(
-                    fs::symlink_metadata(parent.join(".git")),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound
-                )),
-            "child requires canonical fixture scratch"
-        );
-        // Each child creates its own fixture and compiles the provider it may run.
-        let fixture = Fixture::new();
-        assert_eq!(fixture.root.parent(), Some(scratch.as_path()));
-        provision(&fixture);
-        if mode == "unpinned" {
-            // The caller binary and the project pin are present and must not be consulted.
-            assert!(std::env::var_os("CODEX_BIN").is_some());
-            fixture.decoys();
-            fixture.write_receipt(&fixture.receipt());
-            refused(VerifiedCodex::verify(&fixture.home), 127, SUPPLY);
-            fixture.untouched();
-            return;
-        }
-        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        let request = CodexRequest::new("Sample goal.", &job.path);
-        let (attempt, _group) = run(
-            &fixture.project,
-            &provider,
-            &request,
-            &held,
-            "codex",
-            None,
-            "sample-review",
-        )
-        .unwrap();
-        assert_eq!(attempt.exit_code, 0, "{:?}", attempt.stderr);
-        assert_eq!(attempt.stdout, "sample output");
-        let tmp = job.path.join(".mir-dispatch/tmp");
-        let observed = fs::read_to_string(tmp.join("provider-env")).unwrap();
-        let mut lines = observed.lines();
-        assert_eq!(lines.next(), job.path.to_str());
-        let home = fixture.home.join("provider-home");
-        let config = home.join(".codex");
-        let expected = BTreeMap::from([
-            ("PATH", "/usr/bin:/bin".to_owned()),
-            ("LC_ALL", "C".into()),
-            ("HOME", home.display().to_string()),
-            ("CODEX_HOME", config.display().to_string()),
-            ("TMPDIR", tmp.display().to_string()),
-            ("MIR_CODEX_SESSION_ID", "sample-review".into()),
-            (
-                "CODEX_EVENTS_FILE",
-                job.path
-                    .join(".mir-dispatch/events.jsonl")
-                    .display()
-                    .to_string(),
-            ),
-        ]);
-        assert_eq!(lines.clone().count(), expected.len());
-        assert_eq!(
-            lines
-                .map(|line| line.split_once('=').unwrap())
-                .collect::<BTreeMap<_, _>>(),
-            expected
-                .iter()
-                .map(|(k, v)| (*k, v.as_str()))
-                .collect::<BTreeMap<_, _>>()
-        );
-        fixture.untouched();
-    }
-
-    #[test]
-    fn account_provider_child_rejects_nonfixture_scratch() {
-        let fixture = Fixture::new();
-        let link = fixture.root.join("tmp-link");
-        symlink(fixture.root.join("tmp"), &link).unwrap();
-        let output = fixture_child(&fixture, "environment")
-            .env("TMPDIR", link)
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stdout)
-                .contains("child requires canonical fixture scratch"),
-            "{output:?}"
-        );
-    }
-
-    #[test]
-    fn account_provider_child_env_is_closed() {
-        let fixture = Fixture::new();
-        fixture.decoys();
-        fixture.stub(&fixture.root.join("path/claude"));
-        provision(&fixture);
-        let output = fixture_child(&fixture, "environment")
-            .env("CODEX_HOME", fixture.root.join("decoy"))
-            .env("CODEX_BIN", fixture.root.join("path/codex"))
-            .env("CLAUDE_BIN", fixture.root.join("path/claude"))
-            .env("GIT_DIR", "decoy-git-dir")
-            .env("GIT_CONFIG_COUNT", "0")
-            .env("DYLD_LIBRARY_PATH", fixture.root.join("decoy"))
-            .env("LD_LIBRARY_PATH", fixture.root.join("decoy"))
-            .env("SAMPLE_CREDENTIAL", "fake")
-            .output()
-            .unwrap();
-        assert_fixture_child_passed(&output);
-        let home = fixture.home.join("provider-home");
-        let config = home.join(".codex");
-        let verify = || VerifiedCodex::verify(&fixture.home);
-        let verified = verify().unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        let request = CodexRequest::new("Sample goal.", &job.path);
-        for directory in [home, config] {
-            let backup = fixture.root.join("directory-backup");
-            fs::rename(&directory, &backup).unwrap();
-            refused(verify(), 127, SUPPLY);
-            refused(
-                run(
-                    &fixture.project,
-                    &verified,
-                    &request,
-                    &held,
-                    "codex",
-                    None,
-                    "sample-review",
-                ),
-                127,
-                SUPPLY,
-            );
-            assert!(!directory.exists());
-            symlink(&backup, &directory).unwrap();
-            refused(verify(), 127, SUPPLY);
-            assert!(fs::symlink_metadata(&directory).unwrap().is_symlink());
-            fs::remove_file(&directory).unwrap();
-            fs::rename(&backup, &directory).unwrap();
-            for mode in [0o775, 0o757] {
-                fs::set_permissions(&directory, fs::Permissions::from_mode(mode)).unwrap();
-                refused(verify(), 127, SUPPLY);
-                assert_eq!(
-                    fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
-                    mode
-                );
-            }
-            fs::set_permissions(&directory, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
-
-    #[test]
-    fn account_provider_refuses_unsupported_route() {
-        let fixture = Fixture::new();
-        provision(&fixture);
-        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        let mut request = CodexRequest::new("Sample goal.", &job.path);
-        for backend in ["claude", "alternate"] {
-            refused(
-                run(
-                    &fixture.project,
-                    &provider,
-                    &request,
-                    &held,
-                    backend,
-                    None,
-                    "sample-attempt",
-                ),
-                2,
-                COMPATIBILITY,
-            );
-        }
-        for approvals in ["never", "on-request"] {
-            refused(
-                run(
-                    &fixture.project,
-                    &provider,
-                    &request,
-                    &held,
-                    "codex",
-                    Some(approvals),
-                    "sample-attempt",
-                ),
-                2,
-                COMPATIBILITY,
-            );
-        }
-        let danger = json!({"sandbox":"danger-full-access"});
-        request.agent_route = Some(&danger);
-        refused(
-            run(
-                &fixture.project,
-                &provider,
-                &request,
-                &held,
-                "codex",
-                None,
-                "sample-attempt",
-            ),
-            2,
-            COMPATIBILITY,
-        );
-        request.agent_route = None;
-        fixture.set_authorization(r#"{"codex_sandbox_default":"danger-full-access"}"#);
-        refused(
-            run(
-                &fixture.project,
-                &provider,
-                &request,
-                &held,
-                "codex",
-                None,
-                "sample-attempt",
-            ),
-            2,
-            COMPATIBILITY,
-        );
-        fixture.set_authorization(
-            r#"{"codex_sandbox_default":"danger-full-access","timeout_seconds_range":[1,2]}"#,
-        );
-        request.timeout = Some(Duration::from_secs(3));
-        refused(
-            run(
-                &fixture.project,
-                &provider,
-                &request,
-                &held,
-                "codex",
-                None,
-                "sample-attempt",
-            ),
-            2,
-            COMPATIBILITY,
-        );
-        assert!(!job.path.join(".mir-dispatch/events.jsonl").exists());
-    }
-
-    fn local(profile: Value, mut config: Value) -> LocalConfig {
-        config["native_policy"] = json!({"version":1,"brief_profile":profile});
-        LocalConfig::parse(&config.to_string()).unwrap()
-    }
-
-    #[test]
-    fn account_dispatch_brief_is_bounded_and_digest_bound() {
-        let fixture = Fixture::new();
-        let root = &fixture.project;
-        let brief = root.join("brief.json");
-        let options = json!({"dispatch_brief":"brief.json"});
-        let bounded = local(json!({"name":"base_v1","input_limit_bytes":512}), json!({}));
-        let default = local(json!({"name":"base_v1"}), json!({}));
-        let prepare =
-            |args: &Value, config: &LocalConfig| prepare_account_brief(root, root, args, config);
-        for (limit, config) in [(512, &bounded), (LIMIT, &default)] {
-            let mut raw = SAMPLE.as_bytes().to_vec();
-            raw.resize(limit, b' ');
-            fs::write(&brief, &raw).unwrap();
-            let checked = prepare(&options, config).unwrap();
-            raw.push(b' ');
-            fs::write(&brief, &raw).unwrap();
-            assert_eq!(checked.prompt(), "Sample goal.");
-            assert_eq!(checked.sha256(), sha256_bytes(&raw[..limit]));
-            assert!(
-                matches!(prepare(&options, config), Err(DispatchGateError::BriefLimit(error)) if error.kind == "ValueError")
-            );
-        }
-
-        fs::write(&brief, SAMPLE).unwrap();
-        for (key, value) in [
-            ("dispatch_brief", Value::Null),
-            ("codex_args", json!("sample override")),
-            ("codex_args_file", json!("arguments.txt")),
-            ("artifacts_dir", json!("elsewhere")),
-            ("allow_harness_self_modify", json!(true)),
-            ("use_async", json!(true)),
-            ("resume_job_id", json!("sample-job")),
-            ("resume_dispatch_id", json!("sample-attempt")),
-        ] {
-            let mut args = options.clone();
-            args[key] = value;
-            refused(prepare(&args, &default), 2, COMPATIBILITY);
-        }
-        refused(
-            prepare(&json!({"codex_args":"prompt"}), &default),
-            2,
-            COMPATIBILITY,
-        );
-        refused(
-            prepare(&json!({"codex_args_file":"arguments.txt"}), &default),
-            2,
-            COMPATIBILITY,
-        );
-        for name in [
-            "capability_v1",
-            "closed_verifier_v2",
-            "execution_v1",
-            "development_packet_v1",
-        ] {
-            refused(
-                prepare(&options, &local(json!({"name":name}), json!({}))),
-                2,
-                COMPATIBILITY,
-            );
-        }
-        refused(prepare(&options, &LocalConfig::default()), 2, COMPATIBILITY);
-        let v1 = SAMPLE
-            .replace("\"version\":2", "\"version\":1")
-            .replace("verification_ids", "verification_commands");
-        for old in [
-            v1.clone(),
-            v1.replace("\"version\":1,", ""),
-            SAMPLE.replace("\"version\":2", "\"version\":1"),
-            SAMPLE.replace("\"version\":2,", ""),
-        ] {
-            fs::write(&brief, old).unwrap();
-            refused(prepare(&options, &default), 2, COMPATIBILITY);
-        }
-        fs::write(&brief, SAMPLE.replace("Sample goal.", "")).unwrap();
-        assert!(
-            matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.message == "DispatchBrief expanded_goal must be non-empty")
-        );
-        for (invalid, kind) in [
-            ("[]".to_owned(), "TypeError"),
-            ("1e400".to_owned(), "TypeError"),
-            (
-                SAMPLE.replace("\"version\":2", "\"version\":null"),
-                "ValidationError",
-            ),
-        ] {
-            fs::write(&brief, invalid).unwrap();
-            assert!(
-                matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.kind == kind)
-            );
-        }
-        fs::write(&brief, b"\xff").unwrap();
-        assert!(
-            matches!(prepare(&options, &default), Err(DispatchGateError::Brief(error)) if error.kind == "UnicodeDecodeError")
-        );
-
-        fs::write(&brief, SAMPLE).unwrap();
-        let lower = local(
-            json!({"name":"base_v1","input_limit_bytes":4096}),
-            json!({"input_limit_bytes":100}),
-        );
-        assert!(
-            matches!(prepare(&options, &lower), Err(DispatchGateError::BriefLimit(error)) if error.kind == "ValueError")
-        );
-        let negative = local(
-            json!({"name":"base_v1","input_bound":"expanded_goal"}),
-            json!({"input_limit_bytes":-1}),
-        );
-        assert!(
-            matches!(prepare(&options, &negative), Err(DispatchGateError::BriefLimit(error)) if error.message == "delegated input exceeds -1 bytes (16); refusing rather than truncating"),
-            "{:?}",
-            prepare(&options, &negative).err()
-        );
-        symlink(&brief, root.join("linked.json")).unwrap();
-        let nested = root.join("nested");
-        fs::create_dir(&nested).unwrap();
-        fs::write(nested.join(".git"), "synthetic marker").unwrap();
-        fs::write(nested.join("brief.json"), SAMPLE).unwrap();
-        symlink(&nested, root.join("linked-dir")).unwrap();
-        for path in [
-            "linked.json",
-            "linked-dir/brief.json",
-            "nested/brief.json",
-            "nested/../brief.json",
-            "../outside.json",
-        ] {
-            refused(prepare(&json!({"dispatch_brief":path}), &default), 2, SCOPE);
-        }
-
-        let agent = root.join(".claude/agents/sample-agent.md");
-        fs::create_dir_all(agent.parent().unwrap()).unwrap();
-        let policy = Policy::resolve(&json!({}));
-        let route = || account_agent_route(root, "sample-agent", &policy, None, None, None, None);
-        symlink(&brief, &agent).unwrap();
-        refused(route(), 2, SCOPE);
-        fs::remove_file(&agent).unwrap();
-        fs::write(&agent, " ".repeat(LIMIT + 1)).unwrap();
-        assert!(
-            matches!(route(), Err(DispatchGateError::Brief(error)) if error.kind == "ValueError")
-        );
-        fs::write(root.join(".claude/.git"), "synthetic marker").unwrap();
-        refused(route(), 2, SCOPE);
-    }
-
-    #[test]
-    fn account_route_reads_only_selected_definitions() {
-        let fixture = Fixture::new();
-        let root = &fixture.project;
-        let claude = root.join(".claude/agents/sample-agent.md");
-        let codex = root.join(".codex/agents/sample-agent.toml");
-        for path in [&claude, &codex] {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-        }
-        let definition = b"---\r\nexecution_backend: claude\r\ndisallowedTools: [Write, Edit]\r\n---\r\nSample.\r\n";
-        fs::write(&claude, definition).unwrap();
-        symlink(&claude, &codex).unwrap();
-        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
-            "source":"claude","criteria":"default","backend":"codex","sandbox":"unset","invalid_lock":"empty"
-        }}}"#).unwrap().native_policy().unwrap().unwrap();
-        let policy = Policy::resolve(&json!({}));
-        for (selection, backend) in [(None, "claude"), (Some(&native), "codex")] {
-            let (route, _) =
-                account_agent_route(root, "sample-agent", &policy, selection, None, None, None)
-                    .unwrap();
-            let route = route.unwrap();
-            assert_eq!(route["execution_backend"], backend);
-            assert_eq!(route["sandbox"], "read-only");
-            assert_eq!(route["definition_sha256"], sha256_bytes(definition));
-        }
-
-        fs::remove_file(&codex).unwrap();
-        fs::write(&codex, "developer_instructions = 'Sample.'").unwrap();
-        fs::remove_file(&claude).unwrap();
-        symlink(&codex, &claude).unwrap();
-        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
-            "source":"codex","criteria":"default","backend":"codex","sandbox":"read_only","invalid_lock":"empty"
-        }}}"#).unwrap().native_policy().unwrap().unwrap();
-        refused(
-            account_agent_route(
-                root,
-                "sample-agent",
-                &policy,
-                Some(&native),
-                None,
-                None,
-                None,
-            ),
-            2,
-            SCOPE,
-        );
-
-        // The double opt-in route hashes normalized newlines, as the legacy reader does.
-        fs::remove_file(&codex).unwrap();
-        fs::write(&codex, "developer_instructions = 'Sample.'\r\n").unwrap();
-        fs::remove_file(&claude).unwrap();
-        fs::write(&claude, definition).unwrap();
-        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
-            "source":"codex","criteria":"default","backend":"codex","sandbox":"double_opt_in","invalid_lock":"empty"
-        }}}"#).unwrap().native_policy().unwrap().unwrap();
-        let (route, _) = account_agent_route(
-            root,
-            "sample-agent",
-            &policy,
-            Some(&native),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            route.unwrap()["definition_sha256"],
-            sha256_bytes(b"developer_instructions = 'Sample.'\n")
-        );
-
-        // An absent declarative definition falls back before the lock is parsed.
-        fs::remove_file(&codex).unwrap();
-        fs::create_dir_all(root.join("config")).unwrap();
-        fs::write(root.join("config/model-routing.lock.json"), "{").unwrap();
-        let native = LocalConfig::parse(r#"{"native_policy":{"version":1,"agent_route":{
-            "source":"codex","criteria":"default","backend":"codex","sandbox":"read_only","invalid_lock":"error"
-        }}}"#).unwrap().native_policy().unwrap().unwrap();
-        let (route, _) = account_agent_route(
-            root,
-            "sample-agent",
-            &policy,
-            Some(&native),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(route.unwrap()["execution_backend"], "claude");
-    }
-
-    #[test]
-    fn account_route_invalid_agent_keeps_native_diagnostic() {
-        let fixture = Fixture::new();
-        let policy = Policy::resolve(&json!({}));
-        let name = "sample\u{00a0}agent";
-        let native = handoff_packet::executor_policy::agent_route(&fixture.project, name, &policy)
-            .unwrap_err();
-        assert_eq!(native, "invalid target_agent: 'sample\u{00a0}agent'");
-        assert!(matches!(
-            account_agent_route(&fixture.project, name, &policy, None, None, None, None),
-            Err(DispatchGateError::Policy(error)) if error == native
-        ));
-    }
-
-    #[test]
-    fn account_worker_attempt_carries_group_witness() {
-        let plain = local(json!({"name":"base_v1"}), json!({}));
-        let policy = Policy::resolve(&json!({}));
-        let options = json!({"dispatch_brief":"brief.json"});
-        for (goal, definition) in [
-            ("  Sample goal.  ", None),
-            (
-                " \tSample \u{2603}\nsecond line.\r\n ",
-                Some(
-                    "---\nexecution_backend: codex\ndisallowedTools: [Write, Edit]\n---\nSample instructions.\n",
-                ),
-            ),
-        ] {
-            let fixture = Fixture::new();
-            fixture.decoys();
-            let root = &fixture.project;
-            let (codex, _) = provision(&fixture);
-            let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-            let commit = fixture
-                .command("/usr/bin/git")
-                .current_dir(root)
-                .args([
-                    "-c",
-                    "user.name=Sample",
-                    "-c",
-                    "user.email=sample@example.invalid",
-                    "commit",
-                    "--allow-empty",
-                    "-qm",
-                    "Synthetic seed",
-                ])
-                .output()
-                .unwrap();
-            assert!(commit.status.success(), "{commit:?}");
-            let mut seed: Value = serde_json::from_str(SAMPLE).unwrap();
-            seed["expanded_goal"] = json!(goal);
-            if let Some(definition) = definition {
-                let agent = root.join(".claude/agents/sample-agent.md");
-                fs::create_dir_all(agent.parent().unwrap()).unwrap();
-                fs::write(&agent, definition).unwrap();
-            }
-            let brief_path = root.join("brief.json");
-            fs::write(&brief_path, seed.to_string()).unwrap();
-            let native = plain.native_policy().unwrap().unwrap();
-            let rejection = native.brief_profile.unwrap().load(&brief_path).unwrap_err();
-            assert!(
-                rejection.message.contains("verification_commands"),
-                "{rejection:?}"
-            );
-
-            // The legacy native route's plain brief path accepts this v2 file
-            // and feeds the stripped goal to both rendering and transport.
-            let routing = fixture.root.join("routing.json");
-            let policy_warning = format!(
-                "[mir policy] {} (delegation): invalid mode",
-                routing.display()
-            );
-            fs::write(&routing, r#"{"mode":"sample-parity-policy"}"#).unwrap();
-            assert_eq!(routing.canonicalize().unwrap(), routing);
-            assert!(fs::symlink_metadata(&routing).unwrap().is_file());
-            assert!(!root.join("config/model-routing.lock.json").exists());
-            let pin = fixture.root.join("parity-query");
-            shared_program::link(env!("CARGO_BIN_EXE_executor-query"), &pin);
-            let registry_before = fs::read(root.join("tasks/jobs.db")).unwrap();
-            let output = fixture
-                .command(pin)
-                .current_dir(root)
-                .arg("--home-root")
-                .arg(root)
-                .args([
-                    "execute",
-                    "--dispatch",
-                    "--dispatch-brief=brief.json",
-                    "--no-expect-changes",
-                    "--model=sample-model",
-                    "--reasoning-effort=medium",
-                ])
-                .env("MIR_SUB_AGENT_POLICY", &routing)
-                .env("CODEX_BIN", &codex)
-                .env("MIR_CODEX_MAIN", "1")
-                .env("MIR_EXECUTOR_PYTHON", fixture.root.join("path/python"))
-                .output()
-                .unwrap();
-            assert_eq!(output.status.code(), Some(1), "{output:?}");
-            if definition.is_none() {
-                assert!(output.stdout.is_empty(), "{output:?}");
-                assert_eq!(output.stderr, b"[mir_executor] DispatchBrief error: no definition for target agent 'sample-agent'\n");
-                assert_eq!(
-                    fs::read(root.join("tasks/jobs.db")).unwrap(),
-                    registry_before
-                );
-                assert!(!fixture.root.join("tmp/provider-wire").exists());
-                continue;
-            }
-            assert_eq!(
-                output.stdout,
-                b"[DISPATCH] status=completed attempts=1 fell_back=False reason=None\n\
-                  [FINALIZE] action=blocked reason='no-verification-commands (fail-closed)' merged=[]\n"
-            );
-            let stderr = format!("{policy_warning}\n{policy_warning}\n");
-            assert_eq!(output.stderr, stderr.as_bytes(), "{output:?}");
-            let expected = fs::read(fixture.root.join("tmp/provider-wire"))
-                .unwrap_or_else(|error| panic!("{error}: {output:?}"));
-            let messages: Vec<_> = expected
-                .split(|&byte| byte == b'\n')
-                .filter(|line| !line.is_empty())
-                .map(|line| serde_json::from_slice::<Value>(line).unwrap())
-                .collect();
-            let message = |method| {
-                messages
-                    .iter()
-                    .find(|item| item["method"] == method)
-                    .unwrap()
-            };
-            message("initialize");
-            message("turn/start");
-            let thread = message("thread/start");
-            assert_eq!(
-                thread["params"]["sandbox"],
-                if definition.is_some() {
-                    "read-only"
-                } else {
-                    "workspace-write"
-                }
-            );
-            let job_tree = Path::new(thread["params"]["cwd"].as_str().unwrap());
-            assert!(job_tree.starts_with(fixture.root.join("tmp")));
-            let artifacts: Vec<_> = fs::read_dir(root.join("tasks/dispatch"))
-                .unwrap()
-                .map(|entry| entry.unwrap().path())
-                .collect();
-            assert_eq!(artifacts.len(), 1);
-            let legacy_prompt = fs::read(artifacts[0].join("brief.md")).unwrap();
-
-            let checked = prepare_account_brief(root, root, &options, &plain).unwrap();
-            assert_eq!(checked.prompt().as_bytes(), legacy_prompt);
-            let (route, _) = account_agent_route(
-                root,
-                checked.target_agent(),
-                &policy,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-            let job = create_account_dispatch_worktree(root, SWEEP_TREE, checked.prompt()).unwrap();
-            let held = recheck_account_worktree(root, &job).unwrap();
-            let tmp = job.path.join(".mir-dispatch/tmp");
-            fs::write(tmp.join("count-spawns"), "").unwrap();
-            let mut request = CodexRequest::new(checked.prompt(), &job.path);
-            request.agent_route = route.as_ref();
-            request.model = Some("sample-model");
-            request.reasoning_effort = Some("medium");
-            let (attempt, _group) = run(
-                root,
-                &provider,
-                &request,
-                &held,
-                "codex",
-                None,
-                "sample-attempt",
-            )
-            .unwrap();
-            assert_eq!(
-                fs::read_to_string(tmp.join("provider-wire")).unwrap(),
-                String::from_utf8(expected)
-                    .unwrap()
-                    .replace(job_tree.to_str().unwrap(), job.path.to_str().unwrap())
-            );
-            assert_eq!(
-                fs::read_to_string(tmp.join("transport-spawns")).unwrap(),
-                "spawn\n"
-            );
-            assert_matches_legacy(&fixture, &codex, &request, &attempt);
-            fixture.untouched();
-        }
-    }
-
-    fn assert_matches_legacy(
-        fixture: &Fixture,
-        codex: &Path,
-        request: &CodexRequest<'_>,
-        attempt: &CodexAttempt,
-    ) {
-        use handoff_packet::executor_dispatch_provider::{codex_attempt, codex_call_options};
-        let mut command = fixture.command(codex);
-        command
-            .arg("app-server")
-            .current_dir(request.cwd)
-            .env("TMPDIR", request.cwd.join(".mir-dispatch/tmp"));
-        let oracle = request.cwd.join(".mir-dispatch/oracle.jsonl");
-        let expected = codex_attempt(
-            command,
-            codex_call_options(&fixture.project, request).unwrap(),
-            Duration::from_secs(5),
-            Duration::from_secs(1),
-            Some(&oracle),
-        )
-        .unwrap();
-        assert_eq!(attempt, &expected);
-        let frames = |path: &Path| {
-            let raw = fs::read_to_string(path).unwrap();
-            assert!(raw.ends_with('\n'));
-            raw.split_inclusive('\n')
-                .map(|line| {
-                    let (head, tail) = line.split_once("\"duration_s\": ").unwrap();
-                    let (duration, tail) = tail.split_once(',').unwrap();
-                    assert!(serde_json::from_str::<Value>(duration).unwrap().is_number());
-                    format!("{head}\"duration_s\": 0,{tail}")
-                })
-                .collect::<String>()
-        };
-        let actual = frames(&request.cwd.join(".mir-dispatch/events.jsonl"));
-        assert_eq!(actual, frames(&oracle));
-        let literal = if request.cwd.join(".mir-dispatch/tmp/rpc-fail").exists() {
-            concat!(
-                r#"{"transport": "app-server", "event": "progress", "duration_s": 0, "method": "sample/progress"}"#,
-                "\n",
-                r#"{"exit_code": 1, "duration_s": 0, "error_sig": "05d9e1df1eb3", "transport": "app-server", "threadId": null, "lane_unavailable": false}"#,
-                "\n",
-            )
-        } else {
-            concat!(
-                r#"{"transport": "app-server", "event": "progress", "duration_s": 0, "method": "turn/completed"}"#,
-                "\n",
-                r#"{"exit_code": 0, "duration_s": 0, "error_sig": "", "transport": "app-server", "threadId": "sample-thread", "lane_unavailable": false}"#,
-                "\n",
-            )
-        };
-        assert_eq!(actual, literal);
-    }
-
-    #[test]
-    fn account_dispatch_sink_frames_match_legacy() {
-        let fixture = Fixture::new();
-        let (codex, _) = provision(&fixture);
-        let provider = VerifiedCodex::verify(&fixture.home).unwrap();
-        let job = allocate(&fixture);
-        let held = recheck_account_worktree(&fixture.project, &job).unwrap();
-        fs::write(job.path.join(".mir-dispatch/tmp/rpc-fail"), "").unwrap();
-        let request = CodexRequest::new("Sample goal.", &job.path);
-        let (attempt, _group) = run(
-            &fixture.project,
-            &provider,
-            &request,
-            &held,
-            "codex",
-            None,
-            "sample-attempt",
-        )
-        .unwrap();
-        assert_eq!(attempt.exit_code, 1);
-        assert_eq!(attempt.stderr, "sample RPC failure");
-        assert_matches_legacy(&fixture, &codex, &request, &attempt);
-    }
 }

@@ -11,22 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "python.rs"]
+mod python;
+
 const SERVER: &str = include_str!("../../../../tests/fixtures/executor_execute_server.py");
 
 /// The interpreter of the bridge, by its unresolved path.
-pub static PYTHON: LazyLock<PathBuf> = LazyLock::new(|| {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let output = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).unwrap();
-            output.status.success().then(|| path.trim().into())
-        })
-        .expect("Python is required for the real local bridge")
-});
+pub static PYTHON: LazyLock<PathBuf> = LazyLock::new(python::python);
 
 pub struct Home {
     _temp: tempfile::TempDir,
@@ -54,7 +45,8 @@ impl Home {
         };
         fs::create_dir(&home.root).unwrap();
         home.git(&["init", "--quiet"]);
-        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/_archive/before-mir-central/tools/mir_executor");
         for source in fs::read_dir(sources).unwrap() {
             let source = source.unwrap().path();
             if source.extension().is_some_and(|kind| kind == "py")

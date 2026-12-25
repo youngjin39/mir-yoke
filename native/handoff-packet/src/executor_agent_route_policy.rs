@@ -3,7 +3,7 @@ use super::{invalid, object, string};
 use crate::{
     executor_dispatch_provider::CODEX_BASE_INSTRUCTIONS,
     executor_local::{Error, LocalConfig},
-    executor_policy::{AgentReadError, AgentReader, Policy},
+    executor_policy::Policy,
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -100,29 +100,6 @@ impl AgentRoutePolicy {
         slug: Option<&str>,
         declared: Option<&str>,
     ) -> Result<Option<Value>, String> {
-        self.resolve_with_reader(
-            root,
-            name,
-            policy,
-            requested,
-            slug,
-            declared,
-            AgentReader::Legacy,
-        )
-        .map_err(AgentReadError::legacy_message)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn resolve_with_reader(
-        &self,
-        root: &Path,
-        name: &str,
-        policy: &Policy,
-        requested: Option<&str>,
-        slug: Option<&str>,
-        declared: Option<&str>,
-        reader: AgentReader<'_>,
-    ) -> Result<Option<Value>, AgentReadError> {
         if self
             .names
             .as_ref()
@@ -140,74 +117,42 @@ impl AgentRoutePolicy {
             format!(".codex/agents/{name}.toml")
         };
         let path = root.join(&relative);
-        if matches!(reader, AgentReader::Legacy) && !path.is_file() {
+        if !path.is_file() {
             return Ok(None);
         }
-        // Legacy criteria errors wait until the account reader has found the definition.
-        #[cfg(unix)]
-        let snapshot = match reader {
-            AgentReader::AccountSnapshot(_, criteria) => Some(criteria.0),
-            _ => None,
-        };
-        #[cfg(not(unix))]
-        let snapshot: Option<Option<&serde_json::Map<String, Value>>> = None;
-        let criteria = if snapshot.is_some() {
-            Ok(None)
+        let lock_path = root.join("config/model-routing.lock.json");
+        let lock = if lock_path.is_file() {
+            let read = fs::read(&lock_path)
+                .map_err(|e| e.to_string())
+                .and_then(|b| {
+                    LocalConfig::parse_bytes(b)
+                        .map(|c| Value::Object(c.raw().clone()))
+                        .map_err(|e| match e {
+                            Error::Object => "sub-agent policy must be a JSON object".into(),
+                            other => other.to_string(),
+                        })
+                });
+            match read {
+                Ok(v) => v,
+                Err(_) if self.invalid_lock == "empty" => json!({}),
+                Err(e) => return Err(e),
+            }
         } else {
-            (|| -> Result<_, AgentReadError> {
-                let lock_path = root.join("config/model-routing.lock.json");
-                let lock = if lock_path.is_file() {
-                    let read = fs::read(&lock_path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|b| {
-                            LocalConfig::parse_bytes(b)
-                                .map(|c| Value::Object(c.raw().clone()))
-                                .map_err(|e| match e {
-                                    Error::Object => {
-                                        "sub-agent policy must be a JSON object".into()
-                                    }
-                                    other => other.to_string(),
-                                })
-                        });
-                    match read {
-                        Ok(v) => v,
-                        Err(_) if self.invalid_lock == "empty" => json!({}),
-                        Err(e) => return Err(e.into()),
-                    }
-                } else {
-                    json!({})
-                };
-                let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
-                let criteria = criteria
-                    .as_object()
-                    .ok_or("model-routing lock `agent_criteria` must be a JSON object")?;
-                Ok(criteria.get(name).cloned())
-            })()
+            json!({})
         };
-        if self.criteria == "defer"
-            && (snapshot.flatten().is_some() || criteria.as_ref().is_ok_and(Option::is_some))
-        {
+        let criteria = lock.get("agent_criteria").cloned().unwrap_or(json!({}));
+        let criteria = criteria
+            .as_object()
+            .ok_or("model-routing lock `agent_criteria` must be a JSON object")?;
+        if self.criteria == "defer" && criteria.contains_key(name) {
             return Ok(None);
         }
-        let account_raw = if let Some(read) = reader.checked_reader() {
-            let Some(raw) = read(&path)? else {
-                return Ok(None);
-            };
-            Some(raw)
-        } else {
-            None
-        };
-        let criteria = criteria?;
-        let entry = match criteria.as_ref() {
-            Some(entry) => Some(
-                entry
-                    .as_object()
-                    .ok_or("agent criteria must be a JSON object")?,
-            ),
-            None => snapshot.flatten(),
-        };
+        let entry = criteria.get(name).cloned().unwrap_or(json!({}));
+        let entry = entry
+            .as_object()
+            .ok_or("agent criteria must be a JSON object")?;
         let category = entry
-            .and_then(|entry| entry.get("category"))
+            .get("category")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .or(if self.criteria == "default" {
@@ -217,8 +162,7 @@ impl AgentRoutePolicy {
             });
         // Python policy loading emits diagnostics at each hook-owned load.
         // The declared Markdown route loads again when selecting a category.
-        let staged = snapshot.is_some();
-        if !staged && !policy.warning.is_empty() {
+        if !policy.warning.is_empty() {
             crate::executor_execute::emit(&policy.warning, true).map_err(|e| e.to_string())?;
             if self.source == "claude" && self.criteria == "declared" && category.is_some() {
                 crate::executor_execute::emit(&policy.warning, true).map_err(|e| e.to_string())?;
@@ -239,10 +183,7 @@ impl AgentRoutePolicy {
                 None,
             )
         };
-        let mut raw = match account_raw {
-            Some(raw) => raw,
-            None => fs::read(&path).map_err(|e| e.to_string())?,
-        };
+        let mut raw = fs::read(&path).map_err(|e| e.to_string())?;
         let mut instructions = CODEX_BASE_INSTRUCTIONS.to_owned();
         let mut sandbox = None;
         if self.source == "codex" {
@@ -254,12 +195,6 @@ impl AgentRoutePolicy {
                 .unwrap_or("")
                 .into();
             let mode = definition.get("sandbox_mode").and_then(toml::Value::as_str);
-            #[cfg(unix)]
-            if staged && mode == Some("danger-full-access") {
-                return Err(AgentReadError::Account(
-                    crate::account_executor::DispatchGateError::Compatibility,
-                ));
-            }
             if self.sandbox == "double_opt_in" {
                 instructions = definition
                     .get("developer_instructions")
@@ -278,7 +213,6 @@ impl AgentRoutePolicy {
                 {
                     sandbox = Some("danger-full-access");
                 }
-                // Both readers hash the newline-normalized text of the bytes they parsed.
                 raw = text.replace("\r\n", "\n").replace('\r', "\n").into_bytes();
             } else if mode == Some("read-only") {
                 sandbox = Some("read-only");

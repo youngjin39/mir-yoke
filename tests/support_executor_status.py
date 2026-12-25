@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from e02a_binary import build_binary, link_program
+from support_archived_executor import PACKAGE
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,7 +59,7 @@ def database(tmp_path_factory):
 def install_package(home, executable):
     package = home / "tools/mir_executor"
     shutil.copytree(
-        ROOT / "tools/mir_executor",
+        PACKAGE,
         package,
         ignore=shutil.ignore_patterns("__pycache__", "local.py"),
         dirs_exist_ok=True,

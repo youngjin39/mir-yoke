@@ -16,6 +16,10 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 struct Scratch(PathBuf);
 static SCRATCH_SERIAL: AtomicU64 = AtomicU64::new(0);
 impl Scratch {
@@ -44,22 +48,20 @@ impl Drop for Scratch {
 }
 
 fn fixture(mode: &str) -> Command {
-    let python = ["python3", "python"]
-        .into_iter()
-        .find(|name| {
-            Command::new(name)
-                .arg("--version")
-                .output()
-                .is_ok_and(|o| o.status.success())
-        })
-        .expect("Python required");
-    let mut command = Command::new(python);
+    let mut command = Command::new(python());
     command
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/executor_dispatch_claude.py"
         ))
-        .arg(mode);
+        .arg(mode)
+        .env(
+            "PYTHONPATH",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/_archive/before-mir-central"
+            ),
+        );
     command
 }
 

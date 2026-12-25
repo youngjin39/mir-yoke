@@ -8,6 +8,8 @@
 mod direct;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/python.rs"]
+mod interpreter;
 #[path = "support/executor_records_stage_d.rs"]
 mod stage_d;
 
@@ -420,14 +422,7 @@ fn stop_group(leader: u32) {
 /// The interpreter of the hooks, and git, found on the path of the test process.
 fn python() -> &'static str {
     static FOUND: OnceLock<String> = OnceLock::new();
-    FOUND.get_or_init(|| {
-        let output = Command::new("python3")
-            .args(["-c", "import sys; print(sys.executable)"])
-            .output()
-            .expect("Python runs the local hooks");
-        assert!(output.status.success());
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    })
+    FOUND.get_or_init(|| interpreter::python().to_str().unwrap().to_owned())
 }
 fn real_git() -> &'static str {
     static FOUND: OnceLock<String> = OnceLock::new();
@@ -463,7 +458,10 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn package(home: &Path) {
     let target = home.join("tools/mir_executor");
     fs::create_dir_all(&target).unwrap();
-    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/mir_executor");
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/_archive/before-mir-central/tools/mir_executor"
+    );
     for entry in fs::read_dir(source).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap();

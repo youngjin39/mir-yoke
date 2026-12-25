@@ -49,7 +49,7 @@ CHECKS = (
             "pytest",
             "-q",
             "tests/test_installed_cli.py",
-            "tools/mir_executor/tests/test_policy.py",
+            "tests/test_policy_resolve_native_parity.py",
         ),
     ),
     ("asset-classification", ("uv", "run", "python", "-m", "tools.template_assets", "--json")),

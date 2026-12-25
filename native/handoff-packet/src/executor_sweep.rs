@@ -1,11 +1,8 @@
 //! Conservative library sweeps. Callers own admission; no providers or CLI routing.
-//! The account preview contract excludes concurrent replacement of a validated directory by the
-//! account user or any other user with write access to the checkout directories.
 use crate::{executor_local::LocalConfig, executor_registry::JobRegistry};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use std::{
-    borrow::Cow,
     collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
@@ -95,93 +92,15 @@ fn git(root: &Path, args: &[&str]) -> std::io::Result<Output> {
         .output()
 }
 #[derive(Clone, Copy)]
-enum Mode<'a> {
-    Project {
-        apply: bool,
-        #[cfg(not(unix))]
-        marker: std::marker::PhantomData<&'a ()>,
-    },
-    #[cfg(unix)]
-    Account {
-        jobs: &'a [Job],
-        worktrees: &'a [Worktree],
-    },
+struct Mode {
+    apply: bool,
 }
-impl Mode<'_> {
-    fn project(apply: bool) -> Self {
-        Self::Project {
-            apply,
-            #[cfg(not(unix))]
-            marker: std::marker::PhantomData,
-        }
-    }
-
-    fn account(self) -> bool {
-        match self {
-            Self::Project { .. } => false,
-            #[cfg(unix)]
-            Self::Account { .. } => true,
-        }
-    }
-
+impl Mode {
     fn git(self, root: &Path, tree: Option<&Worktree>, args: &[&str]) -> Result<Option<Output>> {
         let worktree = tree.map_or(root, |tree| tree.path.as_path());
-        #[cfg(unix)]
-        if self.account() {
-            let git = root.join(".git");
-            let git_dir = tree
-                .and_then(|tree| tree.git_dir.as_deref())
-                .unwrap_or(&git);
-            return account_git(worktree, git_dir, args);
-        }
         Ok(git(worktree, args).ok())
     }
-
-    fn paths(self, repo: &Path, db: &Path) -> Result<(PathBuf, PathBuf)> {
-        if self.account() {
-            return Ok((repo.to_owned(), db.to_owned()));
-        }
-        Ok((resolved(repo)?, resolved(db)?))
-    }
 }
-
-#[cfg(unix)]
-fn open_account_reader(path: &Path) -> rusqlite::Result<Connection> {
-    // Admission excludes SQLite sidecars. Immutable URI mode also prevents
-    // SQLite from creating a shared-memory file for a checkpointed WAL DB.
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut uri = String::from("file:");
-    for &byte in path.as_os_str().as_encoded_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'-' | b'_') {
-            uri.push(char::from(byte));
-        } else {
-            uri.push('%');
-            uri.push(char::from(HEX[usize::from(byte >> 4)]));
-            uri.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-    }
-    uri.push_str("?immutable=1");
-    let connection = Connection::open_with_flags(
-        uri,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_URI
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    // SQLite can spill a read-only sort to disk unless temp storage is in memory.
-    connection.pragma_update(None, "temp_store", "MEMORY")?;
-    connection.pragma_update(None, "trusted_schema", "OFF")?;
-    Ok(connection)
-}
-
-fn job_scope_filter(account_root: Option<&str>) -> &'static str {
-    if account_root.is_some() {
-        // Compare the persisted canonical pin as data. Never resolve it on disk.
-        " WHERE repo_root COLLATE BINARY = ?1"
-    } else {
-        ""
-    }
-}
-
 fn output(out: Output) -> Result<String> {
     String::from_utf8(out.stdout).map_err(err)
 }
@@ -204,13 +123,7 @@ struct Ledger {
 }
 impl Ledger {
     fn open(path: &Path, mode: Mode) -> Result<Self> {
-        if mode.account() {
-            return Ok(Self {
-                writer: None,
-                reader: None,
-            });
-        }
-        if matches!(mode, Mode::Project { apply: true, .. }) {
+        if mode.apply {
             return Ok(Self {
                 writer: Some(JobRegistry::open(path).map_err(|e| format!("{e:?}"))?),
                 reader: None,
@@ -232,20 +145,13 @@ impl Ledger {
             .map(JobRegistry::connection)
             .or(self.reader.as_ref())
     }
-    fn jobs<'a>(&self, mode: Mode<'a>) -> Result<Cow<'a, [Job]>> {
-        #[cfg(unix)]
-        if let Mode::Account { jobs, .. } = mode {
-            return Ok(Cow::Borrowed(jobs));
-        }
-        #[cfg(not(unix))]
-        let _ = mode;
+    fn jobs(&self) -> Result<Vec<Job>> {
         self.connection()
-            .map_or_else(|| Ok(vec![]), |db| read_jobs(db, None).map_err(err))
-            .map(Cow::Owned)
+            .map_or_else(|| Ok(vec![]), |db| read_jobs(db).map_err(err))
     }
 }
 
-fn read_jobs(db: &Connection, account_root: Option<&str>) -> rusqlite::Result<Vec<Job>> {
+fn read_jobs(db: &Connection) -> rusqlite::Result<Vec<Job>> {
     // Missing optional metadata is supported by older read-only ledgers.
     let names = db
         .prepare("PRAGMA table_info(jobs)")?
@@ -256,38 +162,24 @@ fn read_jobs(db: &Connection, account_root: Option<&str>) -> rusqlite::Result<Ve
     } else {
         "NULL"
     };
-    let filter = job_scope_filter(account_root);
-    let account = account_root.is_some();
-    let required_text = |row: &rusqlite::Row<'_>, index, member| {
-        if account {
-            job_text(row, index, member, true)?.ok_or(rusqlite::Error::InvalidColumnType(
-                index,
-                member.into(),
-                rusqlite::types::Type::Null,
-            ))
-        } else {
-            row.get(index)
-        }
-    };
     db.prepare(&format!(
-            "SELECT job_id,status,started_at,completed_at,timeout_seconds,{metadata} FROM jobs{filter} ORDER BY started_at DESC"
+            "SELECT job_id,status,started_at,completed_at,timeout_seconds,{metadata} FROM jobs ORDER BY started_at DESC"
         ))
         ?
-        .query_map(rusqlite::params_from_iter(account_root), |row| {
+        .query_map([], |row| {
             Ok(Job {
-                id: required_text(row, 0, "job_id")?,
-                status: required_text(row, 1, "status")?,
-                started: required_text(row, 2, "started_at")?,
-                completed: job_text(row, 3, "completed_at", account)?,
+                id: row.get(0)?,
+                status: row.get(1)?,
+                started: row.get(2)?,
+                completed: row.get(3)?,
                 timeout: row.get(4)?,
-                metadata: job_text(row, 5, "ai_run_metadata", account)?,
+                metadata: row.get(5)?,
             })
         })
         ?
         .collect::<std::result::Result<Vec<_>, _>>()
 }
 
-#[derive(Clone)]
 struct Job {
     id: String,
     status: String,
@@ -295,180 +187,6 @@ struct Job {
     completed: Option<String>,
     timeout: i64,
     metadata: Option<String>,
-}
-#[cfg(unix)]
-fn account_jobs(path: &Path, root: &str) -> Result<Option<Vec<Job>>> {
-    use std::{
-        io::ErrorKind,
-        os::unix::fs::MetadataExt,
-        sync::mpsc::{self, RecvTimeoutError},
-        thread,
-        time::{Duration, Instant},
-    };
-
-    const DB_BYTES: u64 = 268_435_456;
-    const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
-    let db_limit = || {
-        err(crate::account_executor::file_limit(
-            &path.display().to_string(),
-            DB_BYTES,
-        ))
-    };
-    for suffix in ["-journal", "-wal", "-shm"] {
-        let mut sidecar = path.as_os_str().to_owned();
-        sidecar.push(suffix);
-        if !git_entry_missing(Path::new(&sidecar)) {
-            return Ok(None);
-        }
-    }
-    match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Some(vec![])),
-        Ok(metadata) if metadata.is_file() && metadata.nlink() == 1 => {
-            if metadata.len() > DB_BYTES {
-                return Err(db_limit());
-            }
-        }
-        _ => return Ok(None),
-    }
-    let Ok(connection) = open_account_reader(path) else {
-        return Ok(None);
-    };
-
-    // Interrupt SQLite even when preparing or sorting has yet to yield a row.
-    // Keep interrupting until the reader exits, including between statements.
-    let interrupt = connection.get_interrupt_handle();
-    let (done, stopped) = mpsc::channel::<()>();
-    let deadline = Instant::now() + QUERY_TIMEOUT;
-    let watchdog = thread::spawn(move || {
-        if stopped.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            == Err(RecvTimeoutError::Timeout)
-        {
-            loop {
-                interrupt.interrupt();
-                if stopped.recv_timeout(Duration::from_millis(1)) != Err(RecvTimeoutError::Timeout)
-                {
-                    break;
-                }
-            }
-        }
-    });
-    let jobs = (|| {
-        // Measure SQLite's opened database before reading the ledger schema or rows.
-        let Ok(pages) =
-            connection.pragma_query_value(None, "page_count", |row| row.get::<_, u32>(0))
-        else {
-            return Ok(None);
-        };
-        let Ok(page_bytes) =
-            connection.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))
-        else {
-            return Ok(None);
-        };
-        if u64::from(pages) * u64::from(page_bytes) > DB_BYTES {
-            return Err(db_limit());
-        }
-        match stored_jobs(&connection, root) {
-            Ok(jobs) => Ok(jobs),
-            Err(rusqlite::Error::FromSqlConversionFailure(_, _, error))
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == ErrorKind::FileTooLarge) =>
-            {
-                Err(err(error))
-            }
-            Err(_) => Ok(None),
-        }
-    })();
-    drop(done);
-    let _ = watchdog.join();
-    if Instant::now() >= deadline {
-        return Err(format!("{} query exceeds 10 seconds", path.display()));
-    }
-    jobs
-}
-
-#[cfg(unix)]
-fn stored_jobs(db: &Connection, root: &str) -> rusqlite::Result<Option<Vec<Job>>> {
-    let supported: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_list('jobs')
-         WHERE schema='main' AND name='jobs' COLLATE NOCASE AND type='table')
-         AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !supported {
-        return Ok(None);
-    }
-    let mut statement = db.prepare("PRAGMA table_xinfo(jobs)")?;
-    let columns = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(6)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let required = [
-        "job_id",
-        "repo_root",
-        "status",
-        "started_at",
-        "completed_at",
-        "timeout_seconds",
-    ];
-    if !required.iter().all(|member| {
-        columns
-            .iter()
-            .any(|(name, hidden)| name.eq_ignore_ascii_case(member) && *hidden == 0)
-    }) || columns
-        .iter()
-        .any(|(name, hidden)| name == "ai_run_metadata" && *hidden != 0)
-    {
-        return Ok(None);
-    }
-    // Bound the saved pin even on rows that the scope predicate will exclude.
-    let mut scope = db.prepare("SELECT repo_root FROM jobs")?;
-    let mut rows = scope.query([])?;
-    while let Some(row) = rows.next()? {
-        check_job_text(row, 0, "repo_root")?;
-    }
-    let jobs = read_jobs(db, Some(root))?;
-    if jobs.iter().any(|job| {
-        job.metadata.as_deref().is_some_and(|text| {
-            !serde_json::from_str::<Value>(text)
-                .is_ok_and(|value| value.is_null() || value.is_object())
-        })
-    }) {
-        return Ok(None);
-    }
-    Ok(Some(jobs))
-}
-
-fn job_text(
-    row: &rusqlite::Row<'_>,
-    index: usize,
-    member: &str,
-    account: bool,
-) -> rusqlite::Result<Option<String>> {
-    #[cfg(not(unix))]
-    let _ = (member, account);
-    #[cfg(unix)]
-    if account {
-        check_job_text(row, index, member)?;
-    }
-    row.get(index)
-}
-
-#[cfg(unix)]
-fn check_job_text(row: &rusqlite::Row<'_>, index: usize, member: &str) -> rusqlite::Result<()> {
-    if let rusqlite::types::ValueRef::Text(text) = row.get_ref(index)? {
-        const TEXT_BYTES: u64 = 65_536;
-        if text.len() as u64 > TEXT_BYTES {
-            return Err(rusqlite::Error::FromSqlConversionFailure(
-                index,
-                rusqlite::types::Type::Text,
-                Box::new(crate::account_executor::file_limit(member, TEXT_BYTES)),
-            ));
-        }
-    }
-    Ok(())
 }
 // Microsecond arithmetic avoids SQLite julianday rounding at strict boundaries.
 fn timestamp(text: &str) -> Option<i128> {
@@ -587,8 +305,6 @@ struct Worktree {
     path: PathBuf,
     display: PathBuf,
     registered: PathBuf,
-    #[cfg(unix)]
-    git_dir: Option<PathBuf>,
     identity: Option<(u64, u64)>,
     branch: String,
     id: String,
@@ -648,47 +364,45 @@ fn untracked_entry(
 fn inspect(repo: &Path, wt: &Worktree, mode: Mode) -> Result<Inspection> {
     let mut reasons = vec![];
     let mut unseen_entry = false;
-    if !mode.account() {
-        if [&wt.registered, &wt.display, &wt.path].iter().any(|path| {
-            path.components().any(|component| {
-                component
-                    .as_os_str()
-                    .to_string_lossy()
-                    .starts_with(".mir-sweep-quarantine-")
-            })
-        }) {
-            reasons.push("quarantine-recovery-required".into());
-        }
-        match mode
-            .git(repo, Some(wt), &["ls-files", "-v", "-z"])?
-            .filter(|o| o.status.success())
-            .and_then(|o| output(o).ok())
-        {
-            Some(entries) => {
-                let mut tracked = std::collections::HashSet::new();
-                for entry in entries.split('\0').filter(|s| !s.is_empty()) {
-                    if entry
-                        .as_bytes()
-                        .first()
-                        .is_some_and(|b| b.is_ascii_lowercase() || *b == b'S')
-                        && !reasons.iter().any(|s| s == "index-flags-present")
-                    {
-                        reasons.push("index-flags-present".into());
-                    }
-                    if let Some(path) = entry.get(2..) {
-                        tracked.insert(PathBuf::from(path));
-                    } else {
-                        reasons.push("inspection-failed:index".into());
-                    }
+    if [&wt.registered, &wt.display, &wt.path].iter().any(|path| {
+        path.components().any(|component| {
+            component
+                .as_os_str()
+                .to_string_lossy()
+                .starts_with(".mir-sweep-quarantine-")
+        })
+    }) {
+        reasons.push("quarantine-recovery-required".into());
+    }
+    match mode
+        .git(repo, Some(wt), &["ls-files", "-v", "-z"])?
+        .filter(|o| o.status.success())
+        .and_then(|o| output(o).ok())
+    {
+        Some(entries) => {
+            let mut tracked = std::collections::HashSet::new();
+            for entry in entries.split('\0').filter(|s| !s.is_empty()) {
+                if entry
+                    .as_bytes()
+                    .first()
+                    .is_some_and(|b| b.is_ascii_lowercase() || *b == b'S')
+                    && !reasons.iter().any(|s| s == "index-flags-present")
+                {
+                    reasons.push("index-flags-present".into());
                 }
-                match untracked_entry(&wt.path, &tracked) {
-                    Ok(true) => unseen_entry = true,
-                    Ok(false) => (),
-                    Err(_) => reasons.push("inspection-failed:tree-walk".into()),
+                if let Some(path) = entry.get(2..) {
+                    tracked.insert(PathBuf::from(path));
+                } else {
+                    reasons.push("inspection-failed:index".into());
                 }
             }
-            None => reasons.push("inspection-failed:index".into()),
+            match untracked_entry(&wt.path, &tracked) {
+                Ok(true) => unseen_entry = true,
+                Ok(false) => (),
+                Err(_) => reasons.push("inspection-failed:tree-walk".into()),
+            }
         }
+        None => reasons.push("inspection-failed:index".into()),
     }
     let tip = mode
         .git(repo, None, &["rev-parse", &wt.branch])?
@@ -726,11 +440,7 @@ fn inspect(repo: &Path, wt: &Worktree, mode: Mode) -> Result<Inspection> {
     let other = status(&[".", ":(exclude).mir-dispatch", ":(exclude).mir-dispatch/**"])?;
     if let (Some(_), Some(other)) = (&all, &other) {
         let runtime = wt.path.join(".mir-dispatch");
-        let runtime_present = if mode.account() {
-            fs::symlink_metadata(&runtime).is_ok()
-        } else {
-            runtime.exists() || link(&runtime)
-        };
+        let runtime_present = runtime.exists() || link(&runtime);
         if runtime_present {
             reasons.push("runtime-evidence-present".into());
         }
@@ -780,8 +490,6 @@ fn list(repo: &Path) -> Result<Vec<Worktree>> {
                     path,
                     display,
                     registered,
-                    #[cfg(unix)]
-                    git_dir: None,
                     branch: branch.trim_start_matches("refs/heads/").into(),
                     id: id.into(),
                 });
@@ -791,482 +499,6 @@ fn list(repo: &Path) -> Result<Vec<Worktree>> {
     result.sort_by(|a, b| a.display.cmp(&b.display));
     Ok(result)
 }
-#[cfg(unix)]
-fn real_directory(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
-}
-
-#[cfg(unix)]
-fn git_entry_missing(path: &Path) -> bool {
-    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-}
-
-#[cfg(unix)]
-fn bounded_git(command: &mut Command) -> std::io::Result<Output> {
-    use std::{
-        io::{self, Read},
-        os::{fd::OwnedFd, unix::net::UnixStream},
-        process::Stdio,
-        thread,
-        time::{Duration, Instant},
-    };
-
-    const OUTPUT_BYTES: u64 = 1_048_576;
-    const TIMEOUT: Duration = Duration::from_secs(10);
-    let (mut stdout, child_stdout) = UnixStream::pair()?;
-    let (mut stderr, child_stderr) = UnixStream::pair()?;
-    stdout.set_nonblocking(true)?;
-    stderr.set_nonblocking(true)?;
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(OwnedFd::from(child_stdout))
-        .stderr(OwnedFd::from(child_stderr))
-        .spawn()?;
-    // Command retains its copies of the descriptors across spawn.
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    let deadline = Instant::now() + TIMEOUT;
-    let result = (|| {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let mut eof = [false; 2];
-        let mut buffer = [0; 8192];
-        loop {
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "git exceeds 10 seconds",
-                ));
-            }
-            let mut progress = false;
-            for (index, (stream, bytes)) in [(&mut stdout, &mut out), (&mut stderr, &mut err)]
-                .into_iter()
-                .enumerate()
-            {
-                if eof[index] {
-                    continue;
-                }
-                match stream.read(&mut buffer) {
-                    Ok(0) => eof[index] = true,
-                    Ok(size) => {
-                        bytes.extend_from_slice(&buffer[..size]);
-                        progress = true;
-                    }
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                        ) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            if (out.len() + err.len()) as u64 > OUTPUT_BYTES {
-                return Err(crate::account_executor::file_limit(
-                    "git output",
-                    OUTPUT_BYTES,
-                ));
-            }
-            if eof == [true, true]
-                && let Some(status) = child.try_wait()?
-            {
-                return Ok(Output {
-                    status,
-                    stdout: out,
-                    stderr: err,
-                });
-            }
-            if !progress {
-                thread::sleep(Duration::from_millis(2));
-            }
-        }
-    })();
-    if result.is_err() {
-        let _ = child.kill();
-        child.wait()?;
-    }
-    result
-}
-
-#[cfg(unix)]
-pub(crate) struct AccountScan {
-    entries: usize,
-}
-
-#[cfg(unix)]
-impl AccountScan {
-    pub(crate) fn new() -> Self {
-        Self { entries: 0 }
-    }
-
-    pub(crate) fn entry(&mut self, directory: &Path) -> Result<()> {
-        self.entries += 1;
-        if self.entries > 10_000 {
-            return Err(format!(
-                "{} scan exceeds 10000 entries",
-                directory.display()
-            ));
-        }
-        Ok(())
-    }
-
-    fn depth(&self, directory: &Path, depth: usize) -> Result<()> {
-        if depth > 4 {
-            return Err(format!("{} scan exceeds depth 4", directory.display()));
-        }
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-#[derive(Clone, Copy)]
-pub(crate) enum GitMetadataTree {
-    Sweep { omit_registrations: bool },
-    Objects,
-    Refs,
-}
-
-#[cfg(unix)]
-pub(crate) fn scan_git_metadata(
-    path: &Path,
-    tree: GitMetadataTree,
-    scan: &mut AccountScan,
-) -> Result<bool> {
-    if !matches!(tree, GitMetadataTree::Sweep { .. }) {
-        match fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.is_dir() => scan.entry(path)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-            _ => return Ok(false),
-        }
-    }
-    let object_files = matches!(tree, GitMetadataTree::Objects);
-    scan_git_metadata_entries(path, tree, object_files, scan, 0)
-}
-
-#[cfg(unix)]
-fn scan_git_metadata_entries(
-    path: &Path,
-    tree: GitMetadataTree,
-    object_files: bool,
-    scan: &mut AccountScan,
-    depth: usize,
-) -> Result<bool> {
-    use std::os::unix::fs::MetadataExt;
-
-    let sweep = matches!(tree, GitMetadataTree::Sweep { .. });
-    if sweep {
-        scan.depth(path, depth)?;
-    }
-    let omit_registrations = depth == 0
-        && matches!(
-            tree,
-            GitMetadataTree::Sweep {
-                omit_registrations: true
-            }
-        );
-    let transient_refs = matches!(tree, GitMetadataTree::Refs);
-    let Ok(entries) = fs::read_dir(path) else {
-        return Ok(false);
-    };
-    for entry in entries {
-        scan.entry(path)?;
-        let Ok(entry) = entry else {
-            return Ok(false);
-        };
-        let name = entry.file_name();
-        // Even with optional locks disabled, status refreshes a shared index's mtime.
-        if sweep
-            && depth == 0
-            && name
-                .as_encoded_bytes()
-                .get(..b"sharedindex.".len())
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"sharedindex."))
-        {
-            return Ok(false);
-        }
-        if (omit_registrations && name == "worktrees")
-            || (transient_refs && name.as_encoded_bytes().ends_with(b".lock"))
-        {
-            continue;
-        }
-        let path = entry.path();
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(error) if transient_refs && error.kind() == std::io::ErrorKind::NotFound => {
-                continue;
-            }
-            Err(_) => return Ok(false),
-        };
-        if metadata.is_dir() {
-            let object_files =
-                (omit_registrations && name == "objects") || (object_files && name != "info");
-            if !scan_git_metadata_entries(&path, tree, object_files, scan, depth + 1)? {
-                return Ok(false);
-            }
-        } else if !metadata.is_file() || (!object_files && metadata.nlink() != 1) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-#[cfg(unix)]
-fn metadata_text(path: &Path, member: &str, limit: u64) -> Result<Option<String>> {
-    match crate::account_executor::sweep_file(path, member, limit) {
-        Ok(bytes) => Ok(bytes.and_then(|bytes| String::from_utf8(bytes).ok())),
-        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Err(err(error)),
-        Err(_) => Ok(None),
-    }
-}
-
-#[cfg(unix)]
-fn local_git_head(head: &str) -> bool {
-    let head = head.trim_end_matches(['\r', '\n']);
-    if let Some(reference) = head.strip_prefix("ref: refs/") {
-        return !reference.is_empty()
-            && !reference.contains("..")
-            && reference.split('/').all(|part| {
-                !part.is_empty()
-                    && !part.starts_with('.')
-                    && !part.ends_with(".lock")
-                    && !part.bytes().any(|c| {
-                        c <= b' '
-                            || matches!(c, 127 | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
-                    })
-            })
-            && !reference.contains("@{")
-            && !reference.ends_with('.');
-    }
-    head.len() == 40 && head.bytes().all(|c| c.is_ascii_hexdigit())
-}
-
-#[cfg(unix)]
-pub(crate) fn account_git_allowed(repo: &Path, scan: &mut AccountScan) -> Result<bool> {
-    let git = repo.join(".git");
-    if !real_directory(&git)
-        || !scan_git_metadata(
-            &git,
-            GitMetadataTree::Sweep {
-                omit_registrations: true,
-            },
-            scan,
-        )?
-        || !real_directory(&git.join("objects"))
-        || !real_directory(&git.join("refs"))
-        || !git_entry_missing(&git.join("commondir"))
-        || !git_entry_missing(&git.join("objects/info/alternates"))
-        || !git_entry_missing(&git.join("objects/info/http-alternates"))
-        || !metadata_text(&git.join("HEAD"), ".git/HEAD", 4096)?
-            .is_some_and(|head| local_git_head(&head))
-        || metadata_text(&git.join("config"), ".git/config", 65_536)?.is_none()
-    {
-        return Ok(false);
-    }
-    // This command only parses the named file and does not expand includes.
-    let Some(result) = account_git(
-        repo,
-        &git,
-        &[
-            "config",
-            "--no-includes",
-            "--null",
-            "--list",
-            "--file",
-            ".git/config",
-        ],
-    )?
-    else {
-        return Ok(false);
-    };
-    let boolean = |value: &str| {
-        matches!(
-            value.to_ascii_lowercase().as_str(),
-            "" | "true" | "false" | "yes" | "no" | "on" | "off" | "0" | "1"
-        )
-    };
-    Ok(result.status.success()
-        && String::from_utf8(result.stdout).is_ok_and(|config| {
-            config.split_terminator('\0').all(|record| {
-                let (key, value) = record.split_once('\n').unwrap_or((record, ""));
-                match key {
-                    "core.repositoryformatversion" => value == "0",
-                    "core.bare" => matches!(
-                        value.to_ascii_lowercase().as_str(),
-                        "false" | "no" | "off" | "0"
-                    ),
-                    "core.filemode"
-                    | "core.logallrefupdates"
-                    | "core.ignorecase"
-                    | "core.precomposeunicode"
-                    | "core.symlinks" => boolean(value),
-                    "user.name" | "user.email" => true,
-                    _ => false,
-                }
-            })
-        }))
-}
-
-#[cfg(unix)]
-fn account_git(root: &Path, git_dir: &Path, args: &[&str]) -> Result<Option<Output>> {
-    use std::io::ErrorKind;
-
-    match bounded_git(
-        crate::account_executor::sweep_git()
-            .current_dir(root)
-            .arg("--git-dir")
-            .arg(git_dir)
-            .arg("--work-tree")
-            .arg(root)
-            .args(args),
-    ) {
-        Ok(output) => Ok(Some(output)),
-        Err(error) if matches!(error.kind(), ErrorKind::FileTooLarge | ErrorKind::TimedOut) => {
-            Err(err(error))
-        }
-        Err(_) => Ok(None),
-    }
-}
-
-#[cfg(unix)]
-fn has_no_nested_checkout(directory: &Path, depth: usize, scan: &mut AccountScan) -> Result<bool> {
-    scan.depth(directory, depth)?;
-    if depth != 0 && !git_entry_missing(&directory.join(".git")) {
-        return Ok(false);
-    }
-    let Ok(entries) = fs::read_dir(directory) else {
-        return Ok(false);
-    };
-    for entry in entries {
-        scan.entry(directory)?;
-        let Ok(entry) = entry else {
-            return Ok(false);
-        };
-        let Ok(kind) = entry.file_type() else {
-            return Ok(false);
-        };
-        if entry.file_name() != ".git"
-            && kind.is_dir()
-            && !has_no_nested_checkout(&entry.path(), depth + 1, scan)?
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-#[cfg(unix)]
-fn account_worktree(
-    reserved: &Path,
-    registration: &Path,
-    scan: &mut AccountScan,
-) -> Result<Option<Worktree>> {
-    let name = registration.file_name().and_then(|name| name.to_str());
-    if !name.is_some_and(|name| !name.contains(['\r', '\n']))
-        || !real_directory(registration)
-        || !scan_git_metadata(
-            registration,
-            GitMetadataTree::Sweep {
-                omit_registrations: false,
-            },
-            scan,
-        )?
-    {
-        return Ok(None);
-    }
-    let Some(gitdir) = metadata_text(&registration.join("gitdir"), "registration gitdir", 4096)?
-    else {
-        return Ok(None);
-    };
-    let marker = Path::new(gitdir.trim_end_matches('\n'));
-    let Some(tree) = marker.parent() else {
-        return Ok(None);
-    };
-    let Some(id) = tree.file_name().and_then(|name| name.to_str()) else {
-        return Ok(None);
-    };
-    // Check the registered spelling before probing any worktree path.
-    if !identity(id)
-        || marker.as_os_str() != reserved.join(id).join(".git").as_os_str()
-        || !real_directory(tree)
-    {
-        return Ok(None);
-    }
-    let marker_contents = metadata_text(marker, "worktree .git file", 4096)?;
-    let common = metadata_text(
-        &registration.join("commondir"),
-        "registration commondir",
-        4096,
-    )?;
-    let head = metadata_text(&registration.join("HEAD"), "registration HEAD", 4096)?;
-    let branch = format!("refs/heads/mir-dispatch/{id}");
-    if marker_contents
-        .as_deref()
-        .and_then(|value| value.trim_end_matches('\n').strip_prefix("gitdir: "))
-        != registration.to_str()
-        || common.as_deref().map(|value| value.trim_end_matches('\n')) != Some("../..")
-        || head.as_deref().map(|value| value.trim_end_matches('\n'))
-            != Some(format!("ref: {branch}").as_str())
-        || !has_no_nested_checkout(tree, 0, scan)?
-    {
-        return Ok(None);
-    }
-    Ok(Some(Worktree {
-        path: tree.to_owned(),
-        display: tree.to_owned(),
-        registered: tree.to_owned(),
-        git_dir: Some(registration.to_owned()),
-        identity: None,
-        branch,
-        id: id.to_owned(),
-    }))
-}
-
-#[cfg(unix)]
-fn list_account(repo: &Path, scan: &mut AccountScan) -> Result<Vec<Worktree>> {
-    let mir = repo.join(".mir");
-    let reserved = mir.join("dispatch-worktrees");
-    let registrations = repo.join(".git/worktrees");
-    if !real_directory(&mir)
-        || !crate::account_executor::mutation_parent_allowed(&mir, repo)
-        || !real_directory(&reserved)
-        || !real_directory(&registrations)
-        || !crate::account_executor::mutation_parent_allowed(&reserved, repo)
-    {
-        return Ok(vec![]);
-    }
-    // Git's worktree listing can resolve worktree paths before filtering.
-    // Read the local registrations so excluded paths are never visited.
-    let mut worktrees = vec![];
-    for entry in fs::read_dir(&registrations).map_err(err)? {
-        scan.entry(&registrations)?;
-        let entry = entry.map_err(err)?;
-        if let Some(tree) = account_worktree(&reserved, &entry.path(), scan)? {
-            worktrees.push(tree);
-        }
-    }
-    worktrees.sort_by(|a, b| a.display.cmp(&b.display));
-    Ok(worktrees)
-}
-#[cfg(unix)]
-pub(crate) fn account_preview(
-    repo: &Path,
-    db: &Path,
-    now: &str,
-    grace_seconds: i64,
-    retention_days: i64,
-    scan: &mut AccountScan,
-) -> Result<Option<(Value, Value)>> {
-    let Some(jobs) = account_jobs(db, &wire(repo)?)? else {
-        return Ok(None);
-    };
-    let worktrees = list_account(repo, scan)?;
-    let mode = Mode::Account {
-        jobs: &jobs,
-        worktrees: &worktrees,
-    };
-    Ok(Some((
-        sweep_state(repo, db, now, grace_seconds, mode, |_, _| Ok(()))?,
-        sweep_artifacts(repo, db, now, retention_days, mode, |_, _| Ok(()))?,
-    )))
-}
-
 pub fn sweep_run_state(
     repo: &Path,
     db: &Path,
@@ -1285,7 +517,7 @@ pub fn sweep_run_state_with_observer(
     apply: bool,
     observer: impl FnMut(&str, &Path) -> Result<()>,
 ) -> Result<Value> {
-    sweep_state(repo, db, now, grace_seconds, Mode::project(apply), observer)
+    sweep_state(repo, db, now, grace_seconds, Mode { apply }, observer)
 }
 
 fn sweep_state(
@@ -1296,10 +528,10 @@ fn sweep_state(
     mode: Mode,
     mut observer: impl FnMut(&str, &Path) -> Result<()>,
 ) -> Result<Value> {
-    let apply = matches!(mode, Mode::Project { apply: true, .. });
-    let (repo, db) = mode.paths(repo, db)?;
+    let apply = mode.apply;
+    let (repo, db) = (resolved(repo)?, resolved(db)?);
     let ledger = Ledger::open(&db, mode)?;
-    let jobs = ledger.jobs(mode)?;
+    let jobs = ledger.jobs()?;
 
     let now = timestamp(now).ok_or("invalid now")?;
     let mut stale: Vec<_> = jobs
@@ -1314,15 +546,7 @@ fn sweep_state(
         .collect();
     stale.sort();
     let mut errors = vec![];
-    #[cfg(unix)]
-    let listed = if let Mode::Account { worktrees, .. } = mode {
-        Ok(worktrees.to_vec())
-    } else {
-        list(&repo)
-    };
-    #[cfg(not(unix))]
-    let listed = list(&repo);
-    let worktrees = match listed {
+    let worktrees = match list(&repo) {
         Ok(w) => w,
         Err(e) => {
             // Python catches listing exceptions and reports str(exc), not its class.
@@ -1529,14 +753,7 @@ pub fn sweep_terminal_artifacts_with_observer(
     apply: bool,
     observer: impl FnMut(&str, &Path) -> Result<()>,
 ) -> Result<Value> {
-    sweep_artifacts(
-        repo,
-        db,
-        now,
-        retention_days,
-        Mode::project(apply),
-        observer,
-    )
+    sweep_artifacts(repo, db, now, retention_days, Mode { apply }, observer)
 }
 
 fn sweep_artifacts(
@@ -1547,11 +764,11 @@ fn sweep_artifacts(
     mode: Mode,
     mut observer: impl FnMut(&str, &Path) -> Result<()>,
 ) -> Result<Value> {
-    let apply = matches!(mode, Mode::Project { apply: true, .. });
+    let apply = mode.apply;
     if retention_days < 0 {
         return Err("artifact_retention_days must be a non-negative integer".into());
     }
-    let (repo, db) = mode.paths(repo, db)?;
+    let (repo, db) = (resolved(repo)?, resolved(db)?);
     let receipt_at = receipt_time(now)?;
     let floor =
         timestamp(now).ok_or("invalid now")? - i128::from(retention_days) * 86400 * 1_000_000;
@@ -1560,26 +777,13 @@ fn sweep_artifacts(
     let mut expired = vec![];
     let mut removed = vec![];
     let mut errors = vec![];
-    #[cfg(unix)]
-    let tasks_allowed = !mode.account()
-        || (real_directory(&tasks)
-            && crate::account_executor::mutation_parent_allowed(&tasks, &repo));
-    #[cfg(not(unix))]
-    let tasks_allowed = true;
-    if link(&tasks) || (tasks_allowed && link(&root)) {
+    if link(&tasks) || link(&root) {
         return Ok(
             json!({"retention_days":retention_days,"expired":[],"removed":[],"errors":["artifact root is a symlink"]}),
         );
     }
-    #[cfg(unix)]
-    let probe_artifacts = !mode.account()
-        || (tasks_allowed
-            && real_directory(&root)
-            && crate::account_executor::mutation_parent_allowed(&root, &repo));
-    #[cfg(not(unix))]
-    let probe_artifacts = true;
     let ledger = Ledger::open(&db, mode)?;
-    let jobs = ledger.jobs(mode)?;
+    let jobs = ledger.jobs()?;
     for job in jobs.iter() {
         if job.status == "running" || !identity(&job.id) {
             continue;
@@ -1591,7 +795,7 @@ fn sweep_artifacts(
             errors.push((job, format!("unparseable completed_at for {}", job.id)));
             continue;
         };
-        if completed >= floor || !probe_artifacts {
+        if completed >= floor {
             continue;
         }
         let metadata: Value = job
@@ -1617,10 +821,6 @@ fn sweep_artifacts(
         for id in ids {
             let path = root.join(&id);
             if link(&path) || !path.is_dir() {
-                continue;
-            }
-            #[cfg(unix)]
-            if mode.account() && !crate::account_executor::mutation_parent_allowed(&path, &repo) {
                 continue;
             }
             expired.push(id.clone());

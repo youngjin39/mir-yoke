@@ -178,194 +178,6 @@ pub(crate) struct AccountExecutePaths {
 }
 
 #[cfg(unix)]
-fn account_dispatch_option_form(args: &Value) -> bool {
-    args["dispatch"] == true
-        && crate::executor_brief_profile::account_brief_path(args).is_ok()
-        && args["execution_backend"]
-            .as_str()
-            .is_none_or(|backend| backend == "codex")
-        && args["sandbox"] != "danger-full-access"
-}
-
-/// Staged entry for an explicitly parsed dispatch from a verified account scope.
-#[cfg(unix)]
-pub(crate) fn admit_account_dispatch(
-    request: &Request<'_>,
-    args: Value,
-    root: &Path,
-    account_home: &Path,
-    #[cfg(test)] before_recheck: impl FnOnce(),
-) -> Result<crate::executor_target_policy::AccountDispatchTarget, Admission> {
-    use crate::{account_executor::DispatchGateError, executor_target_policy as target};
-    let refusal = |message: &str| refusal(message.into());
-    let gate = |error: DispatchGateError| {
-        if error.unsupported_form() {
-            return account_compatibility_refusal("execute --dispatch");
-        }
-        if let Some((_, stderr, code)) = error.refusal_output() {
-            return Admission::Refused {
-                code,
-                stderr: stderr.into_bytes(),
-            };
-        }
-        match error {
-            DispatchGateError::Brief(error) => {
-                refusal(&format!("DispatchBrief error: {}", error.message))
-            }
-            DispatchGateError::Policy(message)
-                if message.starts_with("no definition for target agent ") =>
-            {
-                refusal(&format!("DispatchBrief error: {message}"))
-            }
-            DispatchGateError::Policy(message) | DispatchGateError::VerifierReason(message) => {
-                refusal(&message)
-            }
-            DispatchGateError::Provider(error) => refusal(&error.to_string()),
-            other => refusal(&format!("account dispatch refused: {other:?}")),
-        }
-    };
-    let no_python = || {
-        if !request.interpreter.as_os_str().is_empty()
-            || !request.bridge_script.as_os_str().is_empty()
-            || crate::executor_execute::interpreter(request.environment, request.cwd).is_some()
-            || !fs::symlink_metadata(root.join("tools/mir_executor/local.py"))
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        {
-            return Err(refusal("Python bridges and interpreters are unsupported"));
-        }
-        Ok(())
-    };
-    let requested_root = || {
-        if root != request.invoking_home
-            || from_path_value(&args["repo_root"])
-                .is_some_and(|raw| resolved(&raw, request.cwd).as_deref().ok() != Some(root))
-        {
-            return Err(account_scope_refusal());
-        }
-        Ok(())
-    };
-    let config_refusal = |error| {
-        if crate::executor_brief_profile::check_account_brief_header(root, request.cwd, &args)
-            .as_ref()
-            .is_err_and(DispatchGateError::unsupported_form)
-        {
-            return account_compatibility_refusal("execute --dispatch");
-        }
-        requested_root()
-            .and_then(|_| no_python())
-            .err()
-            .unwrap_or(error)
-    };
-    if !account_dispatch_option_form(&args) {
-        return Err(gate(DispatchGateError::Compatibility));
-    }
-    let profile = target::dispatch_profile(root);
-    if profile
-        .as_ref()
-        .ok()
-        .and_then(|profile| profile.get("repo"))
-        .and_then(|repo| repo.get("repository_type"))
-        .and_then(toml::Value::as_str)
-        == Some("meta_harness")
-    {
-        return Err(gate(DispatchGateError::Compatibility));
-    }
-    let local = target::dispatch_config(root).map_err(|error| config_refusal(gate(error)))?;
-    if !local.require_review()
-        || local
-            .raw()
-            .get("codex_sandbox_default")
-            .is_some_and(|value| value == "danger-full-access")
-    {
-        return Err(gate(DispatchGateError::Compatibility));
-    }
-    let native = local
-        .native_policy()
-        .map_err(|error| config_refusal(refusal(&error.to_string())))?;
-    // Capture the stamp before reading the form, but defer its diagnostic until
-    // the checked form has had a chance to prove that the invocation is unsupported.
-    let stamp = crate::account_executor::Scope::dispatch_checkout_stamp(root, request.cwd);
-    let form = target::inspect_account_dispatch(
-        root,
-        request.cwd,
-        account_home,
-        &args,
-        &local,
-        native.as_ref(),
-        profile.as_ref().ok(),
-    );
-    if let Err(error) = &form
-        && error.unsupported_form()
-    {
-        return Err(account_compatibility_refusal("execute --dispatch"));
-    }
-    let marker = root.join(".git");
-    let anchor = crate::adoption_fs::parent(root, &marker).map_err(|_| account_scope_refusal())?;
-    let check_root = || {
-        requested_root()?;
-        if anchor.verify_parent(root, &marker).is_err() {
-            return Err(account_scope_refusal());
-        }
-        if let Some(native) = &native {
-            native
-                .check_dispatch_alias(root, request.cwd, &args)
-                .map_err(gate)?;
-        }
-        Ok(())
-    };
-    check_root()?;
-    no_python()?;
-    if native.as_ref().is_some_and(|policy| policy.hooks.is_some()) {
-        return Err(refusal("executable command hooks are unsupported"));
-    }
-    let stamp = stamp.map_err(gate)?;
-    let prepared = profile
-        .and_then(|profile| {
-            target::prepare_account_dispatch(
-                root,
-                request.cwd,
-                account_home,
-                args.clone(),
-                local,
-                profile,
-                form?,
-            )
-        })
-        .map_err(gate);
-    #[cfg(test)]
-    before_recheck();
-    no_python()?;
-    check_root()?;
-    let prepared = prepared?;
-    if stamp != prepared.checkout_stamp
-        || crate::account_executor::Scope::dispatch_checkout_stamp(root, request.cwd)
-            .map_err(gate)?
-            != stamp
-    {
-        return Err(account_scope_refusal());
-    }
-    if native
-        .and_then(|policy| policy.result_policy)
-        .is_some_and(|policy| policy.covered_hooks().contains(&"after_provider_call"))
-    {
-        return Err(gate(DispatchGateError::Provider(
-            crate::executor_dispatch_provider::Error::Local(crate::executor_local::Error::Invalid(
-                "after_provider_call result policy is unsupported".into(),
-            )),
-        )));
-    }
-    Ok(prepared)
-}
-
-#[cfg(all(test, unix))]
-mod account_dispatch_tests;
-
-#[cfg(all(test, unix))]
-thread_local! {
-    static TEST_POLICY_DISPATCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-#[cfg(unix)]
 pub(crate) fn admit_account_execute(
     request: Request<'_>,
     args: Value,
@@ -595,10 +407,6 @@ fn admit_inner(
     }
     #[cfg(unix)]
     if let Some(paths) = account_paths {
-        // An explicit dispatch takes the verified account route before this function.
-        if args["dispatch"] == true {
-            return Ok(account_compatibility_refusal("execute --dispatch"));
-        }
         match crate::account_executor::legacy_hooks(&root) {
             Ok(legacy) if legacy || !crate::account_executor::facade_streams_supported() => {
                 return Ok(account_compatibility_refusal("execute"));
@@ -804,7 +612,12 @@ fn admit_inner(
         }
         if !change && args["dispatch"] != true {
             return Ok(refusal(
-                "--change-id and --category are required outside --dispatch".into(),
+                if account {
+                    "--change-id and --category are required"
+                } else {
+                    "--change-id and --category are required outside --dispatch"
+                }
+                .into(),
             ));
         }
     }
@@ -825,13 +638,9 @@ fn admit_inner(
         {
             return Ok(policy_refusal(error, false, &root, true));
         }
-        #[cfg(all(test, unix))]
-        if account && TEST_POLICY_DISPATCH.with(|dispatch| dispatch.replace(false)) {
-            args["dispatch"] = json!(true);
-        }
         #[cfg(unix)]
         if account && args["dispatch"] == true {
-            // Policy cannot grant the explicit dispatch authority carried by argv.
+            // The account command has no dispatch, so a policy cannot ask for one either.
             return Ok(account_compatibility_refusal("execute --dispatch"));
         }
         if let Some(local) = bridge.as_mut()
@@ -1182,5 +991,48 @@ fn policy_refusal(
         refusal(format!("argument parse error: {}", error.message))
     } else {
         refusal(format!("{}: {}", error.kind, error.message))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Nothing sets `dispatch` on this route today; the guard holds that for a later policy.
+    #[test]
+    fn account_execute_refuses_arguments_that_ask_for_a_dispatch() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let init = Command::new("git").args(["init", "-q"]).arg(&root).status();
+        assert!(init.unwrap().success());
+        fs::create_dir(root.join("tasks")).unwrap();
+        fs::write(root.join("tasks/tdd.json"), "{}").unwrap();
+        let argv = ["execute".to_owned()];
+        let environment = std::env::vars_os().collect();
+        let admit = |dispatch: bool| {
+            let request = Request {
+                argv: &argv,
+                cwd: &root,
+                invoking_home: &root,
+                environment: &environment,
+                interpreter: Path::new(""),
+                bridge_script: Path::new(""),
+            };
+            let args = json!({
+                "subcommand": "execute", "change_id": "sample", "category": "unit",
+                "repo_root": root.to_str(), "dispatch": dispatch,
+            });
+            admit_account_execute(request, args, root.clone(), &mut None).unwrap()
+        };
+        let plain = admit(false);
+        assert!(matches!(plain, Admission::Admitted { .. }), "{plain:?}");
+        let Admission::Refused { code, stderr } = admit(true) else {
+            panic!("the account route admitted a dispatch");
+        };
+        assert_eq!(code, 2);
+        assert_eq!(
+            stderr,
+            crate::account_executor::compatibility_text("execute --dispatch").as_bytes()
+        );
     }
 }

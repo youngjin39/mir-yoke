@@ -10,6 +10,10 @@ use std::{
     process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -47,21 +51,19 @@ fn setup_inner(git: bool) -> (Scratch, Value) {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    let python = ["python3", "python"]
-        .into_iter()
-        .find(|p| {
-            Command::new(p)
-                .arg("--version")
-                .output()
-                .is_ok_and(|o| o.status.success())
-        })
-        .unwrap();
-    let out = Command::new(python)
+    let out = Command::new(python())
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/executor_resume.py"
         ))
         .arg(&scratch.0)
+        .env(
+            "PYTHONPATH",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/_archive/before-mir-central"
+            ),
+        )
         .output()
         .unwrap();
     assert!(
@@ -164,23 +166,12 @@ fn snapshot(root: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u
 }
 
 fn bridge(root: &std::path::Path) -> LocalBridge {
-    let python = ["python3", "python"]
-        .into_iter()
-        .find_map(|p| {
-            Command::new(p)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| PathBuf::from(String::from_utf8(o.stdout).unwrap().trim()))
-        })
-        .unwrap();
     LocalBridge::start(BridgeConfig {
-        interpreter: python,
+        interpreter: python(),
         target_root: root.to_path_buf(),
         bridge_script: PathBuf::from(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../tools/mir_executor/local_bridge.py"
+            "/../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py"
         )),
         environment: std::env::vars_os().collect(),
         timeout: std::time::Duration::from_secs(30),

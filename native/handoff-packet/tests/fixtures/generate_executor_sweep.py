@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
+# The job registry of the former executor writes the rows.
+sys.path.append(str(ROOT / "docs/_archive/before-mir-central"))
 from tools.mir_executor.jobs import JobRecord, JobRegistry  # noqa: E402
 
 NOW = "2026-07-11T00:03:01+00:00"

@@ -21,7 +21,6 @@ PUBLIC_SUBCOMMANDS = (
     "bootstrap-adoption",
     "capability",
     "context",
-    "executor",
     "loop",
     "memory",
     "migrate",
@@ -135,8 +134,7 @@ def test_macos_setup_installs_native_mir_at_public_path(mac_setup):
     assert not list(cli.parents[2].glob(".mir-native.*"))
 
 
-@pytest.mark.parametrize("family", ["memory", "executor"])
-def test_public_launcher_imports_installed_compatibility_package(mac_setup, family):
+def test_public_launcher_answers_without_the_installed_python_package(mac_setup):
     project, _, cli, _, _ = mac_setup
     result = _setup(project, "--help")
     assert result.returncode == 0, result.stderr
@@ -152,10 +150,8 @@ def test_public_launcher_imports_installed_compatibility_package(mac_setup, fami
     env = os.environ | {"PYTHONIOENCODING": "utf-8-sig"}
     for name in ("PYTHONPATH", "PYTHONHOME"):
         env.pop(name, None)
-    # The console answers for the memory family itself and names more commands than the package.
-    direct = [installed] if family == "memory" else [python, "-m", "mir.cli"]
     expected = subprocess.run(
-        [*direct, family, "--help"], cwd=project.parent,
+        [installed, "memory", "--help"], cwd=project.parent,
         env=env, capture_output=True, check=True, timeout=20,
     )
     assert expected.stdout.startswith(b"\xef\xbb\xbfusage:")
@@ -164,18 +160,9 @@ def test_public_launcher_imports_installed_compatibility_package(mac_setup, fami
     foreign = outside / "mir"
     foreign.mkdir(parents=True)
     (foreign / "__init__.py").write_text("raise AssertionError('outside mir imported')\n")
-    probe = outside / "import.json"
-    # Record the package origin and environment seen by it and by a child.
-    keys = ("PYTHONPATH", "PYTHONHOME", "PYTHONIOENCODING")
-    child_code = f"import json, os; print(json.dumps([os.getenv(k) for k in {keys!r}]))"
+    probe = outside / "imported"
     with origin.open("a") as package:
-        package.write(
-            "\nimport json, os, subprocess, sys\nfrom pathlib import Path\n"
-            f"parent_env = [os.getenv(k) for k in {keys!r}]\n"
-            f"output = subprocess.check_output([sys.executable, '-I', '-c', {child_code!r}])\n"
-            "child_env = json.loads(output)\n"
-            f"Path({str(probe)!r}).write_text(json.dumps([__file__, parent_env, child_env]))\n"
-        )
+        package.write(f"\nfrom pathlib import Path\nPath({str(probe)!r}).touch()\n")
 
     # Bind the instrumented runtime through the same manifest the launcher verifies.
     manifest = runtime / "runtime-manifest.json"
@@ -197,19 +184,15 @@ def test_public_launcher_imports_installed_compatibility_package(mac_setup, fami
     launcher.parent.mkdir()
     shutil.copy2(ROOT / "scripts/mir.sh", launcher)
     result = subprocess.run(
-        ["bash", launcher, family, "--help"], cwd=outside,
+        ["bash", launcher, "memory", "--help"], cwd=outside,
         env=env | {"PYTHONPATH": str(outside), "PYTHONHOME": str(outside)},
         capture_output=True, timeout=20,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == expected.stdout
     assert result.stderr == expected.stderr
-    if family == "memory":
-        # No Python package imported.
-        assert not probe.exists()
-        return
-    child_environment = [None, None, "utf-8-sig"]
-    assert json.loads(probe.read_text()) == [str(origin), child_environment, child_environment]
+    # No Python package imported.
+    assert not probe.exists()
 
 
 def test_macos_setup_selects_external_storage_for_install_and_reuse(mac_setup, monkeypatch):

@@ -43,8 +43,8 @@ def test_should_define_the_recipe_as_guidance_not_a_consumer_payload() -> None:
     assert "read-only reference" in recipe
     assert "one explicit empty target directory" in recipe
     assert "does not copy Mir Yoke's Git history" in recipe
-    assert "`yoke plan`" in recipe
-    assert "`yoke apply`" in recipe
+    for removed in ("yoke plan", "yoke apply"):
+        assert removed not in recipe
     assert "READY_FOR_DEVELOPMENT_PLANNING" in recipe
 
 
@@ -265,7 +265,6 @@ def test_should_limit_optional_consumer_tools_to_explicit_adoption_surfaces() ->
         "src/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
-        "tools/mir_executor/**",
         "tools/plan_archive/**",
     }
 

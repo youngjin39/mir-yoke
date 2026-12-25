@@ -212,7 +212,6 @@ jobs:
           tests/test_memory_doctor.py
           tests/test_migrations.py
           tests/test_loop_cli.py
-          tests/test_loop_driver.py
           tests/test_capability_cli.py
           tests/test_capability_native_artifacts.py
           tests/test_capability_state_checks.py
@@ -220,9 +219,8 @@ jobs:
           tests/test_capability_security.py
           tests/test_run_python_cli.py
           tests/test_runtime_manifest.py
-          tests/test_executor_native_caller.py
-          tests/test_executor_sync.py
-          tools/mir_executor/tests
+          tests/test_archived_executor.py
+          tests/test_codex_shim.py
 
   portable_plugins:
     name: portable plugins (${{ matrix.cohort }}, ${{ matrix.lane }})
@@ -353,7 +351,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target
       - name: Native parity (Python 3.14)
         if: ${{ !cancelled() }}
-        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_policy_resolve_native_parity.py tests/test_windows_parity_adapters.py tools/mir_executor/tests/test_native_hooks_python.py::test_hook_declaration_is_closed
+        run: uv run --no-sync --python 3.14 pytest -q -p no:cacheprovider tests/test_policy_resolve_native_parity.py tests/test_windows_parity_adapters.py
         env:
           PYTHONUTF8: '1'
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/handoff-packet/target

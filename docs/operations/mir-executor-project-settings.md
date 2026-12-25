@@ -3,6 +3,10 @@
 Reference for a project that changes how [`mir executor`](mir-executor-sync.md) treats its jobs. A
 project that sets nothing gets the defaults and needs none of this.
 
+What this page says about Python hooks, dispatch, finalization and a Python command is about a project
+that still holds its own copy of `tools/mir_executor/`. Mir Yoke no longer has that package, and
+`mir executor` of an account refuses a project whose `local.py` is active.
+
 | Place | Holds |
 |---|---|
 | `config/mir-executor.local.json` | data: verifiers, limits, retention, environment, and the section `native_policy` |
@@ -42,8 +46,9 @@ effect, local options not loaded). Once native execution claims
 ownership, its result is final and is never retried in Python.
 
 Same-repository status, result and list-jobs remain available, as do cancel,
-sweep (dry-run or apply) and common help: they do not use native-owned command
-hooks. Python skips local option registration for these native-policy targets.
+common help and the sweep of the project's own copy (dry-run or apply): they do
+not use native-owned command hooks. Python skips local option registration for
+these native-policy targets.
 Cross-repository commands still refuse when their invoking Git home declares
 native policy, because they would consult that home's authorization hook.
 Native policy-resolve remains a common read-only policy query. The guard belongs

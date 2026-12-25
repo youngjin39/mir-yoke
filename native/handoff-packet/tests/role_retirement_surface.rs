@@ -13,6 +13,11 @@ fn check(name: &str) {
     let output = Command::new(python)
         .arg(root.join("tests/role_retirement_surface_driver.py"))
         .arg(name)
+        // One case asks the former executor, which stands in the archive.
+        .env(
+            "PYTHONPATH",
+            root.join("../../docs/_archive/before-mir-central"),
+        )
         .output()
         .unwrap();
     assert!(

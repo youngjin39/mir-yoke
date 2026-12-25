@@ -5,13 +5,12 @@ import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+from support_archived_executor import PACKAGE
 from support_executor_query import binary as binary
 from support_executor_query import install_pin
 
-ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo unavailable")
 
 
@@ -21,11 +20,11 @@ def test_the_pinned_program_answers_through_the_caller(binary, tmp_path):
     package.mkdir(parents=True)
     # Without cli.py there is no Python executor to fall back to.
     for name in ("__init__.py", "__main__.py", "entrypoint.py", "local_bridge.py"):
-        shutil.copy2(ROOT / "tools/mir_executor" / name, package / name)
+        shutil.copy2(PACKAGE / name, package / name)
     install_pin(binary, home)
     environment = {key: value for key, value in os.environ.items() if not key.startswith("MIR_")}
     environment.update(HOME=str(home), USERPROFILE=str(home), PYTHONUTF8="1",
-                       PYTHONPATH=os.pathsep.join((str(home), str(ROOT / "src"))))
+                       PYTHONPATH=str(home))
 
     def run(route, *argv):
         result = subprocess.run([sys.executable, "-m", *route, *argv], cwd=home, env=environment,
@@ -33,9 +32,8 @@ def test_the_pinned_program_answers_through_the_caller(binary, tmp_path):
         return (result.stdout.decode().splitlines(), result.stderr.decode().splitlines(),
                 result.returncode)
 
-    module, console = ["tools.mir_executor"], ["mir.cli", "executor"]
-    for route in (module, console):
-        assert run(route, "list-jobs") == (["[LIST] no jobs found"], [], 0)
+    module = ["tools.mir_executor"]
+    assert run(module, "list-jobs") == (["[LIST] no jobs found"], [], 0)
     for command in ("status", "result", "cancel"):
         assert run(module, command, "--job-id", "absent") == (
             [], ["[mir_executor] job_id not found: 'absent'"], 1)

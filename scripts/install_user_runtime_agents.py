@@ -637,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
     if os.name == "nt":
         return windows_main(argv)
     # Same checkout-local {path, sha256} identity contract as
-    # tools/mir_executor/entrypoint.py:_pinned_query; never search PATH/homes.
+    # src/mir/cli/policy.py:_pinned_query; never search PATH/homes.
     relative = ".mir/bin/user-runtime-install"
     try:
         for path in (ROOT / ".mir", ROOT / ".mir/bin",

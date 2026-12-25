@@ -14,8 +14,7 @@ a reviewer, memory, real checks and a verified first commit. `mir-init` reads th
 
 Use this recipe only for one explicit empty target directory. For a repository with content, use
 `mir-init apply`, or without an install the preservation-first [`starter/`](../../starter/). The recipe
-does not copy Mir Yoke's Git history, mutate Mir Yoke, discover other repositories, or run
-`yoke plan` or `yoke apply`.
+does not copy Mir Yoke's Git history, mutate Mir Yoke, or discover other repositories.
 
 The record has these forms:
 

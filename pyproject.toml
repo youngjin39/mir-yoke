@@ -7,7 +7,7 @@ license = {file = "LICENSE"}
 requires-python = ">=3.12"
 authors = [{name = "Harness Contributors"}]
 
-# Runtime dependencies for the memory engine and externalized loop driver.
+# Runtime dependencies for the memory engine and `mir loop`.
 # pydantic and PyYAML are required by `mir loop`; private heavy deps stay out.
 dependencies = [
     "httpx>=0.27,<1",
@@ -38,7 +38,6 @@ packages = ["src/mir"]
 [tool.hatch.build.targets.wheel.force-include]
 "tools/autonomous_loop" = "tools/autonomous_loop"
 "tools/catalog_loader.py" = "tools/catalog_loader.py"
-"tools/mir_executor" = "tools/mir_executor"
 "tools/plan_archive" = "tools/plan_archive"
 ".claude/hooks/_lib/bootstrap-gate.sh" = "mir/resources/hooks/bootstrap-gate.sh"
 ".claude/hooks/_lib/run-python.sh" = "mir/resources/hooks/run-python.sh"
@@ -63,3 +62,7 @@ extend-exclude = ["docs/_archive"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+# The record generators name the archived `tools.mir_executor`.
+known-first-party = ["tools"]

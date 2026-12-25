@@ -91,6 +91,7 @@ pub(crate) struct ResumeRegistryIdentity {
 }
 
 impl<'a> AccountRegistry<'a> {
+    #[cfg(test)]
     fn open(root: &'a Path, path: &'a Path) -> Result<Self, AccountDispatchError> {
         Self::check(root, path)?;
         let db = JobRegistry::open(path).map_err(|e| Self::error(path, e))?;
@@ -266,11 +267,14 @@ impl<'a> AccountRegistry<'a> {
     }
 }
 
+/// No command starts a fresh dispatch: only the tests of this engine do. `resume` uses the engine.
 pub(crate) enum DispatchStart {
+    #[cfg(test)]
     Fresh,
     Resume(Box<ImportedAccountResume>),
 }
 
+#[cfg(test)]
 pub(crate) fn execute_account_dispatch(
     scope: &Scope,
     target: AccountDispatchTarget,
@@ -295,6 +299,7 @@ pub(crate) fn execute_with_output(
     before_start: impl FnOnce(&str),
     #[cfg(test)] after_allocation: impl FnOnce(&Path),
 ) -> i32 {
+    #[cfg(test)]
     let fresh = matches!(start, DispatchStart::Fresh);
     let mut reported = false;
     let result = run_with_preflight(
@@ -318,6 +323,7 @@ pub(crate) fn execute_with_output(
                 if let AccountDispatchError::Gate(gate) = &error
                     && let Some((_, stderr, code)) = gate.refusal_output()
                 {
+                    #[cfg(test)]
                     if fresh {
                         return crate::executor_execute::account_dispatch_refusal(
                             code,
@@ -444,6 +450,7 @@ fn run_with_preflight(
     request.stall_timeout = stall_timeout;
     let call = provider::account_snapshot_options(config, &request).map_err(Error::Gate)?;
     let native = config.native_policy().map_err(local_error)?;
+    #[cfg(test)]
     let identity = native
         .as_ref()
         .and_then(|p| p.job_identity.as_ref())
@@ -467,7 +474,8 @@ fn run_with_preflight(
         }
         Ok::<(), Error>(())
     };
-    let (registry, claim, pending, prior) = match start {
+    let (registry, claim, pending, prior): (_, _, Option<Value>, _) = match start {
+        #[cfg(test)]
         DispatchStart::Fresh => {
             let change = args["change_id"]
                 .as_str()

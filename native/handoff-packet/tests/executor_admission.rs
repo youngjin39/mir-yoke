@@ -1,5 +1,9 @@
 use handoff_packet::executor_admission::{Admission, Request, admit};
 use std::{collections::BTreeMap, path::Path};
+
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 #[test]
 fn unsupported_declines_without_launching_bridge() {
     let result = admit(Request {
@@ -48,19 +52,7 @@ impl Fixture {
         Self(root)
     }
     fn run(&self, argv: &[String], home: &Path) -> Admission {
-        let python = ["python3", "python"]
-            .iter()
-            .find_map(|name| {
-                let output = Command::new(name)
-                    .args(["-c", "import sys;print(sys.executable)"])
-                    .output()
-                    .ok()?;
-                output
-                    .status
-                    .success()
-                    .then(|| PathBuf::from(String::from_utf8(output.stdout).unwrap().trim()))
-            })
-            .expect("Python interpreter");
+        let python = python();
         admit(Request {
             argv,
             cwd: &self.0.join("target"),
@@ -68,7 +60,7 @@ impl Fixture {
             environment: &std::env::vars_os().collect(),
             interpreter: &python,
             bridge_script: &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../tools/mir_executor/local_bridge.py")
+                .join("../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py")
                 .canonicalize()
                 .unwrap(),
         })

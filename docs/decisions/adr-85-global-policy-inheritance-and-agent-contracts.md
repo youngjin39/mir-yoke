@@ -45,8 +45,9 @@ the judgment of the checks and the last word to the user.
 - The Main decides whether work is delegated
   ([ADR-73](adr-73-proportional-guidance-first-harness.md)). Routing rules hold for delegated work
   only. A route that is not available makes that route unavailable, not the task.
-- Delegated changes that need isolation run in a worktree of their own through
-  [`mir executor`](../operations/mir-executor-sync.md). It refuses a Codex run in the main worktree.
+- Delegated changes that need isolation run in a linked worktree that the Main makes
+  ([A task for Codex](../operations/mir-executor-sync.md#a-task-for-codex)). `mir executor` refuses a
+  Codex run in the main worktree.
 - The Main accepts a result on the changed paths and the output of the checks, not on the report.
 - A delegated agent does not write `tasks/plan.md`. The guard refuses it.
 

@@ -36,6 +36,29 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `agent_criteria`. `mir policy resolve` follows the same rule; an invalid file is named in
   a line with `(routing)` and no longer refused.
 
+- `mir executor execute` has no option `--dispatch`, and none of the options that only a dispatch
+  read. The command refused every such call before a start. A call with one of them ends with the
+  usage error for an unknown option. Start Codex directly: see
+  [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). The help of `mir executor`
+  names the command itself and no longer a Python module. `executor-query --home-root`, the program
+  behind a project's own copy of `tools/mir_executor/`, keeps its options.
+- `mir executor resume` is gone: it continued a job that a dispatch had stored, and it refused every call,
+  because it needed a Codex program that no release supplies to the account. The name ends with the usage
+  error for an unknown subcommand. The `resume` of a project's own copy stays.
+- `mir executor sweep` is gone. It reported the worktrees and artifacts of a dispatch, and refused `--apply`
+  and `--help`. `list-jobs` and `status` still show a job that never ended, with `status=running` and its
+  `started_at`; what is lost is the comparison of that time with the time limit of the job. The `sweep` of
+  a project's own copy stays, with `--apply`.
+- Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
+  with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
+  started the Python executor before. `mir policy resolve` starts the pinned program itself.
+- The Python executor `tools/mir_executor/` and the tool that copied it into projects,
+  `tools/executor_sync.py`, left the package and the wheel. Nothing in Mir Yoke starts an executor in
+  Python. The manifest `tools/mir_executor/COMMON_MANIFEST.json` stays, so that an older copy in a
+  project is recognised as before, and such a copy keeps working with its own pinned program.
+- The refusal of a Claude sub-agent under `force_codex` names only the direct start of Codex.
+- `scripts/loop_driver.sh` left the package. Each of its steps was a dispatch. `mir loop` stays.
+
 ### Added
 
 - `mir memory` runs in the native console without a Python interpreter.
@@ -314,8 +337,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
   also without a composition record and with `"instructions": "sections"`. One at the end of
   a line joined two lines; most others made a file that Codex cannot read.
-- `mir executor resume` puts `[mir_executor]` in front of every error that it reports.
-  An error of a hook, of the job database or of a saved option came without the mark.
+- The `resume` of a project's own executor copy puts `[mir_executor]` in front of every error that it
+  reports. An error of a hook, of the job database or of a saved option came without the mark.
 - The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
   named the Python module `tools.mir_executor`, which a project no longer carries.
 - `/review-code` uses `mir-code:code-review`, the skill for diffs and code quality; where it

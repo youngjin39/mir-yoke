@@ -15,6 +15,10 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | `.mir/memory.db` may be a link only under one rule. | Read the entry in the changelog before you link it. |
 | Codex refuses tool calls when it cannot run the guard of the plugin. | After an update approve the hooks in Codex and start open Codex sessions again. See [When Codex cannot run the guard](docs/operations/mir-init.md#when-codex-cannot-run-the-guard). |
 | `mir ontology` replaces the copied `scripts/mir_ontology.py`. | A project can delete its copy. |
+| `mir executor execute` has no `--dispatch`. | Start Codex directly in a linked worktree: see [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). `scripts/loop_driver.sh`, which started each step this way, left too; a copy in your project stops with the usage error. |
+| `mir executor resume` is gone. | Start Codex again in the worktree of the task. `status`, `result` and `cancel` still read an old job. |
+| `mir executor sweep` is gone. | Look for jobs that never ended with `mir executor list-jobs --status running`. Remove an old worktree with `git worktree remove <folder>`. |
+| The Python executor `tools/mir_executor/` and `tools/executor_sync.py` left the package and the wheel. | A project that still holds its own copy keeps it, and it runs as before; no release renews it. Without a copy, use the `mir executor` of the account, or start Codex directly. `mir executor` outside an account, and on Windows, ends with exit 127. A program that imported `tools.mir_executor` from the wheel has to stop doing so. |
 | Thirteen shell hooks of `.claude/hooks/` left the package. | Nothing, unless your project registered one of them itself: see [Shell hooks that left the package](#shell-hooks-that-left-the-package). |
 
 ### Shell hooks that left the package

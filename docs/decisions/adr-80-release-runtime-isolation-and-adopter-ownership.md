@@ -37,7 +37,8 @@ history automatically.
    markers remain fail-closed. Provider-only validator source and generated mirrors are maintainer
    assets, never adopter payload or profile selections.
 6. Retained starter automation uses platform-native primitives available on macOS, Linux, and WSL;
-   the loop driver uses an atomic directory lock rather than `flock`.
+   the loop driver used an atomic directory lock rather than `flock`. It left on 2026-12-26 with
+   the dispatch that it started.
 7. Release proof remains commit-bound. The protected capability lock references the committed
    implementation tree, so implementation and lock refresh are separate commits.
 
@@ -79,7 +80,6 @@ an install names an exact commit, never the working tree, and binds committed by
 - Bootstrap rejects provider push remotes before host or repository mutation and reports owner
   actions needed to continue.
 - Adopter catalogs and materialized slim candidates contain no template-sync validator.
-- The loop driver completes and excludes a concurrent second process without `flock`.
 - The tracked dependency constraints equal a frozen production export of `uv.lock`.
 - Runtime-manifest verification detects installed dependency and symlink drift.
 - `tests/test_local_source.py` and `native/handoff-packet/tests/local_source.rs` read the same cases of

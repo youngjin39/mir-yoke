@@ -10,21 +10,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn python() -> Command {
-    Command::new(
-        ["python3", "python"]
-            .into_iter()
-            .find(|name| {
-                Command::new(name)
-                    .arg("--version")
-                    .output()
-                    .is_ok_and(|o| o.status.success())
-            })
-            .unwrap(),
-    )
-}
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 fn fake(mode: &str) -> Command {
-    let mut command = python();
+    let mut command = Command::new(python());
     command
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),

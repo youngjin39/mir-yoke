@@ -2,6 +2,10 @@ use handoff_packet::local_bridge::{BridgeConfig, BridgeError, LocalBridge, PROTO
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Duration};
 
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 struct Fixture(PathBuf);
 static NEXT_FIXTURE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 impl Fixture {
@@ -118,18 +122,7 @@ fn test_interpreter() -> PathBuf {
     if let Some(path) = std::env::var_os("MIR_LOCAL_BRIDGE_TEST_PYTHON") {
         return PathBuf::from(path);
     }
-    // Windows runners provide `python` but not always `python3`.
-    let output = ["python3", "python"]
-        .iter()
-        .find_map(|name| {
-            std::process::Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-        })
-        .expect("Python fixture interpreter");
-    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+    python()
 }
 #[test]
 fn write_timeout_covers_a_child_that_never_reads_stdin() {
@@ -175,8 +168,8 @@ def on_job_event():
     )
     .unwrap();
     let mut config = fixture.config();
-    config.bridge_script =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor/local_bridge.py");
+    config.bridge_script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py");
     let mut bridge = LocalBridge::start(config).unwrap().unwrap();
     assert_eq!(bridge.hello()["register_execute_options"], false);
     let validated = bridge

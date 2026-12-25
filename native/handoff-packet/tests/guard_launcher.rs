@@ -1,6 +1,8 @@
 //! Run each launcher fixture beside disposable links to the executables.
 #![cfg(unix)]
 
+#[path = "support/refusal_text.rs"]
+mod refusal_text;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 
@@ -88,7 +90,10 @@ fn fixture() -> Fixture {
 }
 
 fn protocol() -> Protocol {
-    serde_json::from_str(include_str!("fixtures/guard-worker/cases.json")).unwrap()
+    serde_json::from_str(&refusal_text::current(include_str!(
+        "fixtures/guard-worker/cases.json"
+    )))
+    .unwrap()
 }
 
 struct Scratch {
