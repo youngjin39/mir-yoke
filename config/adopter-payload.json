@@ -9629,7 +9629,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "2389d80b5ae4223d66623a6deb883212abfc7e965f9a761fe9e22db6b9747e90"
+      "sha256": "652890b865fa1d807cbc778b9868c70cff527e261e3132e3314bddd7a711a66b"
     },
     {
       "classification": "template-maintainer-tool",
