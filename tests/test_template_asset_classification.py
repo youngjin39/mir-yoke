@@ -113,6 +113,9 @@ def test_should_return_nonstarter_classification_when_provider_sources_are_inspe
     assert adr_89 in historical["exclude"]
     assert adr_90 in current["include"]
     assert adr_90 in historical["exclude"]
+    assert set(current["include"]) == set(historical["exclude"])
+    for number in ("91-stdio-mcp-package-admission", "92-central-platform-account-delivery"):
+        assert f"docs/decisions/adr-{number}.md" in current["include"], number
 
 
 # @spec FR-001 FR-003

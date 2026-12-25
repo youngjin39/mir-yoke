@@ -136,6 +136,8 @@
         "docs/decisions/adr-88-active-plugin-component-admission.md",
         "docs/decisions/adr-89-dual-runtime-capability-management.md",
         "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
+        "docs/decisions/adr-91-stdio-mcp-package-admission.md",
+        "docs/decisions/adr-92-central-platform-account-delivery.md",
         "docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md",
         "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md",
         "docs/decisions/role-policy.md"
@@ -166,6 +168,8 @@
         "docs/decisions/adr-88-active-plugin-component-admission.md",
         "docs/decisions/adr-89-dual-runtime-capability-management.md",
         "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
+        "docs/decisions/adr-91-stdio-mcp-package-admission.md",
+        "docs/decisions/adr-92-central-platform-account-delivery.md",
         "docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md",
         "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md",
         "docs/decisions/role-policy.md"

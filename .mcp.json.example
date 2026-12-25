@@ -1,5 +1,5 @@
 {
-  "_comment": "Inactive legacy Codex MCP example: do not copy this removed endpoint into .mcp.json. Claude-to-Codex delegation uses the Codex plugin (`codex@openai-codex`, agent `codex:codex-rescue`); mir_executor uses `codex app-server`. The legacy entry is retained because this reference file has other dependants.",
+  "_comment": "Inactive legacy Codex MCP example: do not copy this removed endpoint into .mcp.json. A Claude Main starts Codex from its shell tool with the companion script of the Codex plugin (ADR-85); a launch through a Claude sub-agent is refused. `mir executor` uses `codex app-server`. The legacy entry is retained because this reference file has other dependants.",
   "mcpServers": {
     "codex": {
       "type": "stdio",

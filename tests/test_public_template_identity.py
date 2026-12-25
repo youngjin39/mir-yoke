@@ -14,12 +14,7 @@ def test_should_publish_one_non_runtime_template_identity_when_root_contracts_ar
         "README.md": ("public", "template", "not an agent runtime", "no standing authority"),
         "CLAUDE.md": ("public", "template", "not an agent runtime", "no standing authority"),
         "ARCHITECTURE.md": ("public", "template", "no provider runtime", "no standing authority"),
-        "docs/decisions/INDEX.md": (
-            "public",
-            "template",
-            "no provider runtime",
-            "no standing authority",
-        ),
+        "docs/decisions/INDEX.md": ("public", "not an agent runtime", "no standing authority"),
     }
     for relative, required in claims.items():
         body = re.sub(
@@ -28,6 +23,8 @@ def test_should_publish_one_non_runtime_template_identity_when_root_contracts_ar
             (ROOT / relative).read_text(encoding="utf-8").lower(),
         )
         assert all(token in body for token in required), relative
+        if relative == "docs/decisions/INDEX.md":
+            continue
         assert "agent-guided" in body, relative
         assert "not a universal installer" in body, relative
 

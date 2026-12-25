@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -30,10 +31,23 @@ MANAGEMENT_ADR = (
 COMPOSITION_ADR = (
     ROOT / "docs/decisions/adr-82-product-planes-capability-packs-and-composition.md"
 )
+PLATFORM_DELIVERY_ADR = (
+    ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
+)
 
 
 def _frontmatter(path: Path) -> dict[str, object]:
     return yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
+
+
+def test_should_name_adr_92_first_as_the_governing_decision() -> None:
+    index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
+    current = index.split("## Current Authority", 1)[1].split("## Historical Decisions", 1)[0]
+    records = re.findall(r"^\| \[ADR-(\d+)\]", current, re.MULTILINE)
+
+    assert _frontmatter(PLATFORM_DELIVERY_ADR)["status"] == "accepted"
+    assert records[0] == "92"
+    assert {"73", "86", "90", "91"} <= set(records)
 
 
 # @spec CR-001 CR-003 FR-008 QR-004
