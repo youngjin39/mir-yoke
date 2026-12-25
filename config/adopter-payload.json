@@ -419,7 +419,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/mir-executor-common.json",
-      "sha256": "6b03e2291e878a31cd05a85d8f7ec90fb3097d06662632503402174e92f0fc50"
+      "sha256": "221b0102dd2c56ec893aa3ba72413df513d290a2ab1b097b9b8d6e6242032143"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14693,7 +14693,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "tools/mir_executor/COMMON_MANIFEST.json",
-      "sha256": "6b03e2291e878a31cd05a85d8f7ec90fb3097d06662632503402174e92f0fc50"
+      "sha256": "221b0102dd2c56ec893aa3ba72413df513d290a2ab1b097b9b8d6e6242032143"
     },
     {
       "classification": "optional-consumer-tool",
