@@ -430,7 +430,7 @@ def gc_scan(
 ) -> dict[str, int]:
     """Scan for expired facts and update their status.
 
-    Lifetime rules (design §5.1 + memory_entry.schema.json valid_until field):
+    Lifetime rules:
     - active + valid_to < TODAY  ->  status = 'expired'
     - dry_run=True               ->  SELECT only, no UPDATE
 
@@ -477,7 +477,7 @@ def recall_recent(
     Pass include_history=True to include expired and superseded facts.
 
     Sliding window consumer for sliding_window_n schema field
-    (docs/templates/_schema/task_state.schema.json §sliding_window_n).
+    (docs/_archive/templates/_schema/task_state.schema-historical.json).
     Phase-3 §8-1: sliding_window_n range 5-100 drives context window scoping.
 
     Args:

@@ -6,7 +6,7 @@
   ],
   "expected_success": true,
   "expected_durable_bytes": {
-    "CLAUDE.md": "ebed69345e919edfbd527eb708d6a6159341f711a4d205a08e23f5b242b4f58e",
+    "CLAUDE.md": "5f82679e79eac8f1aad2dd8e4e7716c84475eb75af63470c174951fdc1149fe9",
     "config/repo-agent-management.json": "a76f1926c7d4625270826ad1c1648db7f6db5ae1e1de0d680a6447affd91ecf9"
   },
   "selected_agents": [

@@ -31,7 +31,6 @@ Propose placement as always needed, task-conditional or historical. Route author
 relocation through governance, preserving authority, discovery pointers and generated
 parity. This evaluation does not apply relocations or overwrite canonical instructions.
 
-Do not install profiles/agents, change global configuration or central routing, use
-model environment overrides, disable MCP, impose fixed tool/retry/byte caps, remove
-safeguards, prescribe unrelated implementations or send synthetic keep-alive traffic.
+This is an evaluation: change no configuration, routing, profile, MCP server or safeguard,
+install nothing, and send no synthetic traffic.
 Do not import embedded scripts or create home-directory reports.

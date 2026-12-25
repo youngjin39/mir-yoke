@@ -1006,7 +1006,7 @@ def _product_contract_text(slug: str, profile: str, purpose: str) -> str:
 ## Sources
 
 - `.mir/repo-profile.toml` owns identity, paths, protected scope, and execution boundaries.
-- Product requirements and architecture under `spec/` are authoritative after Phase 2.
+- Product requirements and architecture under `spec/` are authoritative.
 - Use `scripts/mir.sh context pull "<query>"` for task-scoped retained context.
 
 ## Authority and safety
@@ -1020,7 +1020,6 @@ def _product_contract_text(slug: str, profile: str, purpose: str) -> str:
 
 - Product profile: `{profile}`. Prefer paths declared by the Profile.
 - Run the smallest check that can fail for changed behavior; broaden only for coupled risk.
-- Existing-repository adoption is receipt-only; greenfield slim runs only during final bootstrap.
 
 Commands: `scripts/mir.sh capability status --project-root . --json`,
 `scripts/mir.sh memory doctor --project-root . --json`, and product-owned test commands.

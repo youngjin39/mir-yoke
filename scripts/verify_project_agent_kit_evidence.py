@@ -116,7 +116,7 @@ EXPECTED_TARGET_COMMANDS = {
     "build": ["scripts/verify.sh", "build"],
     "test": ["scripts/verify.sh", "test"],
 }
-FRESH_SESSION_CONTEXT_COMMAND = (
+TASK_CONTEXT_COMMAND = (
     'scripts/mir.sh context pull "<task query>" '
     "--db .mir/memory.db --project-root ."
 )
@@ -697,14 +697,11 @@ def _verify_target_checkout(
         if section.lower() not in harness.lower():
             raise ValueError(f"HARNESS.md lacks required contract section: {section}")
     normalized_harness = " ".join(harness.split())
-    for fragment in (
-        "fresh session",
-        "task-scoped",
-        FRESH_SESSION_CONTEXT_COMMAND,
-    ):
+    for fragment in ("past decision", TASK_CONTEXT_COMMAND):
         if fragment not in normalized_harness:
             raise ValueError(
-                "HARNESS.md lacks the required fresh-session task-scoped context pull"
+                "HARNESS.md does not name the context pull for tasks that a past decision "
+                "could change"
             )
     for entrypoint in ("CLAUDE.md", "AGENTS.md"):
         text = (target / entrypoint).read_text(encoding="utf-8")

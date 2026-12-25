@@ -390,11 +390,11 @@ fn case(root: &Path, name: &str, former: &mut Former) -> Result<Value, Error> {
             },
             (mode != "no_onboarding").then_some(&onboarding())
         )?)),
-        "contract" => Ok(json!(m::product_contract_text(
+        "contract" => Ok(json!(former_profile::contract(&m::product_contract_text(
             "sample",
             mode,
             "Build tools"
-        ))),
+        )))),
         "profile_text" => {
             let (profile, index) = mode.split_once('.').unwrap();
             let stack = match index {

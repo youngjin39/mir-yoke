@@ -58,8 +58,9 @@ the two helpers (`invocation_log.sh` and `run-python.sh`), the renderer
 (`scripts/render-hook-configs.py`), and both generated hook files
 (`.claude/settings.json` and `.codex/hooks.json`).
 
-The account plugin `mir-lifecycle-hooks` registers nine project jobs, including the three
-compaction jobs. The plugin serves each job only if a valid plugin-form declaration in
+The account plugin `mir-lifecycle-hooks` registers twelve project jobs, including the three
+compaction jobs, the write guard, the session start and the pre-merge gate.
+The plugin serves each job only if a valid plugin-form declaration in
 `harness/project-hooks.json` enables it and the host's `project-hooks capabilities` output
 contains `mir-project-hooks-plugin-v2`.
 `mir-init apply` converts a stock project. See the [init guide](../../docs/operations/mir-init.md#applying-the-conversion).
@@ -111,9 +112,9 @@ Create only the foundation needed to make the future planning session reliable:
 - the smallest toolchain manifest, lockfile, domain-neutral compile target, and smoke test needed
   for real lint, build, and test commands.
 
-Generated `HARNESS.md` must require one task-scoped
-`scripts/mir.sh context pull "<task query>" --db .mir/memory.db --project-root .` at the start of
-each fresh session before substantial work. The query must describe the actual task and must not
+Generated `HARNESS.md` must name
+`scripts/mir.sh context pull "<task query>" --db .mir/memory.db --project-root .` for tasks where a
+past decision or memory could change the answer. The query must describe the actual task and must not
 reuse `intent.context_probe`, which exists only to prove bootstrap retrieval. It must also state in
 one line where models and efforts come from: the account file
 ([Global settings](../../docs/operations/mir-init.md#global-settings)), and without it a deployed

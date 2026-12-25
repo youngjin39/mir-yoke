@@ -4,6 +4,7 @@ use handoff_packet::{
     plugin_declaration::PluginDeclaration,
     plugin_pre_tool_entry::{
         direct_project, read_harness_object, secret, stream_extract, tool_documents_and_name,
+        with_context,
     },
     posix_ere,
     project_path::{below, clean},
@@ -535,7 +536,9 @@ fn policy(
             &command,
             r"rm[[:space:]]+(-[rRfF]+[[:space:]]+)+(/|~|\$HOME|\*|\.|\.\./)",
         )? {
-            return Err(block("Destructive rm pattern"));
+            return Err(block(
+                "Destructive rm pattern: a recursive or forced rm whose target starts with /, ~, $HOME, * or . is always refused. Inside the repository name the folder by its relative path; any other deletion is the user's to run.",
+            ));
         }
         let push = r"git[[:space:]]+push([[:space:]]+[^[:space:];&|]+)*[[:space:]]+";
         if safety(
@@ -545,24 +548,26 @@ fn policy(
             &command,
             &format!("{push}[+]?([^[:space:];&|]*/)?(main|master|release)([[:space:]]|[;&|]|$)"),
         )? {
-            return Err(block("Force push to protected branch"));
+            return Err(block(
+                "Force push to a protected branch is always refused; only the user runs one. The guard reads the whole command text, so leave the words out when they are only a quote, a search or test data.",
+            ));
         }
         for (pattern, message) in [
             (
                 r"(--no-verify|--no-gpg-sign|-c[[:space:]]+commit\.gpgsign=false)",
-                "Hook/signing bypass flag",
+                "Hook or signing bypass flag. Commit without it; if a hook fails, fix the cause or report it.",
             ),
             (
                 r"git[[:space:]]+(reset[[:space:]]+--hard[[:space:]]+origin|rebase[[:space:]]+.*main|filter-branch|filter-repo)",
-                "History rewrite on shared refs",
+                "History rewrite on shared refs. Always refused: use a new commit or a revert, or ask the user to run it.",
             ),
             (
                 r"(curl|wget)[^|]*\|[[:space:]]*(bash|sh|zsh|python)",
-                "Piped remote install",
+                "Piped remote install is always refused. Tell the user the source and what it installs; the user runs it.",
             ),
             (
                 r"(^|[[:space:];&|(`]|/)sudo([[:space:]]|$)",
-                "sudo requires user confirmation, not this hook",
+                "This command needs administrator rights: ask the user to run it.",
             ),
         ] {
             if safety(&command, pattern)? {
@@ -586,7 +591,9 @@ fn policy(
         {
             // Preserve continuation order without spawning a second shell hook.
             if verify() != 0 {
-                return Err(block("pre-commit verification failed for code changes"));
+                return Err(block(
+                    "pre-commit verification failed for code changes. Fix the failing check, then commit again.",
+                ));
             }
         }
         deny(root, &command, "bash", output)?;
@@ -790,7 +797,11 @@ pub fn run() -> u8 {
     let root = direct_project();
     let mut input = Vec::new();
     let _ = io::stdin().read_to_end(&mut input);
-    run_for_project(&root, &root, input, crate::pre_commit_verification::run)
+    let (code, notices) = run_for_project(&root, &root, input, crate::pre_commit_verification::run);
+    if !notices.is_empty() {
+        let _ = io::stdout().write_all(with_context("", "PreToolUse", &notices).as_bytes());
+    }
+    code
 }
 
 // A plugin-served project whose receipt is absent, or central but not ready for this root, or
@@ -834,12 +845,14 @@ fn issue_central_receipt(root: &Path) {
     }
 }
 
+/// The status, and the notices of an allowed call: a client shows the stderr of such a call to nobody,
+/// so the caller hands them to the model on stdout. A refusal reaches the model through stderr.
 pub fn run_for_project(
     root: &Path,
     default_cwd: &Path,
     mut input: Vec<u8>,
     verify: impl FnOnce() -> u8,
-) -> u8 {
+) -> (u8, String) {
     // Bash command substitution strips trailing LF before all consumers.
     while input.last() == Some(&b'\n') {
         input.pop();
@@ -852,7 +865,7 @@ pub fn run_for_project(
         if code != 2 {
             let _ = io::stderr().write_all(block("bootstrap gate enforcement failed").as_bytes());
         }
-        return 2;
+        return (2, String::new());
     }
     let started = Instant::now();
     let mut output = String::new();
@@ -865,7 +878,15 @@ pub fn run_for_project(
     };
     let _ = io::stderr().write_all(output.as_bytes());
     crate::checkpoint::telemetry(root, "pre-tool-use", i32::from(code), started);
-    code
+    if code != 0 {
+        return (code, String::new());
+    }
+    // The contract line of the log mode is a log entry, not a notice.
+    let notices: Vec<_> = output
+        .lines()
+        .filter(|line| !line.starts_with("[mir TC ADVISORY LOG]"))
+        .collect();
+    (code, notices.join("\n"))
 }
 
 // The surfaces are POSIX paths; a drive-letter host reads none of these as absolute.

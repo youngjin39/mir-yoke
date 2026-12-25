@@ -8,27 +8,24 @@ runtime and never receives standing authority over a target.
 ### Contract
 
 Defines public identity, supported surfaces, authority, and non-goals.
-Full brick: `docs/bluebricks/contract.md`.
 
 ### Agent-Guided Adoption
 
 Separates preservation-first Starter adaptation from the explicit empty-target Project Agent Kit
-recipe. Full brick: `docs/bluebricks/adoption.md`.
+recipe.
 
 ### Portable Plugin Provider
 
 Publishes namespaced host capabilities that load from their own package and never become target
-readiness requirements. Full brick: `docs/bluebricks/capability.md`.
+readiness requirements.
 
 ### Maintenance
 
 Classifies, validates, sanitizes, and prepares Mir Yoke release candidates.
-Full brick: `docs/bluebricks/maintenance.md`.
 
 ### History
 
 Separates current authority from retrievable bootstrap, composition, and centralization evidence.
-Full brick: `docs/bluebricks/history.md`.
 
 ## Proportional Validation Rule
 

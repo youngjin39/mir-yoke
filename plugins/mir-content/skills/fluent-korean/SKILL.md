@@ -35,31 +35,3 @@ description: "Write Korean user-facing output and Korean deliverables. Preserve 
 1. 서브에이전트에게 한국어 프롬프트를 보낼 때에도 필요한 문장 성분, 조사와 어미를 갖춘 명확한 문장을 사용합니다.
 2. 서브에이전트의 결과를 사용자에게 전달할 때에는 이 정책에 맞게 문장을 다시 점검합니다.
 3. 사용자에게 출력하기 직전에 생략된 대상이나 조건, 불완전한 문장, 명사구 나열, 부적절한 비유와 과도한 엠대시가 없는지 확인하고 수정합니다.
-
-<!--
-Adapted for Mir Yoke and Codex global guidance from:
-https://github.com/snflkd/fluent-korean
-Upstream commit: ce8683f0eba8cddb91de4dcd151425ff73e60498
-
-MIT License
-
-Copyright (c) 2026 snflkd
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
--->

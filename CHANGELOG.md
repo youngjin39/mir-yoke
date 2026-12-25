@@ -151,6 +151,18 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   drops the mapping, so later runs are silent.
 - The skill entries are shorter, and no skill tells the reader to delegate or
   assigns a role.
+- The plugin's checks after an edit and its write guard hand findings and warnings to the
+  model as `additionalContext`. A finding reached only the person before, and a warning
+  nobody. No pattern and no decision changed.
+- A refusal of the write guard says what to do instead.
+- The five tools of `mir-mcp` say what they return and when to use them, and the server
+  explains its refusal codes and paging in its instructions. Names, parameters and limits
+  are the same.
+- The `CLAUDE.md` that `mir bootstrap` drafts holds no notes on Yoke's own bootstrap. The
+  recipe of the Project Agent Kit names the context pull for tasks that a past decision
+  could change; it asked for one at the start of each session before.
+- The plugin's retrieval advisory asks for the files, decisions and ADRs that the prompt
+  names. It asked for the first words of the prompt before.
 - The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
   No command, hook, script or plugin used them.
 - A metadata refresh keeps `archived`, and keeps `expired` unless the document was

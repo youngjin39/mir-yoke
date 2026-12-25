@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- Add only completed outcomes useful to the next session.\n\n## Decisions\n- Add only durable decisions needed by the next session.\n\n## Unresolved Issues\n- Add only unresolved work or blockers.\n\n## Next Actions\n- Add only the next actions needed to resume.\n\n## Modified Files\n- Add only files or groups needed to understand the handoff.\n\n## Verification Results\n- Add the checks run and their observed results.\n\n## Key Risks\n- Add only risks that remain relevant to the next session.\n";
+const SCAFFOLD: &str = "# Session Handoff \u{2014} Current\n\n## Completed Work\n- (nothing recorded)\n\n## Decisions\n- (nothing recorded)\n\n## Unresolved Issues\n- (nothing recorded)\n\n## Next Actions\n- (nothing recorded)\n\n## Modified Files\n- (nothing recorded)\n\n## Verification Results\n- (nothing recorded)\n\n## Key Risks\n- (nothing recorded)\n";
 
 pub const HANDOFF: &str = "tasks/handoffs/session-handoff-LATEST.md";
 pub const POLICY_FILE: &str = "project-policy.json";

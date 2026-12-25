@@ -3,7 +3,7 @@
 Inspired by mattpocock/skills at 5beb35b.
 
 Use for consequential or owner-requested interviews, not routine bounded work.
-This expands **Grill-style elicit** and **Derive-first elicit** in the entrypoint;
+This expands **Grill-style elicit** and **Derive first** in the entrypoint;
 it does not replace their filtering of answered or derivable decisions.
 Outside owner-invoked interviews, retain tuning defaults from the entrypoint.
 

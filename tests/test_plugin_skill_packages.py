@@ -435,7 +435,7 @@ def test_lifecycle_descriptions_include_opt_in_compact_delivery() -> None:
     interface = codex["interface"]
     for description in (claude["description"], interface["longDescription"], entry["description"]):
         assert "four common" in description
-        assert "nine opt-in project jobs" in description
+        assert "twelve opt-in project jobs" in description
         assert "silent without a valid" in description
         assert "harness/project-hooks.json" in description
         assert "handoff file, logs and memory index" in description

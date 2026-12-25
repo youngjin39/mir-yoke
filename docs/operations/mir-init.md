@@ -353,6 +353,10 @@ PreToolUse` on `PreToolUse` without a matcher, which runs the guard in a `projec
 `config/harness-consistency.json` is checked by that copy; in every other project the gate runs
 [`mir check docs`](#checking-the-documents) and stops at a finding.
 
+The plugin hands a finding of `post-edit-check` or `post-edit-memory-sync` and a warning of the guard to
+the model as `additionalContext` of the hook answer. The person sees the two kinds of findings as
+`systemMessage` too. A refusal of the guard reaches the model on standard error with exit 2.
+
 On Windows every registration runs `hooks/windows_hook.py`, which admits the same binary and
 event pairs as the hooks file. When a native binary is missing, disabled or fails its warm-up,
 it prints `mir-lifecycle-hooks: native <binary> unavailable for <event>` on standard error for
@@ -409,7 +413,7 @@ Family `prompt_submit` is read by `project-hooks prompt-submit`, including its p
 
 | Key | Values | Default | Effect |
 |---|---|---|---|
-| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<terms>"`. The plugin adds the advisory only when the prompt names a file, a decision or an ADR. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
+| `command` | `scripts/mir.sh`, `uv run mir` | `scripts/mir.sh` | The command the retrieval advisory names: `[context-pull] Candidate retrieval: <command> context pull "<references>"`. The plugin adds the advisory only when the prompt names a file, a decision or an ADR, and asks for those names; the direct job asks for the first words of the prompt. A project whose console is its own `mir` under `uv` selects `uv run mir`. |
 
 `note: prompt-submit-silent scripts/mir.sh` means the policy file exists, the plan leaves
 `prompt-submit` served with the command `scripts/mir.sh`, and no `scripts/mir.sh` exists or is

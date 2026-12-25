@@ -7,6 +7,6 @@ fn main() -> io::Result<()> {
     let eol = if cfg!(windows) { "\r\n" } else { "\n" };
     write!(
         io::stdout(),
-        "Mir lifecycle continuity: preserve the active task intent and verify state before continuing. Done only when every request-matrix cell has evidence checked now, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff.{eol}"
+        "Done only when every request-matrix cell has evidence checked now, otherwise report N/M and the open cells. Method, when it helps: runtime-continuity skill, references/default-work-method.md. Handoffs: see ontology Handoff.{eol}"
     )
 }

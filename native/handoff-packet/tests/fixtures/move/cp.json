@@ -378,7 +378,7 @@
     "hook": "docs/plan.md",
     "out": [
      0,
-     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (long.md); stored vectors removed: 4; repair: mir context backfill-vectors\"}\n",
+     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (long.md); stored vectors removed: 4; repair: mir context backfill-vectors\", \"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"[mir-memory] documents without vectors: 1 (long.md); stored vectors removed: 4; repair: mir context backfill-vectors\"}}\n",
      ""
     ],
     "vectors": "apple.md 1/1, long.md 0/3, pear.md 1/1, plum.md 1/1"
@@ -391,7 +391,7 @@
     "hook": "docs/plan.md",
     "out": [
      0,
-     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (apple.md); stored vectors removed: 1; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\"}\n",
+     "{\"continue\": true, \"systemMessage\": \"[mir-memory] documents without vectors: 1 (apple.md); stored vectors removed: 1; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\", \"hookSpecificOutput\": {\"hookEventName\": \"PostToolUse\", \"additionalContext\": \"[mir-memory] documents without vectors: 1 (apple.md); stored vectors removed: 1; repair: mir context backfill-vectors (needs memory.embedding.enabled=true)\"}}\n",
      ""
     ]
    }

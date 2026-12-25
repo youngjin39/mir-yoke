@@ -26,4 +26,3 @@ offline fixture checks do not prove live runtime delivery or activation.
 
 For opt-in hooks and release pins, read [event delivery](references/handoff-packet.md#events-runtime-evidence-and-budgets).
 For native availability and recovery, read the [delivery contract](references/handoff-packet.md#delivery-boundary).
-Review and acknowledge the fresh package tree. Recover by rolling back the source or version.

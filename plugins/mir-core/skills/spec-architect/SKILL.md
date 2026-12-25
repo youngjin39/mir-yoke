@@ -250,7 +250,7 @@ This stop does not veto implementation the owner has already authorized.
 | Read failure | Report the failing path verbatim and separate that area as `unrecovered`. Do not fill it by guessing |
 | Insufficient information | `[TBD: needs confirmation - <what>]` plus `status: incomplete`. Record the id in `gaps.yaml` |
 | Conflict | Do not settle either side. Mark it `DRIFT` and ask |
-| Gate failure | Expose every `GAP-nn`. After three consecutive failures, stop the spec-repair loop and return the list of information needed; this does not veto implementation the owner has already authorized |
+| Gate failure | Expose every `GAP-nn` |
 | Mode undeterminable | Ask once what kind of input this is. In a remote channel, ask with a numbered list |
 | Output tree bloating | When a 04 §Token budget limit is exceeded, split the shard. Do not grow the file |
 

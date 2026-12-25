@@ -223,9 +223,9 @@ def _build_valid_target(
             "## Authority\nThe current user owns repository writes.\n\n"
             "## Protected paths\nCredentials and generated files are protected.\n\n"
             "## Generated paths\nCodex reviewer surfaces are generated.\n\n"
-            "## Work style\nAt the start of each fresh session, before substantial work, run "
-            'one task-scoped `scripts/mir.sh context pull "<task query>" --db '
-            ".mir/memory.db --project-root .` using the actual task purpose.\n\n"
+            "## Work style\nWhere a past decision or memory could change the answer, run "
+            '`scripts/mir.sh context pull "<task query>" --db '
+            ".mir/memory.db --project-root .` with the actual task purpose.\n\n"
             "## Verification\nRun `scripts/verify.sh` before changes.\n"
         ),
         "CLAUDE.md": "Read and follow HARNESS.md.\n",
@@ -412,11 +412,11 @@ def _build_valid_target(
             '"$root/scripts/memory-sync.sh"\n',
             '[ ! -f "$root/.mir/memory.db" ] || "$root/scripts/memory-sync.sh"\n',
         )
-    elif invalid_case == "missing-fresh-session-context":
+    elif invalid_case == "missing-task-context":
         files["HARNESS.md"] = files["HARNESS.md"].replace(
-            "## Work style\nAt the start of each fresh session, before substantial work, run "
-            'one task-scoped `scripts/mir.sh context pull "<task query>" --db '
-            ".mir/memory.db --project-root .` using the actual task purpose.\n\n",
+            "## Work style\nWhere a past decision or memory could change the answer, run "
+            '`scripts/mir.sh context pull "<task query>" --db '
+            ".mir/memory.db --project-root .` with the actual task purpose.\n\n",
             "",
         )
     for relative, body in files.items():

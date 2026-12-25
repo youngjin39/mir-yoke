@@ -140,13 +140,12 @@ def test_should_require_the_bounded_common_harness_and_memory_commands() -> None
         assert requirement in combined
 
 
-def test_should_require_task_scoped_context_pull_at_each_fresh_session() -> None:
+def test_should_name_the_context_pull_for_tasks_that_a_past_decision_could_change() -> None:
     recipe = _read("recipes/project-agent-kit/README.md")
     normalized = " ".join(recipe.split())
 
-    assert "fresh session" in normalized
-    assert "task-scoped" in normalized
-    assert "Generated `HARNESS.md`" in normalized
+    assert "Generated `HARNESS.md` must name" in normalized
+    assert "a past decision or memory could change the answer" in normalized
     assert (
         '`scripts/mir.sh context pull "<task query>" --db .mir/memory.db '
         "--project-root .`"

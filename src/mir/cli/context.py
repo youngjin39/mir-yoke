@@ -4,7 +4,7 @@ Subcommands:
   pull <query>  Hybrid retrieval: ExternalStore.search + optional fact union.
   sync          Scan all configured external archives; exit 1 on any failures.
 
-Design pinned in docs/decisions/adr-53-context-assembly-current-only-retrieval-2026-06-05.md
+Rules in force: docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md
 """
 
 from __future__ import annotations

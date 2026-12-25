@@ -42,9 +42,21 @@ FORMER_PROFILE = {
 
 
 def former_profile(body, places):
+    body = former_contract(body)
     for name, (today, former) in FORMER_PROFILE.items():
         places[name] = places.get(name, 0) + body.count(today)
         body = body.replace(today, former)
+    return body
+
+
+# Since the capture two notes on Yoke's own bootstrap left the drafted product contract.
+def former_contract(body):
+    if " \u2014 Repository Contract\n\n## Outcome and completion\n" not in body:
+        return body
+    path = FIXTURE.parents[1] / "former-contract.json"
+    for row in json.loads(path.read_text(encoding="utf-8")):
+        assert body.count(row["today"]) == 1, row["name"]
+        body = body.replace(row["today"], row["former"])
     return body
 
 

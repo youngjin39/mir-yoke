@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -48,6 +49,14 @@ CACHE = {"ttlMs": 3600000, "cacheScope": "public"}
 def interpreter(request) -> str:
     assert Path(request.param).is_file(), "Both compatibility interpreters must be available"
     return request.param
+
+
+def _assert_instructions(text: str) -> None:
+    codes = set(re.findall(r"E_[A-Z_]+", text))
+    assert codes == {"E_PATH", "E_CLOUD_SYNC", "E_PROTECTED", "E_SCHEMA", "E_LIMIT", "E_CURSOR"}
+    assert codes <= set(ERRORS)
+    assert "page_size" in text and "next_cursor" in text
+    assert "\n" not in text and len(text.encode()) <= 512
 
 
 def _request(method: str, params: dict | None = None, *, modern: bool = True, identity=1) -> dict:
@@ -137,12 +146,22 @@ def test_modern_discovery_and_direct_calls(interpreter: str, tmp_path: Path) -> 
     discovery = _success(replies[0])
     assert discovery["supportedVersions"] == VERSIONS
     assert discovery["capabilities"] == {"tools": {}}
+    _assert_instructions(discovery["instructions"])
     assert {key: discovery[key] for key in CACHE} == CACHE
     listed = _success(replies[1])
     assert {key: listed[key] for key in CACHE} == CACHE
     _assert_inventory(listed)
     assert _tool_result(replies[2])["ok"] is True
     assert not set(CACHE) & set(replies[2]["result"])
+
+
+def test_the_list_has_room_for_the_longest_plain_request_id(
+    interpreter: str, tmp_path: Path
+) -> None:
+    # `_run` refuses a line over the limit of an answer.
+    [reply] = _run(interpreter, [_request("tools/list", identity="i" * 256)], cwd=tmp_path)
+    assert reply["id"] == "i" * 256
+    _assert_inventory(_success(reply))
 
 
 def _assert_inventory(result: dict) -> None:
@@ -233,6 +252,7 @@ def _assert_inventory(result: dict) -> None:
     for tool in result["tools"]:
         assert set(tool) == {"name", "description", "inputSchema", "outputSchema", "annotations"}
         assert tool["description"] and "\n" not in tool["description"]
+        assert len(tool["description"].encode()) <= 512
         assert tool["annotations"] == {
             "readOnlyHint": True,
             "destructiveHint": False,
@@ -274,6 +294,18 @@ def _assert_inventory(result: dict) -> None:
             for key in path:
                 nested = nested[key]
             assert set(nested["required"]) == expected, (tool["name"], path)
+    # The other parameters say what they are by name and type; the instructions explain paging.
+    assert {
+        (tool["name"], name)
+        for tool in result["tools"]
+        for name, schema in tool["inputSchema"]["properties"].items()
+        if schema.get("description")
+    } == {
+        ("ontology_lookup", "query"),
+        ("relations_query", "anchor"),
+        ("relations_query", "purpose"),
+        ("relations_query", "depth"),
+    }
     assert len(json.dumps(result, sort_keys=True, separators=(",", ":")).encode()) <= 16384
 
 
@@ -308,6 +340,7 @@ def test_legacy_initialization_list_and_call(interpreter: str, tmp_path: Path) -
     initialized = _success(replies[0], modern=False)
     assert initialized["protocolVersion"] == VERSIONS[1]
     assert initialized["capabilities"] == {"tools": {}}
+    _assert_instructions(initialized["instructions"])
     assert set(_success(replies[1], modern=False)) == {"tools"}
     _assert_inventory(_success(replies[1], modern=False))
     assert _tool_result(replies[2], modern=False)["ok"] is True

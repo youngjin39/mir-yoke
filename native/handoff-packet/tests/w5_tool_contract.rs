@@ -5,7 +5,10 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const RETIRED_CONTRACT_REF: &str = "\"details_ref\":\"src/mir/core/engine/tool_contract.py\"";
+const RETIRED_CONTRACT_REFS: [&str; 2] = [
+    "\"details_ref\":\"src/mir/core/engine/tool_contract.py\"",
+    "\"details_ref\":\"docs/decisions/adr-44-13-state-sm-migration-2026-05-24.md\"",
+];
 const NATIVE_CONTRACT_PATH: &str = "native/handoff-packet/src/tool_contract_hook.rs";
 
 #[derive(Deserialize)]
@@ -30,10 +33,14 @@ struct Expected {
 
 fn override_retired_contract_ref(stderr: &str) -> String {
     // Keep the frozen diagnostic but direct operators to the live native source.
-    stderr.replace(
-        RETIRED_CONTRACT_REF,
-        &format!("\"details_ref\":\"{NATIVE_CONTRACT_PATH}\""),
-    )
+    RETIRED_CONTRACT_REFS
+        .iter()
+        .fold(stderr.to_owned(), |text, retired| {
+            text.replace(
+                retired,
+                &format!("\"details_ref\":\"{NATIVE_CONTRACT_PATH}\""),
+            )
+        })
 }
 
 #[test]

@@ -72,7 +72,7 @@ Other paths are root-relative and ≤4096 bytes each. The map is fixed at `.mir/
 the contract is the bundled byte-pinned common contract. `?` marks optional fields;
 `enum[...]` lists the only choices. All tools share §4.4's input/read/output caps.
 
-| Tool and one-line description | Additional input schema | Compact `data` shape | Bounds |
+| Tool and purpose | Additional input schema | Compact `data` shape | Bounds |
 |---|---|---|---|
 | `ontology_validate`: Validate the common contract and target mapping. | `scope?: enum[contract,mapping,both]=both` | `{valid,contract_version,mapping_version,counts,findings:[{code,pointer}]}` | Fixed map/contract; guarded reference reads only. |
 | `ontology_lookup`: Find term-matching map entries and declared evidence. | `query: string[1,256 bytes]`, `limit?: integer[1,16]=3` | `{contract,matches:[{pointer,score,label,refs}]}` | ≤16 matches; no source excerpts or semantic-identity inference. |
@@ -247,11 +247,12 @@ and `notifications/initialized` for `2025-11-25`, scoped to the stdio process [E
 era-specific envelopes to identical tool semantics. Reject unsupported versions; no deprecated
 features, HTTP/SSE fallback, or optional capabilities beyond tools.
 
-`tools/list` returns exactly the five tools in §4.2 table order, with one-line descriptions,
+`tools/list` returns exactly the five tools in §4.2 table order, with short descriptions that say
+what a tool returns, when to use it and what its answer does not prove (2026-12-25),
 closed input schemas, `outputSchema`, and `readOnlyHint: true`, `destructiveHint: false`,
-`openWorldHint: false` annotations. No examples, instruction dumps, dynamic tools, or extra
-discovery tools. Compact `structuredContent` with `content: []`
-avoids prose/JSON duplication. A client requiring duplication cannot pass unchanged.
+`openWorldHint: false` annotations. No dynamic tools or extra discovery tools. The server
+instructions hold only what is equal for all tools: the refusal codes and paging. Compact
+`structuredContent` with `content: []` avoids prose/JSON duplication. A client requiring duplication cannot pass unchanged.
 Tool-result cursors are independent of MCP discovery pagination.
 
 **B4 implementation evidence:** deterministically serialize the complete `tools/list` result;
@@ -736,3 +737,25 @@ discovery/attestation. Direct startup itself does not rehash; changes between
 verification and launch are outside that check's timing guarantee. The Python
 launcher retains its per-start check. This adds no executable layer, rollback
 mechanism or consumer authority.
+
+## Amendment: 2026-12-25 — Descriptions, parameter texts and server instructions
+
+The owner approved the texts of the tools on 2026-12-25. This amends the table heading of §4.2 and the
+sentence of §4.7 on descriptions. A model chooses a tool by its description, so a label of a few words is
+not enough.
+
+- A description has at most 512 bytes. It says what the tool returns, when to use it and what its answer
+  does not prove. It has no example call and no history.
+- A parameter has a description where its name, type and limits leave a question open: `query`, `anchor`,
+  `purpose` and `depth`. `purpose` names what each of its values asks for.
+- The answers to `initialize` and `server/discover` carry `instructions` of at most 512 bytes: what the
+  refusal codes ask of the caller, and how paging works.
+- Names, parameters, types, limits, output schemas and refusal codes are unchanged, and both servers
+  hold the same texts.
+
+The limit of 16,384 bytes for one answer line sets the length. The largest description has 470 bytes
+and the five together 2,301. The `tools/list` line has 15,950 bytes, and 16,207 with a request id
+of 256 plain characters. A longer text needs the same measurement first. An id of that length made of
+characters that JSON must escape can pass the limit, and its answer is then a refusal.
+`tests/support_mcp_protocol.py` holds the limits. The package digest changes, so every host renews its
+approval of `mir-mcp` when it takes the new bytes.

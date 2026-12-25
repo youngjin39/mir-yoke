@@ -30,25 +30,12 @@ When identity, relation or status meaning affects the task, apply `mir-core:onto
 
 ## Intent Extraction
 
-An advisory design-skill discipline (no runtime hook): extract the user's real intent before designing.
-
-1. **Materials** — Treat inputs as material, not ground truth. Classify each as `confirmed`, `derived`, `observed`, `assumed`, `conflict`, `open`, or `tunable` before it informs the design.
-2. **Decision Surface** — Internally enumerate load-bearing decisions across `goal_boundary`, `actors`, `data_state`, `behavior`, `safety_policy`, `compatibility_ops`, and `verification`. Each carries a state of `confirmed`, `derived`, `assumed`, `open`, `conflict`, or `tunable`. Surface only genuinely open, high-cost decisions.
-   For an owner-invoked grill or frontier interview, override the high-cost filter and tuning defaults: ask every unresolved human decision, derive facts first, and leave nothing load-bearing silently assumed.
-3. **Grill-style elicit** — Ask only open, high-cost questions, giving options, a recommendation, and rationale. Never re-ask answered items or code-verifiable facts. Ask domain policy; propose technical choices; default tuning choices and mark them tunable. In remote channels, use numbered text lists rather than interactive pickers.
-4. **Authority separation** — Code is reality-material, not intent-authority. Keep spec-versus-code disagreement explicit until resolved; memory and prior decisions provide context but do not automatically override the current request.
-
-5. **Freeze exit** — Before a design or spec is frozen, no load-bearing decision remains `assumed`. Resolve from available evidence first; ask the owner about open domain and policy decisions, present technical decisions with a recommendation, and mark tuning values `tunable`. Close assumptions under the existing high-cost-question rule; do not turn settled decisions into extra questions.
-
-Second-pass reinforcements (dryforge):
-
-- **Derive-first elicit** — Before surfacing any question, first attempt to derive the answer from stated goals, constraints, and code facts; ask only when a specific unresolved decision remains. Question count is not a quality metric.
-  Before asking the owner, check the repository's register of decisions in force when it keeps one.
-  In delegated briefs, cite the command or file location establishing every factual premise; label any unsupported premise an assumption for the delegate to verify first.
-  Use the [improvement loop](../repo-maintenance/references/improvement-loop.md) for recording questions and brief-premise corrections.
-- **Proposal-as-material** — A user-proposed solution is material serving the stated intent, not automatic specification authority. Confirm the underlying intent and surface a simpler path when one satisfies it; the user's explicit trade-off decision remains binding once made.
-- **Specification-over-plan precedence** — The specification (design behavior, constraints, invariants) defines the result; the plan describes how to reach it. When they disagree, the specification governs and the conflict is surfaced, never silently resolved.
-- **Non-reconstructible intent** — Handoffs record authority boundaries and intent that a future executor must not re-derive from implementation evidence.
+1. **Materials and Decision Surface.** Input is material, not ground truth. The Decision Surface is the list of load-bearing decisions: goal and boundary, actors, data and state, behaviour, safety policy, compatibility and operations, verification. Mark each input and decision `confirmed`, `derived`, `observed`, `assumed`, `conflict`, `open` or `tunable`.
+2. **Derive first.** Look for the answer in the goals, constraints, code and the repository's register of decisions in force before you ask.
+3. **Grill-style elicit.** Ask only open, high-cost decisions, with options, a recommendation and the reason; never what is already answered or what the code shows. Ask the owner about domain and policy; propose technical choices; default tuning values and mark them `tunable`. In an owner-invoked grill or frontier interview, ask every unresolved human decision. In remote channels use numbered text lists.
+4. **Authority separation.** Code shows what is, not what was intended. A proposed solution is material too: name a simpler path when one serves the intent; the user's explicit trade-off is binding. Memory and earlier decisions are context and do not override the current request. The specification governs over the plan; surface every conflict.
+5. **Freeze.** Before a design or spec is frozen, no load-bearing decision stays `assumed`.
+6. **Hand-over.** A delegated brief cites the command or file behind each factual premise and labels the rest as assumptions to verify. Handoffs record authority limits and intent that the code cannot show. Record questions and corrections with the [improvement loop](../repo-maintenance/references/improvement-loop.md).
 
 For existing-code onboarding, run a migration interview. Close each policy or behavior item as `code_confirmed`, `user_confirmed`, `derived`, `not_applicable` with a reason, `unresolved`, or `conflict`. Never close `unresolved` or `conflict` by inference. Apply [migration policy confirmation](references/migration-policy-confirmation.md) to separate implementation evidence from owner intent and elicit missing rules.
 

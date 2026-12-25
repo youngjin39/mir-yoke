@@ -1042,7 +1042,8 @@ INPUT_SCHEMAS = {
             "query": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 256
+                "maxLength": 256,
+                "description": "Words to look for, as the map writes them."
             },
             "limit": {
                 "type": "integer",
@@ -1166,7 +1167,11 @@ INPUT_SCHEMAS = {
             "anchor": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096
+                "maxLength": 4096,
+                "description": (
+                    "Id or path as the graph writes it, for example `REQ-LOGIN` or "
+                    "`src/auth/login.py`."
+                )
             },
             "purpose": {
                 "type": "string",
@@ -1175,12 +1180,17 @@ INPUT_SCHEMAS = {
                     "verification",
                     "impact",
                     "dependencies"
-                ]
+                ],
+                "description": (
+                    "`implementation` = where it is built, `verification` = its checks, "
+                    "`dependencies` = what it needs, `impact` = declared consumers."
+                )
             },
             "depth": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 4
+                "maximum": 4,
+                "description": "Hops; default 1 for `dependencies`, 3 otherwise."
             },
             "max_edges": {
                 "type": "integer",
@@ -1221,26 +1231,60 @@ def definition(name, description):
 TOOLS = [
     definition(
         "ontology_validate",
-        "Validate the common contract and target mapping.",
+        "Check a project's .mir/ontology-map.json against the bundled common contract: "
+        "structure, versions, vocabulary values, relation endpoints, and whether each referenced "
+        "path, line or symbol exists. Use it after a change to the map, the Profile or a "
+        "referenced file, or before you claim that the map is compatible. It returns counts and "
+        "findings as a code and a JSON pointer, without explanation. `valid: true` covers the "
+        "format only: it proves no content and runs no check.",
     ),
     definition(
         "ontology_lookup",
-        "Find term-matching map entries and declared evidence.",
+        "Find questions, concepts and domain entries in a project's .mir/ontology-map.json that "
+        "share words with the query, and the files that hold their evidence. It compares whole "
+        "words, without stemming, synonyms or meaning, so use words that the map itself uses. "
+        "Each match has pointer, score (number of shared words), label and refs; read the refs "
+        "for the answer. Vocabularies, top-level relations and error cases are not searched. An "
+        "empty result does not prove absence.",
     ),
     definition(
         "ontology_impact",
-        "Select declared affected entries and checks for changed paths.",
+        "List the map entries that reference the given changed paths, the checks that the map "
+        "declares for them, and references that no longer resolve. Use it before you finish a "
+        "change to choose the declared checks. It looks only at the paths you pass: it reads no "
+        "Git diff, searches no code and runs no check. `undeclared_check_links` names affected "
+        "invariants without a declared check; `revalidate: true` means that the map itself is "
+        "among the paths.",
     ),
     definition(
         "handoff_pins",
-        "Collect repository, source, mapping, and contract pins with availability.",
+        "Collect the pins for a handoff to another agent: repository root, full HEAD commit, "
+        "sha256 and last-change revision of each given file, and path, version and digest of the "
+        "ontology map and the common contract. Use it when you write or check a handoff. A value "
+        "that cannot be read is listed in `unknowns` and stays unknown in the handoff. In a "
+        "linked Git worktree the Git values are unavailable. A pin shows which bytes were read, "
+        "not that a claim is true.",
     ),
     definition(
         "relations_query",
-        "Retrieve bounded declared YAML relations for one known anchor.",
+        "Follow the relations that a project declares in a YAML graph (default spec/graph.yaml) "
+        "from one known anchor. Use it when you know an id or path and need its implementation, "
+        "its checks, its dependencies or its declared consumers; when you know where the answer "
+        "is, search directly. It returns edges with source lines. `truncated: true` means that "
+        "edges are left out. Relations are declarations: they prove no runtime call, and a "
+        "missing edge does not prove absence.",
     ),
 ]
 TOOL_BY_NAME = {tool["name"]: tool for tool in TOOLS}
+# What holds for all tools; a tools/list answer has no room to repeat it.
+INSTRUCTIONS = (
+    "Refusals are codes. E_PATH: target_root must be absolute, without `..`; other paths are "
+    "relative to it. E_CLOUD_SYNC: the folder is cloud-synchronised and is not read. "
+    "E_PROTECTED: the path is protected; do not read it another way. E_SCHEMA or E_LIMIT: "
+    "correct the arguments or ask for less. E_CURSOR: start again without a cursor. Paging: "
+    "page_size is the number of entries per page; cursor is the next_cursor of the previous "
+    "answer, with otherwise equal arguments."
+)
 
 
 def validate(value, schema):
@@ -1811,6 +1855,7 @@ class Protocol:
                         "protocolVersion": LEGACY,
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": "mir-mcp", "version": VERSION},
+                        "instructions": INSTRUCTIONS,
                     },
                 }
             meta = params.get("_meta")
@@ -1844,6 +1889,7 @@ class Protocol:
                 result = {
                     "supportedVersions": VERSIONS,
                     "capabilities": {"tools": {}},
+                    "instructions": INSTRUCTIONS,
                     "_meta": {
                         "io.modelcontextprotocol/serverInfo": {
                             "name": "mir-mcp",

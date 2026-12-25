@@ -263,11 +263,26 @@ pub fn delegation_decision(
     }
 }
 
-/// Run the plugin entry with the executable's guard and tool-name extractor.
+/// Add a text for the model to a hook answer, which is empty or one JSON object. A client reads one
+/// object per run, so a second one would lose both.
+#[doc(hidden)]
+pub fn with_context(answer: &str, event: &str, context: &str) -> String {
+    let context = Value::String(context.to_owned());
+    let output = format!(
+        "\"hookSpecificOutput\": {{\"hookEventName\": \"{event}\", \"additionalContext\": {context}}}}}\n"
+    );
+    match answer.trim_end().strip_suffix('}') {
+        Some(open) => format!("{open}, {output}"),
+        None => format!("{{{output}"),
+    }
+}
+
+/// Run the plugin entry with the executable's tool-name extractor and its guard, which returns the
+/// status and the notices of an allowed call.
 pub fn run(
     worker: bool,
     extract_tool_name: impl FnOnce(&[u8]) -> Option<String>,
-    guard: impl FnOnce(&Path, &Path, Vec<u8>) -> u8,
+    guard: impl FnOnce(&Path, &Path, Vec<u8>) -> (u8, String),
 ) -> ExitCode {
     if worker {
         let mut stdout = io::stdout().lock();
@@ -286,13 +301,20 @@ pub fn run(
             return ExitCode::from(code);
         }
     };
+    let mut stdout = String::new();
     if let Some(answer) = delegation_decision(&input, &project, extract_tool_name) {
-        let _ = io::stdout().write_all(answer.stdout.as_bytes());
+        stdout = answer.stdout;
         let _ = io::stderr().write_all(answer.stderr.as_bytes());
         if answer.status != 0 {
+            let _ = io::stdout().write_all(stdout.as_bytes());
             return ExitCode::from(answer.status);
         }
     }
     // A relative override still supplies the direct entry's default tool-path base.
-    ExitCode::from(guard(&project, &root, input))
+    let (status, notices) = guard(&project, &root, input);
+    if !notices.is_empty() {
+        stdout = with_context(&stdout, "PreToolUse", &notices);
+    }
+    let _ = io::stdout().write_all(stdout.as_bytes());
+    ExitCode::from(status)
 }
