@@ -2,6 +2,8 @@
 adr: 73
 status: accepted
 date: 2026-07-13
+updated: 2026-12-25
+supersedes: [adr-59, adr-72]
 source: sanitized-template-summary
 ---
 
@@ -9,27 +11,41 @@ source: sanitized-template-summary
 
 ## Decision
 
-The harness uses proportional guidance by default. Main may complete tiny or bounded work directly.
-Design notes, delegation, worktrees, TDD ledgers, independent review, agent health checks, and full
-suites are selected when their risk reduction is worth their cost; none is a universal entry gate
-merely because a task changes development files.
+Guidance is the default, and effort follows risk. The Main may do tiny or bounded work itself. Design
+notes, delegation, worktrees, TDD ledgers, independent review, agent health checks and full suites are
+used when the risk they remove is worth their cost. None of them is an entry gate just because a task
+changes files.
 
-For non-trivial changed behavior, run the smallest check that can fail for that behavior. Add broader
-verification when the affected boundary, blast radius, or release context justifies it.
+For a changed behavior that is not trivial, run the smallest check that can fail for it. Test more
+widely when the affected boundary, the possible damage or a release calls for it.
 
 ## Hard-Block Boundary
 
-A hard block requires deterministic evidence such as unauthorized destructive work, credential or
-privacy exposure, protected-scope or source-of-truth violation, unauthorized external mutation, a
-real integration conflict, or failure of verification explicitly required for the change. Missing
-optional metadata, elapsed time, agent counts, review counts, backend preference, and unrelated
-working-tree dirtiness are not hard-block reasons.
+A hard block needs deterministic evidence: unauthorized destructive work, exposed credentials or
+private data, a violation of a protected scope or of a source of truth, an unauthorized external change,
+a real integration conflict, or a failed check that the change explicitly requires. Missing optional
+metadata, elapsed time, the number of agents or reviews, a preferred backend and unrelated changes in the
+working tree are no reasons for a hard block.
 
-Raw `codex exec` remains prohibited by ADR-69. A preferred delegated lane being unavailable degrades
-that lane, not necessarily the task.
+Raw `codex exec` stays prohibited ([ADR-69](adr-69-codex-exec-ban-mcp-only.md)).
 
 ## Template Boundary
 
-Mir Yoke carries this portable operating contract. Private fleet tooling, repository paths, family
-state, authenticated private transports, and private historical records stay outside the public
-template.
+Mir Yoke carries the portable part of these rules. Private fleet tooling, repository paths, family state,
+authenticated private transports and private records stay outside this repository.
+
+## Watching Delegated Work
+
+- What a run leaves behind (job records, transcripts, events, changed paths, output of checks) is
+  evidence for the Main. Monitoring never kills, fails, repeats or merges a run, deletes a worktree or
+  declares a task blocked.
+- Age and silence are hints. Age alone never marks a running job as failed, starts another attempt or
+  makes its worktree removable.
+- Cleanup covers ended jobs or an explicit act of the operator, starts as a dry run and never touches
+  the main worktree.
+- A failed start is recorded as it is. The Main looks at the evidence once and may take another safe
+  route. There is no common number of repeats, no automatic change of the engine and no queue daemon.
+- Local hooks and ledgers are evidence. A team protects its main branch and runs the required tests on a
+  server.
+
+Earlier wording: [the text before 2026-12-25](../_archive/decisions/adr-73-proportional-guidance-first-harness-2026-12-25-historical.md).

@@ -264,7 +264,7 @@ On POSIX, first [build and pin `user-runtime-install` in the provider checkout](
 The launcher requires that checkout's `.mir/bin/user-runtime-install` and its
 path/SHA-256 JSON pin; missing or incompatible bytes fail with status 3. Rebuild
 and repin to repair them. Windows retains the Python implementation pending the
-shared Windows filesystem layer (owner decision 1571132453584638016).
+shared Windows filesystem layer (owner decision <id>).
 
 ```bash
 python3 scripts/install_user_runtime_agents.py \

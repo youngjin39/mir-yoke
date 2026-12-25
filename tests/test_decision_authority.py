@@ -124,7 +124,9 @@ def test_should_make_adr_85_the_current_runtime_policy_decision() -> None:
     amended = UPGRADE_ADR.read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amends"] == ["adr-09", "adr-84"]
+    assert metadata["amends"] == ["adr-84"]
+    assert metadata["supersedes"] == ["adr-09", "adr-60", "adr-61", "adr-65"]
+    assert "No Claude sub-agent starts Codex" in body
     assert "operator-owned global policy" in body
     assert "Claude model frontmatter" in body
     assert "ADR-85 supersedes" in amended

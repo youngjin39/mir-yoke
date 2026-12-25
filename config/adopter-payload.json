@@ -497,7 +497,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "config/repo-agent-management.json",
-      "sha256": "62547637540b7f175591df0e1282f4629c4580e06a33ca0a12acf8889bd98789"
+      "sha256": "0ec826e0fcb6d234a2278572fef3bc34d8b54f118ac2416fa622c074eba8c315"
     },
     {
       "classification": "reference",
@@ -557,7 +557,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/template-assets.json",
-      "sha256": "eef2228ac363466c673d13329dea773492fd6b158b3ab7c99dddeec4e8dd9029"
+      "sha256": "578575b9636fcd14afa13823f33644959f674f0975532b5b3725d40b27b6109f"
     },
     {
       "classification": "template-maintainer-tool",
@@ -569,7 +569,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "2e3f961f20f0c8bd85130c984f01c0b69369775324c7e23e248c7f85b9ac6f71"
+      "sha256": "4a8c15af24ec74939b7b2a4b631dcaf6d2a970a9a3f63a21bb42e2ea9733e4ba"
     },
     {
       "classification": "historical",
@@ -660,6 +660,12 @@
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-08-agent-routing-2026-05-12-historical.md",
       "sha256": "960c2c810858395a722c2b1a3db3693ad0d1c596999aa8b4533a39d2bd9b7362"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-09-execution-backend-frontmatter-historical.md",
+      "sha256": "a48646090e8c8c776d4b8caf810714d5e241c84d3196ea76e2e8e86d1f82a687"
     },
     {
       "classification": "historical",
@@ -838,8 +844,50 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-59-agent-execution-monitoring-historical.md",
+      "sha256": "1031a4051912b59d5d6779f26be22a08190c58f58c74e1bbc84497ed180485c6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-60-claude-orchestrator-codex-subagent-execution-historical.md",
+      "sha256": "88c6c9bf10c2bee9b2c266f130f2167ec3314b5c7035615de79d757bf1db8661"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-61-cli-agnostic-meta-harness-historical.md",
+      "sha256": "21e2c5b1cc75f1f6bbce07484e31fa57e0e1a063b8fe0b6a52f5f97751941af8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-65-sub-agent-routing-sandbox-historical.md",
+      "sha256": "20042e66a9cb432283cfde7d164435ff9684659aa17b29fa8c754a674032ed6d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-69-codex-exec-ban-mcp-only-2026-12-25-historical.md",
       "sha256": "073c820d809b515fd13ff825a536ec1cb1d3ef2abbd5effdb5522ef2084e2eb9"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-72-dispatch-resilience-historical.md",
+      "sha256": "73b1e781f28dc6ab36761d4f21e070c8cc6e599c31b5a7f36fda528434778ca8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-73-proportional-guidance-first-harness-2026-12-25-historical.md",
+      "sha256": "f01d3bc64fe07b3182b3f6b87cbadbce15b31a5bb9f13226b08fa77dd5067c03"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-76-codex-required-plugin-activation-historical.md",
+      "sha256": "cd436f89670f41d62bd33062b06d20b517daa495b20969f584a4834e7be2e7dd"
     },
     {
       "classification": "historical",
@@ -864,6 +912,12 @@
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-85-global-policy-inheritance-and-agent-contracts-2026-12-25-historical.md",
       "sha256": "624bdc0a1abdb76b757c9d373c8df2ccdc5fc66e64d72f538c1349b8559660f4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/role-policy-historical.md",
+      "sha256": "debdb29ff948c8dbb447c097bc56add72238bd8178e36ab7126f5378759d7b40"
     },
     {
       "classification": "historical",
@@ -1685,7 +1739,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/operations/global-plugin-migration-2026-12-25-historical.md",
-      "sha256": "546a275d0b696567a33c6a549da9dd55e71341890fbc542ffe09feec5cdb07f1"
+      "sha256": "755087e4a9fa44661edaf9f1d291b002d17fe452577172cc8e039c8d861ea35a"
     },
     {
       "classification": "historical",
@@ -1703,7 +1757,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/operations/new-machine-setup-2026-12-25-historical.md",
-      "sha256": "85786ca92c5bdca6410829c21ff55751779a91f2182669be7e4dc66934912f84"
+      "sha256": "7e414b9c3aba409292cd0349b74a3eaeb4a51b3d4624b7f61c3a5ca70fd67a73"
     },
     {
       "classification": "historical",
@@ -2081,7 +2135,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "71b4a77c7d91aa1ceda3b855c998e77c8ba309ca308bb306f9d2f6711db46e1b"
+      "sha256": "ddd8024585c77d3fa0a05a7bfd6c8d0fb683c4f94b1635c4672e125c9a31eabd"
     },
     {
       "classification": "historical",
@@ -2130,12 +2184,6 @@
       "disposition": "remove",
       "path": "docs/decisions/adr-08-agent-routing-2026-05-12.md",
       "sha256": "de3e4b4bc7f9c6f0fd02bf7d0bd09115ffdb13eac60465f5bfc85735b7e07f45"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-09-execution-backend-frontmatter.md",
-      "sha256": "a48646090e8c8c776d4b8caf810714d5e241c84d3196ea76e2e8e86d1f82a687"
     },
     {
       "classification": "historical",
@@ -2288,30 +2336,6 @@
       "sha256": "12a75be679104cabe71fe46f41afe88a46045934c6dbe6ab2fa9e76455c4465c"
     },
     {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-59-agent-execution-monitoring.md",
-      "sha256": "1031a4051912b59d5d6779f26be22a08190c58f58c74e1bbc84497ed180485c6"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-60-claude-orchestrator-codex-subagent-execution.md",
-      "sha256": "88c6c9bf10c2bee9b2c266f130f2167ec3314b5c7035615de79d757bf1db8661"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-61-cli-agnostic-meta-harness.md",
-      "sha256": "21e2c5b1cc75f1f6bbce07484e31fa57e0e1a063b8fe0b6a52f5f97751941af8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-65-sub-agent-routing-sandbox.md",
-      "sha256": "20042e66a9cb432283cfde7d164435ff9684659aa17b29fa8c754a674032ed6d"
-    },
-    {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-69-codex-exec-ban-mcp-only.md",
@@ -2320,14 +2344,8 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/decisions/adr-72-dispatch-resilience.md",
-      "sha256": "73b1e781f28dc6ab36761d4f21e070c8cc6e599c31b5a7f36fda528434778ca8"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/decisions/adr-73-proportional-guidance-first-harness.md",
-      "sha256": "f01d3bc64fe07b3182b3f6b87cbadbce15b31a5bb9f13226b08fa77dd5067c03"
+      "sha256": "9287ac186c12351ff1cb3b0f28296a05c12c80dcb55234ef9cda8d1ea2588844"
     },
     {
       "classification": "reference",
@@ -2340,12 +2358,6 @@
       "disposition": "remove",
       "path": "docs/decisions/adr-75-global-plugin-migration-gate.md",
       "sha256": "b9ededea33e9c30e38db1e12c82858b940b8e0837cf91014126036524492163f"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-76-codex-required-plugin-activation.md",
-      "sha256": "cd436f89670f41d62bd33062b06d20b517daa495b20969f584a4834e7be2e7dd"
     },
     {
       "classification": "reference",
@@ -2393,7 +2405,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-85-global-policy-inheritance-and-agent-contracts.md",
-      "sha256": "3944dbdb9da71bf38d4f47e17640fcfe12295a4744075cb566f7ee5b3c45077d"
+      "sha256": "50f45ede797fb53052f6b4cdc1da0e3e5ef4e14607ea27a39c7df4aef0951751"
     },
     {
       "classification": "reference",
@@ -2435,13 +2447,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "4b72e0dfdf9e6a7454acb5ef948434dbe215593cb01167c4cb08245c2b38aeb3"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/decisions/role-policy.md",
-      "sha256": "debdb29ff948c8dbb447c097bc56add72238bd8178e36ab7126f5378759d7b40"
+      "sha256": "052bbb35a892a338b9998ec582d0d44c8f57556f97902b18248a047c958505b2"
     },
     {
       "classification": "historical",
@@ -14225,7 +14231,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_decision_authority.py",
-      "sha256": "4343282ae42d0415c35fe1734bae63f040bd115240adb6392fd80d309117bc8a"
+      "sha256": "6fe565842e48a1434e14d5453a5e144e7374fe33b143ae93a6882b01d5973c57"
     },
     {
       "classification": "template-maintainer-tool",

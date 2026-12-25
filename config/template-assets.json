@@ -108,11 +108,9 @@
       "include": [
         "docs/decisions/INDEX.md",
         "docs/decisions/adr-69-codex-exec-ban-mcp-only.md",
-        "docs/decisions/adr-72-dispatch-resilience.md",
         "docs/decisions/adr-73-proportional-guidance-first-harness.md",
         "docs/decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md",
         "docs/decisions/adr-75-global-plugin-migration-gate.md",
-        "docs/decisions/adr-76-codex-required-plugin-activation.md",
         "docs/decisions/adr-77-existing-repository-bootstrap-adoption.md",
         "docs/decisions/adr-78-public-template-identity-and-non-authority.md",
         "docs/decisions/adr-79-agent-guided-platform-scope.md",
@@ -127,8 +125,7 @@
         "docs/decisions/adr-91-stdio-mcp-package-admission.md",
         "docs/decisions/adr-92-central-platform-account-delivery.md",
         "docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md",
-        "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md",
-        "docs/decisions/role-policy.md"
+        "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md"
       ],
       "exclude": [],
       "reason": "The current product, adoption, capability, and consumer execution authority set."
@@ -140,11 +137,9 @@
       "exclude": [
         "docs/decisions/INDEX.md",
         "docs/decisions/adr-69-codex-exec-ban-mcp-only.md",
-        "docs/decisions/adr-72-dispatch-resilience.md",
         "docs/decisions/adr-73-proportional-guidance-first-harness.md",
         "docs/decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md",
         "docs/decisions/adr-75-global-plugin-migration-gate.md",
-        "docs/decisions/adr-76-codex-required-plugin-activation.md",
         "docs/decisions/adr-77-existing-repository-bootstrap-adoption.md",
         "docs/decisions/adr-78-public-template-identity-and-non-authority.md",
         "docs/decisions/adr-79-agent-guided-platform-scope.md",
@@ -159,8 +154,7 @@
         "docs/decisions/adr-91-stdio-mcp-package-admission.md",
         "docs/decisions/adr-92-central-platform-account-delivery.md",
         "docs/decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md",
-        "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md",
-        "docs/decisions/role-policy.md"
+        "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md"
       ],
       "reason": "Earlier decisions remain retrievable but are outside the current authority index."
     },

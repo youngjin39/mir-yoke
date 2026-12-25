@@ -2,8 +2,10 @@
 title: Global Policy Inheritance and Cross-Runtime Agent Contracts
 type: template-adr
 created: 2026-08-29
+updated: 2026-12-25
 status: accepted
-amends: [adr-09, adr-84]
+amends: [adr-84]
+supersedes: [adr-09, adr-60, adr-61, adr-65]
 amended_by: [adr-88, adr-89]
 schema: docs/templates/_schema/adr.schema.json
 ---
@@ -12,114 +14,100 @@ schema: docs/templates/_schema/adr.schema.json
 
 ## 1. Context
 
-Mir Yoke is a public template, not an operator policy bundle. Its generated project Codex
-configuration nevertheless selects an approval policy, native-agent concurrency and depth, and
-native collaboration enablement. Project configuration has higher precedence than user-global
-configuration, so those generated values can override an operator's evaluated fleet policy.
-
-The maintainer agent sources also retain one deprecated native-tool loading sequence and fixed
-thread/depth assumptions. Read-only Codex sandbox generation partly depends on agent slugs instead
-of source metadata. Existing repositories may additionally keep local skill registry entries after
-the same common skills move to plugin delivery.
+Project configuration has a higher precedence than the configuration of the account. A value that a
+generated project file sets therefore hides the value that the operator chose for all projects.
+Claude Code and Codex also expose different operations for the same agent work.
 
 ## 2. Decision
 
 ### 2.1 Operator-owned global policy
 
-Generated project Codex configuration will not select `approval_policy`, a root `[agents]` table,
-or `features.multi_agent`. Approval, permissions, native collaboration enablement, default
-sub-agent model and effort, context inheritance, concurrency, and lifecycle limits belong to the
-operator-owned global policy or another higher authority selected by the operator. Mir Yoke keeps
-only project-owned options such as hook activation and project documentation limits.
+Approval, permissions, native collaboration, the default model and effort of sub-agents, context
+inheritance, concurrency and lifecycle limits belong to the operator-owned global policy or to a
+higher authority that the operator selects. Generated project configuration for Codex sets no
+`approval_policy`, no root table `[agents]` and no `features.multi_agent`.
 
-### 2.2 Runtime-neutral agent contracts
+One policy covers both CLIs. The account file supplies the shared values: delegation mode, models,
+efforts, routes and limits. A release carries the defaults, and the first session after an install
+writes them ([Global settings](../operations/mir-init.md#global-settings)).
 
-Maintainer agents will use the supported MCP or native collaboration operations exposed by the
-current host. They will not prescribe a deferred tool lookup, a named legacy tool bundle, a fixed
-spawn/wait/close sequence, or repository-owned thread and depth constants. Category routing is
-resolved through `scripts/mir.sh policy resolve --category <category>` and explicit fields are
-passed when the active policy requires them.
+A project sets its own mode in the family `delegation` of `harness/project-policy.json`. Without one
+the account file decides, and without that the mode is `unrestricted`
+([Where the delegation mode is set](../operations/mir-executor-sync.md#where-the-delegation-mode-is-set)).
+Of `config/model-routing.lock.json`, the parts `routes`, `claude` and `agent_criteria` are the
+project's own; its `policy` counts only without a valid account file.
 
-Read-only behavior is authored in agent frontmatter. The generator maps
-`disallowedTools: Write, Edit` to a read-only Codex sandbox and does not infer permissions from an
-agent slug. An authorized edit request for a read-only advisor is returned to the control-plane
-main rather than executed by that advisor.
+### 2.2 The Main owns the work
 
-### 2.3 Cross-runtime model boundary
+The CLI that the user opened is the Main. It owns the scope, the plan, the integration, the commits,
+the judgment of the checks and the last word to the user.
 
-Claude model frontmatter and Codex custom-agent pins are separate runtime surfaces. This decision
-does not remove the maintainer pack's Claude `model:` fields or make the Claude agent schema more
-permissive. Generated Codex custom agents remain unpinned by omitting `model` and
-`model_reasoning_effort`, so active global routing can apply unless a separately evaluated Codex
-exception is intentionally authored.
+- The Main decides whether work is delegated
+  ([ADR-73](adr-73-proportional-guidance-first-harness.md)). Routing rules hold for delegated work
+  only. A route that is not available makes that route unavailable, not the task.
+- Delegated changes that need isolation run in a worktree of their own through
+  [`mir executor`](../operations/mir-executor-sync.md). It refuses a Codex run in the main worktree.
+- The Main accepts a result on the changed paths and the output of the checks, not on the report.
+- A delegated agent does not write `tasks/plan.md`. The guard refuses it.
 
-### 2.4 Externally supplied skills
+Messages of the guard and of the executor cite these rules as "ADR-60 R5" and "ADR-60 section 16 D3".
 
-Mir Yoke continues to publish common role skills through three skills-only namespaced plugins.
-ADR-90 separately admits the exact read-only lifecycle hook package; ADR-88 still requires a
-separately named and reviewed package for any other hook or MCP supply.
-Existing repository
-registries that still describe those skills as local must mark them `external` with an `external`
-source path, or remove the entries when their schema discovers runtime capabilities directly.
-Maintainers must not recreate raw local skill directories merely to satisfy an obsolete registry.
+### 2.3 Agent contracts
+
+- `execution_backend` in the frontmatter of `.claude/agents/<name>.md` names the runtime that runs the
+  agent, `claude` or `codex`. No other place decides it for that agent.
+- Contracts name what the agent does, not the tool sequence of one host. They prescribe no deferred
+  tool lookup, no spawn and wait sequence and no thread or depth number.
+- `mir policy resolve --category <category>` resolves a route.
+- Read-only is written in the frontmatter. The generator turns `disallowedTools: Write, Edit` into a
+  read-only Codex sandbox and never infers it from a name. A read-only agent hands an authorized edit
+  back to the Main.
+- Claude model frontmatter and Codex pins are separate. Generated Codex agents carry no `model` and no
+  `model_reasoning_effort`, so the account's routing applies.
+
+### 2.4 Codex transport
+
+`mir executor` works through `codex app-server`. The ban on raw `codex exec`
+([ADR-69](adr-69-codex-exec-ban-mcp-only.md)) holds on every route.
+
+A Claude Main starts Codex from its shell tool:
+
+```bash
+node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...
+```
+
+No Claude sub-agent starts Codex. The gate refuses it before it looks at the mode and at the escape.
+Only the exact text `allowed` at `delegation.claude_sub_agent_codex_launch` in the account file makes the
+call follow the ordinary rules. No project file can grant it.
+
+### 2.5 Skills that come from outside
+
+Common skills come from the role plugins ([ADR-90](adr-90-role-plugins-and-common-hooks.md)). A project
+registry marks them `external` or leaves them out. Nobody recreates a local copy to satisfy a registry.
 
 ## 3. Source and generation boundaries
 
-- Author agent behavior in `.claude/agents/*.md`.
-- Author Codex generation in `scripts/generate_codex_derivatives.sh`.
-- Generate `AGENTS.md`, `.codex/`, and `.codex-sync/manifest.json`; do not hand-edit them.
-- Keep Starter and Project Agent Kit payloads unchanged.
-- Reconcile `.mir/capability-lock.json` only against a committed source revision because the lock
-  proves Git object content, not uncommitted worktree bytes.
+- Agent behavior is written in `.claude/agents/*.md`, Codex generation in
+  `scripts/generate_codex_derivatives.sh`.
+- `AGENTS.md`, `.codex/` and `.codex-sync/manifest.json` are generated and not edited by hand.
+- `.mir/capability-lock.json` is compared with a committed revision only, because it proves the content
+  of Git objects.
 
 ## 4. Consequences
 
-- User-global or managed Codex policy is no longer shadowed by the public template.
-- Native agent contracts remain valid across hosts with different collaboration operations.
-- Read-only enforcement is reviewable at the canonical source instead of hidden in slug logic.
-- Claude-specific routing can be evaluated independently without weakening Codex global routing.
-- Legacy skill registries receive an explicit migration path without duplicating plugin bodies.
+- A project no operator prepared still follows the operator's policy.
+- Agent contracts stay valid on hosts with different collaboration operations.
+- A reader finds the read-only rule in the source and not in the logic of a generator.
 
 ## 5. Out of scope
 
-- Selecting global model routes, concurrency values, approval behavior, or permission profiles.
-- Removing Claude model pins or changing the agent frontmatter schema and loader.
-- Reintroducing local copies of common plugin skills.
-- Updating the Starter, Project Agent Kit, consumer repositories, tags, or releases.
+Values of routes, concurrency, approval and permission profiles, and the frontmatter schema of Claude
+agents.
 
 ## 6. Verification
 
-- Generated root Codex configuration omits approval and native-agent routing defaults.
-- Generated Codex custom-agent TOML files omit model pins.
-- Generated orchestrator and executor contracts contain no deprecated native-tool sequence or
-  hard-coded thread/depth values.
-- A slug alone cannot produce a read-only sandbox, while read-only frontmatter does.
-- Bootstrap validation accepts a project Codex configuration without `approval_policy`.
-- Decision authority, asset classification, external-skill integration, link integrity, generated
-  parity, capability lock, and focused tests pass within their stated authority boundary.
+`tests/test_codex_derivation_script.py` holds the generated configuration and agents. The tests of the
+native crate hold the gate, the guard and the refusal of a run in the main worktree
+(`native/handoff-packet/tests/delegation_gate.rs`).
 
-## Codex transport
-
-`mir executor` dispatches through `codex app-server`. The raw `codex exec` ban of ADR-69 holds on
-every route.
-
-## Amendment (2026-12-02): Direct Claude-to-Codex launch
-
-Claude Main starts Codex directly from the shell tool with
-`node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...`.
-The native gate denies the Claude launcher agent before modes and the escape. Only
-the exact string `allowed` at `delegation.claude_sub_agent_codex_launch` in the
-selected policy document makes the call follow the ordinary mode and escape rules.
-
-## Amendment (2026-12-23): The mode is a global setting
-
-The deployed `config/model-routing.lock.json` and `config/sub-agent-policy.json` no longer set the
-delegation mode or the launch permission. The mode comes from the family `delegation` of the
-project's `harness/project-policy.json`, else from the account file, else it is `unrestricted`.
-Only the account file can hold `allowed` for the launcher agent. The rule is in
-[Where the delegation mode is set](../operations/mir-executor-sync.md#where-the-delegation-mode-is-set).
-
-The same file supplies every other shared value: models, efforts, routes and limits. The `policy` of
-the lock is a copy that counts only without a valid account file; `routes`, `claude` and
-`agent_criteria` of the lock stay the project's own. A release carries the defaults, and the first
-session after an install writes them: [Global settings](../operations/mir-init.md#global-settings).
+Earlier wording: [the text before 2026-12-25](../_archive/decisions/adr-85-global-policy-inheritance-and-agent-contracts-2026-12-25-historical.md).

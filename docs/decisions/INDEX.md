@@ -53,7 +53,7 @@ another record.
 | [ADR-06](../_archive/decisions/adr-06-stall-detection-2026-05-11-historical.md), [pointer](adr-06-stall-detection-2026-05-11.md) | superseded | Mir Harness ADR-59, with Mir Harness ADR-72 and ADR-73 |
 | [ADR-07](../_archive/decisions/adr-07-review-gate-2026-05-11-historical.md), [pointer](adr-07-review-gate-2026-05-11.md) | superseded | Mir Harness ADR-73 |
 | [ADR-08](../_archive/decisions/adr-08-agent-routing-2026-05-12-historical.md), [pointer](adr-08-agent-routing-2026-05-12.md) | rejected | never adopted |
-| [ADR-09](adr-09-execution-backend-frontmatter.md) | merged | ADR-85 |
+| [ADR-09](../_archive/decisions/adr-09-execution-backend-frontmatter-historical.md) | merged | ADR-85 |
 | [ADR-10](../_archive/decisions/adr-10-fleet-governance-advisory-2026-05-18-historical.md), [pointer](adr-10-fleet-governance-advisory-2026-05-18.md) | archived | no successor named |
 | [ADR-12](../_archive/decisions/adr-12-prompt-cache-reshape-lane-2026-05-19-historical.md), [pointer](adr-12-prompt-cache-reshape-lane-2026-05-19.md) | superseded | Mir Harness ADR-74 |
 | [ADR-15](../_archive/decisions/adr-15-catalog-multi-agent-skill-historical.md) | archived | role plugins, ADR-90 |
@@ -83,12 +83,12 @@ another record.
 | [ADR-56](../_archive/decisions/adr-56-symmetric-main-parity-historical.md) | archived | ADR-85 |
 | [ADR-57](../_archive/decisions/adr-57-callgraph-mcp-borrow-scaffold-historical.md) | archived | never built |
 | [ADR-58](../_archive/decisions/adr-58-ouroboros-borrow-adoption-historical.md) | archived | adopted parts are in the plugins |
-| [ADR-59](adr-59-agent-execution-monitoring.md) | merged | ADR-73 |
-| [ADR-60](adr-60-claude-orchestrator-codex-subagent-execution.md) | merged | ADR-85 |
-| [ADR-61](adr-61-cli-agnostic-meta-harness.md) | merged | ADR-85 |
-| [ADR-65](adr-65-sub-agent-routing-sandbox.md) | merged | ADR-85 |
-| [ADR-72](adr-72-dispatch-resilience.md) | merged | ADR-73 |
-| [ADR-76](adr-76-codex-required-plugin-activation.md) | superseded | ADR-89 |
+| [ADR-59](../_archive/decisions/adr-59-agent-execution-monitoring-historical.md) | merged | ADR-73 |
+| [ADR-60](../_archive/decisions/adr-60-claude-orchestrator-codex-subagent-execution-historical.md) | merged | ADR-85 |
+| [ADR-61](../_archive/decisions/adr-61-cli-agnostic-meta-harness-historical.md) | merged | ADR-85 |
+| [ADR-65](../_archive/decisions/adr-65-sub-agent-routing-sandbox-historical.md) | merged | ADR-85 |
+| [ADR-72](../_archive/decisions/adr-72-dispatch-resilience-historical.md) | merged | ADR-73 |
+| [ADR-76](../_archive/decisions/adr-76-codex-required-plugin-activation-historical.md) | superseded | ADR-89 |
 | [ADR-82](../_archive/decisions/adr-82-product-planes-capability-packs-and-composition-historical.md) | superseded | ADR-83 |
 
 Thirteen numbers held no rule: ADR-01, ADR-02, ADR-03, ADR-04, ADR-11, ADR-13, ADR-14, ADR-21, ADR-22, ADR-39, ADR-44, ADR-45 and ADR-46.

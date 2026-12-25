@@ -169,3 +169,12 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/operations/mir-executor-sync.md (former body) | docs/_archive/operations/mir-executor-sync-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
 | 2026-12-25 | docs/decisions/adr-79-agent-guided-platform-scope.md (former body) | docs/_archive/decisions/adr-79-agent-guided-platform-scope-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
 | 2026-12-25 | docs/architecture/embedding-index-lifecycle-shape.md | docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md | architecture | merged into docs/operations/embedding-lifecycle-operations.md |
+| 2026-12-25 | docs/decisions/adr-09-execution-backend-frontmatter.md | docs/_archive/decisions/adr-09-execution-backend-frontmatter-historical.md | decision | merged into ADR-85 |
+| 2026-12-25 | docs/decisions/adr-60-claude-orchestrator-codex-subagent-execution.md | docs/_archive/decisions/adr-60-claude-orchestrator-codex-subagent-execution-historical.md | decision | merged into ADR-85 |
+| 2026-12-25 | docs/decisions/adr-61-cli-agnostic-meta-harness.md | docs/_archive/decisions/adr-61-cli-agnostic-meta-harness-historical.md | decision | merged into ADR-85 |
+| 2026-12-25 | docs/decisions/adr-65-sub-agent-routing-sandbox.md | docs/_archive/decisions/adr-65-sub-agent-routing-sandbox-historical.md | decision | merged into ADR-85 |
+| 2026-12-25 | docs/decisions/adr-59-agent-execution-monitoring.md | docs/_archive/decisions/adr-59-agent-execution-monitoring-historical.md | decision | merged into ADR-73 |
+| 2026-12-25 | docs/decisions/adr-72-dispatch-resilience.md | docs/_archive/decisions/adr-72-dispatch-resilience-historical.md | decision | merged into ADR-73 |
+| 2026-12-25 | docs/decisions/adr-76-codex-required-plugin-activation.md | docs/_archive/decisions/adr-76-codex-required-plugin-activation-historical.md | decision | ADR-89 requires evidence from both CLIs |
+| 2026-12-25 | docs/decisions/role-policy.md | docs/_archive/decisions/role-policy-historical.md | decision | ADR-73 and ADR-85 hold the rules of the Main and of delegated work |
+| 2026-12-25 | docs/decisions/adr-73-proportional-guidance-first-harness.md (former body) | docs/_archive/decisions/adr-73-proportional-guidance-first-harness-2026-12-25-historical.md | decision | former body; the record holds the rules in force |

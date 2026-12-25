@@ -785,7 +785,7 @@
       "delegation remains proportional rather than a direct-work gate"
     ],
     "runtime_override_path": "tasks/plan.md or the active handoff note for material role swaps only",
-    "doc_pointer": "docs/decisions/role-policy.md"
+    "doc_pointer": "docs/decisions/adr-85-global-policy-inheritance-and-agent-contracts.md"
   },
   "change_log": []
 }

@@ -124,7 +124,7 @@ The launcher uses this checkout-local path and SHA-256 pin, following the execut
 launcher identity contract. Missing or incompatible bytes fail with status 3;
 rebuild and repin to repair them. It does not resolve published native-artifacts.
 Windows retains the Python implementation until the shared Windows filesystem
-layer is integrated (owner decision 1571132453584638016).
+layer is integrated (owner decision <id>).
 
 ```bash
 python3 scripts/install_user_runtime_agents.py \
