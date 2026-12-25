@@ -146,12 +146,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -296,7 +296,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -310,7 +310,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -350,12 +350,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -505,7 +505,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -519,7 +519,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -558,12 +558,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -713,7 +713,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -727,7 +727,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -769,12 +769,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -916,7 +916,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -930,7 +930,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -978,12 +978,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1133,7 +1133,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1147,7 +1147,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1190,12 +1190,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1242,7 +1242,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1288,12 +1288,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1340,7 +1340,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1561,12 +1561,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1613,7 +1613,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1647,12 +1647,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1810,12 +1810,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1862,7 +1862,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1889,14 +1889,14 @@
   ],
   "remote": "A",
   "edit": {
-   "home/.claude/skills": "dir 755",
-   "home/.claude/skills/run": "dir 755",
-   "home/.claude/skills/run/SKILL.md": {
+   "project/.mir/capability-lock.json": null,
+   "project/config/capability-sources.json": null,
+   "user/.claude/skills": "dir 755",
+   "user/.claude/skills/run": "dir 755",
+   "user/.claude/skills/run/SKILL.md": {
     "mode": "644",
     "text": "# Mine\n"
-   },
-   "project/.mir/capability-lock.json": null,
-   "project/config/capability-sources.json": null
+   }
   },
   "exit": 0,
   "stdout": {
@@ -1911,12 +1911,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -1948,12 +1948,12 @@
      "status": "not-applicable"
     },
     "collisions": [
-     "<root>/home/.claude/skills/run"
+     "<root>/user/.claude/skills/run"
     ],
     "config_status": "bound",
     "consumer": {
      "collisions": [
-      "<root>/home/.claude/skills/run"
+      "<root>/user/.claude/skills/run"
      ],
      "status": "not-enrolled"
     },
@@ -1967,7 +1967,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2012,12 +2012,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -2167,7 +2167,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2181,7 +2181,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2413,12 +2413,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -2574,7 +2574,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2588,7 +2588,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2621,7 +2621,7 @@
    },
    "runtime/claude/rows": {
     "mode": "644",
-    "text": "{\"id\": \"mir-core@mir-yoke\", \"version\": \"1.0.0\", \"scope\": \"project\", \"enabled\": true, \"projectPath\": \"<root>/project\", \"installPath\": \"<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0\"}\n"
+    "text": "{\"id\": \"mir-core@mir-yoke\", \"version\": \"1.0.0\", \"scope\": \"project\", \"enabled\": true, \"projectPath\": \"<root>/project\", \"installPath\": \"<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0\"}\n"
    }
   },
   "exit": 0,
@@ -2790,7 +2790,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2804,7 +2804,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2833,7 +2833,7 @@
   "edit": {
    "runtime/claude/rows": {
     "mode": "644",
-    "text": "{\"id\": \"mir-core@mir-yoke\", \"version\": \"1.0.0\", \"scope\": \"project\", \"enabled\": true, \"projectPath\": \"<root>/project\", \"installPath\": \"<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0\"}\n"
+    "text": "{\"id\": \"mir-core@mir-yoke\", \"version\": \"1.0.0\", \"scope\": \"project\", \"enabled\": true, \"projectPath\": \"<root>/project\", \"installPath\": \"<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0\"}\n"
    }
   },
   "exit": 0,
@@ -2849,12 +2849,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -3004,7 +3004,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3018,7 +3018,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3206,7 +3206,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3220,7 +3220,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3307,12 +3307,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -3458,7 +3458,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3472,7 +3472,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3517,12 +3517,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -3671,7 +3671,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3685,7 +3685,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3730,12 +3730,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -3885,7 +3885,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3899,7 +3899,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4028,12 +4028,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -4183,7 +4183,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4197,7 +4197,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4266,12 +4266,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -4421,7 +4421,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4435,7 +4435,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4485,12 +4485,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -4640,7 +4640,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4654,7 +4654,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4697,7 +4697,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4711,7 +4711,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4751,12 +4751,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -4906,7 +4906,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4920,7 +4920,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4960,12 +4960,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0",
          "sha256": "c56216849c2fefd687758e0b4a427c22b3e1394cc394698fd2f05627bd988566",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -5111,7 +5111,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5125,7 +5125,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5197,12 +5197,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -5348,7 +5348,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5362,7 +5362,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5414,7 +5414,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5455,12 +5455,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -5610,7 +5610,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5624,7 +5624,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5675,7 +5675,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5751,12 +5751,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -5907,7 +5907,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5921,7 +5921,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5955,12 +5955,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -6116,12 +6116,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -6271,7 +6271,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6285,7 +6285,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6547,17 +6547,17 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         },
         "mir-mcp": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0",
          "sha256": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6",
          "status": "enabled"
         }
@@ -6765,7 +6765,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6779,7 +6779,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6821,17 +6821,17 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         },
         "mir-mcp": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0",
          "sha256": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6",
          "status": "enabled"
         }
@@ -7039,7 +7039,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7053,7 +7053,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7093,17 +7093,17 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         },
         "mir-lifecycle-hooks": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0",
          "sha256": "<digest:hooks>",
          "status": "enabled"
         }
@@ -7265,7 +7265,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7279,7 +7279,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7322,12 +7322,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -7472,7 +7472,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7486,7 +7486,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7534,12 +7534,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -7684,7 +7684,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7698,7 +7698,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7738,12 +7738,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0",
          "sha256": "c56216849c2fefd687758e0b4a427c22b3e1394cc394698fd2f05627bd988566",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -7888,7 +7888,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7902,7 +7902,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8033,12 +8033,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -8188,7 +8188,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8202,7 +8202,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8236,12 +8236,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -8450,12 +8450,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -8605,7 +8605,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8619,7 +8619,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"

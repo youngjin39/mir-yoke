@@ -309,9 +309,9 @@ class Recorder:
 
     def environment(self, root: Path, extra: dict[str, str | None]) -> dict[str, str]:
         value = {
-            "HOME": str(root / "home"),
+            "HOME": str(root / "user"),
             "CODEX_HOME": str(root / "codex"),
-            "CLAUDE_CONFIG_DIR": str(root / "home/.claude"),
+            "CLAUDE_CONFIG_DIR": str(root / "user/.claude"),
             "MIR_CAPABILITY_HOME": str(root / "cap"),
             # The program finds the account record without HOME, so a case always names its own.
             "MIR_LOCAL_SOURCE": str(root / "local-source.json"),

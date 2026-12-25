@@ -44,7 +44,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -103,7 +103,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -160,7 +160,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -290,7 +290,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -459,7 +459,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -622,7 +622,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -664,7 +664,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -709,7 +709,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -759,7 +759,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -899,7 +899,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1061,7 +1061,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1121,7 +1121,7 @@
         "-I",
         "-B",
         "-u",
-        "<root>/home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py"
+        "<root>/user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py"
        ],
        "command": "python3",
        "env": {}
@@ -1240,7 +1240,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1286,7 +1286,7 @@
             "-I",
             "-B",
             "-u",
-            "<root>/home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py"
+            "<root>/user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py"
            ],
            "command": "python3",
            "env": {}
@@ -1638,7 +1638,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2019,7 +2019,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2064,7 +2064,7 @@
   "calls": [
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"

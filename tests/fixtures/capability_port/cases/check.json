@@ -1248,10 +1248,10 @@
   ],
   "remote": "A",
   "edit": {
-   "home/.agents": "dir 755",
-   "home/.agents/skills": "dir 755",
-   "home/.agents/skills/run": "dir 755",
-   "home/.agents/skills/run/SKILL.md": {
+   "user/.agents": "dir 755",
+   "user/.agents/skills": "dir 755",
+   "user/.agents/skills/run": "dir 755",
+   "user/.agents/skills/run/SKILL.md": {
     "mode": "644",
     "text": "# Mine\n"
    }
@@ -1267,7 +1267,7 @@
     },
     "changed_paths": [],
     "collisions": [
-     "<root>/home/.agents/skills/run"
+     "<root>/user/.agents/skills/run"
     ],
     "command_changes": {
      ".claude/commands/review.md": "add",

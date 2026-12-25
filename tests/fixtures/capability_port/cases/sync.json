@@ -629,7 +629,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -639,7 +639,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -648,7 +648,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -657,7 +657,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -666,7 +666,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -675,7 +675,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -684,7 +684,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -740,7 +740,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -946,31 +946,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -1054,7 +1029,32 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md"
   }
  },
  {
@@ -1271,7 +1271,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -1279,7 +1279,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1301,7 +1301,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -1311,7 +1311,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -1320,7 +1320,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -1329,7 +1329,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -1338,7 +1338,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -1347,7 +1347,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -1356,7 +1356,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1412,7 +1412,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -1934,7 +1934,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -1944,7 +1944,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -1953,7 +1953,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -1962,7 +1962,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -1971,7 +1971,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -1980,7 +1980,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -1989,7 +1989,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-mcp@mir-yoke",
@@ -1998,7 +1998,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2062,7 +2062,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2287,47 +2287,6 @@
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py",
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-mcp/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-mcp/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.claude.json": "file 644 A:plugins/mir-mcp/.mcp.claude.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.codex.json": "file 644 A:plugins/mir-mcp/.mcp.codex.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py": "file 644 A:plugins/mir-mcp/mir_mcp.py",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references/common-contract.json": "file 644 A:plugins/mir-mcp/ontology/references/common-contract.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -2464,7 +2423,48 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-mcp/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-mcp/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.claude.json": "file 644 A:plugins/mir-mcp/.mcp.claude.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.codex.json": "file 644 A:plugins/mir-mcp/.mcp.codex.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py": "file 644 A:plugins/mir-mcp/mir_mcp.py",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references/common-contract.json": "file 644 A:plugins/mir-mcp/ontology/references/common-contract.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": "file 644 A:plugins/mir-mcp/ontology/scripts/ontology_check.py"
   }
  },
  {
@@ -2708,7 +2708,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -2718,7 +2718,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -2727,7 +2727,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -2736,7 +2736,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-lifecycle-hooks@mir-yoke",
@@ -2745,7 +2745,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -2754,7 +2754,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -2763,7 +2763,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -2772,7 +2772,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-lifecycle-hooks@mir-yoke",
@@ -2781,7 +2781,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -2853,7 +2853,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3086,43 +3086,6 @@
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.claude-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/hooks.json": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/hooks.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/windows_hook.py": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/windows_hook.py",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -3211,7 +3174,44 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.claude-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/.codex-plugin/plugin.json": "file 644 hooks:plugins/mir-lifecycle-hooks/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/hooks.json": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/hooks.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/hooks/windows_hook.py": "file 644 hooks:plugins/mir-lifecycle-hooks/hooks/windows_hook.py",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0/skills/continue/SKILL.md": "file 644 hooks:plugins/mir-lifecycle-hooks/skills/continue/SKILL.md"
   }
  },
  {
@@ -3443,7 +3443,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -3453,7 +3453,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -3462,7 +3462,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -3471,7 +3471,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -3480,7 +3480,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -3489,7 +3489,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -3498,7 +3498,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3554,7 +3554,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -3781,36 +3781,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/bin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/bin/tool": {
-    "mode": "755",
-    "text": "#!/bin/sh\nexit 0\n"
-   },
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -3907,7 +3877,37 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/bin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/bin/tool": {
+    "mode": "755",
+    "text": "#!/bin/sh\nexit 0\n"
+   },
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md"
   }
  },
  {
@@ -4144,7 +4144,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -4154,7 +4154,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -4163,7 +4163,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -4172,7 +4172,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -4181,7 +4181,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -4190,7 +4190,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -4199,7 +4199,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4255,7 +4255,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4472,31 +4472,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -4593,7 +4568,32 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md"
   }
  },
  {
@@ -4817,7 +4817,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -4827,7 +4827,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -4836,7 +4836,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -4845,7 +4845,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -4854,7 +4854,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -4863,7 +4863,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -4872,7 +4872,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -4928,7 +4928,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5145,31 +5145,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -5266,7 +5241,32 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md"
   }
  },
  {
@@ -5482,7 +5482,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -5492,7 +5492,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -5501,7 +5501,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -5510,7 +5510,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -5519,7 +5519,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -5528,7 +5528,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -5537,7 +5537,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5593,7 +5593,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -5959,7 +5959,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -5969,7 +5969,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -5978,7 +5978,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -5987,7 +5987,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -5996,7 +5996,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -6005,7 +6005,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6053,7 +6053,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6183,15 +6183,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": null,
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": null,
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": null,
    "project/.claude/agents/fixture-extra.md": "file 600 A:.claude/agents/fixture-extra.md",
    "project/.claude/agents/fixture-main.md": null,
    "project/.claude/commands/review.md": null,
@@ -6247,7 +6238,16 @@
    "runtime/codex/installed": {
     "mode": "600",
     "text": "mir-core\n"
-   }
+   },
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": null
   }
  },
  {
@@ -6471,7 +6471,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -6481,7 +6481,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -6490,7 +6490,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -6499,7 +6499,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -6508,7 +6508,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -6517,7 +6517,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -6526,7 +6526,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6582,7 +6582,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -6788,31 +6788,6 @@
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
    "codex/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md",
    "project/.claude/agents": "dir 755",
    "project/.claude/agents/fixture-main.md": "file 600 A:.claude/agents/fixture-main.md",
    "project/.claude/commands": "dir 755",
@@ -6896,7 +6871,32 @@
    "runtime/codex/marketplace": {
     "mode": "644",
     "text": "<root>/cap/active\n"
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-extra/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-extra/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0/skills/review/SKILL.md": "file 644 A:plugins/mir-extra/skills/review/SKILL.md"
   }
  },
  {
@@ -7233,7 +7233,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -7243,7 +7243,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -7252,7 +7252,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -7261,7 +7261,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -7270,7 +7270,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -7279,7 +7279,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -7288,7 +7288,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7344,7 +7344,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7486,22 +7486,6 @@
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": null,
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": null,
    "codex/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.claude.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.codex.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references/common-contract.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": null,
    "project/.mir/capability-lock.json": {
     "mode": "600",
     "json": {
@@ -7564,7 +7548,23 @@
    "runtime/codex/installed": {
     "mode": "600",
     "text": "mir-core\nmir-extra\n"
-   }
+   },
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.claude-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.codex-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.claude.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/.mcp.codex.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/mir_mcp.py": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/references/common-contract.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/ontology/scripts/ontology_check.py": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-mcp/1.0.0/shared/relations_query.py": null
   }
  },
  {
@@ -7838,7 +7838,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -7848,7 +7848,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -7857,7 +7857,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -7866,7 +7866,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -7875,7 +7875,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -7884,7 +7884,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -7893,7 +7893,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-mcp@mir-yoke",
@@ -7902,7 +7902,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -7966,7 +7966,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8311,12 +8311,12 @@
       "claude-code": {
        "plugins": {
         "mir-core": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
          "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
          "status": "enabled"
         },
         "mir-extra": {
-         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "installed_path": "<root>/user/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
          "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
          "status": "enabled"
         }
@@ -8659,7 +8659,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -8669,7 +8669,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -8678,7 +8678,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -8687,7 +8687,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -8696,7 +8696,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -8705,7 +8705,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -8714,7 +8714,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -8770,7 +8770,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -9374,7 +9374,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -9384,7 +9384,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -9393,7 +9393,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -9402,7 +9402,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -9411,7 +9411,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -9420,7 +9420,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -9429,7 +9429,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -9485,7 +9485,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -9858,7 +9858,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -9868,7 +9868,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -9877,7 +9877,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -9886,7 +9886,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -9895,7 +9895,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -9904,7 +9904,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -9913,7 +9913,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -9969,7 +9969,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -10365,7 +10365,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -10375,7 +10375,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -10384,7 +10384,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -10393,7 +10393,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -10402,7 +10402,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -10411,7 +10411,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -10420,7 +10420,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -10476,7 +10476,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -10986,7 +10986,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -10996,7 +10996,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11005,7 +11005,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11014,7 +11014,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -11023,7 +11023,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -11032,7 +11032,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -11041,21 +11041,21 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11064,7 +11064,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11073,7 +11073,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "remove",
@@ -11085,8 +11085,6 @@
   "changes": {
    "cap": "dir 755",
    "cap/tmp": "dir 755",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
    "project/.claude/agents": "dir 755",
    "project/.claude/commands": "dir 755",
    "runtime": "dir 755",
@@ -11094,7 +11092,9 @@
    "runtime/claude/installed": {
     "mode": "644",
     "text": ""
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755"
   }
  },
  {
@@ -11212,7 +11212,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -11222,7 +11222,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11231,7 +11231,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11240,7 +11240,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -11249,7 +11249,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -11258,7 +11258,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -11267,7 +11267,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11323,7 +11323,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11337,7 +11337,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11346,7 +11346,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11355,7 +11355,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "remove",
@@ -11398,8 +11398,6 @@
    },
    "codex/plugins": "dir 755",
    "codex/plugins/cache": "dir 755",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
    "project/.claude/agents": "dir 755",
    "project/.claude/commands": "dir 755",
    "runtime": "dir 755",
@@ -11412,7 +11410,9 @@
    "runtime/codex/installed": {
     "mode": "644",
     "text": ""
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755"
   }
  },
  {
@@ -11530,7 +11530,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -11540,7 +11540,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11549,7 +11549,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11558,7 +11558,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -11567,7 +11567,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -11576,7 +11576,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -11585,7 +11585,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11641,7 +11641,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11655,7 +11655,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -11665,7 +11665,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11674,7 +11674,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11683,7 +11683,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -11692,7 +11692,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -11701,7 +11701,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -11710,7 +11710,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11766,7 +11766,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -11896,7 +11896,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -11906,7 +11906,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -11915,7 +11915,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -11924,7 +11924,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -11933,7 +11933,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -11942,7 +11942,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -11951,7 +11951,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12007,7 +12007,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12021,7 +12021,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12031,7 +12031,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12040,7 +12040,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12049,7 +12049,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12058,7 +12058,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12067,7 +12067,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -12076,7 +12076,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12132,7 +12132,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12286,7 +12286,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12296,7 +12296,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12305,7 +12305,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12314,7 +12314,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12323,7 +12323,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12332,7 +12332,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12380,7 +12380,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12394,7 +12394,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12404,7 +12404,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12413,7 +12413,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12422,7 +12422,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12431,7 +12431,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12440,7 +12440,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -12449,7 +12449,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12505,7 +12505,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12635,7 +12635,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12645,7 +12645,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12654,7 +12654,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12663,7 +12663,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12672,7 +12672,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12681,7 +12681,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12691,7 +12691,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12700,7 +12700,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12709,7 +12709,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12718,7 +12718,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12727,7 +12727,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -12736,7 +12736,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12792,7 +12792,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -12924,7 +12924,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -12934,7 +12934,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -12943,7 +12943,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -12952,7 +12952,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -12961,7 +12961,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -12970,7 +12970,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -12979,7 +12979,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13035,7 +13035,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13049,7 +13049,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -13059,7 +13059,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -13068,7 +13068,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -13077,7 +13077,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -13086,7 +13086,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -13095,7 +13095,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -13104,7 +13104,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13160,7 +13160,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13289,7 +13289,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -13299,7 +13299,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -13308,7 +13308,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -13317,7 +13317,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -13326,7 +13326,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -13335,7 +13335,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -13344,7 +13344,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13400,7 +13400,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -13414,7 +13414,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -13423,7 +13423,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -13432,7 +13432,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "remove",
@@ -13475,8 +13475,6 @@
    },
    "codex/plugins": "dir 755",
    "codex/plugins/cache": "dir 755",
-   "home/.claude/plugins": "dir 755",
-   "home/.claude/plugins/cache": "dir 755",
    "project/.claude/agents": "dir 755",
    "project/.claude/commands": "dir 755",
    "runtime": "dir 755",
@@ -13489,7 +13487,9 @@
    "runtime/codex/installed": {
     "mode": "644",
     "text": ""
-   }
+   },
+   "user/.claude/plugins": "dir 755",
+   "user/.claude/plugins/cache": "dir 755"
   }
  },
  {
@@ -13505,16 +13505,16 @@
   ],
   "remote": "A",
   "edit": {
-   "home/.claude/skills": "dir 755",
-   "home/.claude/skills/run": "dir 755",
-   "home/.claude/skills/run/SKILL.md": {
+   "user/.claude/skills": "dir 755",
+   "user/.claude/skills/run": "dir 755",
+   "user/.claude/skills/run/SKILL.md": {
     "mode": "644",
     "text": "# Mine\n"
    }
   },
   "exit": 1,
   "stdout": "",
-  "stderr": "ERROR: standalone skill collision detected; move or disable it explicitly before applying (nothing was removed):\n- <root>/home/.claude/skills/run\n",
+  "stderr": "ERROR: standalone skill collision detected; move or disable it explicitly before applying (nothing was removed):\n- <root>/user/.claude/skills/run\n",
   "calls": [
    [
     "git",
@@ -14936,7 +14936,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -14944,7 +14944,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -14966,7 +14966,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -14976,7 +14976,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -14985,7 +14985,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -14994,7 +14994,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -15003,7 +15003,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -15012,7 +15012,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -15021,7 +15021,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -15077,7 +15077,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -15381,7 +15381,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -15389,7 +15389,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -15529,7 +15529,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -15537,84 +15537,7 @@
    ],
    [
     "claude",
-    "<root>/home",
-    "plugin",
-    "list",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "marketplace",
-    "list",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "list",
-    "--json"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "marketplace",
-    "add",
-    "<root>/cap/active",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "uninstall",
-    "mir-core@mir-yoke",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "uninstall",
-    "mir-extra@mir-yoke",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "uninstall",
-    "mir-mcp@mir-yoke",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "install",
-    "mir-core@mir-yoke",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
-    "install",
-    "mir-extra@mir-yoke",
-    "--scope",
-    "user"
-   ],
-   [
-    "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -15624,54 +15547,6 @@
     "<root>/codex",
     "plugin",
     "marketplace",
-    "add",
-    "<root>/cap/active",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "remove",
-    "mir-core@mir-yoke",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "remove",
-    "mir-extra@mir-yoke",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "remove",
-    "mir-mcp@mir-yoke",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "add",
-    "mir-core@mir-yoke",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "add",
-    "mir-extra@mir-yoke",
-    "--json"
-   ],
-   [
-    "claude",
-    "<root>/home",
-    "plugin",
     "list",
     "--json"
    ],
@@ -15684,7 +15559,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -15694,7 +15569,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -15703,7 +15578,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -15712,7 +15587,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -15721,7 +15596,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -15730,7 +15605,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -15739,7 +15614,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -15795,7 +15670,132 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "marketplace",
+    "add",
+    "<root>/cap/active",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "uninstall",
+    "mir-core@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "uninstall",
+    "mir-extra@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "uninstall",
+    "mir-mcp@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "install",
+    "mir-core@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "install",
+    "mir-extra@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/user",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "marketplace",
+    "add",
+    "<root>/cap/active",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-core@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-extra@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-mcp@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "add",
+    "mir-core@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "add",
+    "mir-extra@mir-yoke",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16055,7 +16055,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -16063,7 +16063,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16085,7 +16085,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -16095,7 +16095,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -16104,7 +16104,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -16113,7 +16113,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -16122,7 +16122,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -16131,7 +16131,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -16140,7 +16140,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16196,7 +16196,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16595,7 +16595,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "list",
@@ -16603,7 +16603,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16625,7 +16625,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -16635,7 +16635,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -16644,7 +16644,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -16653,7 +16653,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -16662,7 +16662,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -16671,7 +16671,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -16680,7 +16680,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16736,7 +16736,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -16892,30 +16892,6 @@
    "codex/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/SKILL.md": null,
    "codex/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references": null,
    "codex/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references/notes.md": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.claude-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.claude-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.codex-plugin": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.codex-plugin/plugin.json": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/keep": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/keep/SKILL.md": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/SKILL.md": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references": null,
-   "home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references/notes.md": null,
    "project/.mir/capability-lock.json": {
     "mode": "600",
     "json": {
@@ -16970,7 +16946,31 @@
      },
      "synced_at": "<time:1>"
     }
-   }
+   },
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.claude-plugin/plugin.json": "file 644 A:plugins/mir-core/.claude-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/.codex-plugin/plugin.json": "file 644 A:plugins/mir-core/.codex-plugin/plugin.json",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/keep/SKILL.md": "file 644 A:plugins/mir-core/skills/keep/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": "file 644 A:plugins/mir-core/skills/run/SKILL.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references": "dir 755",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/references/notes.md": "file 644 A:plugins/mir-core/skills/run/references/notes.md",
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.claude-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.claude-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.codex-plugin": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/.codex-plugin/plugin.json": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/keep": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/keep/SKILL.md": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/SKILL.md": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references": null,
+   "user/.claude/plugins/cache/mir-yoke/mir-core/1.1.0/skills/run/references/notes.md": null
   }
  },
  {
@@ -17317,7 +17317,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "marketplace",
     "add",
@@ -17327,7 +17327,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-core@mir-yoke",
@@ -17336,7 +17336,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-extra@mir-yoke",
@@ -17345,7 +17345,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "uninstall",
     "mir-mcp@mir-yoke",
@@ -17354,7 +17354,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-core@mir-yoke",
@@ -17363,7 +17363,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "install",
     "mir-extra@mir-yoke",
@@ -17372,7 +17372,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"
@@ -17428,7 +17428,7 @@
    ],
    [
     "claude",
-    "<root>/home",
+    "<root>/user",
     "plugin",
     "list",
     "--json"

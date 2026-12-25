@@ -130,7 +130,7 @@ def acknowledge(*names: str, digest: str | None = None) -> Edit:
 
 def mcp_evidence(runtime: str, session: str, **changes: object) -> Edit:
     """What an operator writes down for the exact MCP calls of one runtime session."""
-    home = "home/.claude" if runtime == "claude-code" else "codex"
+    home = "user/.claude" if runtime == "claude-code" else "codex"
     installed = f"<root>/{home}/plugins/cache/mir-yoke/mir-mcp/1.0.0"
     claude = runtime == "claude-code"
     script = f"{installed}/mir_mcp.py" if claude else "./mir_mcp.py"
@@ -186,7 +186,7 @@ def mcp_evidence(runtime: str, session: str, **changes: object) -> Edit:
 # --- States ---------------------------------------------------------------------------------------
 def clean(root: Path) -> None:
     """Two projects that were never enrolled, two empty accounts, no capability home."""
-    for name in ("home/.claude", "codex", "tmp"):
+    for name in ("user/.claude", "codex", "tmp"):
         (root / name).mkdir(parents=True)
     for project in ("project", "peer"):
         for path, body in {
@@ -299,7 +299,7 @@ case(
     edit=both(
         remove(f"project/{SOURCES}"),
         remove(f"project/{LOCK}"),
-        write("home/.claude/skills/run/SKILL.md", "# Mine\n"),
+        write("user/.claude/skills/run/SKILL.md", "# Mine\n"),
     ),
 )
 case(
@@ -330,7 +330,7 @@ case(
             "runtime/claude/rows",
             '{"id": "mir-core@mir-yoke", "version": "1.0.0", "scope": "project", '
             '"enabled": true, "projectPath": "<root>/project", "installPath": '
-            '"<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
+            '"<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
         ),
     ),
 )
@@ -342,7 +342,7 @@ case(
         "runtime/claude/rows",
         '{"id": "mir-core@mir-yoke", "version": "1.0.0", '
         '"scope": "project", "enabled": true, "projectPath": "<root>/project", "installPath": '
-        '"<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
+        '"<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
     ),
 )
 case(
@@ -514,7 +514,7 @@ case(
     "security:standalone_collision_fails_without_deleting_it",
     "",
     state="clean",
-    edit=write("home/.agents/skills/run/SKILL.md", "# Mine\n"),
+    edit=write("user/.agents/skills/run/SKILL.md", "# Mine\n"),
 )
 case(
     "check/missing-project-files",
@@ -936,7 +936,7 @@ case(
     "security:standalone_collision_fails_without_deleting_it",
     "--apply",
     state="clean",
-    edit=write("home/.claude/skills/run/SKILL.md", "# Mine\n"),
+    edit=write("user/.claude/skills/run/SKILL.md", "# Mine\n"),
 )
 case(
     "sync/missing-project-files",
@@ -1123,7 +1123,7 @@ PROJECT_ROW = write(
     "runtime/claude/rows",
     '{"id": "mir-core@mir-yoke", "version": "1.0.0", '
     '"scope": "project", "enabled": true, "projectPath": "<root>/project", '
-    '"installPath": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
+    '"installPath": "<root>/user/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
 )
 case(
     "update/claude-project-row",
