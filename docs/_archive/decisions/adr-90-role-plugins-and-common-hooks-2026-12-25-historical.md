@@ -490,7 +490,7 @@ manager changes with it. Tests: `test_should_block_repository_absence_after_limi
 
 ## Amendment: 2026-10-31 — handoff checker fixes from round p (0.13.49)
 
-An offline judge of three my-life author/recipient chains under 0.13.48 (2026-10-31) found three
+An offline judge of three <project> author/recipient chains under 0.13.48 (2026-10-31) found three
 checker false negatives and four false positives. An absence claim was treated as scoped when any
 scope word appeared elsewhere on its line; scope words now count only in the claim's own clause,
 while a search qualifier in the same item still bounds it. The verified-in-repo digest rule now
@@ -503,7 +503,7 @@ handoff handler digest in the manager changes with it. Tests: the `test_round_p_
 
 ## Amendment: 2026-10-31 — handoff checker fixes from round q (0.13.50)
 
-An offline judge of three my-life author/recipient chains under 0.13.49 (2026-10-31) found one
+An offline judge of three <project> author/recipient chains under 0.13.49 (2026-10-31) found one
 checker false negative and three false positives. A Glob call at the repository root without a
 `glob` argument counted as a complete search whatever its `pattern`; a root Glob is now complete
 only for a whole-tree pattern, and any other pattern is a bounded scope. A contract declaration
@@ -527,7 +527,7 @@ allowed-source scope and a conditional proposal under a read-only May read as ex
 `provenance` extracted as a pin, and a Korean suffix after a pin label. They are removed. The
 author check also asks once, on the first block, for a re-read when a line cites source lines and
 makes a universal claim about quoted output; this targets the source misreading that failed three
-of the last six my-life chains, and it is a request, not a finding. Contradictions between
+of the last six <project> chains, and it is a request, not a finding. Contradictions between
 separate lines remain outside lexical reach. The reviewed handoff handler digest in the manager
 changes with it. Tests: the `test_round_r_*` rows in
 `native/handoff-packet/tests/fixtures/handoff-adr-90.json`.

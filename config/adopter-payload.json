@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "0bb46c7079c5ae4a9bac864880add6d7d6c512381c7b3a129de140e793ad986c"
+      "sha256": "a93e13f287bdf853cb8d69a1dc94d1b0e3b9ec222dfd0387aa940329f4950bbb"
     },
     {
       "classification": "reference",
@@ -575,7 +575,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/README.md",
-      "sha256": "8c498bf156d11290e9a551f4ea12778b9f115c3d883fe80cbd40db1bf02963d0"
+      "sha256": "38186413875cce9764ca3ae7fddf6e8bc479137f05ab9944c8470e432933f9ef"
     },
     {
       "classification": "historical",
@@ -941,7 +941,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-90-role-plugins-and-common-hooks-2026-12-25-historical.md",
-      "sha256": "b907ae26a972b17ca3d71dfb7e951f1fa8b9c72574160e40225ff680e3ad8d52"
+      "sha256": "54e3e683a7c4d94451356cfd774c6bb9a6629057d9a0b44931e1e953a8e8c220"
     },
     {
       "classification": "historical",

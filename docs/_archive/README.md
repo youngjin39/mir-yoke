@@ -24,7 +24,7 @@ in force. A session does not carry out a procedure that it finds here.
   whole keep their names.
 - **Bytes.** An archived file keeps its content, so its links can point to places that have moved. The
   ledger says where a path went. A former text that was copied here has `<id>` in place of a message
-  number.
+  number and `<project>` in place of a private project's name.
 - **No pointer stays behind.** The ledger and the [decision index](../decisions/INDEX.md) lead from an old
   name to its place.
 - **Status.** A decision keeps the status that it had: `superseded` when a later decision replaced it,

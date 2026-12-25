@@ -981,7 +981,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 - On the first author block only, a line that cites source lines and makes a universal claim
   about quoted output (all/every/always and Korean equivalents, with an output verb) gets one
   re-read request: keep the claim only if each case's quoted literal shows it, else narrow it.
-  Three of the last six my-life chains misstated the same source branch in this form. Recipient
+  Three of the last six chains of one project misstated the same source branch in this form. Recipient
   answers and the final retry skip it; it is a verification request, not a finding.
 
 ### Changed
@@ -1698,7 +1698,7 @@ consumers keep the v0.13.72 native pins and should not update until the next ful
 
 ### Fixed
 
-- The Stop check skipped a packet whose labels were translated (round f, quietleaf: Korean
+- The Stop check skipped a packet whose labels were translated (round f, one project: Korean
   headings, pins re-fenced without the `handoff pins:` marker, enlarged authority). A packet is
   now also recognized by forwarded pin keys (`pin_inventory`, `mapping_sha256`) or a handoff
   heading line, so such packets get the one-shot repair. Plain replies stay untouched.
