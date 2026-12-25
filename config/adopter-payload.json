@@ -341,7 +341,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "ARCHITECTURE.md",
-      "sha256": "a09b69314acdb2c05364396ea1018aaacae38dae0ee1207aeb0709b629e548c4"
+      "sha256": "1e48c2f50e6f4278200f4cb6dc7faece3646caa578841136e2e6fb0f6d2d1962"
     },
     {
       "classification": "reference",
@@ -414,12 +414,6 @@
       "disposition": "remove",
       "path": "config/adopter-payload.schema.json",
       "sha256": "0dd438fd11607e70b0cc8e03969e30b8619470e9675f78f8ddc7732d9b6f2080"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "config/bluebrick-paths.json",
-      "sha256": "8566d1ab7ab7d7e2882b7fcfc1f8db32af5b9d457c1ab688befc5c2addb1392a"
     },
     {
       "classification": "reference",
@@ -575,7 +569,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/template-assets.json",
-      "sha256": "9dfe07674ffee2775678b6e85e22fa1c7343723a50e39d93478939de03f23d1c"
+      "sha256": "c156c3477c1bc766126186d88e252032cad63ddba31cc0cf904f748a25abf388"
     },
     {
       "classification": "template-maintainer-tool",
@@ -587,13 +581,49 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "9c3dd8624a2e0f5c25c69721ce1043ca5601d6e04707841437a12b0a2a91b67c"
+      "sha256": "3faed8443ca87e972a1c4d22a36eeb24cc8d86f0f11e73ca50a1408c0346e775"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/README.md",
-      "sha256": "ecf4c8d2c5b5544aec6791a4ef7f626f02ffba43c6adcae252c32fd7bbe638c7"
+      "sha256": "63b529e65e2b50e827daba013bbd90c91132c3f8a5d6f36536faf3752843de58"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/adoption.md",
+      "sha256": "2a86da5839580c190f183492145bd89862d43c81f688013dfeef1ea322585192"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/bluebrick-paths.json",
+      "sha256": "8566d1ab7ab7d7e2882b7fcfc1f8db32af5b9d457c1ab688befc5c2addb1392a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/capability.md",
+      "sha256": "85942be54ad690a3f4f74789117674c2978657db05e9fcee32244b26b7773ccc"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/contract.md",
+      "sha256": "978085058d26c4046a4885e8c7d41fe834f456c383fcbeff52e236cd16d2ec5e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/history.md",
+      "sha256": "d1607d2aac8afd09ccf328444352605702f9609280419d4ef6a8f6d3fc13d52f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/bluebricks/maintenance.md",
+      "sha256": "26ad31e08657a24213faf8e6db5ecbf21cfe97cd165b50c06b0b22cb2f99c1d6"
     },
     {
       "classification": "historical",
@@ -1612,8 +1642,26 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/history/centralization-historical.md",
+      "sha256": "cab8dc062100199c1834adb07edcd338c98efe527994eece892b9504e442f208"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/codex-plugin-agents-commands-feature-request-historical.md",
+      "sha256": "3ce9fa260e0138a3737e0e98beb8ea74ee3515d4f07b87d1c58b30ceff14372e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/operations/ontology-distribution-rehearsal-historical.md",
       "sha256": "40591d044de32e17cf87408f202f6c92439aa20888cdf60ac04aeae3231008a6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/project-hooks-supply-historical.md",
+      "sha256": "0e59e2d0d59ceeae1e52396abc0a245feb664ab6cf49acf8fcf5214bcd85ace4"
     },
     {
       "classification": "historical",
@@ -1964,36 +2012,6 @@
       "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
     },
     {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/bluebricks/adoption.md",
-      "sha256": "2a86da5839580c190f183492145bd89862d43c81f688013dfeef1ea322585192"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/bluebricks/capability.md",
-      "sha256": "85942be54ad690a3f4f74789117674c2978657db05e9fcee32244b26b7773ccc"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/bluebricks/contract.md",
-      "sha256": "978085058d26c4046a4885e8c7d41fe834f456c383fcbeff52e236cd16d2ec5e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/bluebricks/history.md",
-      "sha256": "d1607d2aac8afd09ccf328444352605702f9609280419d4ef6a8f6d3fc13d52f"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/bluebricks/maintenance.md",
-      "sha256": "26ad31e08657a24213faf8e6db5ecbf21cfe97cd165b50c06b0b22cb2f99c1d6"
-    },
-    {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/.gitkeep",
@@ -2003,7 +2021,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "19438c9d00e28619573d0f156a853651dd6b96ef773edd4414560d02d1938e81"
+      "sha256": "71b4a77c7d91aa1ceda3b855c998e77c8ba309ca308bb306f9d2f6711db46e1b"
     },
     {
       "classification": "historical",
@@ -2345,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "6b4f92794de3493144f64e4700fbd11c6c52f2788289a2d2b763c6adaecfa9b2"
+      "sha256": "369cf75045eb5d24899add1e11f8d8f9a76f786769acc35d3d5b769a3587e265"
     },
     {
       "classification": "reference",
@@ -2357,7 +2375,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "8c63b3c20f16942d622a0406e785ee41221d3d198c95235da47fed42611f54c6"
+      "sha256": "4b72e0dfdf9e6a7454acb5ef948434dbe215593cb01167c4cb08245c2b38aeb3"
     },
     {
       "classification": "reference",
@@ -2812,12 +2830,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/history/centralization/README.md",
-      "sha256": "cab8dc062100199c1834adb07edcd338c98efe527994eece892b9504e442f208"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/knowledge/srr-code-relations.md",
       "sha256": "f47eaa303dddfe54aaa6b9d6bd6f15812d4f3b46b97442bdf3aa352cad02b827"
     },
@@ -2826,12 +2838,6 @@
       "disposition": "remove",
       "path": "docs/memory-map.md",
       "sha256": "2f5ff3fa3fb442e72c9fa05a4cbc6cf725eff27a29f2fac65d7a1bc9c529f037"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/operations/codex-plugin-agents-commands-feature-request.md",
-      "sha256": "3ce9fa260e0138a3737e0e98beb8ea74ee3515d4f07b87d1c58b30ceff14372e"
     },
     {
       "classification": "reference",
@@ -2849,7 +2855,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/harness-engineering-upgrade.md",
-      "sha256": "687847818af318db1fc748080e51a732fab29abdb2a14829c81fb07517db6150"
+      "sha256": "a4e25e3ed955458e2b1ed30c3eb1a8a9a82965f9327b6cba631edb3b2994fa1e"
     },
     {
       "classification": "reference",
@@ -2880,12 +2886,6 @@
       "disposition": "remove",
       "path": "docs/operations/preservation-first-reconciliation.md",
       "sha256": "09a5dd3e787367743586220b7f19d45bacfa69910e1ba70baa367a96d9985bad"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/operations/project-hooks-supply.md",
-      "sha256": "0e59e2d0d59ceeae1e52396abc0a245feb664ab6cf49acf8fcf5214bcd85ace4"
     },
     {
       "classification": "reference",
@@ -14171,7 +14171,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_decision_authority.py",
-      "sha256": "745c56402ec754aeae08e672838a7f255a008de03a96b476cc71e38ed3f9a89c"
+      "sha256": "f382f35873a153656c3dc39bd08bf3e578f42142cff8dc466d0037b8335b61ac"
     },
     {
       "classification": "template-maintainer-tool",

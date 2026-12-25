@@ -44,5 +44,19 @@ claimed to be current.
 - **Ledger-tracked**: `INDEX.md` records one append-only row per archived item,
   and it is complete — 95 rows for 95 documents, verified in both directions.
 
+## Centralization decisions
+
+Mir Yoke once carried fleet concepts that are not part of its product (ADR-78). Their records are
+history, not operating instructions, release gates or permission grants:
+
+- ADR-26: rollout and share pipeline
+- ADR-27: back-propagation
+- ADR-48: central fleet management and direct apply
+- ADR-52: fleet administration and writes across repositories
+- ADR-54: fleet parity manifest anchored to the template
+
+The phase and application documents under `harness-engineering/` belong to the same period. Git
+history is the source for removed programs.
+
 Do not add new working documents here. Write them under the live `docs/` tree;
 they arrive here only once retired and recorded in the ledger.

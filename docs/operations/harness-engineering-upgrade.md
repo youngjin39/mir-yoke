@@ -229,9 +229,9 @@ surface.
 | Concern | Current source |
 |---|---|
 | Product and authority | [ADR-83](../decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md), [ADR-84](../decisions/adr-84-harness-upgrade-guidance-and-runtime-hygiene.md) |
-| Minimal adoption | [Starter](../../starter/), [Adoption bluebrick](../bluebricks/adoption.md) |
+| Minimal adoption | [`mir-init` guide](mir-init.md); without an install the [Starter](../../starter/) |
 | Empty-project foundation | [Project Agent Kit](../../recipes/project-agent-kit/README.md) |
-| Repository governance | [Governance skill](../../plugins/mir-core/skills/governance/SKILL.md), [Maintenance bluebrick](../bluebricks/maintenance.md) |
+| Repository governance | [Governance skill](../../plugins/mir-core/skills/governance/SKILL.md), [Architecture](../../ARCHITECTURE.md#rules-that-hold-everywhere) |
 | Context and memory | [ADR-74](../decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md), optional `mir context` and `mir memory` CLI |
 | Embeddings | [Index lifecycle shape](../architecture/embedding-index-lifecycle-shape.md), [operations](embedding-lifecycle-operations.md) |
 | Agents and skills | `config/repo-agent-management.json`, `config/capability-sources.json`, `plugins/` |
@@ -242,7 +242,7 @@ surface.
 
 `docs/harness-engineering/` and older fleet/governance decisions preserve design chronology. They
 are historical, may mention removed tools, and must not be applied as current operational
-instructions. Start from ADR-83, ADR-84, the current bluebricks, and this guide. Use history only to
+instructions. Start from the [decision index](../decisions/INDEX.md) and this guide. Use history only to
 answer a specific provenance question.
 
 ## Maintainer verification

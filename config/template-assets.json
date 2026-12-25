@@ -91,14 +91,11 @@
       "classification": "reference",
       "include": [
         "docs/architecture/**",
-        "docs/bluebricks/**",
-        "docs/history/**",
         "docs/knowledge/**",
         "docs/operations/**",
         "docs/patterns/**",
         "docs/references/**",
         "docs/templates/**",
-        "config/bluebrick-paths.json",
         "config/repos/**",
         "spec/**",
         "tasks/**"

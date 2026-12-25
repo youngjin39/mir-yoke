@@ -169,9 +169,6 @@ def test_should_make_adr_90_the_role_plugin_and_common_hook_authority() -> None:
     metadata = _frontmatter(ROLE_PLUGIN_ADR)
     index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
     body = ROLE_PLUGIN_ADR.read_text(encoding="utf-8")
-    issue_draft = (
-        ROOT / "docs/operations/codex-plugin-agents-commands-feature-request.md"
-    ).read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
     assert metadata["amends"] == ["adr-88", "adr-89"]
@@ -179,9 +176,6 @@ def test_should_make_adr_90_the_role_plugin_and_common_hook_authority() -> None:
     assert "mir-lifecycle-hooks" in body
     assert "does not mean that plugin hooks were removed" in body
     assert "Neither host currently has an MCP server registered" in body
-    assert "https://github.com/openai/codex/issues/18308" in issue_draft
-    assert "issuecomment-5527444139" in issue_draft
-    assert "namespaced command aliases" in issue_draft
     assert index.index("ADR-90") < index.index("ADR-89")
 
 
@@ -199,11 +193,11 @@ def test_should_preserve_adr_82_only_as_an_inert_reference() -> None:
 # @spec FR-008
 def test_should_route_centralization_decisions_to_history_when_reading_current_authority() -> None:
     index = (ROOT / "docs/decisions/INDEX.md").read_text(encoding="utf-8")
-    history = (ROOT / "docs/history/centralization/README.md").read_text(encoding="utf-8")
+    history = (ROOT / "docs/_archive/README.md").read_text(encoding="utf-8")
 
     assert "Current Authority" in index
     assert "Historical Decisions" in index
-    assert "docs/history/centralization" in index
+    assert "](../_archive/README.md)" in index
     for adr in ("ADR-26", "ADR-27", "ADR-48", "ADR-52", "ADR-54"):
         assert adr in history
 
@@ -213,7 +207,6 @@ def test_operations_guides_route_project_jobs_to_account_delivery() -> None:
         "global-plugin-migration.md",
         "new-machine-setup.md",
         "harness-engineering-upgrade.md",
-        "project-hooks-supply.md",
         "mir-executor-sync.md",
         "windows-wsl-reference-adaptation.md",
     ):

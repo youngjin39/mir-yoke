@@ -46,8 +46,6 @@ A reader who wants the system as a whole starts with the
 These records govern nothing. Their text is in [`docs/_archive/decisions/`](../_archive/README.md).
 "Mir Harness ADR" is a number of the Mir Harness repository; the same number in this repository is
 another record.
-The decisions of the centralization period are listed in
-[`docs/history/centralization`](../history/centralization/README.md).
 
 | Record | Status | In its place |
 |---|---|---|

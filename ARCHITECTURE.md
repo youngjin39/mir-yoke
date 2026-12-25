@@ -71,6 +71,7 @@ The detailed architecture of the main flow, with a code pointer for each stateme
 - A hook that cannot run lets the call go on, except where the delegation check refuses it.
 - An apply proves the bytes it replaces, refuses links and leaves unrecognized content alone.
 - Shared code is approved once per release, by a person who saw the exact bytes.
+- A digest proves which bytes are there. It proves no activation and grants no authority.
 - New programs are written in Rust. Python stays where the console and the capability manager need it.
 - Generated files are regenerated, not edited: `AGENTS.md`, `.codex/`, `docs/memory-map.md`,
   `tasks/lessons.md` and `config/adopter-payload.json`.

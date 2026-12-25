@@ -211,8 +211,8 @@ returned responses from all five MCP tools with the native backend. The four req
 observations do not establish live execution of every optional job [E2, E6].
 
 - **E1.** The [Kit recipe](../../recipes/project-agent-kit/README.md) specifies the earlier pinned wrapper,
-  renderer, hook scripts, and output registrations. [Project hook supply](../operations/project-hooks-supply.md)
-  describes optional project-local native placement. [The capability manager](../../src/mir/core/capabilities/manager.py)
+  renderer, hook scripts, and output registrations. [Project hook supply](../_archive/operations/project-hooks-supply-historical.md)
+  described optional project-local native placement. [The capability manager](../../src/mir/core/capabilities/manager.py)
   records enrolled consumer revisions and distinguishes pending local updates.
   [The init guide](../operations/mir-init.md) describes the planner's checkout-local view.
 - **E2.** [The capability source](../../config/capability-sources.json) lists the role plugins,

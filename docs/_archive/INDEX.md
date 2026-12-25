@@ -151,3 +151,8 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/patterns/content-workspace.md | docs/_archive/patterns/content-workspace.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
 | 2026-12-25 | examples | docs/_archive/examples | examples | sample projects of the template, with skills that no longer exist |
 | 2026-12-25 | reference-templates | docs/_archive/reference-templates | reference | files of the composition design that ADR-83 superseded; never active |
+| 2026-12-25 | docs/bluebricks | docs/_archive/bluebricks | bluebricks | module notes of the template; ARCHITECTURE.md holds the rules that are still true |
+| 2026-12-25 | config/bluebrick-paths.json | docs/_archive/bluebricks/bluebrick-paths.json | bluebricks | module notes of the template; ARCHITECTURE.md holds the rules that are still true |
+| 2026-12-25 | docs/history/centralization/README.md | docs/_archive/history/centralization-historical.md | history | the archive README holds the list |
+| 2026-12-25 | docs/operations/project-hooks-supply.md | docs/_archive/operations/project-hooks-supply-historical.md | operations | a binary per project with provider pins that were never set; the lifecycle plugin supplies the project jobs |
+| 2026-12-25 | docs/operations/codex-plugin-agents-commands-feature-request.md | docs/_archive/operations/codex-plugin-agents-commands-feature-request-historical.md | operations | a request to another project that nothing waits for |

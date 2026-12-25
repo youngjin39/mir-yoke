@@ -125,7 +125,7 @@ GitHub-authenticated route is available.
 Plugin command aliases remain a separate request because a command name, discoverability contract,
 and explicit invocation UX are not the same thing as an implicitly selected skill. The exact
 comment and issue drafts live in
-`docs/operations/codex-plugin-agents-commands-feature-request.md`.
+`docs/_archive/operations/codex-plugin-agents-commands-feature-request-historical.md`.
 
 ## 3. Consequences
 
