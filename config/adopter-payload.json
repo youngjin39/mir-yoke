@@ -317,7 +317,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "12314230a29bd4b49bc4fef2608b49dbd56ad46663e5dec3f0fc69211a23f20d"
+      "sha256": "88276ff1686eedb7dceac82a2c05e05f9ac941530b2c02a462c763ab8c135c45"
     },
     {
       "classification": "reference",
@@ -3293,7 +3293,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/generate_derivatives/documents.rs",
-      "sha256": "25861bb9c5af34ddb009a5fffd1990df2dd05794988710f4f9cce764cef6b4fc"
+      "sha256": "db965d19cb7738246de28591632e1e9ec0696c884177213bcdc4f6f39c895fcd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -3383,7 +3383,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/guard_record_facts.rs",
-      "sha256": "9ae435a94cdf8c1d5a9ed82907b896d578e1d0042b5ab8a0b2fffd32502b8314"
+      "sha256": "ede4d5e9875e6e8f423e37594a535ca9dc6739f48c534ec92ca407d508f26705"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4403,7 +4403,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/shell_read.rs",
-      "sha256": "545b3c95c0ad760277bf515af862f29b3a42f512f21dabf07f287cbf0dc962f6"
+      "sha256": "acff96ce6d504d62b8f61d14cce52217c9f128e55ecc8fd83de97ddef0319539"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10055,7 +10055,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/generate_derivatives_composition.rs",
-      "sha256": "8004ea7b06e4ab09b28f4d3d9fc8b799f5f4d45182c9dda2e01c6cee8207583b"
+      "sha256": "048e44fd5b991a5e319ffc2dc2fde16c27e0fdcf3ea61b1bcca99ad4e65579ab"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12887,7 +12887,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/conftest.py",
-      "sha256": "1918f445e7a160c429682120c4f336969d53fd738a0cfaf55416d699d85985e7"
+      "sha256": "54499ee4500ab038095a3ac995b663e1d5618d55c605c980af7dda6e178821c1"
     },
     {
       "classification": "template-maintainer-tool",

@@ -854,6 +854,72 @@ Path("expected.json").write_text(json.dumps({"hooks": hooks}, indent=2) + "\n")
         read(root.path(), "expected.json")
     );
 }
+/// A session can stand in any folder of a project, and a path can hold a space.
+#[cfg(unix)]
+#[test]
+fn a_generated_hook_command_starts_from_a_subfolder_of_a_path_with_a_space() {
+    use std::os::unix::fs::PermissionsExt;
+    let settings = json!({ "hooks": { "SessionStart": [{ "hooks": [
+        { "type": "command", "command": ".claude/hooks/start.sh", "timeout": 5 },
+    ] }] } });
+    let mut forms = std::collections::BTreeSet::new();
+    for mode in [
+        "codex-from-settings",
+        "five-event-project",
+        "supported-root-path",
+        "shared-events-root-exec",
+    ] {
+        let source = fixture();
+        let mut v = record();
+        v["derivatives"]["hooks"] = json!(mode);
+        v["derivatives"]["preserve"] = json!([]);
+        save(source.path(), v);
+        put(
+            source.path(),
+            ".claude/settings.json",
+            &settings.to_string(),
+        );
+        ok(run(source.path(), &[]));
+        let hooks: Value = serde_json::from_str(&read(source.path(), ".codex/hooks.json")).unwrap();
+        let command = &hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"];
+        let command = command.as_str().unwrap();
+        forms.insert(command.to_owned());
+
+        let folder = scratch();
+        let project = folder.path().join("a project \u{e9}");
+        put(
+            &project,
+            ".claude/hooks/start.sh",
+            "#!/bin/sh\nprintf '%s|' \"$0\" \"${CLAUDE_PROJECT_DIR:-}\"\ncat\n",
+        );
+        let script = project.join(".claude/hooks/start.sh");
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(project.join("sub folder/deep")).unwrap();
+        let git = ["-c", "init.templateDir=", "init", "-q"];
+        let git = Command::new("git").args(git).current_dir(&project).output();
+        ok(git.unwrap());
+        for place in ["", "sub folder/deep"] {
+            let output = Command::new("/bin/sh")
+                .args(["-c", command])
+                .current_dir(project.join(place))
+                .env_remove("CLAUDE_PROJECT_DIR")
+                .output()
+                .unwrap();
+            let text = String::from_utf8(output.stdout).unwrap();
+            let words: Vec<&str> = text.split('|').collect();
+            assert!(output.status.success(), "{mode} {place}: {command}");
+            assert!(
+                words[0].ends_with(".claude/hooks/start.sh"),
+                "{mode}: {text}"
+            );
+            // This form hands the project over by the folder of the session alone.
+            if mode != "supported-root-path" {
+                assert_eq!(Path::new(words[1]), project, "{mode} {place}");
+            }
+        }
+    }
+    assert_eq!(forms.len(), 4, "{forms:?}");
+}
 #[test]
 fn hooks_record_refusals() {
     for bad in [
