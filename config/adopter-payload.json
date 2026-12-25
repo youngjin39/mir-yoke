@@ -587,7 +587,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "08f3e7bd1fda5cc53d4e60a31b8d15cb4bf5e472d32a6739df6ca09479ff7f45"
+      "sha256": "23bf2b693f3635d82aaf8e2cf2603421bdd02d1e5f468d1811cfd7cd958985f5"
     },
     {
       "classification": "historical",
@@ -892,6 +892,12 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/applications/dispatchbrief-defaults-2026-05-28-historical.md",
+      "sha256": "2f63f18ec850e57babb86c88f2016595242c8b27dd13ef30a58a7569445b9618"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/harness-engineering/applications/dispatchbrief-rollout-playbook-2026-05-28-historical.md",
       "sha256": "94420294197f5c89814536310d3eb490e154260d0c6602c0d785057d6d4fe2df"
     },
@@ -970,8 +976,20 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/applications/example-harness/phase-4-5tier-execution-units-historical.md",
+      "sha256": "b5355e0440e31846197eac5203b114d09642ea9a2b1c3a8b77846e07c1c92b78"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/harness-engineering/applications/example-harness/phase-4-application-2026-06-13-historical.md",
       "sha256": "10d34a63eaaa853057be7021bcc1b22aded3223172688783725050a683a8535b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/applications/example-harness/phase-4-approval-discord-delegation-historical.md",
+      "sha256": "bdfa3e07c1a3dfd6fe2742cc8257583c05845e088d09022b92090d1aa8aa5ea4"
     },
     {
       "classification": "historical",
@@ -1102,6 +1120,12 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/applications/template-repo/sanitize-glossary-historical.md",
+      "sha256": "c21ad05b9da1e6963480769790b07b30efa10a33041f21913b3128ce8968120f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/harness-engineering/applications/template-repo/upgrade-runbook-2026-05-23-historical.md",
       "sha256": "41a80f00c0905ca4399f2f05affca528cd682da88911140c6e46eb0b870c2b5c"
     },
@@ -1116,6 +1140,12 @@
       "disposition": "remove",
       "path": "docs/_archive/harness-engineering/context-surface-reduction-fleet-design-2026-06-03-historical.md",
       "sha256": "fc71e2068301427271cda6d8883d2d6cb2d304384b39ff244c2998537407953a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/graph-engineering-structuring-historical.md",
+      "sha256": "ce896231591a5c4681c869dc4f45e0ebdf3999f2b815924d8e4ee3c56e3c6d1d"
     },
     {
       "classification": "historical",
@@ -1236,6 +1266,12 @@
       "disposition": "remove",
       "path": "docs/_archive/harness-engineering/phase-4-baseline-2026-05-28-historical.md",
       "sha256": "f4804d47f77583a790ebed836d77b27adbac99e704d1f60aff155dafdd8a3ff0"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/phase-4-state-machine-historical.md",
+      "sha256": "ac6aa0fb40f7dbbc200b84c2430efcffdaa282cab4d374cb8dee3a67fdb8ea36"
     },
     {
       "classification": "historical",
@@ -1792,12 +1828,6 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/harness-engineering/applications/dispatchbrief-defaults-2026-05-28.md",
-      "sha256": "2f63f18ec850e57babb86c88f2016595242c8b27dd13ef30a58a7569445b9618"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/harness-engineering/applications/dispatchbrief-rollout-playbook-2026-05-28.md",
       "sha256": "33e595e1b60f3ba54de58db6d4e9e72b307fa8700de58251dea97bc4c1e5f582"
     },
@@ -1876,20 +1906,8 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-4-5tier-execution-units.md",
-      "sha256": "b5355e0440e31846197eac5203b114d09642ea9a2b1c3a8b77846e07c1c92b78"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/harness-engineering/applications/example-harness/phase-4-application.md",
       "sha256": "a63552e8aa12e50857f7c9609b1c435ccdfb1c6fbe7cd4f1ba006b4929411893"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/applications/example-harness/phase-4-approval-discord-delegation.md",
-      "sha256": "bdfa3e07c1a3dfd6fe2742cc8257583c05845e088d09022b92090d1aa8aa5ea4"
     },
     {
       "classification": "historical",
@@ -2020,12 +2038,6 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/harness-engineering/applications/template-repo/sanitize-glossary.md",
-      "sha256": "c21ad05b9da1e6963480769790b07b30efa10a33041f21913b3128ce8968120f"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/harness-engineering/applications/template-repo/upgrade-runbook.md",
       "sha256": "87212748e81e75e0b3bcac6d3b5b46f625e919fc46ad0c2b641165dde1dede73"
     },
@@ -2040,12 +2052,6 @@
       "disposition": "remove",
       "path": "docs/harness-engineering/context-surface-reduction-fleet-design-2026-06-03.md",
       "sha256": "c2f0a23fd041d3058da499f5d96a1a94a4dfb18350bd0d2d72c19c9307b647b9"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/graph-engineering-structuring.md",
-      "sha256": "ce896231591a5c4681c869dc4f45e0ebdf3999f2b815924d8e4ee3c56e3c6d1d"
     },
     {
       "classification": "historical",
@@ -2166,12 +2172,6 @@
       "disposition": "remove",
       "path": "docs/harness-engineering/phase-4-baseline.md",
       "sha256": "0e8840fff92f0b146869bf43162f22ac3e42118ed55f97308b2225532881948e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/phase-4-state-machine.md",
-      "sha256": "ac6aa0fb40f7dbbc200b84c2430efcffdaa282cab4d374cb8dee3a67fdb8ea36"
     },
     {
       "classification": "historical",
