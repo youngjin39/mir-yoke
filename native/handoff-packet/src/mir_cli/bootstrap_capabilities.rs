@@ -154,9 +154,13 @@ pub fn activate_capabilities(
     capability_lock_evidence(root, host)
 }
 
-/// Keep the configuration loader injectable while defaulting to the Rust validator.
+/// Keep the configuration loader injectable while defaulting to the shared validator.
 pub(super) fn capability_config_plugins(path: &Path) -> Result<Value, Error> {
-    super::capability_config::plugins(path)
+    let config = super::capability_config::load(path)?;
+    let plugins = config.plugins.into_iter();
+    Ok(plugins
+        .map(|plugin| (plugin.name, Value::from(plugin.path)))
+        .collect())
 }
 pub fn capability_lock_evidence(
     root: &Path,

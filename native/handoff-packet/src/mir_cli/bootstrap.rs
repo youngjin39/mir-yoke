@@ -34,7 +34,7 @@ pub use authored::{
 #[path = "bootstrap_capabilities.rs"]
 mod capabilities;
 #[path = "bootstrap_capability_config.rs"]
-mod capability_config;
+pub mod capability_config;
 pub use authored_text::{
     PROFILE_CHOICES, memory_config_text, product_contract_text, repo_profile_text,
 };

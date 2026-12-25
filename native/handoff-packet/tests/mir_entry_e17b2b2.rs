@@ -13,6 +13,9 @@ fn setup(source: &str) -> (tempfile::TempDir, PathBuf) {
     let root = tmp.path().canonicalize().unwrap();
     shared_program::link(env!("CARGO_BIN_EXE_mir"), root.join("mir"));
     fs::create_dir(root.join(".mir")).unwrap();
+    // These records are about the bridge. The native status leaves this configuration to it.
+    fs::create_dir(root.join("config")).unwrap();
+    fs::write(root.join("config/capability-sources.json"), "").unwrap();
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src/mir");
     let script = format!(
         "import sys, pathlib, shutil, runpy\nr=pathlib.Path({})\nshutil.copytree({},r/'pkg/mir',dirs_exist_ok=True)\np=r/'pkg/mir/core/capabilities/manager.py'\np.write_text(p.read_text()+ '\\n' + {})\nsys.path.insert(0,str(r/'pkg'))\nsys.argv=['bridge',sys.argv[-1]]\nrunpy.run_module('mir.cli.capability_manager_bridge',run_name='__main__')\n",
