@@ -7,6 +7,7 @@
 "CLAUDE.md",
 "ARCHITECTURE.md",
 "docs/decisions/INDEX.md",
+"docs/decisions/adr-92-central-platform-account-delivery.md",
 "docs/decisions/adr-89-dual-runtime-capability-management.md",
 "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
 "config/capability-sources.json",
@@ -76,7 +77,7 @@
 ],
 "identity_schemes": [{"name":"Profile slug qualifies shared IDs as mir-yoke:<local-id>; preserve local IDs","ref":".mir/repo-profile.toml"},{"name":"plugin name and skill namespace, profile pack key","ref":"config/capability-sources.json"},{"name":"source commit and per-file/tree SHA256 are revision/byte identities, not truth","ref":"tools/executor_sync.py"},{"name":"executor manifest schema version differs from executor product version","ref":"docs/operations/mir-executor-sync.md"},{"name":"historical CR/FR/IR/QR/FEAT/MOD/UC/TASK identities","ref":"tests/test_spec_integrity.py"},{"name":"memory entity exact unique slug; aliases separate, schema only","ref":"src/mir/core/engine/memory/migrations/001_initial.sql"}],
 "relations": [{"name":"ADR superseded_by","ref":"docs/decisions/INDEX.md"},{"name":"profile aliases","ref":"config/capability-sources.json"},{"name":"plugin selected by profile","ref":"config/capability-sources.json"},{"name":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync"}],
-"invariants": [{"name":"No standing consumer authority","ref":"CLAUDE.md"},{"name":"Installation is not fresh-session dual-runtime discovery","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},{"name":"Reviewed read-only hook; coupled hooks/MCP local","ref":"docs/decisions/adr-90-role-plugins-and-common-hooks.md","check":"tests/test_mir_ontology.py#test_should_use_own_domain_evidence_in_bounded_handoff"},{"name":"Executor explicit target only, preserve adapters, refuse dirty/symlink paths","ref":"tools/executor_sync.py"},{"name":"Historical spec cannot expand current supported layers","ref":"spec/STATE.md"},{"name":"Common contract copy is a distribution, not an independent source","ref":"plugins/mir-core/skills/ontology/references/SOURCE.md"}]
+"invariants": [{"name":"No standing consumer authority","ref":"CLAUDE.md"},{"name":"Installation is not fresh-session dual-runtime discovery","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},{"name":"Common hooks are reviewed, stateless and write nothing; project jobs need the project's own declaration","ref":"docs/decisions/adr-90-role-plugins-and-common-hooks.md","check":"tests/test_mir_ontology.py#test_should_use_own_domain_evidence_in_bounded_handoff"},{"name":"Executor explicit target only, preserve adapters, refuse dirty/symlink paths","ref":"tools/executor_sync.py"},{"name":"Historical spec cannot expand current supported layers","ref":"spec/STATE.md"},{"name":"Common contract copy is a distribution, not an independent source","ref":"plugins/mir-core/skills/ontology/references/SOURCE.md"}]
 },
 "questions": [
 {"id":"Q1","question":"Which capabilities can code-only and content consumers adopt, and which integration surfaces remain project-owned?","evidence":["config/capability-sources.json","docs/decisions/adr-90-role-plugins-and-common-hooks.md","ARCHITECTURE.md"]},
