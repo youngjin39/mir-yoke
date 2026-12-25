@@ -3325,7 +3325,7 @@
  {
   "name": "refused-once",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_rollback_removes_candidate_only_plugin_and_refreshes_previous_caches"
+   "tests/test_capability_cli.py::test_should_restore_exact_plugin_set_when_profile_update_rolls_back"
   ],
   "state": "active",
   "remote": "B",
@@ -8050,7 +8050,7 @@
  {
   "name": "claude-project-row-refused",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_claude_project_rows_unreachable_fail_registration"
+   "tests/test_capability_cli.py::test_claude_project_rows_return_to_old_path_on_rollback"
   ],
   "state": "active",
   "remote": "B",

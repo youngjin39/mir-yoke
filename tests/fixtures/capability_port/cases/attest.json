@@ -217,32 +217,6 @@
   "changes": {}
  },
  {
-  "name": "not-synced",
-  "pinned_by": [
-   "tests/test_capability_cli.py::test_attest_requires_expected_skills_and_new_session"
-  ],
-  "state": "clean",
-  "argv": [
-   "attest",
-   "--runtime",
-   "claude-code",
-   "--observed-skill",
-   "mir-core:run",
-   "--observed-skill",
-   "mir-core:keep",
-   "--observed-skill",
-   "mir-extra:review",
-   "--json"
-  ],
-  "remote": "A",
-  "edit": {},
-  "exit": 1,
-  "stdout": "",
-  "stderr": "ERROR: capabilities must be synced before runtime attestation\n",
-  "calls": [],
-  "changes": {}
- },
- {
   "name": "claude-apply",
   "pinned_by": [
    "tests/test_capability_cli.py::test_cli_accepts_runtime_skill_and_hook_attestation"
@@ -638,48 +612,6 @@
   "changes": {}
  },
  {
-  "name": "no-session",
-  "pinned_by": [
-   "tests/test_capability_cli.py::test_attest_requires_expected_skills_and_new_session"
-  ],
-  "state": "synced",
-  "argv": [
-   "attest",
-   "--runtime",
-   "claude-code",
-   "--observed-skill",
-   "mir-core:run",
-   "--observed-skill",
-   "mir-core:keep",
-   "--observed-skill",
-   "mir-extra:review",
-   "--apply",
-   "--json"
-  ],
-  "remote": "A",
-  "edit": {},
-  "exit": 1,
-  "stdout": "",
-  "stderr": "ERROR: runtime attestation requires a valid session id exposed by the current runtime environment\n",
-  "calls": [
-   [
-    "claude",
-    "<root>/user",
-    "plugin",
-    "list",
-    "--json"
-   ],
-   [
-    "codex",
-    "<root>/codex",
-    "plugin",
-    "list",
-    "--json"
-   ]
-  ],
-  "changes": {}
- },
- {
   "name": "installing-session",
   "pinned_by": [
    "tests/test_capability_cli.py::test_attest_requires_expected_skills_and_new_session"
@@ -727,7 +659,7 @@
  {
   "name": "runtime-drift",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_source_path_is_not_an_installed_path_fallback"
+   "tests/test_capability_mcp.py::test_drift_blocks_finalization_and_ready"
   ],
   "state": "synced",
   "env": {
@@ -812,7 +744,7 @@
  {
   "name": "guard-held",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_apply_attestation_and_finalization_revalidate_state_inside_apply_guard"
+   "tests/test_capability_cli.py::test_should_serialize_concurrent_sync_before_preserving_both_consumers"
   ],
   "state": "synced",
   "env": {

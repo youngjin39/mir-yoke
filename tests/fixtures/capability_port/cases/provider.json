@@ -9,10 +9,8 @@
   "link": "e5f70ac13a62a14d6ee4c0abd733da06c981985c",
   "executable": "a0899422b31f3a26f4b0600cc737bfaa72661176",
   "submodule": "a4670451f0b3ff1a39a7969706a26cf0f2716896",
-  "missing-path": "98c8d66e462a23510bccdc413f395b0c936a4756",
   "version-drift": "7f616b62820e3f2797fc2b5fd82790f12fdb255f",
   "skill-drift": "0893256ce9a1dc568db96ae20c5fbe61f481a12c",
-  "broken-link": "a99cf14d9def39fd60e78bf01857f241d3417ba6",
   "credential": "37c7ad585d91fff7dcf6ac48615a0e5cd9c66353"
  },
  "identity": {
@@ -115,17 +113,11 @@
   "submodule": {
    ".gitmodules": "[submodule \"x\"]\n\tpath = x\n\turl = https://example.invalid/x\n"
   },
-  "missing-path": {
-   ".claude/commands/review.md": null
-  },
   "version-drift": {
    ".claude-plugin/marketplace.json": "{\n  \"name\": \"mir-yoke\",\n  \"plugins\": [\n    {\n      \"name\": \"mir-core\",\n      \"source\": \"./plugins/mir-core\",\n      \"version\": \"9.9.9\"\n    },\n    {\n      \"name\": \"mir-extra\",\n      \"source\": \"./plugins/mir-extra\",\n      \"version\": \"1.0.0\"\n    },\n    {\n      \"name\": \"mir-mcp\",\n      \"source\": \"./plugins/mir-mcp\",\n      \"version\": \"1.0.0\"\n    }\n  ]\n}\n"
   },
   "skill-drift": {
    "plugins/mir-core/skills/more/SKILL.md": "---\nname: more\ndescription: Fixture more\n---\n# more\n\nFixture.\n"
-  },
-  "broken-link": {
-   "plugins/mir-core/skills/keep/SKILL.md": "---\nname: keep\ndescription: Fixture keep\n---\n# keep\n\n[gone](gone.md)\n"
   },
   "credential": {
    "plugins/mir-mcp/shared/relations_query.py": "KEY = 'sk-proj-AAAAAAAAAAAAAAAAAAAAAAAA'\n"

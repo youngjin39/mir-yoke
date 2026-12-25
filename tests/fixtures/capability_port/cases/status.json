@@ -4672,7 +4672,7 @@
  {
   "name": "ledger-readable-by-others",
   "pinned_by": [
-   "tests/test_capability_security.py::test_partial_or_invented_legacy_enrollment_state_is_rejected"
+   "tests/test_capability_security.py::test_current_consumer_binding_ledger_mutation_blocks_status_apply_and_rollback"
   ],
   "state": "active",
   "argv": [

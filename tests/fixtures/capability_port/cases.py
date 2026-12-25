@@ -1,4 +1,8 @@
-"""The recorded capability cases. Each names the Python test that pins the same behaviour."""
+"""The recorded capability cases.
+
+Each names the Python test that pins the behaviour: for a refusal one that meets the same message,
+for the others the nearest test of the same rule.
+"""
 
 from __future__ import annotations
 
@@ -225,7 +229,10 @@ def case(name: str, pinned_by: str, argv: str, *, state: str = "active", **more:
     words = [command, *argv.split()]
     if not more.pop("pretty", False):
         words.append("--json")
-    pins = [f"tests/test_capability_{pin.replace(':', '.py::test_')}" for pin in pinned_by.split()]
+    pins = [
+        pin if "::" in pin else f"tests/test_capability_{pin.replace(':', '.py::test_')}"
+        for pin in pinned_by.split()
+    ]
     CASES.append({"name": name, "pinned_by": pins, "state": state, "argv": words, **more})
 
 
@@ -394,7 +401,7 @@ case(
 )
 case(
     "status/ledger-readable-by-others",
-    "security:partial_or_invented_legacy_enrollment_state_is_rejected",
+    "security:current_consumer_binding_ledger_mutation_blocks_status_apply_and_rollback",
     "",
     edit=lambda root: (root / "cap/consumer-bindings.json").chmod(0o644),
 )
@@ -552,7 +559,7 @@ case(
 )
 case(
     "check/hooks-without-ack",
-    "security:stale_active_hook_digest_blocks_runtime_registration",
+    "mcp:provider_hook_ack_never_admits_provider_only_sync",
     "",
     state="clean",
     remote="hooks",
@@ -574,9 +581,7 @@ for revision, pin in {
     "executable": "git_export_rejects_remote_link_submodule_and_executable_modes",
     "version-drift": "marketplace_inventory_and_version_are_exact",
     "skill-drift": "skill_package_manifest_rejects_active_or_runtime_specific_components",
-    "broken-link": "materialized_plugin_rejects_unsafe_content",
     "credential": "active_hook_package_rejects_credential_bearing_content",
-    "missing-path": "git_export_rejects_remote_link_submodule_and_executable_modes",
 }.items():
     case(
         f"check/remote-{revision}",
@@ -586,15 +591,8 @@ for revision, pin in {
         remote=revision,
     )
 case(
-    "check/unknown-ref",
-    "state_checks:export_refuses_a_fetched_commit_that_differs_from_the_required_one",
-    "",
-    state="clean",
-    edit=patch(f"project/{SOURCES}", "source", "ref", value="absent"),
-)
-case(
     "check/unsafe-local-source",
-    "native_artifacts:portable_lock_rejects_host_sources",
+    "tests/test_local_source.py::test_a_missing_copy_or_a_bad_record_is_an_error_and_no_way_to_the_network",
     "",
     state="clean",
     edit=lambda root: (root / "local-source.json").chmod(0o666),
@@ -671,7 +669,6 @@ case(
     edit=folder("cap/.apply.lock"),
     polls=True,
 )
-case("finalize/not-synced", "cli:finalize_requires_runtime_path_hash_evidence", "", state="clean")
 case(
     "attest/preview",
     "reader_attest:reader_attest_finalize_quiescent_preview_matches_base",
@@ -699,12 +696,6 @@ case(
     state="synced",
     env=CLAUDE,
     generation="interrupted",
-)
-case(
-    "attest/not-synced",
-    "cli:attest_requires_expected_skills_and_new_session",
-    AS_CLAUDE,
-    state="clean",
 )
 
 # --- States are the outcome of these --------------------------------------------------------------
@@ -889,20 +880,20 @@ case(
 )
 case(
     "sync/first-refused",
-    "cli:failed_reregistration_restores_provider_agents_and_state",
+    "cli:sync_apply_fails_when_required_codex_cli_is_missing",
     "--apply",
     state="clean",
     faults=[f"once|{CODEX_ADD}|1|cannot add"],
 )
 case(
     "sync/refused-once",
-    "cli:failed_reregistration_restores_provider_agents_and_state",
+    "cli:should_restore_exact_plugin_set_when_profile_update_rolls_back",
     "--apply",
     faults=[f"once|{CODEX_ADD}|1|cannot add"],
 )
 case(
     "sync/refused-always",
-    "generation:generation_legacy_failure_with_incomplete_rollback_blocks",
+    "cli:failed_reregistration_restores_provider_agents_and_state",
     "--apply",
     faults=[f"always|{CODEX_ADD}|1|cannot add"],
 )
@@ -939,13 +930,6 @@ case(
     edit=write("user/.claude/skills/run/SKILL.md", "# Mine\n"),
 )
 case(
-    "sync/missing-project-files",
-    "security:should_report_missing_managed_integration_files",
-    "--apply",
-    state="clean",
-    edit=remove("project/.codex/hooks.json"),
-)
-case(
     "sync/unlocked-agent",
     "security:initial_sync_refuses_an_existing_unlocked_agent",
     "--apply",
@@ -954,7 +938,7 @@ case(
 )
 case(
     "sync/agent-diverged",
-    "state_checks:apply_refuses_an_edited_agent_before_it_writes",
+    "security:agent_divergence_refuses_remote_update",
     "--apply",
     edit=write(f"project/{AGENTS[0]}", "# Mine\n"),
 )
@@ -968,13 +952,6 @@ case(
         folder("project/.claude/commands"),
         lambda root: (root / "project" / RUN).symlink_to(root / "elsewhere/run.md"),
     ),
-)
-case(
-    "sync/codex-folder-link",
-    "security:should_report_missing_managed_integration_files",
-    "--apply",
-    state="clean",
-    edit=link("project/.codex", "elsewhere"),
 )
 case(
     "sync/state-folder-link",
@@ -1001,7 +978,7 @@ case(
 )
 case(
     "sync/lock-forged",
-    "security:minimal_forged_existing_consumer_lock_is_not_authentic",
+    "security:partial_or_invented_legacy_enrollment_state_is_rejected",
     "--apply",
     edit=patch(f"project/{LOCK}", "plugins", "mir-extra", value=None),
 )
@@ -1074,7 +1051,7 @@ case(
 )
 case(
     "update/refused-once",
-    "cli:rollback_removes_candidate_only_plugin_and_refreshes_previous_caches",
+    "cli:should_restore_exact_plugin_set_when_profile_update_rolls_back",
     "--apply",
     remote="B",
     faults=[f"once|{CODEX_ADD}|1|cannot add"],
@@ -1134,7 +1111,7 @@ case(
 )
 case(
     "update/claude-project-row-refused",
-    "cli:claude_project_rows_unreachable_fail_registration",
+    "cli:claude_project_rows_return_to_old_path_on_rollback",
     "--apply",
     remote="B",
     edit=PROJECT_ROW,
@@ -1145,7 +1122,7 @@ case(
 RESTARTED = "--apply --after-restart"
 case(
     "finalize/without-restart",
-    "cli:finalize_requires_runtime_path_hash_evidence",
+    "generation:generation_attest_finalize_preview_or_refusal_keeps_epoch",
     "--apply",
     state="attested",
 )
@@ -1157,7 +1134,7 @@ case(
 )
 case(
     "finalize/runtime-drift",
-    "cli:finalize_requires_runtime_path_hash_evidence",
+    "mcp:drift_blocks_finalization_and_ready",
     RESTARTED,
     state="attested",
     edit=write("codex/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md", "# Mine\n"),
@@ -1171,14 +1148,14 @@ case(
 )
 case(
     "finalize/guard-held",
-    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    "cli:should_serialize_concurrent_sync_before_preserving_both_consumers",
     RESTARTED,
     state="attested",
     edit=folder("cap/.apply.lock"),
 )
 case(
     "finalize/mcp-not-attested",
-    "mcp:mcp_finalization_requires_both_receipts_and_rechecks_them",
+    "cli:finalize_requires_runtime_path_hash_evidence",
     RESTARTED,
     state="mcp",
 )
@@ -1190,12 +1167,6 @@ case(
     env=CLAUDE,
 )
 case(
-    "attest/no-session",
-    "cli:attest_requires_expected_skills_and_new_session",
-    f"{AS_CLAUDE} --apply",
-    state="synced",
-)
-case(
     "attest/installing-session",
     "cli:attest_requires_expected_skills_and_new_session",
     f"{AS_CODEX} --apply",
@@ -1204,7 +1175,7 @@ case(
 )
 case(
     "attest/runtime-drift",
-    "cli:source_path_is_not_an_installed_path_fallback",
+    "mcp:drift_blocks_finalization_and_ready",
     f"{AS_CLAUDE} --apply",
     state="synced",
     env=CLAUDE,
@@ -1220,7 +1191,7 @@ case(
 )
 case(
     "attest/guard-held",
-    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    "cli:should_serialize_concurrent_sync_before_preserving_both_consumers",
     f"{AS_CLAUDE} --apply",
     state="synced",
     env=CLAUDE,

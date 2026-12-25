@@ -11100,7 +11100,7 @@
  {
   "name": "first-refused",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_failed_reregistration_restores_provider_agents_and_state"
+   "tests/test_capability_cli.py::test_sync_apply_fails_when_required_codex_cli_is_missing"
   ],
   "state": "clean",
   "faults": [
@@ -11418,7 +11418,7 @@
  {
   "name": "refused-once",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_failed_reregistration_restores_provider_agents_and_state"
+   "tests/test_capability_cli.py::test_should_restore_exact_plugin_set_when_profile_update_rolls_back"
   ],
   "state": "active",
   "faults": [
@@ -11784,7 +11784,7 @@
  {
   "name": "refused-always",
   "pinned_by": [
-   "tests/test_capability_generation.py::test_generation_legacy_failure_with_incomplete_rollback_blocks"
+   "tests/test_capability_cli.py::test_failed_reregistration_restores_provider_agents_and_state"
   ],
   "state": "active",
   "faults": [
@@ -13613,121 +13613,6 @@
   "changes": {}
  },
  {
-  "name": "missing-project-files",
-  "pinned_by": [
-   "tests/test_capability_security.py::test_should_report_missing_managed_integration_files"
-  ],
-  "state": "clean",
-  "argv": [
-   "sync",
-   "--apply",
-   "--json"
-  ],
-  "remote": "A",
-  "edit": {
-   "project/.codex/hooks.json": null
-  },
-  "exit": 1,
-  "stdout": "",
-  "stderr": "ERROR: required project harness paths are missing: .codex/hooks.json\n",
-  "calls": [
-   [
-    "git",
-    "<root>/project",
-    "ls-remote",
-    "--exit-code",
-    "<root>/source.git",
-    "refs/heads/main",
-    "refs/tags/main",
-    "refs/tags/main^{}"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "init",
-    "--quiet"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "remote",
-    "add",
-    "origin",
-    "https://example.invalid/fixture.git"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "-c",
-    "protocol.file.allow=always",
-    "fetch",
-    "--quiet",
-    "--depth=1",
-    "<root>/source.git",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "rev-parse",
-    "FETCH_HEAD^{commit}"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "ls-tree",
-    "--name-only",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    ".gitmodules"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "ls-tree",
-    "-z",
-    "-r",
-    "-t",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    "config/capability-sources.json",
-    ".claude-plugin/marketplace.json",
-    ".agents/plugins/marketplace.json",
-    "plugins/mir-core",
-    "plugins/mir-extra",
-    "plugins/mir-mcp",
-    ".claude/agents/fixture-main.md",
-    ".claude/agents/fixture-extra.md",
-    ".claude/agents/fixture-local.md",
-    ".claude/commands/review.md",
-    ".claude/commands/run.md",
-    ".mir/capability-lock.json"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "checkout",
-    "--quiet",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    "config/capability-sources.json",
-    ".claude-plugin/marketplace.json",
-    ".agents/plugins/marketplace.json",
-    "plugins/mir-core",
-    "plugins/mir-extra",
-    "plugins/mir-mcp",
-    ".claude/agents/fixture-main.md",
-    ".claude/agents/fixture-extra.md",
-    ".claude/agents/fixture-local.md",
-    ".claude/commands/review.md",
-    ".claude/commands/run.md"
-   ]
-  ],
-  "changes": {}
- },
- {
   "name": "unlocked-agent",
   "pinned_by": [
    "tests/test_capability_security.py::test_initial_sync_refuses_an_existing_unlocked_agent"
@@ -13849,7 +13734,7 @@
  {
   "name": "agent-diverged",
   "pinned_by": [
-   "tests/test_capability_state_checks.py::test_apply_refuses_an_edited_agent_before_it_writes"
+   "tests/test_capability_security.py::test_agent_divergence_refuses_remote_update"
   ],
   "state": "active",
   "argv": [
@@ -13988,129 +13873,6 @@
   "exit": 1,
   "stdout": "",
   "stderr": "ERROR: project-local command diverged from the trusted source or prior lock; refusing overwrite: .claude/commands/run.md\n",
-  "calls": [
-   [
-    "git",
-    "<root>/project",
-    "ls-remote",
-    "--exit-code",
-    "<root>/source.git",
-    "refs/heads/main",
-    "refs/tags/main",
-    "refs/tags/main^{}"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "init",
-    "--quiet"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "remote",
-    "add",
-    "origin",
-    "https://example.invalid/fixture.git"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "-c",
-    "protocol.file.allow=always",
-    "fetch",
-    "--quiet",
-    "--depth=1",
-    "<root>/source.git",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "rev-parse",
-    "FETCH_HEAD^{commit}"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "ls-tree",
-    "--name-only",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    ".gitmodules"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "ls-tree",
-    "-z",
-    "-r",
-    "-t",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    "config/capability-sources.json",
-    ".claude-plugin/marketplace.json",
-    ".agents/plugins/marketplace.json",
-    "plugins/mir-core",
-    "plugins/mir-extra",
-    "plugins/mir-mcp",
-    ".claude/agents/fixture-main.md",
-    ".claude/agents/fixture-extra.md",
-    ".claude/agents/fixture-local.md",
-    ".claude/commands/review.md",
-    ".claude/commands/run.md",
-    ".mir/capability-lock.json"
-   ],
-   [
-    "git",
-    "<root>/tmp/mir-capability-check-<random>/checkout",
-    "-c",
-    "core.hooksPath=/dev/null",
-    "checkout",
-    "--quiet",
-    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
-    "--",
-    "config/capability-sources.json",
-    ".claude-plugin/marketplace.json",
-    ".agents/plugins/marketplace.json",
-    "plugins/mir-core",
-    "plugins/mir-extra",
-    "plugins/mir-mcp",
-    ".claude/agents/fixture-main.md",
-    ".claude/agents/fixture-extra.md",
-    ".claude/agents/fixture-local.md",
-    ".claude/commands/review.md",
-    ".claude/commands/run.md"
-   ]
-  ],
-  "changes": {}
- },
- {
-  "name": "codex-folder-link",
-  "pinned_by": [
-   "tests/test_capability_security.py::test_should_report_missing_managed_integration_files"
-  ],
-  "state": "clean",
-  "argv": [
-   "sync",
-   "--apply",
-   "--json"
-  ],
-  "remote": "A",
-  "edit": {
-   "elsewhere": "dir 755",
-   "elsewhere/config.toml": {
-    "mode": "644",
-    "text": ""
-   },
-   "elsewhere/hooks.json": "file 644 A:plugins/mir-mcp/ontology/references/common-contract.json",
-   "project/.codex": "link <root>/elsewhere",
-   "project/.codex/config.toml": null,
-   "project/.codex/hooks.json": null
-  },
-  "exit": 1,
-  "stdout": "",
-  "stderr": "ERROR: required project harness paths are missing: .codex/hooks.json, .codex/config.toml\n",
   "calls": [
    [
     "git",
@@ -14555,7 +14317,7 @@
  {
   "name": "lock-forged",
   "pinned_by": [
-   "tests/test_capability_security.py::test_minimal_forged_existing_consumer_lock_is_not_authentic"
+   "tests/test_capability_security.py::test_partial_or_invented_legacy_enrollment_state_is_rejected"
   ],
   "state": "active",
   "argv": [

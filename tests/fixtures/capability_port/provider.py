@@ -296,10 +296,8 @@ def revisions() -> dict[str, dict[str, object]]:
         "submodule": {
             ".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.invalid/x\n'
         },
-        "missing-path": {REVIEW: None},
         "version-drift": {".claude-plugin/marketplace.json": text(stale)},
         "skill-drift": {"plugins/mir-core/skills/more/SKILL.md": skill("more")},
-        "broken-link": {"plugins/mir-core/skills/keep/SKILL.md": skill("keep", "[gone](gone.md)")},
         "credential": {"plugins/mir-mcp/shared/relations_query.py": f"KEY = '{key}'\n"},
     }
     return {"A": base, **changes}

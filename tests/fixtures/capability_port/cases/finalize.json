@@ -247,24 +247,6 @@
   "changes": {}
  },
  {
-  "name": "not-synced",
-  "pinned_by": [
-   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
-  ],
-  "state": "clean",
-  "argv": [
-   "finalize",
-   "--json"
-  ],
-  "remote": "A",
-  "edit": {},
-  "exit": 1,
-  "stdout": "",
-  "stderr": "ERROR: capabilities must be synced before activation can be finalized\n",
-  "calls": [],
-  "changes": {}
- },
- {
   "name": "apply",
   "pinned_by": [
    "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
@@ -583,7 +565,7 @@
  {
   "name": "without-restart",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
+   "tests/test_capability_generation.py::test_generation_attest_finalize_preview_or_refusal_keeps_epoch"
   ],
   "state": "attested",
   "argv": [
@@ -652,7 +634,7 @@
  {
   "name": "runtime-drift",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
+   "tests/test_capability_mcp.py::test_drift_blocks_finalization_and_ready"
   ],
   "state": "attested",
   "argv": [
@@ -717,7 +699,7 @@
  {
   "name": "guard-held",
   "pinned_by": [
-   "tests/test_capability_cli.py::test_apply_attestation_and_finalization_revalidate_state_inside_apply_guard"
+   "tests/test_capability_cli.py::test_should_serialize_concurrent_sync_before_preserving_both_consumers"
   ],
   "state": "attested",
   "argv": [
@@ -739,7 +721,7 @@
  {
   "name": "mcp-not-attested",
   "pinned_by": [
-   "tests/test_capability_mcp.py::test_mcp_finalization_requires_both_receipts_and_rechecks_them"
+   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
   ],
   "state": "mcp",
   "argv": [
