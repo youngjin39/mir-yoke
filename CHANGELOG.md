@@ -210,6 +210,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   file), knows seven more programs that start another one (`arch`, `doas`, `entr`,
   `flock`, `script`, `taskpolicy`, `watch`), and drops a lone backslash at the end
   of a command, as Bash does.
+  It also reads the command that an option hands to a shell, as in
+  `flock x -c '...'`, `su me -c '...'` or `script -qc '...' f`.
 - Role names, descriptions and MCP values are written as TOML strings.
   Unsupported description forms are refused, and frontmatter never reaches a
   generated body.
