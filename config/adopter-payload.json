@@ -12916,6 +12916,84 @@
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases.py",
+      "sha256": "0eb033f35cd51f3c5605446cd7a04609d436a27030e53ecad3eab88ff8c5032a"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/attest.json",
+      "sha256": "69931b744a1fba4f4adb12f6c35ed1aa423949b8082382c62687b1aa1eca8e01"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/check.json",
+      "sha256": "a88191823466ad2f3c9e0634582484099b35441aebd1163ebf93d3d475ad2119"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/finalize.json",
+      "sha256": "7b2c19f19aac54cb9372de586081820acdb6c7777c6d580d6adf9f9950aa16c4"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/provider.json",
+      "sha256": "7d92380c3b3cf1bdcbe03b1866665cb49477f1040f239402436221b842369540"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/states.json",
+      "sha256": "62920d10f6861b76e62720cb6df0a273d3869235054e3ac65050826b19de88b3"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/status.json",
+      "sha256": "f31730930f42ec7393ee0159db08d1072fa28360cadc5a0d66b0a1350e0ac41b"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/sync.json",
+      "sha256": "deb64b64f4d60f2fbde31e23361a62493055b2b812050a39094e7a9b820395a9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/cases/update.json",
+      "sha256": "e32581fd2837bd5d78c081912513dc1f51b9fce45fd9515c2f6ab95dd6544e9e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/git.sh",
+      "sha256": "edd5b14196dffd4f323dbf7e4615de9d4967a56c76187bb9698102129d9e0ad9"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/provider.py",
+      "sha256": "4cd313c2765fc81d3e54c06e43ccc4358432c831f6433d757b61b42f77250e89"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/record.py",
+      "sha256": "52306edbff25cba9ea396ba384941216df1f812d742641f449ebeef96b8a1d73"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/fixtures/capability_port/runtime.sh",
+      "sha256": "d406425ad134a739614976bcc454f648b6744cafccf4487d612f52596b61f47c"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
       "path": "tests/fixtures/executor_brief_policy_support.py",
       "sha256": "39cb1b9b4c0451155b129c2398f5d23e7acfeca861856e7815a33aab681bd947"
     },
