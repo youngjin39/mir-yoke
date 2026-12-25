@@ -1,40 +1,59 @@
 # `mir executor`
 
-`mir executor` runs one change in an isolated Git worktree through Codex or Claude Code, checks it, and
-merges only what the caller allowed. It records each run as a job. The Main agent decides whether work
-is delegated at all; this guide says how the tool behaves when it is.
+`mir executor` runs Codex once for an entry of the ledger `tasks/tdd.json`, writes the result there, and
+keeps a registry of background jobs. The Main agent decides whether work is delegated at all; this guide
+says how the tool behaves when it is, and where the mode of delegation is set.
 
 ## Commands
 
 | Command | Work |
 |---|---|
-| `execute` | one direct run, in the foreground or as a background job |
-| `execute --dispatch` | a run from a dispatch brief, with worktree, attempts, checks, optional review and merge |
-| `resume` | runs a stored job again with its saved options |
+| `execute` | one direct run for `--change-id` and `--category`, in the foreground or as a background job |
+| `resume` | would continue a stored job that a dispatch brief started; it refuses, because it needs a Codex program that no release supplies to the account |
 | `status`, `result`, `list-jobs` | read the job registry |
 | `cancel` | asks a job to stop |
 | `sweep` | reports overdue jobs, worktrees without a job and old artifacts; removes only with `--apply` |
 | `mir policy resolve` | says which model, effort and backend a category gets |
 
-All of them use the native program `executor-query` that the capability lock pins. When it is missing,
-invalid or turned off, `mir policy resolve`, `sweep`, `status`, `result`, `list-jobs`, `cancel` and
-direct `execute` end with exit 2 and a line on standard error. A project with its own hook file
-`tools/mir_executor/local.py`, and an uncommon text encoding of the streams, use the Python program for
-the queries and direct runs. `execute --dispatch` and `resume` keep it as a fallback before the first
-effect.
+The commands belong to the `mir` of an account on macOS and Linux, which starts the native program
+`executor-query` that the account verified. There is no Python version behind them. Every other `mir`,
+and Windows, refuses `mir executor` with exit 127. A project whose own hook file
+`tools/mir_executor/local.py` is active, and an uncommon text encoding of the streams, are refused with a
+line on standard error. `mir policy resolve` ends with exit 2 when its program is missing, invalid or
+turned off.
 
-- **Ownership.** Before its first effect the native program writes a receipt. From then on its exit code
-  is final, 64 included, and nothing repeats the run.
 - **Cancel** sets a mark in the registry. It sends no signal and changes no status.
-- **Interrupt.** The launcher passes an interrupt on, waits, and ends the process when needed. A
-  background row that was inserted stays `running`.
+- **Interrupt.** A background row that was inserted stays `running` when its process is interrupted.
 - **Limits of the input.** Unknown options, malformed JSON and paths that cannot be represented end with
   exit 2 and a reason.
+- **Main worktree.** `execute` starts Codex only in a linked Git worktree. `MIR_CODEX_MAIN=1` lifts this
+  for the main process itself.
 - **Results.** `result` prints the paths of the artifacts and the first 500 characters of the stored
   output.
 
-On Windows, without `CODEX_BIN`, the program finds `codex` through `PATH` and `PATHEXT`. The option
-`--background` alone does not detach a dispatch there; use the background run of the shell tool.
+On Windows, without `CODEX_BIN`, the program finds `codex` through `PATH` and `PATHEXT`.
+
+## A task for Codex
+
+`mir executor execute` has no option `--dispatch`: a call with it ends with the usage error for an unknown
+option. The options that only a dispatch read left with it (`--dispatch-brief`, `--allow-path`,
+`--verify-cmd`, `--execution-backend`, `--max-codex-attempts`, `--artifacts-dir`,
+`--finalize-lock-timeout`, `--expect-changes`, `--allow-harness-self-modify`). Start Codex directly from
+the shell tool:
+
+1. Make a linked worktree for the task: `git worktree add <folder> -b <branch>`.
+2. Start the companion script of the Codex plugin there, with the values of
+   `mir policy resolve --category <category>`:
+
+   ```bash
+   node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...
+   ```
+
+3. Read the diff, run the checks yourself, commit and merge. Codex does none of this for you.
+
+A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch of that copy, and its
+own `.mir/bin/executor-query` serves it as before. The next two sections are about a stored job (`resume`)
+and about such a copy.
 
 ## Agent, model and backend
 
@@ -120,14 +139,14 @@ Verifiers, limits, retention, environment, brief profiles, admission rules and h
 
 ## For maintainers of Mir Yoke
 
-The Python package `tools/mir_executor/` is in the wheel, as fallback and as the reference of the parity
-tests. `tools/mir_executor/COMMON_MANIFEST.json` holds the digest of each of its common files, and
-`tools/mir_executor/tests/test_common_manifest.py` fails when a file differs. After a change:
+The Python package `tools/mir_executor/` left on 2026-12-26 for
+[the archive](../_archive/before-mir-central/tools/mir_executor/), with its tests and the tool that copied
+it into projects. Two uses remain:
 
-```bash
-uv run python -m tools.executor_sync --generate
-```
-
-The same tool can copy the package into a repository that carries its own copy. No project in the central
-form needs that. The [archived guide](../_archive/operations/mir-executor-sync-2026-12-25-historical.md)
-describes it.
+- `tools/mir_executor/COMMON_MANIFEST.json` stays unchanged. A fleet view reads it from the installed
+  release and compares the older copies of projects with its digests. It can go when no project holds a
+  copy, or when that view has its own list.
+- Tests that stand for a project with an older copy read the archived files
+  (`tests/support_archived_executor.py`), and `tests/test_archived_executor.py` compares these with the
+  digests. A generator of a frozen record that imports the package runs with
+  `PYTHONPATH=docs/_archive/before-mir-central`.

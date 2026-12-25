@@ -11,7 +11,6 @@ use serde_json::Value;
 use std::{
     ffi::OsString,
     fs,
-    io::Write,
     os::unix::{ffi::OsStringExt, fs::PermissionsExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -134,54 +133,44 @@ fn write_script(path: &Path, script: &str, mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
+const EXECUTOR_REFUSAL: &str =
+    "mir: account executor unavailable; sync Mir capabilities for this account\n";
+
 #[test]
-fn only_executor_requires_a_usable_interpreter() {
+fn no_family_starts_an_interpreter_beside_the_console() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mir = install_mir(root);
-    // A PATH interpreter and any accidental shell fallback leave a marker.
+    // An interpreter beside the console or on PATH would leave a marker.
     let path_bin = root.join("unrelated bin");
     fs::create_dir(&path_bin).unwrap();
-    let effect = ": > started\n";
-    write_script(
-        &path_bin.join("python"),
-        &format!("#!/bin/sh\n{effect}"),
-        0o755,
-    );
-    let python = root.join("tool bin/python");
-    for state in ["missing", "non-executable", "invalid executable"] {
-        match state {
-            "non-executable" => write_script(&python, &format!("#!/bin/sh\n{effect}"), 0o644),
-            "invalid executable" => write_script(&python, effect, 0o755),
-            _ => (),
-        }
-        for family in ["executor", "memory"] {
-            let output = caller(root, &mir)
-                .args([family, "--help"])
-                .output()
-                .unwrap();
-            let case = format!("{family}: {state}: {output:?}");
-            if family == "memory" {
-                assert!(output.status.success(), "{case}");
-                assert!(output.stdout.starts_with(b"usage: mir memory "), "{case}");
-                assert!(output.stderr.is_empty(), "{case}");
-                assert!(!root.join("started").exists(), "{case}");
-                continue;
-            }
-            assert_eq!(output.status.code(), Some(1), "{case}");
-            assert!(output.stdout.is_empty(), "{case}");
-            let stderr = std::str::from_utf8(&output.stderr).unwrap();
-            assert!(
-                stderr.starts_with("mir: ") && stderr.contains("bound Python interpreter"),
-                "{case}"
-            );
-            assert!(
-                stderr.ends_with('\n') && stderr.lines().count() == 1,
-                "{case}"
-            );
-            assert!(!root.join("started").exists(), "{case}");
-        }
+    for python in [path_bin.join("python"), root.join("tool bin/python")] {
+        write_script(&python, "#!/bin/sh\n: > started\n", 0o755);
     }
+    let run = |args: &[&str]| caller(root, &mir).args(args).output().unwrap();
+    let memory = run(&["memory", "--help"]);
+    assert!(memory.status.success(), "{memory:?}");
+    assert!(memory.stdout.starts_with(b"usage: mir memory "));
+    assert!(memory.stderr.is_empty(), "{memory:?}");
+    // The executor belongs to the account's own console.
+    for args in [
+        &["executor", "--help"][..],
+        &["executor", "status"],
+        &[
+            "executor",
+            "execute",
+            "--change-id",
+            "x",
+            "--category",
+            "unit",
+        ],
+    ] {
+        let executor = run(args);
+        assert_eq!(executor.status.code(), Some(127), "{executor:?}");
+        assert!(executor.stdout.is_empty(), "{executor:?}");
+        assert_eq!(executor.stderr, EXECUTOR_REFUSAL.as_bytes());
+    }
+    assert!(!root.join("started").exists());
 }
 
 #[test]
@@ -189,9 +178,6 @@ fn family_exit_codes_with_closed_stderr_pipe() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let mir = install_mir(root);
-    // Executable permissions let this shebang-free file reach execv and fail with ENOEXEC.
-    write_script(&root.join("tool bin/python"), ":\n", 0o755);
-
     let statuses = ["executor", "memory"].map(|family| {
         let (reader, writer) = std::io::pipe().unwrap();
         drop(reader);
@@ -205,95 +191,8 @@ fn family_exit_codes_with_closed_stderr_pipe() {
     });
     assert_eq!(
         statuses,
-        [("executor", Some(1), None), ("memory", Some(0), None)]
+        [("executor", Some(127), None), ("memory", Some(0), None)]
     );
-}
-
-fn assert_compatibility_route(family: &str, status: i32) {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    let mir = install_mir(&root);
-    let cwd = root.join("nested caller");
-    fs::create_dir(&cwd).unwrap();
-    write_script(
-        &root.join("tool bin/python"),
-        r#"#!/bin/sh
-test -z "${PYTHONPATH+x}${PYTHONHOME+x}" || exit 91
-printf '%s\0' "$@" > argv
-printf '%s\0' "$(/bin/pwd -P)" "$F04Y_MARKER" "$PYTHONIOENCODING" > context
-/bin/cat > input
-printf '\377stdout\000'
-printf '\376stderr\000' >&2
-exit "$F04Y_STATUS"
-"#,
-        0o755,
-    );
-    let raw = OsString::from_vec(vec![b'x', 255]);
-    let stdin = b"caller\0stdin\xff\n";
-    let mut child = caller(&root, &mir)
-        .args([family, "arg with space", "--", ""])
-        .arg(&raw)
-        .arg("--")
-        .env("F04Y_MARKER", &raw)
-        .env("F04Y_STATUS", status.to_string())
-        .env("PYTHONIOENCODING", "unknown-codec")
-        .env("PYTHONPATH", &cwd)
-        .env("PYTHONHOME", &cwd)
-        .current_dir(&cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let write = child.stdin.take().unwrap().write_all(stdin);
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(status), "{family}: {output:?}");
-    write.unwrap();
-    assert_eq!(output.stdout, b"\xffstdout\0");
-    assert_eq!(output.stderr, b"\xfestderr\0");
-    assert_eq!(
-        fs::read(cwd.join("argv")).unwrap(),
-        [
-            b"-s\0-P\0-m\0mir.cli\0".as_slice(),
-            family.as_bytes(),
-            b"\0arg with space\0--\0\0x\xff\0--\0"
-        ]
-        .concat()
-    );
-    assert_eq!(
-        fs::read(cwd.join("context")).unwrap(),
-        [
-            cwd.as_os_str().as_encoded_bytes(),
-            b"\0x\xff\0unknown-codec\0"
-        ]
-        .concat()
-    );
-    assert_eq!(fs::read(cwd.join("input")).unwrap(), stdin);
-}
-
-#[test]
-fn executor_uses_bound_cli_module() {
-    // A child exit of 64 is final.
-    assert_compatibility_route("executor", 64);
-}
-
-#[test]
-fn executor_preserves_default_sigpipe() {
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let mir = install_mir(root);
-    let python = root.join("tool bin/python");
-    write_script(&python, "#!/bin/sh\nkill -s PIPE $$\nexit 73\n", 0o755);
-    let direct = caller(root, &python)
-        .args(["-m", "mir.cli", "executor", "--help"])
-        .output()
-        .unwrap();
-    assert_eq!(direct.status.signal(), Some(libc::SIGPIPE), "{direct:?}");
-    let routed = caller(root, &mir)
-        .args(["executor", "--help"])
-        .output()
-        .unwrap();
-    assert_eq!(routed, direct);
 }
 
 #[test]

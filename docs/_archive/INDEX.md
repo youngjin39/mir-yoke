@@ -347,3 +347,13 @@ Append-only ledger. One row per archived item.
 | 2026-12-26 | .claude/hooks/tdd-task-created.sh | docs/_archive/before-mir-central/.claude/hooks/tdd-task-created.sh | source | nothing in the repository started it, and nothing replaces its advice; the W1 replay reads it here |
 | 2026-12-26 | .claude/hooks/tdd-task-completed.sh | docs/_archive/before-mir-central/.claude/hooks/tdd-task-completed.sh | source | nothing in the repository started it, and nothing replaces its advice; the W1 replay reads it here |
 | 2026-12-26 | tests/test_stop_hook_mktemp.py | docs/_archive/before-mir-central/tests/test_stop_hook_mktemp.py | tests | the temporary file name of the two archived stop scripts; `stop_audit_existing_collision` covers the leftover file for the program |
+| 2026-12-26 | scripts/loop_driver.sh | docs/_archive/before-mir-central/scripts/loop_driver.sh | source | each step was `mir executor execute --dispatch`, and that option left; `mir loop` stays |
+| 2026-12-26 | tests/test_loop_driver.py | docs/_archive/before-mir-central/tests/test_loop_driver.py | tests | the lock of the archived loop driver |
+| 2026-12-26 | tests/test_executor_native_caller.py | docs/_archive/before-mir-central/tests/test_executor_native_caller.py | tests | the Python launcher of the executor; `mir policy` has its own launcher and tests |
+| 2026-12-26 | tools/mir_executor/ (58 files, without COMMON_MANIFEST.json) | docs/_archive/before-mir-central/tools/mir_executor/ | source | the executor in Python, with its tests; `mir executor` is native. Run a record generator that imports it with `PYTHONPATH=docs/_archive/before-mir-central` |
+| 2026-12-26 | tools/executor_sync.py | docs/_archive/before-mir-central/tools/executor_sync.py | source | copied the package into projects; no project gets it any more |
+| 2026-12-26 | config/mir-executor-common.json | docs/_archive/before-mir-central/config/mir-executor-common.json | specification | the source list of that tool; `tools/mir_executor/COMMON_MANIFEST.json` stays |
+| 2026-12-26 | tests/test_executor_sync.py | docs/_archive/before-mir-central/tests/test_executor_sync.py | tests | the archived copy tool |
+| 2026-12-26 | tests/test_executor_direct_launcher.py | docs/_archive/before-mir-central/tests/test_executor_direct_launcher.py | tests | the archived Python launcher |
+| 2026-12-26 | tests/test_executor_native_policy_fail_closed.py | docs/_archive/before-mir-central/tests/test_executor_native_policy_fail_closed.py | tests | the refusals of the archived Python commands |
+| 2026-12-26 | tests/test_yoke_local_brief.py | docs/_archive/before-mir-central/tests/test_yoke_local_brief.py | tests | the digests of the hook module; `tests/test_archived_executor.py` compares them now |

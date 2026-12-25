@@ -15,12 +15,11 @@
 "src/mir/core/capabilities/config.py",
 "src/mir/core/capabilities/manager.py",
 "docs/operations/mir-executor-sync.md",
-"tools/executor_sync.py",
 "docs/architecture/central-init/domain-model.md",
 "docs/architecture/central-init/flows-and-invariants.md",
 "docs/knowledge/srr-code-relations.md",
 "src/mir/core/engine/memory/migrations/001_initial.sql",
-"tools/mir_executor/jobs.py",
+"native/handoff-packet/src/executor_registry.rs",
 "src/mir/core/engine/memory/relation_facts.py",
 "src/mir/core/engine/memory/predicates.py",
 "docs/templates/_schema/adr.schema.json",
@@ -35,7 +34,7 @@
 "Artifact": {"status":"mapped","local":[{"name":"Template asset","ref":"config/template-assets.json"},{"name":"Executor manifest","ref":"tools/mir_executor/COMMON_MANIFEST.json"}]},
 "Decision": {"status":"mapped","local":[{"name":"ADR authority","ref":"docs/decisions/INDEX.md"}]},
 "Task": {"status":"mapped","local":[{"name":"Maintainer work","ref":"tasks/plan.md"},{"name":"TaskSpec","ref":"src/mir/core/contracts/task_spec.py"}]},
-"Run": {"status":"mapped","local":[{"name":"Dispatch attempt","ref":"tools/mir_executor/dispatch.py"}]},
+"Run": {"status":"mapped","local":[{"name":"Dispatch attempt","ref":"native/handoff-packet/src/executor_dispatch.rs"}]},
 "Evidence": {"status":"mapped","local":[{"name":"Discovery receipt","ref":"src/mir/core/capabilities/manager.py#CapabilityManager.attest"},{"name":"Edge provenance","ref":"src/mir/core/relations.py#Edge"}]},
 "Assessment": {"status":"mapped","local":[{"name":"ValidationResult","ref":"src/mir/core/contracts/gate.py#ValidationResult"},{"name":"Capability health","ref":"src/mir/core/capabilities/manager.py#CapabilityManager.status"}]},
 "Policy": {"status":"mapped","local":[{"name":"Repository contract","ref":"CLAUDE.md"},{"name":"Profile boundaries","ref":".mir/repo-profile.toml"}]}
@@ -46,7 +45,7 @@
 {"name":"reference provider execution outcome","ref":"src/mir/core/contracts/provider_result.py","values":{"success":{"local_only":"Process success, not verification or acceptance."}}},
 {"name":"memory fact lifecycle (schema only)","ref":"src/mir/core/engine/memory/migrations/001_initial.sql","values":{"active":{"local_only":"Stored validity/scope, not truth or source freshness."},"rejected":{"local_only":"Rejected assertion, not a confirmed fact."}}},
 {"name":"capability operation diagnostics","ref":"src/mir/core/capabilities/manager.py","values":{"active":{"local_only":"Finalized registration; READY also requires integrity, discovery and local integration."},"attested":{"local_only":"Observed catalog/hook receipt; fresh sessions and finalization are separate."},"missing":{"local_only":"Evidence absent in inspected runtime scope, not globally."},"ok":{"local_only":"Operation-scoped diagnostic, not completion or authority."},"verified":{"local_only":"Operation-scoped activation/discovery evidence, not a product test pass."}}},
-{"name":"executor job status","ref":"tools/mir_executor/jobs.py#JobRecord","values":{"completed":{"local_only":"Job success, not deployment, acceptance or capability READY."}}},
+{"name":"executor job status","ref":"native/handoff-packet/src/executor_registry.rs#JobRegistry","values":{"completed":{"local_only":"Job success, not deployment, acceptance or capability READY."}}},
 {"name":"verification claim labels","ref":"plugins/mir-core/skills/verify/SKILL.md#Workflow","values":{"passed":{"verification":"passed"}}},
 {"name":"memory relation document eligibility (code only)","ref":"src/mir/core/engine/memory/relation_facts.py#_TERMINAL_STATUSES","values":{"applied-ledger-v1":{"local_only":"Excluded from current verification evidence, not a process outcome."},"archived":{"local_only":"Excluded from current verification evidence, not a process outcome."},"done":{"local_only":"Excluded from current verification evidence, not a process outcome."},"rejected":{"local_only":"Excluded from current verification evidence, not a process outcome."},"superseded-design":{"local_only":"Excluded from current verification evidence, not a process outcome."}}},
 {"name":"maintainer intent lifecycle","ref":"tasks/intent.json","values":{"complete":{"local_only":"Task scope finished, not release or runtime proof."}}}
@@ -58,8 +57,7 @@
 {"local":"memory_relations.implemented_in","ref":"src/mir/core/engine/memory/relation_facts.py","local_only":"Implementation location; common realized_by endpoint types are not enforced."},
 {"local":"ADR superseded_by","ref":"docs/decisions/INDEX.md","local_only":"Old-to-replacing decision; inverse of supersedes."},
 {"local":"profile aliases","ref":"config/capability-sources.json","local_only":"Pack selection alias, not entity same_as."},
-{"local":"plugin selected by profile","ref":"config/capability-sources.json","local_only":"Package selection, not part_of or ownership."},
-{"local":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync","common":"derived_from","from":["Artifact"],"to":["Artifact"]}
+{"local":"plugin selected by profile","ref":"config/capability-sources.json","local_only":"Package selection, not part_of or ownership."}
 ],
 "domain": {
 "concepts": [
@@ -67,17 +65,17 @@
 {"name":"capability source and profile pack","ref":"config/capability-sources.json"},
 {"name":"plugin package and admitted kind","ref":"src/mir/core/capabilities/config.py"},
 {"name":"distribution and activation evidence","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},
-{"name":"executor common manifest and local adapter","ref":"docs/operations/mir-executor-sync.md"},
+{"name":"executor, its job registry and the settings of a project","ref":"docs/operations/mir-executor-sync.md"},
 {"name":"asset classification","ref":"config/template-assets.json"}
 ],
-"identity_schemes": [{"name":"Profile slug qualifies shared IDs as mir-yoke:<local-id>; preserve local IDs","ref":".mir/repo-profile.toml"},{"name":"plugin name and skill namespace, profile pack key","ref":"config/capability-sources.json"},{"name":"source commit and per-file/tree SHA256 are revision/byte identities, not truth","ref":"tools/executor_sync.py"},{"name":"executor manifest schema version differs from executor product version","ref":"docs/operations/mir-executor-sync.md"},{"name":"INV and SEAM numbers of the main flow","ref":"docs/architecture/central-init/flows-and-invariants.md"},{"name":"memory entity exact unique slug; aliases separate, schema only","ref":"src/mir/core/engine/memory/migrations/001_initial.sql"}],
-"relations": [{"name":"ADR superseded_by","ref":"docs/decisions/INDEX.md"},{"name":"profile aliases","ref":"config/capability-sources.json"},{"name":"plugin selected by profile","ref":"config/capability-sources.json"},{"name":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync"}],
-"invariants": [{"name":"No standing consumer authority","ref":"CLAUDE.md"},{"name":"Installation is not fresh-session dual-runtime discovery","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},{"name":"Common hooks are reviewed, stateless and write nothing; project jobs need the project's own declaration","ref":"docs/decisions/adr-90-role-plugins-and-common-hooks.md","check":"tests/test_mir_ontology.py#test_should_use_own_domain_evidence_in_bounded_handoff"},{"name":"Executor explicit target only, preserve adapters, refuse dirty/symlink paths","ref":"tools/executor_sync.py"},{"name":"Archived records govern nothing and cannot expand the supported surfaces","ref":"docs/decisions/INDEX.md"},{"name":"Common contract copy is a distribution, not an independent source","ref":"plugins/mir-core/skills/ontology/references/SOURCE.md"}]
+"identity_schemes": [{"name":"Profile slug qualifies shared IDs as mir-yoke:<local-id>; preserve local IDs","ref":".mir/repo-profile.toml"},{"name":"plugin name and skill namespace, profile pack key","ref":"config/capability-sources.json"},{"name":"source commit and per-file/tree SHA256 are revision/byte identities, not truth","ref":"tools/native_release.py"},{"name":"executor manifest schema version differs from executor product version","ref":"docs/operations/mir-executor-sync.md"},{"name":"INV and SEAM numbers of the main flow","ref":"docs/architecture/central-init/flows-and-invariants.md"},{"name":"memory entity exact unique slug; aliases separate, schema only","ref":"src/mir/core/engine/memory/migrations/001_initial.sql"}],
+"relations": [{"name":"ADR superseded_by","ref":"docs/decisions/INDEX.md"},{"name":"profile aliases","ref":"config/capability-sources.json"},{"name":"plugin selected by profile","ref":"config/capability-sources.json"}],
+"invariants": [{"name":"No standing consumer authority","ref":"CLAUDE.md"},{"name":"Installation is not fresh-session dual-runtime discovery","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},{"name":"Common hooks are reviewed, stateless and write nothing; project jobs need the project's own declaration","ref":"docs/decisions/adr-90-role-plugins-and-common-hooks.md","check":"tests/test_mir_ontology.py#test_should_use_own_domain_evidence_in_bounded_handoff"},{"name":"Codex starts for a delegated change only in a linked worktree","ref":"docs/operations/mir-executor-sync.md"},{"name":"Archived records govern nothing and cannot expand the supported surfaces","ref":"docs/decisions/INDEX.md"},{"name":"Common contract copy is a distribution, not an independent source","ref":"plugins/mir-core/skills/ontology/references/SOURCE.md"}]
 },
 "questions": [
 {"id":"Q1","question":"Which capabilities can code-only and content consumers adopt, and which integration surfaces remain project-owned?","evidence":["config/capability-sources.json","docs/decisions/adr-90-role-plugins-and-common-hooks.md","ARCHITECTURE.md"]},
 {"id":"Q2","question":"Can installed skills work without the provider checkout, and what establishes actual runtime discovery?","evidence":["scripts/verify_plugin_cli_activation.py","src/mir/core/capabilities/manager.py#CapabilityManager.attest","docs/decisions/adr-89-dual-runtime-capability-management.md"]},
-{"id":"Q3","question":"Does executor delivery preserve target adapters and reject unsafe or dirty delivery?","evidence":["tools/executor_sync.py","docs/operations/mir-executor-sync.md","tools/mir_executor/COMMON_MANIFEST.json"]}
+{"id":"Q3","question":"Who runs a delegated change, and what does the executor of an account refuse?","evidence":["docs/operations/mir-executor-sync.md","native/handoff-packet/src/account_executor.rs"]}
 ],
 "error_cases": [
 {"id":"E01","status":"not_applicable","reason":"Map navigation never merges cross-project entities."},

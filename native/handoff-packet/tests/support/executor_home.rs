@@ -54,7 +54,8 @@ impl Home {
         };
         fs::create_dir(&home.root).unwrap();
         home.git(&["init", "--quiet"]);
-        let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor");
+        let sources = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/_archive/before-mir-central/tools/mir_executor");
         for source in fs::read_dir(sources).unwrap() {
             let source = source.unwrap().path();
             if source.extension().is_some_and(|kind| kind == "py")

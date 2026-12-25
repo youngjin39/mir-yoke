@@ -316,7 +316,7 @@ def test_should_include_every_required_gate_when_release_script_is_inspected() -
         "test_common_skill_contracts.py",
         "test_capability_security.py",
         "test_installed_cli.py",
-        "tools/mir_executor/tests/test_policy.py",
+        "test_policy_resolve_native_parity.py",
         "verify_codex_sync.py",
         "verify_project_agent_kit_evidence.py",
         "test_no_korean_in_user_facing.py",

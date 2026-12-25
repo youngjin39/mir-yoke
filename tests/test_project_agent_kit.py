@@ -265,7 +265,6 @@ def test_should_limit_optional_consumer_tools_to_explicit_adoption_surfaces() ->
         "src/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
-        "tools/mir_executor/**",
         "tools/plan_archive/**",
     }
 

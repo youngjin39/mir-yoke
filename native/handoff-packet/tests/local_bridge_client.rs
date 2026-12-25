@@ -175,8 +175,8 @@ def on_job_event():
     )
     .unwrap();
     let mut config = fixture.config();
-    config.bridge_script =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/mir_executor/local_bridge.py");
+    config.bridge_script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/_archive/before-mir-central/tools/mir_executor/local_bridge.py");
     let mut bridge = LocalBridge::start(config).unwrap().unwrap();
     assert_eq!(bridge.hello()["register_execute_options"], false);
     let validated = bridge

@@ -1,7 +1,7 @@
 //! Account supply validation and project scope for the native executor entry.
 #![cfg(unix)]
 
-use crate::{account_console, executor_admission, executor_execute_parser, executor_process_unix};
+use crate::{account_console, executor_admission, executor_process_unix};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -22,6 +22,31 @@ pub(crate) const SYSTEM_PATH: &str = "/usr/bin:/bin";
 const SUPPLY_RECEIPT_BYTES: u64 = 1_048_576;
 const SUPPLY_IMAGE_BYTES: u64 = 268_435_456;
 pub const BACKGROUND_CHILD: &str = "--account-background-child";
+/// The name and the help of the commands for this route.
+pub const PROG: &str = "mir executor";
+pub const ROOT_HELP: &str = r#"usage: mir executor [-h] [--jobs-db PATH]
+                    {execute,status,result,cancel,resume,list-jobs,sweep} ...
+
+One Codex run for a ledger entry, and the job registry.
+
+positional arguments:
+  {execute,status,result,cancel,resume,list-jobs,sweep}
+    execute             Run Codex once for a ledger entry.
+    status              Print job status from the JobRegistry.
+    result              Print job result (exit_code, stdout, stderr, duration)
+                        from the JobRegistry.
+    cancel              Request cancellation of a background job.
+    resume              Continue a stored job that a dispatch brief started.
+    list-jobs           List background jobs, optionally filtered by status.
+    sweep               Report advisory-overdue jobs and orphan dispatch
+                        worktrees.
+
+options:
+  -h, --help            show this help message and exit
+  --jobs-db PATH        Override path to jobs.db (default:
+                        <repo_root>/tasks/jobs.db).
+"#;
+
 const SCOPE_REFUSAL: &str = "mir executor: account project scope refused\n";
 
 const SUPPLY_REFUSAL: &str =
@@ -1272,18 +1297,6 @@ pub fn compatibility(action: &str) -> i32 {
 }
 
 pub(crate) use crate::executor_protocol::compatibility_text;
-
-/// Use the native execute parser to distinguish the dispatch form.
-pub fn execute_action(raw: &[OsString], cwd: &Path) -> &'static str {
-    if let executor_execute_parser::Parsed::Args(args) =
-        executor_execute_parser::parse_known(raw, cwd)
-        && args["dispatch"] == true
-    {
-        "execute --dispatch"
-    } else {
-        "execute"
-    }
-}
 
 /// Whether the requested facade encoding and handlers can be served natively.
 pub fn facade_streams_supported() -> bool {

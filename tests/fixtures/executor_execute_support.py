@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent
+PACKAGE = ROOT / 'docs/_archive/before-mir-central/tools/mir_executor'
 
 
 def seed(root: Path, case: str):
@@ -25,7 +26,7 @@ def seed(root: Path, case: str):
     subprocess.run(['git', 'init', '--quiet', str(root)], check=True, capture_output=True)
     package = root / 'tools/mir_executor'
     package.mkdir(parents=True)
-    for source in (ROOT / 'tools/mir_executor').glob('*.py'):
+    for source in PACKAGE.glob('*.py'):
         if source.name != 'local.py':
             shutil.copy2(source, package / source.name)
     tasks = root / 'tasks'

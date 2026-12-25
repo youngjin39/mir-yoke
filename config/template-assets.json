@@ -170,7 +170,6 @@
         "src/**",
         "tools/autonomous_loop/**",
         "tools/catalog_loader.py",
-        "tools/mir_executor/**",
         "tools/plan_archive/**"
       ],
       "exclude": [],
@@ -202,8 +201,7 @@
         "tools/mir_executor/**",
         "tools/plan_archive/**",
         "tools/template_assets.py",
-        "tools/native_release.py",
-        "tools/executor_sync.py"
+        "tools/native_release.py"
       ],
       "reason": "Retained non-package scripts and tooling used as inspectable prior art without consumer compatibility."
     },
@@ -219,7 +217,6 @@
         "config/model-routing.lock.json",
         "config/python-allowlist.json",
         "config/repo-kinds/**",
-        "config/mir-executor-common.json",
         "config/mir-executor.local.json",
         "config/mir-derivatives.json",
         "config/project-hooks.json",
@@ -237,7 +234,7 @@
         "tools/harness_consistency/**",
         "tools/template_assets.py",
         "tools/native_release.py",
-        "tools/executor_sync.py",
+        "tools/mir_executor/COMMON_MANIFEST.json",
         "uv.lock"
       ],
       "exclude": [],

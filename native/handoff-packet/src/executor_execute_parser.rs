@@ -140,6 +140,104 @@ options:
                         args contains no prompt positional.
 "#;
 
+/// The surface of `mir executor`: one direct run. The options of a dispatch are not part of it.
+#[cfg(unix)]
+const ACCOUNT_USAGE: &str = r#"usage: mir executor execute [--change-id ID] [--category NAME]
+                            [--codex-args QUOTED_STRING | --codex-args-file PATH]
+                            [--timeout SECONDS]
+                            [--model MODEL]
+                            [--reasoning-effort EFFORT]
+                            [--stall-timeout SECONDS]
+                            [--jobs-db PATH]
+                            [--repo-root PATH]
+                            [--family FAMILY]
+                            [--async] [--background]
+"#;
+#[cfg(unix)]
+const ACCOUNT_ROOT_USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,resume,list-jobs,sweep} ...\n";
+#[cfg(unix)]
+const ACCOUNT_HELP: &str = r#"usage: mir executor execute [-h] [--change-id ID]
+                            [--category NAME]
+                            [--codex-args QUOTED_STRING | --codex-args-file PATH]
+                            [--timeout SECONDS]
+                            [--model MODEL]
+                            [--reasoning-effort EFFORT]
+                            [--stall-timeout SECONDS]
+                            [--jobs-db PATH]
+                            [--repo-root PATH]
+                            [--family FAMILY]
+                            [--async] [--background]
+
+options:
+  -h, --help            show this help message and exit
+  --change-id ID        The tdd.json change entry id; required.
+  --category NAME       The tdd.json category; required. One of: unit,
+                        integration, e2e, browser, edge, architecture,
+                        availability, load, soak, security, compatibility,
+                        transaction_locking.
+  --codex-args QUOTED_STRING
+                        Arguments of the Codex run; the positional argument is
+                        the prompt.
+  --codex-args-file PATH
+                        Read UTF-8 file content and use it as one raw
+                        positional prompt argument, without shlex
+                        tokenization.
+  --timeout SECONDS     Optional hard subprocess timeout in seconds.
+  --model MODEL         Optional Codex model name (e.g. a codex model id);
+                        omit to inherit Codex defaults.
+  --reasoning-effort EFFORT
+                        Optional Codex model_reasoning_effort (free string);
+                        omit to inherit Codex defaults.
+  --stall-timeout SECONDS
+                        Optional no-progress MCP stall timeout in seconds.
+  --jobs-db PATH        Override path to jobs.db (default:
+                        <repo_root>/tasks/jobs.db).
+  --repo-root PATH      Repository root path. Used to locate tasks/tdd.json.
+  --family FAMILY       Optional job family.
+  --async, -a           Use asyncio-based async subprocess
+                        (asyncio.TimeoutError on timeout).
+  --background, -b      Background mode: print job_id immediately, then run
+                        Codex and update job status on completion. MVP: runs
+                        in same process (true daemon is OOS).
+"#;
+/// What only a dispatch reads. `dispatch_brief` goes with the others: `--dispatch` would abbreviate it.
+#[cfg(unix)]
+const DISPATCH_ONLY: [&str; 10] = [
+    "dispatch",
+    "dispatch_brief",
+    "artifacts_dir",
+    "max_codex_attempts",
+    "finalize_lock_timeout",
+    "execution_backend",
+    "expect_changes",
+    "allow_harness_self_modify",
+    "allow_paths",
+    "verify_cmds",
+];
+
+/// Who asked: a project's own copy of the Python launcher, or `mir executor`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    Project,
+    #[cfg(unix)]
+    Account,
+}
+impl Surface {
+    fn texts(self) -> [&'static str; 5] {
+        match self {
+            Self::Project => [PROG, ADMISSION_USAGE, HELP, ROOT_USAGE, ROOT_HELP],
+            #[cfg(unix)]
+            Self::Account => [
+                crate::account_executor::PROG,
+                ACCOUNT_USAGE,
+                ACCOUNT_HELP,
+                ACCOUNT_ROOT_USAGE,
+                crate::account_executor::ROOT_HELP,
+            ],
+        }
+    }
+}
+
 pub(crate) enum Parsed {
     Args(Value),
     Output {
@@ -163,17 +261,15 @@ fn after_admission(mut parsed: Parsed, args: Value) -> Parsed {
     }
     parsed
 }
-fn usage(help: bool) -> String {
-    let text = HELP.split("\n\n").next().unwrap_or("");
-    if help {
-        format!("{text}\n")
+fn failure(surface: Surface, message: String, final_parse: bool) -> Parsed {
+    let [prog, usage, help, ..] = surface.texts();
+    let usage = if final_parse {
+        format!("{}\n", help.split("\n\n").next().unwrap_or(""))
     } else {
-        ADMISSION_USAGE.into()
-    }
-}
-fn failure(message: String, final_parse: bool) -> Parsed {
+        usage.into()
+    };
     output(
-        format!("{}{PROG} execute: error: {message}\n", usage(final_parse)),
+        format!("{usage}{prog} execute: error: {message}\n"),
         2,
         true,
     )
@@ -316,12 +412,20 @@ pub(crate) fn dispatch(raw: &[OsString]) -> bool {
     false
 }
 pub(crate) fn parse(raw_argv: &[OsString], cwd: &Path) -> Parsed {
-    parse_inner(raw_argv, cwd, false)
+    parse_inner(raw_argv, cwd, false, Surface::Project)
 }
 pub(crate) fn parse_known(raw_argv: &[OsString], cwd: &Path) -> Parsed {
-    parse_inner(raw_argv, cwd, true)
+    parse_inner(raw_argv, cwd, true, Surface::Project)
 }
-fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool) -> Parsed {
+/// `mir executor execute`: the parse without and with the final checks.
+#[cfg(unix)]
+pub(crate) fn parse_account(raw_argv: &[OsString], cwd: &Path) -> (Parsed, Parsed) {
+    let parse = |known| parse_inner(raw_argv, cwd, known, Surface::Account);
+    (parse(true), parse(false))
+}
+fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool, surface: Surface) -> Parsed {
+    let [prog, _, help_text, root_usage, root_help] = surface.texts();
+    let failure = |message, final_parse| failure(surface, message, final_parse);
     let words = raw_argv
         .iter()
         .map(|arg| executor_text::os_text(arg))
@@ -373,6 +477,15 @@ fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool) -> Parsed {
             };
         }
     }
+    // The defaults above stay: the shared run reads every key.
+    #[cfg(unix)]
+    let options: Vec<Value> = options
+        .into_iter()
+        .filter(|option| {
+            surface == Surface::Project
+                || !DISPATCH_ONLY.iter().any(|name| option["dest"] == **name)
+        })
+        .collect();
     let mut command = false;
     let mut help = false;
     let mut global_help = false;
@@ -403,8 +516,8 @@ fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool) -> Parsed {
         if !command && (global_ended || !arg.starts_with('-') || arg.contains(' ')) {
             return output(
                 format!(
-                    "{}{PROG}: error: argument subcommand: invalid choice: {} (choose from execute, status, result, cancel, resume, list-jobs, sweep)\n",
-                    ROOT_USAGE.replace(" [-h]", ""),
+                    "{}{prog}: error: argument subcommand: invalid choice: {} (choose from execute, status, result, cancel, resume, list-jobs, sweep)\n",
+                    root_usage.replace(" [-h]", ""),
                     repr(arg)
                 ),
                 2,
@@ -625,19 +738,19 @@ fn parse_inner(raw_argv: &[OsString], cwd: &Path, known: bool) -> Parsed {
         if let Some(error) = help_error {
             return after_admission(failure(error, true), args);
         }
-        return after_admission(output(ROOT_HELP.into(), 0, false), args);
+        return after_admission(output(root_help.into(), 0, false), args);
     }
     if help {
         if let Some(error) = help_error {
             return after_admission(failure(error, true), args);
         }
-        return after_admission(output(HELP.into(), 0, false), args);
+        return after_admission(output(help_text.into(), 0, false), args);
     }
     if !unknown.is_empty() {
         return after_admission(
             output(
                 format!(
-                    "{ROOT_USAGE}{PROG}: error: unrecognized arguments: {}\n",
+                    "{root_usage}{prog}: error: unrecognized arguments: {}\n",
                     unknown.join(" ")
                 ),
                 2,

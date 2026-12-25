@@ -1,5 +1,4 @@
 {
-  "python_local_hooks": false,
   "native_policy": {
     "version": 1,
     "brief_profile": {"name": "base_v1"}

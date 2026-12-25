@@ -6,6 +6,8 @@
 mod account_home;
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/refusal_text.rs"]
+mod refusal_text;
 #[path = "support/shared_program.rs"]
 mod shared_program;
 
@@ -74,7 +76,7 @@ impl Verdict {
 }
 
 fn protocol() -> Protocol {
-    serde_json::from_str(FIXTURE).unwrap()
+    serde_json::from_str(&refusal_text::current(FIXTURE)).unwrap()
 }
 
 fn write(path: &Path, bytes: impl AsRef<[u8]>) {

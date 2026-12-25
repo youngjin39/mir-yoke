@@ -305,3 +305,38 @@ fn query_bytes_precedence_nulls_and_safe_refusal() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Without a file of the account, the lock of this repository routes each of its categories.
+#[test]
+fn this_repository_routes_from_its_own_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let account = root.join("account");
+    fs::create_dir_all(root.join("config")).unwrap();
+    fs::create_dir(&account).unwrap();
+    let lock = include_str!("../../../config/model-routing.lock.json");
+    let own = include_str!("../../../config/sub-agent-policy.json");
+    fs::write(root.join("config/model-routing.lock.json"), lock).unwrap();
+    fs::write(root.join("config/sub-agent-policy.json"), own).unwrap();
+    // The mode never comes from the file of a repository.
+    let own: Value = serde_json::from_str(own).unwrap();
+    assert!(own.get("mode").is_none());
+    let lock: Value = serde_json::from_str(lock).unwrap();
+    let routes = lock["policy"]["routing"]["by_category"]
+        .as_object()
+        .unwrap();
+    assert!(!routes.is_empty());
+    for (category, route) in routes {
+        let args = ["policy-resolve", "--category", category, "--format", "text"];
+        let text = format!(
+            "model={}\nreasoning_effort={}\n",
+            route["model"].as_str().unwrap(),
+            route["reasoning_effort"].as_str().unwrap()
+        );
+        assert_eq!(
+            query(&args.map(OsString::from), &root, &account, &BTreeMap::new()),
+            Some((text, String::new(), 0)),
+            "{category}"
+        );
+    }
+}
