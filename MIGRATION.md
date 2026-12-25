@@ -15,6 +15,24 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | `.mir/memory.db` may be a link only under one rule. | Read the entry in the changelog before you link it. |
 | Codex refuses tool calls when it cannot run the guard of the plugin. | After an update approve the hooks in Codex and start open Codex sessions again. See [When Codex cannot run the guard](docs/operations/mir-init.md#when-codex-cannot-run-the-guard). |
 | `mir ontology` replaces the copied `scripts/mir_ontology.py`. | A project can delete its copy. |
+| Thirteen shell hooks of `.claude/hooks/` left the package. | Nothing, unless your project registered one of them itself: see [Shell hooks that left the package](#shell-hooks-that-left-the-package). |
+
+### Shell hooks that left the package
+
+A copy that your project holds and registers is not touched, but it gets no more changes. `mir-init plan`
+shows which copies and registrations a conversion removes. Do not let a local script and the plugin job
+do the same work.
+
+| Script in `.claude/hooks/` | Use instead |
+|---|---|
+| `pre-compact.sh`, `post-compact.sh`, `compact-resume.sh`, `session-end.sh` | the plugin job of the same name. The first form of the Project Agent Kit keeps its own compact scripts. |
+| `mir-stop.sh` | the plugin job `stop-audit` |
+| `stop-failure-audit.sh`, `post-edit-check.sh` | the plugin job of the same name |
+| `user-prompt-submit.sh` | the plugin job `prompt-submit` |
+| `post-edit-self-ingest.sh` | the plugin job `post-edit-memory-sync` |
+| `pre-merge-gate.sh` | the plugin job `pre-merge-gate`. The script was an empty stub that allowed every call. |
+| `tdd-guard.sh` | `project-hooks tdd-guard <path>`. The plugin registers no job for it. |
+| `tdd-task-created.sh`, `tdd-task-completed.sh` | Nothing replaces them. They only printed advice. |
 
 ## 0.17.0 to 0.18.0 generated config and README fidelity
 

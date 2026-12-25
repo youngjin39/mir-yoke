@@ -519,17 +519,8 @@ def test_hook_file_reachability_real_repo_orphans_are_supply_sources() -> None:
             "_lib/invocation_log.sh",
             "_lib/run-python.sh",
             "_lib/tier_dispatch.sh",
-            "compact-resume.sh",
-            "mir-stop.sh",
-            "post-compact.sh",
-            "post-edit-check.sh",
-            "post-edit-self-ingest.sh",
             "pre-commit-verification.sh",
-            "pre-compact.sh",
             "pre-tool-use.sh",
-            "session-end.sh",
-            "stop-failure-audit.sh",
-            "user-prompt-submit.sh",
         )
     ]
 

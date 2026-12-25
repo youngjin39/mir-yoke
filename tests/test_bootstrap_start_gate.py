@@ -1262,24 +1262,6 @@ def test_session_start_degraded_profile_bounds(
         assert "PROFILE_DECLARATION_FIXTURE" not in completed.stdout
 
 
-def test_post_tool_use_reports_skipped_memory_sync(
-    tmp_path: Path, unavailable_project_hook: str
-) -> None:
-    completed = _run_live_hook(
-        tmp_path,
-        "post-edit-self-ingest.sh",
-        native_disabled=unavailable_project_hook == "disabled",
-    )
-
-    assert completed.returncode == 0, completed.stderr
-    assert not completed.stdout
-    (diagnostic,) = completed.stderr.splitlines()
-    assert "post-edit-memory-sync" in diagnostic
-    assert "skip" in diagnostic.lower()
-    assert NATIVE_REPAIR in diagnostic
-    _assert_unavailable_native_was_not_dispatched(tmp_path, unavailable_project_hook)
-
-
 def test_session_start_routes_existing_repository_to_adoption(tmp_path: Path) -> None:
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "bootstrap-adoption.json").write_text("{}\n", encoding="utf-8")

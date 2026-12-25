@@ -31,6 +31,7 @@ trusts no hook, selects nothing for a project and allows no change in it.
 - The lifecycle plugin starts each hook through `hooks/windows_hook.py` with `python3` and
   `${CLAUDE_PLUGIN_ROOT}`. It runs only `bin/<name>.exe` and holds no event logic.
 - **The guard of the plugin checks no call on Windows.** Keep a guard of the project there.
+  `.claude/hooks/pre-tool-use.sh` and its helpers stay in the package for this reason, as a source for it.
 - `mir test` has no `run`, `show` or `prove` there. The [`mir-init` guide](mir-init.md) names the limits.
 - Automated bootstrap is not supported: `setup.ps1` ends with status 1 before it does anything.
 - No converted project has been observed on Windows.

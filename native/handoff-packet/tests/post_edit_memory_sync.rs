@@ -127,92 +127,7 @@ fn frozen_python_memory_sync() {
 }
 
 #[test]
-fn shell_native_availability_and_exit_policy() {
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.claude/hooks/post-edit-self-ingest.sh");
-    for (state, status, expected) in [
-        ("missing", 0, 0),
-        ("disabled", 0, 0),
-        ("symlink", 0, 0),
-        ("warmup-fails", 0, 0),
-        ("ready", 0, 0),
-        ("ready", 1, 1),
-        ("ready", 64, 0),
-        ("ready", 126, 0),
-        ("ready", 127, 0),
-    ] {
-        let temp = tempfile::tempdir().unwrap();
-        let project = temp.path();
-        let bin = project.join(".mir/bin");
-        fs::create_dir_all(&bin).unwrap();
-        let native = bin.join("project-hooks");
-        let body = format!(
-            "#!/bin/sh\nif [ \"$1\" = capabilities ]; then echo mir-project-hooks-post-edit-memory-sync-v1; exit 0; fi\nif [ \"$1\" = --mir-warmup ]; then exit {}; fi\n[ \"$1\" = post-edit-memory-sync ] || exit 90\ncat > input.json\nexit {status}\n",
-            if state == "warmup-fails" { 1 } else { 0 }
-        );
-        if state != "missing" {
-            fs::write(&native, body).unwrap();
-            fs::set_permissions(&native, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        if state == "symlink" {
-            fs::rename(&native, bin.join("actual")).unwrap();
-            std::os::unix::fs::symlink("actual", &native).unwrap();
-        }
-        let mut child = Command::new("bash")
-            .arg(&script)
-            .current_dir(project)
-            .env("CLAUDE_PROJECT_DIR", project)
-            .env(
-                "MIR_NATIVE_HOOKS",
-                if state == "disabled" { "0" } else { "1" },
-            )
-            .env("MIR_CAPABILITY_HOME", project.join("capabilities"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let written = child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"{\"tool_input\":{\"path\":\"docs/x.md\"}}");
-        // Only a launched native hook reads stdin. In the other states the script may exit
-        // before this write, which then fails with a broken pipe (seen on the hosted Linux lane).
-        if let Err(error) = written {
-            assert_eq!(
-                error.kind(),
-                std::io::ErrorKind::BrokenPipe,
-                "{state}/{status}"
-            );
-            assert_ne!(state, "ready", "{state}/{status}");
-        }
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.code(), Some(expected), "{state}/{status}");
-        assert!(out.stdout.is_empty());
-        let launched = state == "ready";
-        if launched {
-            assert_eq!(
-                fs::read(project.join("input.json")).unwrap(),
-                b"{\"tool_input\":{\"path\":\"docs/x.md\"}}"
-            );
-        } else {
-            assert!(!project.join("input.json").exists());
-        }
-        let unavailable = !launched || [64, 126, 127].contains(&status);
-        assert_eq!(
-            out.stderr,
-            if unavailable {
-                b"[mir-memory] skipped post-edit-memory-sync: native unavailable or outdated; repair: scripts/mir.sh project-hooks install --project-root .\n".as_slice()
-            } else {
-                b""
-            }
-        );
-    }
-}
-
-#[test]
-fn live_launcher_large_payload_syncs_and_reports_bound() {
+fn large_payload_syncs_and_reports_bound() {
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().join("project");
     fs::create_dir_all(project.join(".mir/bin")).unwrap();
@@ -241,23 +156,18 @@ fn live_launcher_large_payload_syncs_and_reports_bound() {
         .to_string(),
     )
     .unwrap();
-    shared_program::link(
-        env!("CARGO_BIN_EXE_project-hooks"),
-        project.join(".mir/bin/project-hooks"),
-    );
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.claude/hooks/post-edit-self-ingest.sh");
+    let native = project.join(".mir/bin/project-hooks");
+    shared_program::link(env!("CARGO_BIN_EXE_project-hooks"), &native);
     for size in [1_048_577, 10_000_000, 16 * 1024 * 1024 + 1] {
         let payload =
             serde_json::json!({"tool_input":{"file_path":"docs/x.md", "content":"a".repeat(size)}})
                 .to_string();
         let input = temp.path().join("input.json");
         fs::write(&input, payload).unwrap();
-        let out = Command::new("bash")
-            .arg(&script)
+        let out = Command::new(&native)
+            .arg("post-edit-memory-sync")
             .current_dir(&project)
             .env("CLAUDE_PROJECT_DIR", &project)
-            .env("MIR_NATIVE_HOOKS", "1")
             .env("MIR_CAPABILITY_HOME", temp.path().join("capabilities"))
             .stdin(fs::File::open(input).unwrap())
             .output()

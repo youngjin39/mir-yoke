@@ -1,17 +1,13 @@
-"""post-edit-check.sh reports debug and credential hits by location only."""
+"""`project-hooks post-edit-check` reports debug and credential hits by location only."""
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
-
-HOOK_PATH = Path(__file__).resolve().parents[1] / ".claude" / "hooks" / "post-edit-check.sh"
-
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="hook requires jq")
+from e02a_binary import binary
 
 
 @pytest.mark.parametrize(
@@ -26,7 +22,7 @@ def test_debug_warning_does_not_echo_matched_line(
     target.write_text("\n" + template.format(value=value) + "\n", encoding="utf-8")
 
     result = subprocess.run(
-        ["bash", str(HOOK_PATH)],
+        [binary("project-hooks", "W5_PROJECT_HOOKS_BINARY"), "post-edit-check"],
         input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(target)}}),
         capture_output=True, text=True, timeout=30, check=False,
         env={**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path)},
