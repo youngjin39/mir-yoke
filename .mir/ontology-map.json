@@ -60,7 +60,7 @@
 {"local":"memory_relations.verified_by","ref":"src/mir/core/engine/memory/relation_facts.py","common":"verified_by","from":["Requirement","Capability","Artifact"],"to":["Artifact"]},
 {"local":"memory_relations.depends_on","ref":"src/mir/core/engine/memory/relation_facts.py","common":"depends_on","from":"*","to":"*"},
 {"local":"memory_relations.implemented_in","ref":"src/mir/core/engine/memory/relation_facts.py","local_only":"Implementation location; common realized_by endpoint types are not enforced."},
-{"local":"ADR superseded_by","ref":"docs/decisions/adr-82-product-planes-capability-packs-and-composition.md","local_only":"Old-to-replacing decision; inverse of supersedes."},
+{"local":"ADR superseded_by","ref":"docs/decisions/INDEX.md","local_only":"Old-to-replacing decision; inverse of supersedes."},
 {"local":"profile aliases","ref":"config/capability-sources.json","local_only":"Pack selection alias, not entity same_as."},
 {"local":"plugin selected by profile","ref":"config/capability-sources.json","local_only":"Package selection, not part_of or ownership."},
 {"local":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync","common":"derived_from","from":["Artifact"],"to":["Artifact"]}
@@ -75,7 +75,7 @@
 {"name":"asset classification","ref":"config/template-assets.json"}
 ],
 "identity_schemes": [{"name":"Profile slug qualifies shared IDs as mir-yoke:<local-id>; preserve local IDs","ref":".mir/repo-profile.toml"},{"name":"plugin name and skill namespace, profile pack key","ref":"config/capability-sources.json"},{"name":"source commit and per-file/tree SHA256 are revision/byte identities, not truth","ref":"tools/executor_sync.py"},{"name":"executor manifest schema version differs from executor product version","ref":"docs/operations/mir-executor-sync.md"},{"name":"historical CR/FR/IR/QR/FEAT/MOD/UC/TASK identities","ref":"tests/test_spec_integrity.py"},{"name":"memory entity exact unique slug; aliases separate, schema only","ref":"src/mir/core/engine/memory/migrations/001_initial.sql"}],
-"relations": [{"name":"ADR superseded_by","ref":"docs/decisions/adr-82-product-planes-capability-packs-and-composition.md"},{"name":"profile aliases","ref":"config/capability-sources.json"},{"name":"plugin selected by profile","ref":"config/capability-sources.json"},{"name":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync"}],
+"relations": [{"name":"ADR superseded_by","ref":"docs/decisions/INDEX.md"},{"name":"profile aliases","ref":"config/capability-sources.json"},{"name":"plugin selected by profile","ref":"config/capability-sources.json"},{"name":"executor target manifest copied from source manifest","ref":"tools/executor_sync.py#sync"}],
 "invariants": [{"name":"No standing consumer authority","ref":"CLAUDE.md"},{"name":"Installation is not fresh-session dual-runtime discovery","ref":"docs/decisions/adr-89-dual-runtime-capability-management.md"},{"name":"Reviewed read-only hook; coupled hooks/MCP local","ref":"docs/decisions/adr-90-role-plugins-and-common-hooks.md","check":"tests/test_mir_ontology.py#test_should_use_own_domain_evidence_in_bounded_handoff"},{"name":"Executor explicit target only, preserve adapters, refuse dirty/symlink paths","ref":"tools/executor_sync.py"},{"name":"Historical spec cannot expand current supported layers","ref":"spec/STATE.md"},{"name":"Common contract copy is a distribution, not an independent source","ref":"plugins/mir-core/skills/ontology/references/SOURCE.md"}]
 },
 "questions": [

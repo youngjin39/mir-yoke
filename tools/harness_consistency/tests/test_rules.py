@@ -336,6 +336,28 @@ def test_adr_supersession_graph_allows_reciprocal_graph(tmp_path: Path) -> None:
     assert findings == []
 
 
+def test_adr_supersession_graph_accepts_an_archived_target(tmp_path: Path) -> None:
+    adr_dir = tmp_path / "docs" / "decisions"
+    archive = tmp_path / "docs" / "_archive" / "decisions"
+    adr_dir.mkdir(parents=True)
+    archive.mkdir(parents=True)
+    (adr_dir / "adr-02-new.md").write_text(
+        "---\nstatus: accepted\nsupersedes: [adr-01, adr-09]\n---\n# New\n",
+        encoding="utf-8",
+    )
+    (archive / "adr-01-old-historical.md").write_text("# Old\n", encoding="utf-8")
+
+    findings = adr_supersession_graph(
+        tmp_path,
+        {
+            "adr_glob": "docs/decisions/adr-*.md",
+            "adr_archive_glob": "docs/_archive/decisions/adr-*.md",
+        },
+    )
+
+    assert [finding.message for finding in findings] == ["ADR supersedes missing target: adr-09"]
+
+
 def test_context_path_references_reports_nonzero_script(tmp_path: Path) -> None:
     script = tmp_path / "fail_context.py"
     script.write_text(

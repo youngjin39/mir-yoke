@@ -29,7 +29,9 @@ MANAGEMENT_ADR = (
     ROOT / "docs/decisions/adr-86-mir-harness-managed-repository-maintenance.md"
 )
 COMPOSITION_ADR = (
-    ROOT / "docs/decisions/adr-82-product-planes-capability-packs-and-composition.md"
+    ROOT
+    / "docs/_archive/decisions"
+    / "adr-82-product-planes-capability-packs-and-composition-historical.md"
 )
 PLATFORM_DELIVERY_ADR = (
     ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
@@ -79,9 +81,8 @@ def test_should_make_adr_83_the_current_supported_surface_decision() -> None:
     body = PROJECT_AGENT_KIT_ADR.read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amended"] == __import__("datetime").date(2026, 8, 11)
     assert metadata["supersedes"] == ["adr-82"]
-    assert "2026-08-11 Owner Amendment" in body
+    assert "(ADR-92) | the ordinary way into Mir Central" in body
     assert "required SQLite+FTS5 memory" in body
     assert "must not copy the full Mir package or CLI source" in body
     assert "post-release owner acceptance" in body
@@ -186,12 +187,13 @@ def test_should_make_adr_90_the_role_plugin_and_common_hook_authority() -> None:
 
 def test_should_preserve_adr_82_only_as_an_inert_reference() -> None:
     metadata = _frontmatter(COMPOSITION_ADR)
-    body = COMPOSITION_ADR.read_text(encoding="utf-8")
+    body = " ".join(PROJECT_AGENT_KIT_ADR.read_text(encoding="utf-8").split())
 
+    assert not list((ROOT / "docs/decisions").glob("adr-82-*"))
     assert metadata["status"] == "superseded"
     assert metadata["superseded_by"] == ["adr-83"]
-    assert "reference-templates/advanced-composition/" in body
-    assert "do not expose an active `yoke` command" in body
+    assert "docs/_archive/reference-templates/advanced-composition/" in body
+    assert "of ADR-82 are not part of the product" in body
 
 
 # @spec FR-008

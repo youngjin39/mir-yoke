@@ -91,7 +91,7 @@ The decisions of the centralization period are listed in
 | [ADR-65](adr-65-sub-agent-routing-sandbox.md) | merged | ADR-85 |
 | [ADR-72](adr-72-dispatch-resilience.md) | merged | ADR-73 |
 | [ADR-76](adr-76-codex-required-plugin-activation.md) | superseded | ADR-89 |
-| [ADR-82](../_archive/decisions/adr-82-product-planes-capability-packs-and-composition-historical.md), [pointer](adr-82-product-planes-capability-packs-and-composition.md) | superseded | ADR-83 |
+| [ADR-82](../_archive/decisions/adr-82-product-planes-capability-packs-and-composition-historical.md) | superseded | ADR-83 |
 
 Thirteen numbers held no rule: ADR-01, ADR-02, ADR-03, ADR-04, ADR-11, ADR-13, ADR-14, ADR-21, ADR-22, ADR-39, ADR-44, ADR-45 and ADR-46.
 Their files are: [ADR-01](adr-01-external-store.md), [ADR-02](adr-02-skill-preserve-manifest.md), [ADR-03](adr-03-phase-gate-policy.md), [ADR-04](adr-04-claude-md-preserve.md), [ADR-11](adr-11-fleet-inventory-catalog-axis-extension-2026-05-19.md), [ADR-13](adr-13-harness-generator-bootstrap-2026-05-19.md), [ADR-14](adr-14-sqlite-memory-python-native-2026-05-19.md), [ADR-21](adr-21-family-type-schema-2026-05-23.md), [ADR-22](adr-22-sealed-family-policy-2026-05-23.md), [ADR-39](adr-39-template-applied-state-charter-2026-05-23.md), [ADR-44](adr-44-13-state-sm-migration-2026-05-24.md), [ADR-45](adr-45-error-taxonomy-unification-2026-05-24.md), [ADR-46](adr-46-phase-4-enforce-flip-rollout-2026-05-24.md).

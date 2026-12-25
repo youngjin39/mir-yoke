@@ -6,6 +6,7 @@
     "maintainer_analysis": "tools/harness_consistency/: config/template-assets.json maintainer-tools; rules.py analyzes repository contracts. Churn: e2aa1cc (2026-09-23), 6e27610 (2026-10-02), ec3372c (2026-10-16). This grants new maintainer analysis, not permanent retention of stable Python."
   },
   "python_allowed_prefixes": {
+    "docs/_archive/": "Archived Python keeps its bytes for a reader. No program imports or starts it.",
     "tools/harness_consistency/": "Maintainer repository-contract analysis; see python_allowed_categories. No blanket tools/, scripts/, plugin or runtime exemption."
   },
   "baseline": {
@@ -60,18 +61,6 @@
     ],
     "plugins/mir-mcp/shared": [
       "relations_query.py"
-    ],
-    "reference-templates/advanced-composition/source/packs/safety/payload/.claude/hooks": [
-      "mir-safety.py"
-    ],
-    "reference-templates/advanced-composition/source/src/mir/cli": [
-      "yoke.py"
-    ],
-    "reference-templates/advanced-composition/source/src/mir/core/distribution": [
-      "__init__.py",
-      "builder.py",
-      "catalog.py",
-      "composer.py"
     ],
     "scripts": [
       "check_ontology_fleet.py",

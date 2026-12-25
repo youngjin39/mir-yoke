@@ -48,13 +48,6 @@
       "reason": "Bounded Project Agent Kit sources explicitly adapted into a consumer-owned target without copying the Mir runtime."
     },
     {
-      "id": "advanced-composition-reference",
-      "classification": "reference",
-      "include": ["reference-templates/**"],
-      "exclude": [],
-      "reason": "Inactive ADR-82 composition source preserved at original relative paths for selective inspection and adaptation."
-    },
-    {
       "id": "legacy-bootstrap-payload",
       "classification": "reference",
       "include": [
@@ -105,7 +98,6 @@
         "docs/patterns/**",
         "docs/references/**",
         "docs/templates/**",
-        "examples/**",
         "config/bluebrick-paths.json",
         "config/repos/**",
         "spec/**",

@@ -36,13 +36,10 @@ fn no_delivered_text_staffs_a_task() {
         ".claude/commands",
         ".mir/repo-profile.toml",
         "docs/operations",
-        "docs/patterns",
         "docs/templates",
-        "examples",
         "global-rules",
         "plugins",
         "recipes",
-        "reference-templates",
         "starter",
         "templates",
     ] {

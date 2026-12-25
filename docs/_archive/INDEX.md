@@ -142,3 +142,12 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/templates/_schema/run_state.schema.json | docs/_archive/templates/_schema/run_state.schema-historical.json | schema | format of the phase period; no program loads it |
 | 2026-12-25 | docs/templates/_schema/task_state.schema.json | docs/_archive/templates/_schema/task_state.schema-historical.json | schema | format of the phase period; no program loads it |
 | 2026-12-25 | docs/templates/_schema/tool_event.schema.json | docs/_archive/templates/_schema/tool_event.schema-historical.json | schema | format of the phase period; no program loads it |
+| 2026-12-25 | docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md (former body) | docs/_archive/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
+| 2026-12-25 | docs/decisions/adr-82-product-planes-capability-packs-and-composition.md | docs/_archive/pointers/decisions/adr-82-product-planes-capability-packs-and-composition.md | pointer | the body is in docs/_archive/decisions/ and ADR-83 replaces it |
+| 2026-12-25 | docs/patterns/INDEX.md | docs/_archive/patterns/INDEX.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
+| 2026-12-25 | docs/patterns/README.md | docs/_archive/patterns/README.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
+| 2026-12-25 | docs/patterns/app-product-flutter.md | docs/_archive/patterns/app-product-flutter.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
+| 2026-12-25 | docs/patterns/bounded-review-plane.md | docs/_archive/patterns/bounded-review-plane.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
+| 2026-12-25 | docs/patterns/content-workspace.md | docs/_archive/patterns/content-workspace.md | patterns | project patterns of the template; the repository kinds in config/repo-kinds/ replaced them |
+| 2026-12-25 | examples | docs/_archive/examples | examples | sample projects of the template, with skills that no longer exist |
+| 2026-12-25 | reference-templates | docs/_archive/reference-templates | reference | files of the composition design that ADR-83 superseded; never active |
