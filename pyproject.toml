@@ -58,6 +58,8 @@ asyncio_mode = "auto"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Archived files keep their bytes.
+extend-exclude = ["docs/_archive"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]

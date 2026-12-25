@@ -9,14 +9,12 @@ import re
 import stat
 import subprocess
 import sys
-from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, ValidationError, validators
 from jsonschema.exceptions import SchemaError
 
-from . import native
 from .config import MCP_FILES, MCP_NAME, MCP_TOOLS
 from .native import _verify, host_target
 
@@ -80,24 +78,6 @@ def mcp_native_launchers(target: str) -> dict:
     }
 
 
-def probe_native_start(
-    installed: Path, target: str, *, run: Callable[..., subprocess.CompletedProcess[str]]
-) -> None:
-    """Probe a byte-verified stage through the caller's process seam."""
-    argv = [str(installed / "bin" / _native_binary(target)), "--mir-warmup"]
-    result = run(
-        argv,
-        cwd=installed,
-        env={},
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=_START_TIMEOUT,
-        check=False,
-    )
-    result.check_returncode()
-
-
 def mcp_registration_launchers(
     installed: Path, records: dict, source_commit: str | None = None,
 ) -> dict:
@@ -130,80 +110,6 @@ def mcp_registration_launchers(
     except (KeyError, TypeError, ValueError, OSError):
         pass
     return MCP_LAUNCHERS
-
-
-def mcp_registration_launchers_strict(
-    installed: Path,
-    records: dict,
-    source_commit: str | None = None,
-    *,
-    target: str | None = None,
-    enabled: bool = True,
-) -> dict:
-    """Return native declarations for a verified placement without a start probe."""
-    target = native._require_native_target(target, enabled)
-    try:
-        installed = Path(os.fspath(installed))
-        target = str.__str__(target)
-        record = records[MCP_NAME]
-        native.validate_artifacts({MCP_NAME: record}, {MCP_NAME})
-        selected = record["targets"][target]
-        size = selected["size"]
-        if type(size) is not int or size < 1:
-            raise ValueError("invalid native artifact size")
-        pin = {
-            "url": str.__str__(selected["url"]),
-            "sha256": str.__str__(selected["sha256"]),
-            "size": size,
-        }
-        checked_records = {
-            MCP_NAME: {
-                "plugin": str.__str__(record["plugin"]),
-                "install_path": str.__str__(record["install_path"]),
-                "targets": {target: pin},
-            },
-        }
-        if isinstance(source_commit, str):
-            source_commit = str.__str__(source_commit)
-        installed = installed.absolute()
-        native._check_native_parents(installed / "bin" / _native_binary(target))
-        if (
-            isinstance(source_commit, str)
-            and re.fullmatch(r"[0-9a-f]{40}", source_commit) is not None
-            and urlsplit(pin["url"]).path.split("/")[-3:-1]
-            == ["download", f"native-{source_commit[:12]}"]
-        ):
-            backend = {"kind": "native", "target": target, "artifact_sha256": pin["sha256"]}
-            if _native_backend_valid(backend, installed, checked_records, target):
-                return mcp_native_launchers(target)
-    except (KeyError, TypeError, ValueError, OSError, RecursionError) as exc:
-        raise native.NativeArtifactError("invalid", MCP_NAME) from exc
-    raise native.NativeArtifactError("invalid", MCP_NAME)
-
-
-def write_native_declarations(
-    installed: Path,
-    records: dict,
-    source_commit: str,
-    *,
-    target: str,
-    writer: Callable[..., None],
-) -> None:
-    """Materialize strict launcher declarations using the caller's private writer."""
-    launchers = mcp_registration_launchers_strict(installed, records, source_commit, target=target)
-    for runtime, launcher in launchers.items():
-        member = f".mcp.{runtime}.json"
-        extra = {"type": "stdio"} if runtime == "claude" else {"env_vars": []}
-        value = {"mcpServers": {MCP_NAME: {**launcher, **extra}}}
-        payload = (json.dumps(value, indent=2) + "\n").encode()
-        path = installed / member
-        try:
-            writer(path, payload, private=True)
-            observed = path.read_bytes()
-        except OSError as exc:
-            raise native.NativeArtifactError("write", member) from exc
-        if observed != payload:
-            raise native.NativeArtifactError("mismatch", member)
 
 
 def mcp_observed_launcher(runtime: str, installed: Path, *, native: bool = False) -> dict:

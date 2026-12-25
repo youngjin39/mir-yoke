@@ -1184,7 +1184,6 @@ def test_adr89_pending_peer_catchup_uses_receipt_bound_candidate_config(
         ignore=shutil.ignore_patterns(
             ".git", ".venv", ".pytest_cache", "__pycache__", "target",
             ".env*", "secrets", "*.db*", "*.sqlite*",
-            ".host-approval-*",  # work folders of tests that run at the same time
         ),
     )
     source_config = source_b / "config" / "capability-sources.json"
@@ -1237,7 +1236,6 @@ def test_adr89_rollback_restores_provider_with_its_prior_bound_config(
         ignore=shutil.ignore_patterns(
             ".git", ".venv", ".pytest_cache", "__pycache__", "target",
             ".env*", "secrets", "*.db*", "*.sqlite*",
-            ".host-approval-*",  # work folders of tests that run at the same time
         ),
     )
     source_config = source_b / "config" / "capability-sources.json"

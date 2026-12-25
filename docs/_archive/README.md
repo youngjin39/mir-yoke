@@ -14,6 +14,7 @@ in force. A session does not carry out a procedure that it finds here.
 | `patterns/`, `examples/`, `reference-templates/`, `bluebricks/`, `templates/` | patterns, examples and schemas that nothing reads |
 | `tasks/` | finished work records |
 | `scripts/`, `config/` | programs and settings without a user |
+| `before-mir-central/` | programs and tests that left while Mir Yoke became the builder of Mir Central, under their former paths |
 
 ## Rules
 
