@@ -10,44 +10,8 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": ".ai-harness/bluebricks.md",
-      "sha256": "ecb478896fa94315b6204774d1c6f5e394c14a2793a411dd1872eb587eaf5f1a"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".ai-harness/common-ai-rules.md",
-      "sha256": "ef55f93e5b2cf2e53eb8629356c980d33366ac3489c21575a3f0a46bf39e2f85"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": ".ai-harness/deny-list.yaml",
       "sha256": "8770cc06b5bc1c20d63d50b558ebf3df721ca3413c1223ef7684f6219fe353ba"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".ai-harness/development-ai-rules.md",
-      "sha256": "1c8aee0bad3b87abc69a0ae84f2125feb4d48a873711a3afb96befb20d783194"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".ai-harness/failure-patterns.md",
-      "sha256": "f3a873b6dd19f5bb369d57068fe15a8f55d0b6b41ee79e0341d750970ab4abed"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".ai-harness/session-closeout.md",
-      "sha256": "b1028841f05782a77415c42e97fdf689e2596f8018c9d363a18cfdf482900a50"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": ".ai-harness/tdd-matrix.md",
-      "sha256": "d831458c271c286854df9cbbba37447ca6693be628ea97b9c1deecbda7213d7b"
     },
     {
       "classification": "optional-consumer-tool",
@@ -305,7 +269,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/boundary.md",
-      "sha256": "7ff8ab08dade8bc321c06f7262790e938fafe4e38ef7a97189b46a623672fed2"
+      "sha256": "1191ccc32db7294d01ccd7b54ebf78b2e9086872b907b416ce2f4a5c39325081"
     },
     {
       "classification": "reference",
@@ -317,13 +281,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/ontology-map.json",
-      "sha256": "ea7a23f62f2d54ea80bac0b0a5ebecf1796e446e13df1d0d781f5cfc3f9b1939"
+      "sha256": "d5b293e2e468be2ef84d0edd61ea5da3abbaa492b113b21688fcb3b6c0a156e3"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": ".mir/repo-profile.toml",
-      "sha256": "77f6313e7918ac9ed7ff989047e6a7bdaa1be05ba748a6790d0a2f7d4a3028ca"
+      "sha256": "582ca5ead190e355df3e20cbf9b2cd9d33b781014a1c7d51949bedb1ae37fb06"
     },
     {
       "classification": "template-maintainer-tool",
@@ -335,13 +299,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "AGENTS.md",
-      "sha256": "850e8b9fe48c213ff9152a6e15062d3c2420d40b951495ed8f0a2309ad2ea8eb"
+      "sha256": "768c333d653d8a1cd4a107731eda0e270bca9bfac495561d0f1db89340b0b6e1"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "ARCHITECTURE.md",
-      "sha256": "1e48c2f50e6f4278200f4cb6dc7faece3646caa578841136e2e6fb0f6d2d1962"
+      "sha256": "0a3135e891c616d2501ab464354116ea2eb7f17ccfff8c04dc5b1035bf9990e1"
     },
     {
       "classification": "reference",
@@ -353,19 +317,19 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "89aa30d3f835c52e0bafbc708c4858c90bfd62c895e8b458addcd41d720b0fa9"
+      "sha256": "cee75e1a7faded1207a7dcf4f140518a578c0190ebf68702e5584db811c2bc9e"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "CLAUDE.md",
-      "sha256": "6a899cca9ee1e84dae594a9d1fda1085ca154413496bb9466e2cd8605da896a7"
+      "sha256": "d12de43b1873da0fcd455564d6893342e12c3cddbc5842d8d6015a05a3d95c27"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "CONTRIBUTING.md",
-      "sha256": "70339633fec65359f0c442d24f5baafb1d1a3ea0053a68394abd500740fea084"
+      "sha256": "1c58a10216403ef39530ba0dda4855f4838d78b3264bbfeeee236383fb8f6b43"
     },
     {
       "classification": "reference",
@@ -383,19 +347,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "README.md",
-      "sha256": "b34764732bb0458b3732878bcaafc303f30085e30470f48f5dc78c24a21fcaa3"
+      "sha256": "f3c42f6296db463c8f42e34e8d7fdebb0fe55e31a94c620c0d22de377dff24b7"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "VERSION",
       "sha256": "f5e9382967c9833066a55808829f3750fc8e1181b170cafd222c37048bb49a77"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "app/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
     },
     {
       "classification": "reference",
@@ -491,7 +449,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/python-allowlist.json",
-      "sha256": "9dc158d593ed27d6357eeb76bceaf2f2bd7813323b70e45527aff50e88619531"
+      "sha256": "2d9404bd7e9f644a2c4a0b87c73888c50e0664ae9314cf3d55391c6e490549cb"
     },
     {
       "classification": "reference",
@@ -538,12 +496,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "config/repos/.gitkeep",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "config/repos/mir-yoke.json",
       "sha256": "a46bb9805adfef6951c291f52776e39f7fdc98f6bda45f19d0a1bb0defd3458f"
     },
@@ -557,7 +509,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/template-assets.json",
-      "sha256": "578575b9636fcd14afa13823f33644959f674f0975532b5b3725d40b27b6109f"
+      "sha256": "316e830871fe520392aecedd8ddc1fdf0a5653988f286a5dddaeec6c8d7c2e29"
     },
     {
       "classification": "template-maintainer-tool",
@@ -569,19 +521,283 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "d6e9eebe40bbe5a2ab81edd65aaeba5988f0752775ab7b8154faf5332789a6c8"
+      "sha256": "fae95f08c12ecca7885142bb0c9624f1adddd2fea57aa585cef35415420b5a07"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/README.md",
-      "sha256": "3e278450695f40a31dec1884704b75b0190f08706d154bd7f2d9fd5f9b582ffd"
+      "sha256": "6d2beaf57761801050528eced3e702bff2e4af2c7f1eb8c4565235c821ab130a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/bluebricks-historical.md",
+      "sha256": "ecb478896fa94315b6204774d1c6f5e394c14a2793a411dd1872eb587eaf5f1a"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/common-ai-rules-historical.md",
+      "sha256": "ef55f93e5b2cf2e53eb8629356c980d33366ac3489c21575a3f0a46bf39e2f85"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/development-ai-rules-historical.md",
+      "sha256": "1c8aee0bad3b87abc69a0ae84f2125feb4d48a873711a3afb96befb20d783194"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/failure-patterns-historical.md",
+      "sha256": "f3a873b6dd19f5bb369d57068fe15a8f55d0b6b41ee79e0341d750970ab4abed"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/session-closeout-historical.md",
+      "sha256": "b1028841f05782a77415c42e97fdf689e2596f8018c9d363a18cfdf482900a50"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/ai-harness/tdd-matrix-historical.md",
+      "sha256": "d831458c271c286854df9cbbba37447ca6693be628ea97b9c1deecbda7213d7b"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md",
       "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/STATE.md",
+      "sha256": "ff10a106a9bbe7d13adbcd08fef4fa15be60059b2c456f8ff15ba89aca750bdb"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/checks.yaml",
+      "sha256": "1c4e847c6ac5a245f0215ad5bf18be7260401c9c9993f0d7d9be8dc4724668dd"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/concepts/artifact-classification.yaml",
+      "sha256": "e202fda93485856d195b191c888449933028541c26393386afefba861f4cc7da"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/concepts/authority-boundary.yaml",
+      "sha256": "4bbba12ecf978b63dc6dae6de43ded8d073f61d50eb8b850e68a6e10a6fec279"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/coverage.yaml",
+      "sha256": "42bfbfca0d66ad4cf9d7f4b1ea3e2a2e084328cee8693ea6f066171b02e83aaa"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/feat/FEAT-001.yaml",
+      "sha256": "cc309ab3c065bfc259ee2a518176812d4be3cc035556d4de2e9c0e3c60c02f54"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/feat/FEAT-002.yaml",
+      "sha256": "c0c1ce7ef6fc4e3193f39695f248f54570999f302a7e9f07b886dcc72c4d1ba8"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/feat/FEAT-003.yaml",
+      "sha256": "6ae60a69802380f009db0bdb4592cd9eaba137c1282670596f4f996cbb038b48"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/feat/FEAT-004.yaml",
+      "sha256": "8532ea2e3fb88a3eba660a97bc4a8f5d0145421c750a0b85049640c8f0107969"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/gaps.yaml",
+      "sha256": "69ae29a8c82d0412859407fc59f23024d78026dd7c583223d22b29c0e6bf51a6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/glossary.yaml",
+      "sha256": "02f77d1b88313b5cc75cbf2358d0b8cc75c877addeb695527e97e9f059226156"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/graph.yaml",
+      "sha256": "a26d2f530c0acd26cad958982ec89acaea7a21f7b2fc8232266c0730ee1829a5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/iface/IF-001.yaml",
+      "sha256": "88922913ea78fbda6f0b46093e7ef58b430f35a2c7f0d6f1bcc6ec4864f4937e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/iface/IF-002.yaml",
+      "sha256": "b8edb483b1b9393f2af56674cabeddcbf91a953e9928ecbd625213c038ffc0e7"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/iface/IF-003.yaml",
+      "sha256": "3c9861afda829d46f59b1e4b8675e9bff2e6571f34f028538ce1d62202d84571"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/index.yaml",
+      "sha256": "19b6208d975b2858ecbb0c82bb200d871fc0a20806fddc318e6fe6553e4ff0b4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/meta.yaml",
+      "sha256": "72378134e5335cf75f470c3d5ff89dcaccd497ba2a8cf46230db595b86439816"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mod/MOD-ADOPTION.yaml",
+      "sha256": "4d0fbdbedc9a89ca5d65d3b610d5b480ef4ea68ac69c6e159ab8651318f164f9"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mod/MOD-CAPABILITY.yaml",
+      "sha256": "1e64e4b846879b66dc983c0290694e91afb27266d422b769980977ccc779353b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mod/MOD-CONTRACT.yaml",
+      "sha256": "05e55b13b4865fa7599b04292be6641644196ca6642824523f7c639b4e91856b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mod/MOD-HISTORY.yaml",
+      "sha256": "abd1d64612792e1bc80aec18191d80864f38aa5296cf5bc70658cd417dca4565"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mod/MOD-MAINTENANCE.yaml",
+      "sha256": "a9cacc8893b44c3582568071118d2fcb43b9410608396b52c11db495e9a9c6d0"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/mode-s.yaml",
+      "sha256": "c9318eb22da15cbbca63556c3e2b11090f214910fb003fb0724dc4257ab95093"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/req/adoption.yaml",
+      "sha256": "ddba50e2ed4b315ff1d01c6c308b00ba7e6e5e7119cf5106dda8e9eec32e3353"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/req/identity.yaml",
+      "sha256": "f0cf5faefa8cf034e26e709dd77fb495f4a243cf5401a3ae11996fbb8e1c457f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/req/quality.yaml",
+      "sha256": "bc7425fe054afc9e771f2d645bff4414b00b818b686ac03475b585ce05fe2a3e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/tasks.yaml",
+      "sha256": "71160ce6c1e10b6fba85c7a0850eb6b947bf721be70e776907a5b24841db6e09"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-001.yaml",
+      "sha256": "1b4188fda8d9b529a0d2748aeb0754e9db48546a5236fe71e40eb172c32a2225"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-002.yaml",
+      "sha256": "eb80a2aca7d356757b8ad73cc73a6482fba3ecdd4e710cc616263a8aca82a219"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-003.yaml",
+      "sha256": "989eab828bbef0fbe0583410b6208666b32448e380158e98f7e585a8a74ce951"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-004.yaml",
+      "sha256": "9e1e0574d21465f8c5f796a9ac5b349dc35b170d082553712bd77f546e33cb4c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-005.yaml",
+      "sha256": "2c0656e6e8d0d67090fef203cf5042aa3a0572ddf4af461677ad64226f4528b1"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/uc/UC-006.yaml",
+      "sha256": "24f93402b56ae7e929035febc6fd980a86f6012c673a84b47aa41338b0f8af70"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/views/data.yaml",
+      "sha256": "1351a9055e0a277be7fe6cf793cd0557579c6ba3480884afe17297c39ed81370"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/views/deployment.yaml",
+      "sha256": "58553d6a5b779ce6f2b2c319b9c004c0a01c6bd285377209bb401daeca520bc6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/views/features.md",
+      "sha256": "ce1d99abd7136561331d399ee78089811b8b375d89db67875b07d7ca0c84e174"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/views/quality.yaml",
+      "sha256": "83e6d0e9e1bda218d25130c8dbcea26f0f12b4a751866e0720424588b9097569"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/spec/views/runtime.yaml",
+      "sha256": "1a14f40fd74a8202b3cfa5b566e360d7ec89df46fccc76f6470b5e3b0376d207"
     },
     {
       "classification": "historical",
@@ -676,6 +892,12 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/before-mir-central/tests/test_spec_integrity.py",
+      "sha256": "479847d0293f9fc2cb75af7447dc763af2513f92cfdd79ed8c7576c99d6efa39"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/bluebricks/adoption.md",
       "sha256": "2a86da5839580c190f183492145bd89862d43c81f688013dfeef1ea322585192"
     },
@@ -720,6 +942,12 @@
       "disposition": "remove",
       "path": "docs/_archive/config/repos-example.json",
       "sha256": "978ada499e484997a6064e03fb917d7f30413a834136693a5ac40892601e1595"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/config/template_protected_paths.yaml",
+      "sha256": "7b0ae0f3b752a70e9879630c379ddd398476112bea291f19f241227547d52820"
     },
     {
       "classification": "historical",
@@ -1354,6 +1582,12 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/harness-engineering/README-2026-12-25-historical.md",
+      "sha256": "a687f0419211770a590eb1332d91c023bafb282c3739ced7357934e1f68511e5"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/harness-engineering/active-agents-enforcement-gap-2026-06-03-historical.md",
       "sha256": "45182ac232fd569320784dd4c4efdc0401cca632691b23255da95c02154ee320"
     },
@@ -1877,7 +2111,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/operations/new-machine-setup-2026-12-25-historical.md",
-      "sha256": "7e414b9c3aba409292cd0349b74a3eaeb4a51b3d4624b7f61c3a5ca70fd67a73"
+      "sha256": "7846fc68fe354ef98076efabb260672d2672023b5eaa7ea46f8e20d1be0e3ccc"
     },
     {
       "classification": "historical",
@@ -1926,654 +2160,6 @@
       "disposition": "remove",
       "path": "docs/_archive/patterns/content-workspace.md",
       "sha256": "33a37cf8d3dd1c4095d6a24d76fcff4cac3c45f176b52721fad2ec7459259a35"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-01-external-store.md",
-      "sha256": "e2c2368a304385eec5c72b7f5ab36692fdbf05ee23e5d6dba2a759eaf3b992fa"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-02-skill-preserve-manifest.md",
-      "sha256": "ab2a22dc0fdd4aeaa722ef379b66ce17196c6793fc5be32384b4941779e99dd5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-03-phase-gate-policy.md",
-      "sha256": "1eb8599ac78bdcd350413567e326e72c6690c360c088b1d4ffcf785a92f0eafa"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-04-claude-md-preserve.md",
-      "sha256": "ff29c7f656237f4b2b0d4369f9afa73d414c22892b62197257185180586b9552"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-05-mir-self-llmwiki.md",
-      "sha256": "3310ae9b071b262976791d023630445df381d520739274dfce8a87c8df71fe59"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-06-stall-detection-2026-05-11.md",
-      "sha256": "77953f0d3a0e559f809ced54c73df4a4ac867e8758032a2b9071516970dc5733"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-07-review-gate-2026-05-11.md",
-      "sha256": "6288e348d3e84cd13347a8f98ebdb4f940aefacb45b60f467be3a12e1f284470"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-08-agent-routing-2026-05-12.md",
-      "sha256": "de3e4b4bc7f9c6f0fd02bf7d0bd09115ffdb13eac60465f5bfc85735b7e07f45"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-10-fleet-governance-advisory-2026-05-18.md",
-      "sha256": "5ce20069ab6085811176760ba23c415794554bbd3840f8c92e21e061c2474f6c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-11-fleet-inventory-catalog-axis-extension-2026-05-19.md",
-      "sha256": "3552dcce0298debf4b3c246f9c625d08123239cc001f8fb9cde7688966b25c49"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-12-prompt-cache-reshape-lane-2026-05-19.md",
-      "sha256": "82b2faacab8c1ca67bac89124f063ff71a329f5e0208c4888c389336fa06bf55"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-13-harness-generator-bootstrap-2026-05-19.md",
-      "sha256": "41e2f02a5397696d09df32d84f0e2e4609971f1bcb51e78f2154bd4aad276e4a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-14-sqlite-memory-python-native-2026-05-19.md",
-      "sha256": "70d82bfe212f9cecb66f60f5bdd1074c899af1b2b052261641449853b7cc1c4a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-16-specialist-deployment-2026-05-21.md",
-      "sha256": "1427b992d5e9f59c77825d3403331bbec19b4b91d4218970ac889afd361b4be5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-21-family-type-schema-2026-05-23.md",
-      "sha256": "715254a14b243e4a0a295e26458824cb251ed37a47cd8a9b6045c9e69ad3399e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-22-sealed-family-policy-2026-05-23.md",
-      "sha256": "1e9321d292457011b9d3e6b28f9b5e80687d0c4c70cf2d19af2e68e76ef6ee5b"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-23-active-family-dogfooding-exception-2026-05-23.md",
-      "sha256": "4f60dc34abd3655d8722a50396b1f8b14de82f2dac39a2c4130b9cc114d95387"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-25-fleet-catalog-2026-05-23.md",
-      "sha256": "c3527092b6f6d82709d61f0d71217cbbe48cada3268f7f729e3f558e18648d9d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-26-rollout-share-pipeline-2026-05-23.md",
-      "sha256": "7e64dcbf0d92c694e0ad7012d6e671a709cd78e5f0e6c9775793e32e49434e9a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-27-back-propagation-2026-05-23.md",
-      "sha256": "514cbd1efcb4691b6d2e01f32192d71f6c2cee4a625805ce197262540e2f9223"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-33-design-complete-gate-hook-2026-05-23.md",
-      "sha256": "633c7fb4ce74f25fabea14c1f181f127a04594a236ff93f50f1b75b667f79344"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-39-template-applied-state-charter-2026-05-23.md",
-      "sha256": "52df6b6e1d394ad42f3fb330cb87f4140f04cbfe9dcce1ce0338c8f6b3a49cf3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-40-mir-template-maintainer-charter-2026-05-23.md",
-      "sha256": "60cc7352f5ea8568f03465ebba02a10c7d45741ab4c7c042352c2b68dc6136da"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-41-verify-self-stop-hook-2026-05-23.md",
-      "sha256": "1af84d5d06f3170b7981c584ac7aebba0e8797a919a62450f5e523f3cea31d6c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-42-verify-template-applied-state-2026-05-23.md",
-      "sha256": "c1a95890be23fff3914477761abb8d48c9d4d6d3c2edb60a6fad61717634e618"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-43-fleet-phase-4-rollout-deferral-2026-05-24.md",
-      "sha256": "a0901560961cc5b8297507ff08bd09c182a6079dc9018fe9c0c34224a1592d24"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-44-13-state-sm-migration-2026-05-24.md",
-      "sha256": "718da6c3981eac3e3045251a5cc6af9b705d29d14d8d65f89c93aa8a76ad5e20"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-45-error-taxonomy-unification-2026-05-24.md",
-      "sha256": "88aab6b18c406454e803f7ca2608994cd96c5a10b48ace3a7282a75130addead"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-46-phase-4-enforce-flip-rollout-2026-05-24.md",
-      "sha256": "0831ef8172bb865afe86ceb824a4f9bb87915366ef610d28a89bcab9e4d2ac65"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28.md",
-      "sha256": "e1ef55a2441fffda66dbb4e055e1f25cd379ae17d33f5b5a60ea0b9d623318b5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-49-opus-4-8-alignment-and-model-tier-routing-2026-05-30.md",
-      "sha256": "389b0646697d476f8630a566b8e6b9e89c477663b261f5648143e7f32c045dea"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05.md",
-      "sha256": "0b2327af13cc07e1b04a8cdd3761f4272df8436fb2a140c63abf250de988e19a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06.md",
-      "sha256": "12a75be679104cabe71fe46f41afe88a46045934c6dbe6ab2fa9e76455c4465c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/decisions/adr-82-product-planes-capability-packs-and-composition.md",
-      "sha256": "3f02b10036d4fa4556b9ceed47531bcc7f43e3191e64fdcffdcbc6390a4d806a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/README.md",
-      "sha256": "316356108d30219007addd4d96fccc60a5caf69ffeb5748b7775eb7b39869a48"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/active-agents-enforcement-gap-2026-06-03.md",
-      "sha256": "c6acac60a23fe0a93345fbcdd87a954f7183ab96ff1352d13e124f5a1ba3ff78"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/appendix-a-sources.md",
-      "sha256": "7a51c6706e95a261c07ac87b5124470da963c0e6850bfe72d3e772b335cf530b"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/README.md",
-      "sha256": "b10493c9216c9e6e020b72af56b57d5a0dd1622ae394c6832772ba6871651add"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/autonomous-execution.md",
-      "sha256": "6f30c6223ff1271b2093e5809cfbae834541ecb07e84aef62e776b84eaa5961f"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/design-process.md",
-      "sha256": "fb1f47104a5297135c8f023dc2717075b604f5c0dae69f8ee1a1e19b81d15065"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/dispatchbrief-rollout-playbook-2026-05-28.md",
-      "sha256": "33e595e1b60f3ba54de58db6d4e9e72b307fa8700de58251dea97bc4c1e5f582"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/README.md",
-      "sha256": "020e66eb8371ea12e4defb1884c9c68d6973f7c1720aa8bfe31d6d9a536a5677"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/cron-runbook.md",
-      "sha256": "010c8a5fe8290944e093591d0c249f1001db7d7291e0d26ee7eeae8691520925"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/mcp-gateway-runbook.md",
-      "sha256": "c055ee12152820de27236def72973b2f5e1893a26ab6de239f87e24f1d06c3d8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-0-application.md",
-      "sha256": "326c3e0ae4a95488bed2eee8eb794804701ea71296312b6bf6e66535443a91db"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-1-application.md",
-      "sha256": "7cad07fdafebfd0303a99bf62221dfa46aa134ddcd9a3e91c05f3cc4f0a7cb2d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-10-application.md",
-      "sha256": "f494cde84c8f7cff4dd9228029bbdbd13e44197572be2786540397f8163e0731"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-11-application.md",
-      "sha256": "839bbd947f519f1bcd9add35b94c749c68e2739ba19921d403bbf61e5cd80319"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-12-application.md",
-      "sha256": "01d6657fc9ee1462c2d53aad20925f3a5db4a099db3e9b90e672e7a099905c2d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-13-application.md",
-      "sha256": "52995c0d41ea4983e6b71b26489b1b6e62ce8571d757eddb7ca69ec09ca02942"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-14-application.md",
-      "sha256": "7c74a1409cfc6a5dca605d612edf9bf65a07452ff6a7ca32d71eb0522b743497"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-2-application.md",
-      "sha256": "79242bf9bdb1c3eee514c9d40dc4d7475808c86023e5759b07e37f0d1a1da1f3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-3-application.md",
-      "sha256": "19bb8205eb4fc1e2fddf0a0b1c86e33b341a264fce71441b089cb4cd8f529eb8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-4-application.md",
-      "sha256": "a63552e8aa12e50857f7c9609b1c435ccdfb1c6fbe7cd4f1ba006b4929411893"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-5-application.md",
-      "sha256": "7cb9ebe36e97201fe58df3fd606eaad33d4a43c150415bd0cf06c44f5e559d78"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-6-application.md",
-      "sha256": "e1807626fea01047c9c58d0b9700197919905ca426262f64b0a015da3f202c7d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-7-application.md",
-      "sha256": "944991a2bbce0dafc2798708fbda578c9833ff85f89e027d46bf269127c6ed37"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-8-application.md",
-      "sha256": "42d148b94fde77048c8c14cbbb90c54cfb21e630b3bcd2b429c3a31504e52358"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/example-harness/phase-9-application.md",
-      "sha256": "d03fa00e392c5038e4aaacee8401304e73e214ca9cc83068cf62c464cb53b7f5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/exceptions.md",
-      "sha256": "43edfa9bfdc52412c716a36edad2719ef087bed7b0c94606acdadc22dc9aa044"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/external-repo-operational-verification-phase.md",
-      "sha256": "52ded15fc258116d6262fe4ba1e66be742f666ab3b8e03b4720edd5da203da00"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/families-overview.md",
-      "sha256": "389fb8e3b76e95676237ed4f1a29aa3a187faaf2b70d7a64a521ace6249ba1e4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/family-type-adoption-runbooks.md",
-      "sha256": "2c813dbc3f675c5a93554210cf9b9cc5f38c5ed909a00d85f29b7383fb4ee369"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/feature-matrix.md",
-      "sha256": "9c157a9e3d1e6d4b55f3e83278cdec7cca5d741c830291a5a09e330d1f2372a4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/fleet-catalog.md",
-      "sha256": "7ddc1bed4cd1c75a2253b8ed2a845b9a71cdba788a4279b2a1d4e7db9feb6f1e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/fleet-rollout-report-contract-2026-05-28.md",
-      "sha256": "682f437a98a899a2e95da86e807f242c8fcc3491d865d0e069b499ed891dd46e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/harness-review-criteria.md",
-      "sha256": "d3864fc8ff55c15f65a23c3665d61e40dd61cb6ff42f21fe1f1c0ca4359fc8ea"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/incident-response.md",
-      "sha256": "45aedf29431da840e2439c4e67be871db9c3cc56b053283237a9cfe6a8198783"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/security-baseline.md",
-      "sha256": "37001c21f07fc678d3dfcd19260038d1c96c2cfb9a6305cb5eafb07315b1a4f3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/share-back-runbook.md",
-      "sha256": "f2d335e6054f08672fccb6693fcb3f4ddfc522768267a30539141354fb4b1f7a"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-cherrypick.md",
-      "sha256": "968a0c5cf9c7711e08d13f92b999080c067f4d9b1d8a0e68da97385791626011"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/bootstrap-day-0.md",
-      "sha256": "1680b3db9d7d9f02eeaa57c6e6eb717bed95914c8e6b5ec517e148e37ad67e43"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/bootstrap-interview-spec.md",
-      "sha256": "16a63b9ef4b8f7acf55e39dc51fc5a6ddd0d9d316fc488c742f22d0e1ab544f6"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/ci.md",
-      "sha256": "05965a588f5755050879b56ffba0afa40c46bb378576791a8d8ca4c46efad0bc"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/current-state.md",
-      "sha256": "82178388f3eed2e543adac3c79f54c94de755977cffdca7f268a9eb40a218167"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/upgrade-runbook.md",
-      "sha256": "87212748e81e75e0b3bcac6d3b5b46f625e919fc46ad0c2b641165dde1dede73"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/applications/template-repo/versioning.md",
-      "sha256": "3744640d83d184cd1a0ef1c1b00028342a2a8f2c573dc3f297d8a8067ca0204c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/context-surface-reduction-fleet-design-2026-06-03.md",
-      "sha256": "c2f0a23fd041d3058da499f5d96a1a94a4dfb18350bd0d2d72c19c9307b647b9"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/mir-roles.md",
-      "sha256": "ac3176a4be8e6968017b5afb6c8e58275b8ce7c148d6295446b1efe1e7188c94"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-0-baseline.md",
-      "sha256": "6370400d22b0107d104a60b4f3d12275d6668a08195bc3311f187cdcba84bbf3"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-0-foundations.md",
-      "sha256": "1d7916d1a074e5254575c2578a8fe4b3921200ccbeeaad4853c4f749306922ba"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-1-baseline.md",
-      "sha256": "fd3a2efa046cf1a656113c42ccf79c49772228d19439a08b333c41b2da6af8d1"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-1-start-harness.md",
-      "sha256": "9e7981a1d6f431d7246a8b6ff570e4b0d4c8d9bd4d169efbd34479d0d761a257"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-10-baseline.md",
-      "sha256": "221cf610fbc0188cfd5e1fb006ad04b8c7a306ce142e8e837607ef6141c5cd80"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-10-rollout-pipeline.md",
-      "sha256": "7f7b7d556f4f77b78736b1084fd799415c088949c3eb820682dc2b6b83666d8c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-11-back-propagation.md",
-      "sha256": "dc460d12c5fcf6c9566a97daa5d8b31be873765876e054ec84781aeb596cccf4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-11-baseline.md",
-      "sha256": "65494030da5c6bcd743a919fd63f55150e0968d1540d34acad58291fe09867c0"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-12-baseline.md",
-      "sha256": "859b5536a801c64f2186b1ce6a7f4f0f0b1cd0bd3d75e71d9a5b2ea13562e8c7"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-12-template-lifecycle.md",
-      "sha256": "663f82f52f0c964fa68fa4dbd99fca7d62303cf71e0ce89e6b0f62561743e049"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-13-applied-state-closure.md",
-      "sha256": "b159c0523c02f65210865753c8405b7184559cf2fb0d50c4273aac0bc48b4498"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-13-baseline.md",
-      "sha256": "c5c2ee99b6419a651e07850eaf40dd1b968ee59678d1e3993a116fe356cbedb4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-14-baseline.md",
-      "sha256": "dd47d3510e36b0a5d47e4bbfbc710c62c1c1e2c838463b47ed602c917e644f4d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-14-completion-consistency.md",
-      "sha256": "e9b6cdc31d41867ff225ae9c62f8736b8771812c2ec7e0325dbc10f69b92b01f"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-2-baseline.md",
-      "sha256": "72cdd2c79573171a3065f5416f541290ceb15d129f9422b1f3bef52401dfdef6"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-2-enforcement.md",
-      "sha256": "2c4b64b60d7b3e536619f5e719bffcce3b711708688287dea919de9c52ea6f71"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-3-baseline.md",
-      "sha256": "93a1a513dd65d767b700de62f1727889fa729379724fc903182bf4cfd707c804"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-3-memory-context.md",
-      "sha256": "4d41a23df32f7710f5fac48424a675aa84561d2ff45ea61fe0a33bd6043c8246"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-4-baseline.md",
-      "sha256": "0e8840fff92f0b146869bf43162f22ac3e42118ed55f97308b2225532881948e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-5-baseline.md",
-      "sha256": "07401a8e87b74a5916f3bfb0130c504f9a1d0e4ce7f9a702165b95066b153122"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-5-subagents.md",
-      "sha256": "9f177c1a586318a3526cf2e5a831c365fbb8eb28f02d199c37386b0847d9597c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-6-baseline.md",
-      "sha256": "f3bc8aa3351d0f7d4edd495f1edaa7f68efe64644266a1ca2aa5dcdde9894d44"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-6-observability.md",
-      "sha256": "3c4c2c1ac3b780d08bf38eaa4bff174e33a539c9038e87efe2c2884e7ebf7894"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-7-baseline.md",
-      "sha256": "fb25e0e7b2a3c8dcb648beb89e27f06246d6a78da48e1d6a1bd416141124e8b8"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-7-fleet-expansion.md",
-      "sha256": "59580995840ac7b9acad99cdda48ed02adb6054785591dae384a1a5a0c305666"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-8-baseline.md",
-      "sha256": "671a5a9ddf3f0eef259afa77a49ea07d57f279eeab4bee76d923f20166d6997e"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-8-garbage-collection.md",
-      "sha256": "087142ad6e7ea29d6e0d96a8463e40b9cefd1d68d8625408694204b1085dd0be"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-9-baseline.md",
-      "sha256": "9ea703a0f4a518b8a50c37c4f3ae85a2935e23cd0cbae0e6770d9814effa1989"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/_archive/pointers/harness-engineering/phase-9-fleet-catalog.md",
-      "sha256": "6102d2ef7e11e3d9de788dabbc51b0c2a08b81e7fc37e88ffa7f3b8004ada6b3"
     },
     {
       "classification": "historical",
@@ -2789,7 +2375,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/tasks/change-log-2026-12-25-historical.md",
-      "sha256": "e92ac0b9470dcc9dd12c83a1d999c81a1109eb838b2234d3d671212ac5aff250"
+      "sha256": "243561d654592169c5c17761ee465d456616189fb2835a8d1a1f699c34e3e4c9"
     },
     {
       "classification": "historical",
@@ -2807,7 +2393,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/tasks/intent-history-historical.json",
-      "sha256": "8cbc9f6df64e0cb395d2304295cb81d3bac93c18e01434115a7f4826b6645c0e"
+      "sha256": "e959c01ec71a9b867730a6df6f7d7b62af3ffc73c0cbc9d872ee06b995b7aff8"
     },
     {
       "classification": "historical",
@@ -2825,7 +2411,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/tasks/reports/executor-common-fail-first-historical.md",
-      "sha256": "4db0cc82cdb4d18068e430fe23466a497c79b30fe9ae8fdd2f19ae7f34f9f0aa"
+      "sha256": "f0a9886d9b8842017acb5e97578d4916eb5d5fcf495349b83f8181eac69ee7d7"
     },
     {
       "classification": "historical",
@@ -2896,12 +2482,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/architecture/.gitkeep",
-      "sha256": "8943e8e8e777288fc374875e048be5ac7be54d7288a31d034509e5e0cb715c14"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/architecture/central-init/components-and-data.md",
       "sha256": "7c7ec66621c255d7f283266888716ac27cea827549681e543050346945e038e7"
     },
@@ -2924,16 +2504,10 @@
       "sha256": "58fc8d530497c82e3ee2008ca898593e41e0cff3bc9fd567efc675b4556a7262"
     },
     {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/.gitkeep",
-      "sha256": "d8dea4d149f73ec67f7b048b930e78a6edc089e94728cf2746569256d862916f"
-    },
-    {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "cb82a8e738958b556ea64080cee2ab14ad43009e4524833f73a3b68d3510ed0c"
+      "sha256": "f7e7cbcb466e94a33f6b9db3cde99eff820a2678ade1b62e0ad69970b04bc327"
     },
     {
       "classification": "reference",
@@ -2951,7 +2525,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md",
-      "sha256": "95e1b6b51dc3bb2d07c0f206550906161a8524a757a28a69fa07a55fa349f967"
+      "sha256": "e7fef2089216250c4104ab2a2e3b0b3aa7dc54ba600de0f887bac38fb0c9ef65"
     },
     {
       "classification": "reference",
@@ -3050,12 +2624,6 @@
       "sha256": "7ebe6bfd254b9b05bee12325256fffd8e42c68ef35a4c7e553cd4582b280af51"
     },
     {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/harness-engineering/README.md",
-      "sha256": "a687f0419211770a590eb1332d91c023bafb282c3739ced7357934e1f68511e5"
-    },
-    {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/knowledge/srr-code-relations.md",
@@ -3136,18 +2704,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/patterns/.gitkeep",
-      "sha256": "0b64d5e8250255798ed5594e47f473f13cc4669a68eba9f3fdd4e8ecb4aa4604"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/references/.gitkeep",
-      "sha256": "ea04926b4fb55085f10bdb69bd49a9ec7c9f6dc4dc8ae8cf9e1e9aafabb8148f"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/templates/_schema/adr.schema.json",
       "sha256": "e28998d21d18e4d364baa5ab59211acad63a458235c652e14851c09bed0028a5"
     },
@@ -3192,12 +2748,6 @@
       "disposition": "remove",
       "path": "harness_a.toml.example",
       "sha256": "a64f0412d37a5d30b660387f2fc43dcd90e154355285615d7e36fa0d6b53188e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "lib/.gitkeep",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
     },
     {
       "classification": "reference",
@@ -12764,240 +12314,6 @@
       "sha256": "9e250d1fc3491745d6df5c0fb8c479f12ea6417d396441259eff4f1ea92652bf"
     },
     {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/STATE.md",
-      "sha256": "ff10a106a9bbe7d13adbcd08fef4fa15be60059b2c456f8ff15ba89aca750bdb"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/checks.yaml",
-      "sha256": "1c4e847c6ac5a245f0215ad5bf18be7260401c9c9993f0d7d9be8dc4724668dd"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/concepts/artifact-classification.yaml",
-      "sha256": "e202fda93485856d195b191c888449933028541c26393386afefba861f4cc7da"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/concepts/authority-boundary.yaml",
-      "sha256": "4bbba12ecf978b63dc6dae6de43ded8d073f61d50eb8b850e68a6e10a6fec279"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/coverage.yaml",
-      "sha256": "42bfbfca0d66ad4cf9d7f4b1ea3e2a2e084328cee8693ea6f066171b02e83aaa"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/feat/FEAT-001.yaml",
-      "sha256": "cc309ab3c065bfc259ee2a518176812d4be3cc035556d4de2e9c0e3c60c02f54"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/feat/FEAT-002.yaml",
-      "sha256": "c0c1ce7ef6fc4e3193f39695f248f54570999f302a7e9f07b886dcc72c4d1ba8"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/feat/FEAT-003.yaml",
-      "sha256": "6ae60a69802380f009db0bdb4592cd9eaba137c1282670596f4f996cbb038b48"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/feat/FEAT-004.yaml",
-      "sha256": "8532ea2e3fb88a3eba660a97bc4a8f5d0145421c750a0b85049640c8f0107969"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/gaps.yaml",
-      "sha256": "69ae29a8c82d0412859407fc59f23024d78026dd7c583223d22b29c0e6bf51a6"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/glossary.yaml",
-      "sha256": "02f77d1b88313b5cc75cbf2358d0b8cc75c877addeb695527e97e9f059226156"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/graph.yaml",
-      "sha256": "a26d2f530c0acd26cad958982ec89acaea7a21f7b2fc8232266c0730ee1829a5"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/iface/IF-001.yaml",
-      "sha256": "88922913ea78fbda6f0b46093e7ef58b430f35a2c7f0d6f1bcc6ec4864f4937e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/iface/IF-002.yaml",
-      "sha256": "b8edb483b1b9393f2af56674cabeddcbf91a953e9928ecbd625213c038ffc0e7"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/iface/IF-003.yaml",
-      "sha256": "3c9861afda829d46f59b1e4b8675e9bff2e6571f34f028538ce1d62202d84571"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/index.yaml",
-      "sha256": "19b6208d975b2858ecbb0c82bb200d871fc0a20806fddc318e6fe6553e4ff0b4"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/meta.yaml",
-      "sha256": "72378134e5335cf75f470c3d5ff89dcaccd497ba2a8cf46230db595b86439816"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mod/MOD-ADOPTION.yaml",
-      "sha256": "4d0fbdbedc9a89ca5d65d3b610d5b480ef4ea68ac69c6e159ab8651318f164f9"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mod/MOD-CAPABILITY.yaml",
-      "sha256": "1e64e4b846879b66dc983c0290694e91afb27266d422b769980977ccc779353b"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mod/MOD-CONTRACT.yaml",
-      "sha256": "05e55b13b4865fa7599b04292be6641644196ca6642824523f7c639b4e91856b"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mod/MOD-HISTORY.yaml",
-      "sha256": "abd1d64612792e1bc80aec18191d80864f38aa5296cf5bc70658cd417dca4565"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mod/MOD-MAINTENANCE.yaml",
-      "sha256": "a9cacc8893b44c3582568071118d2fcb43b9410608396b52c11db495e9a9c6d0"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/mode-s.yaml",
-      "sha256": "c9318eb22da15cbbca63556c3e2b11090f214910fb003fb0724dc4257ab95093"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/req/adoption.yaml",
-      "sha256": "ddba50e2ed4b315ff1d01c6c308b00ba7e6e5e7119cf5106dda8e9eec32e3353"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/req/identity.yaml",
-      "sha256": "f0cf5faefa8cf034e26e709dd77fb495f4a243cf5401a3ae11996fbb8e1c457f"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/req/quality.yaml",
-      "sha256": "bc7425fe054afc9e771f2d645bff4414b00b818b686ac03475b585ce05fe2a3e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/tasks.yaml",
-      "sha256": "71160ce6c1e10b6fba85c7a0850eb6b947bf721be70e776907a5b24841db6e09"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-001.yaml",
-      "sha256": "1b4188fda8d9b529a0d2748aeb0754e9db48546a5236fe71e40eb172c32a2225"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-002.yaml",
-      "sha256": "eb80a2aca7d356757b8ad73cc73a6482fba3ecdd4e710cc616263a8aca82a219"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-003.yaml",
-      "sha256": "989eab828bbef0fbe0583410b6208666b32448e380158e98f7e585a8a74ce951"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-004.yaml",
-      "sha256": "9e1e0574d21465f8c5f796a9ac5b349dc35b170d082553712bd77f546e33cb4c"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-005.yaml",
-      "sha256": "2c0656e6e8d0d67090fef203cf5042aa3a0572ddf4af461677ad64226f4528b1"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/uc/UC-006.yaml",
-      "sha256": "24f93402b56ae7e929035febc6fd980a86f6012c673a84b47aa41338b0f8af70"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/views/data.yaml",
-      "sha256": "1351a9055e0a277be7fe6cf793cd0557579c6ba3480884afe17297c39ed81370"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/views/deployment.yaml",
-      "sha256": "58553d6a5b779ce6f2b2c319b9c004c0a01c6bd285377209bb401daeca520bc6"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/views/features.md",
-      "sha256": "ce1d99abd7136561331d399ee78089811b8b375d89db67875b07d7ca0c84e174"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/views/quality.yaml",
-      "sha256": "83e6d0e9e1bda218d25130c8dbcea26f0f12b4a751866e0720424588b9097569"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "spec/views/runtime.yaml",
-      "sha256": "1a14f40fd74a8202b3cfa5b566e360d7ec89df46fccc76f6470b5e3b0376d207"
-    },
-    {
-      "classification": "optional-consumer-tool",
-      "disposition": "remove",
-      "path": "src/__init__.py",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    },
-    {
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "src/mir/__init__.py",
@@ -13451,19 +12767,13 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/change_log.md",
-      "sha256": "ab1f758eb9461570d911664abe4f5281abff22e57061160cbe470b27520f80b5"
+      "sha256": "4b9a5dd5b25248cf6e1d1c7a9b8db22c329cc0ad17133ee21a808afc1eb338fe"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "tasks/checklist.md",
       "sha256": "fd92f3c4d57ee4d4ddf178fb4c1dcd4398c864592dd27af371202778a5834950"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "tasks/handoffs/.runtime-snapshot.RZsZXH",
-      "sha256": "f2c43d228953657e427cd6290d5d80127a7865b518eae8aaedb559bef19a80eb"
     },
     {
       "classification": "reference",
@@ -13486,20 +12796,8 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "tasks/log/.gitkeep",
-      "sha256": "7d22dbc97f3728cb3a592465db99bdf1b078256978c89e1f96b8fa722b0dfe51"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "tasks/log/dispatch-log.jsonl",
-      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "tasks/plan.md",
-      "sha256": "b1defaaef4e2423b72a81cc86672eb27c61a090467c90d6d265168573f61731b"
+      "sha256": "94a9f71286dd8f1960f022c3c9219015e29d928f37e2947be187bb933b8f46c5"
     },
     {
       "classification": "reference",
@@ -13512,12 +12810,6 @@
       "disposition": "remove",
       "path": "tasks/tdd.json",
       "sha256": "1e1e3dcfad112cc33d97d2a58b8d1a701d581ff42e189075480b4ae22caecf31"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "template_protected_paths.yaml",
-      "sha256": "7b0ae0f3b752a70e9879630c379ddd398476112bea291f19f241227547d52820"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14597,7 +13889,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_minimal_starter.py",
-      "sha256": "e577a293ce1a11254e077942500a64c2a8985153c4a43db1a7b8978c13073d7c"
+      "sha256": "da842aba76229eec2e22522950d5e2367350ac6951e0be16eb88bc36a92b5ad2"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14904,12 +14196,6 @@
       "disposition": "remove",
       "path": "tests/test_setup_wrappers.py",
       "sha256": "a24e8873fb007b7638115079f7e529f963d8048f72214ed6ea5ea40b0302e72f"
-    },
-    {
-      "classification": "template-maintainer-tool",
-      "disposition": "remove",
-      "path": "tests/test_spec_integrity.py",
-      "sha256": "479847d0293f9fc2cb75af7447dc763af2513f92cfdd79ed8c7576c99d6efa39"
     },
     {
       "classification": "template-maintainer-tool",
