@@ -282,7 +282,7 @@ fn compare_trees(actual: &Tree, expected: &Tree, label: &str) {
 fn guard_worker_fixtures_are_consumed() {
     assert_eq!(
         sha256_bytes(FIXTURE.as_bytes()),
-        "d1dbec2ad0db24a9eccf873a60d5439165b7f522d9478502286fb2d00099cb52"
+        "59951a0107256f2fd8e41278d1a17e58dd728b58c7af5049af0757523ec31e5f"
     );
     let protocol = protocol();
     assert_eq!(protocol.schema_version, 1);

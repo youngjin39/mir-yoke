@@ -280,6 +280,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   a line joined two lines; most others made a file that Codex cannot read.
 - `mir executor resume` puts `[mir_executor]` in front of every error that it reports.
   An error of a hook, of the job database or of a saved option came without the mark.
+- The refusal of a Claude sub-agent under `force_codex` names `mir executor execute`. It
+  named the Python module `tools.mir_executor`, which a project no longer carries.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 
