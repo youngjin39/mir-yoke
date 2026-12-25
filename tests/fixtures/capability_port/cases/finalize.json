@@ -579,5 +579,196 @@
     }
    }
   }
+ },
+ {
+  "name": "without-restart",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
+  ],
+  "state": "attested",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: finalize --apply requires --after-restart attestation\n",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "one-runtime-attested",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
+  ],
+  "state": "claude-attested",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--after-restart",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: required runtime skill discovery receipts are incomplete\n",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "runtime-drift",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_finalize_requires_runtime_path_hash_evidence"
+  ],
+  "state": "attested",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--after-restart",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "codex/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md": {
+    "mode": "644",
+    "text": "# Mine\n"
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: runtime plugin installation could not be verified\n",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "provider-tampered",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_apply_attestation_and_finalization_revalidate_state_inside_apply_guard"
+  ],
+  "state": "attested",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--after-restart",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/active/plugins/mir-core/skills/run/SKILL.md": {
+    "mode": "644",
+    "text": "# Mine\n"
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: active capability provider failed current validation\n",
+  "calls": [],
+  "changes": {}
+ },
+ {
+  "name": "guard-held",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_apply_attestation_and_finalization_revalidate_state_inside_apply_guard"
+  ],
+  "state": "attested",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--after-restart",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/.apply.lock": "dir 755"
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: another capability apply is active: <root>/cap/.apply.lock\n",
+  "calls": [],
+  "changes": {}
+ },
+ {
+  "name": "mcp-not-attested",
+  "pinned_by": [
+   "tests/test_capability_mcp.py::test_mcp_finalization_requires_both_receipts_and_rechecks_them"
+  ],
+  "state": "mcp",
+  "argv": [
+   "finalize",
+   "--apply",
+   "--after-restart",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: required runtime skill discovery receipts are incomplete\n",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
  }
 ]

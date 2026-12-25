@@ -39,6 +39,7 @@ RANDOM = [
     (re.compile(r"mir-capability-check-\w{8}"), "mir-capability-check-<random>"),
     (re.compile(r"/apply-\w{8}"), "/apply-<random>"),
     (re.compile(r"\.active\.stale-[0-9a-f]{16}"), ".active.stale-<random>"),
+    (re.compile(r"\btmp[a-z0-9_]{8}\b"), "tmp<random>"),
 ]
 IDENTITY = {
     f"GIT_{who}_{key}": value
@@ -162,6 +163,10 @@ class Tree:
                 entries[name] = "link " + clean(os.readlink(path))
             elif stat.S_ISDIR(info.st_mode):
                 entries[name] = "dir " + mode
+            elif not os.access(
+                path, os.R_OK
+            ):  # The program leaves such a file after a failed removal.
+                entries[name] = {"mode": mode, "text": None}
             else:
                 entries[name] = self.content(relative, mode, path.read_bytes(), clean)
         return entries
@@ -386,6 +391,8 @@ class Recorder:
         if case.get("polls"):  # A bounded wait: how often it asked is time, what it asked is not.
             calls = [json.loads(one) for one in dict.fromkeys(map(json.dumps, calls))]
         changes = difference(start, self.tree.read(root, clean))
+        if "partly" in case:  # Which entries a failed removal took depends on the folder order.
+            changes = {k: v for k, v in changes.items() if not k.startswith(f"{case['partly']}/")}
         record = {
             key: case[key]
             for key in (
@@ -399,6 +406,7 @@ class Recorder:
                 "cwd",
                 "generation",
                 "polls",
+                "partly",
                 "argv",
             )
             if key in case

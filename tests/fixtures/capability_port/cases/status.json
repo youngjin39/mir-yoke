@@ -7067,5 +7067,854 @@
    ]
   ],
   "changes": {}
+ },
+ {
+  "name": "hooks",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_registration_plan_names_hook_trust_and_observation"
+  ],
+  "state": "hooks",
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "activation": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        },
+        "mir-lifecycle-hooks": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0",
+         "sha256": "<digest:hooks>",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      },
+      "codex-cli-desktop": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        },
+        "mir-lifecycle-hooks": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-lifecycle-hooks/1.0.0",
+         "sha256": "<digest:hooks>",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      }
+     },
+     "status": "restart-required"
+    },
+    "active_commit": "<commit:hooks>",
+    "active_integrity": true,
+    "agent_status": {
+     ".claude/agents/fixture-main.md": "unchanged"
+    },
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "collisions": [],
+    "command_skill_map": {
+     ".claude/commands/review.md": "mir-extra:review",
+     ".claude/commands/run.md": "mir-core:run"
+    },
+    "command_status": {
+     ".claude/commands/review.md": "unchanged",
+     ".claude/commands/run.md": "unchanged"
+    },
+    "consumer": {
+     "integration": "active",
+     "status": "enrolled"
+    },
+    "consumer_integrity": true,
+    "discovery": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "required": true,
+       "status": "missing"
+      },
+      "codex-cli-desktop": {
+       "required": true,
+       "status": "missing"
+      }
+     },
+     "status": "incomplete"
+    },
+    "dry_run": true,
+    "managed_surfaces": {
+     "agents": {
+      "delivery": "claude-project-file-codex-generated-agent",
+      "sources": [
+       ".claude/agents/fixture-main.md"
+      ]
+     },
+     "commands": {
+      "delivery": "claude-project-file-codex-plugin-skill",
+      "mappings": {
+       ".claude/commands/review.md": "mir-extra:review",
+       ".claude/commands/run.md": "mir-core:run"
+      }
+     },
+     "hooks": {
+      "delivery": "host-plugin-and-target-local-generated",
+      "global_plugins": {
+       "mir-lifecycle-hooks": [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "Stop"
+       ]
+      },
+      "repository_coupled": {
+       "claude_target": ".claude/settings.json",
+       "codex_target": ".codex/hooks.json",
+       "delivery": "target-local-generated",
+       "plugin_package_kind": "reserved",
+       "source": "config/project-hooks.json"
+      }
+     },
+     "mcp_servers": {
+      "activation_source": ".mcp.json",
+      "codex_target": ".codex/config.toml",
+      "delivery": "target-local-opt-in-generated",
+      "plugin_package_kind": "reserved",
+      "reference": ".mcp.json.example"
+     },
+     "skills": {
+      "delivery": "host-plugin",
+      "inventory": {
+       "mir-core": [
+        "run",
+        "keep"
+       ],
+       "mir-extra": [
+        "review"
+       ],
+       "mir-lifecycle-hooks": [
+        "continue"
+       ]
+      },
+      "plugins": [
+       "mir-core",
+       "mir-extra",
+       "mir-lifecycle-hooks"
+      ]
+     }
+    },
+    "missing_project_paths": [],
+    "operation": "status",
+    "plugins": [
+     "mir-core",
+     "mir-extra",
+     "mir-lifecycle-hooks"
+    ],
+    "profile": "code_app",
+    "provider_ready": true,
+    "ready": false,
+    "registration": {
+     "status": "restart-required"
+    },
+    "required_commit": "<commit:hooks>",
+    "runtime_support": {
+     "supported": [
+      "claude-code",
+      "codex-cli",
+      "codex-desktop"
+     ],
+     "unsupported": {
+      "codex-ide-extension": "fixture"
+     }
+    },
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "native",
+  "pinned_by": [
+   "tests/test_capability_native_artifacts.py::test_manager_materializes_and_verifies_artifacts"
+  ],
+  "state": "native",
+  "env": {
+   "MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"
+  },
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "activation": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      },
+      "codex-cli-desktop": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      }
+     },
+     "status": "restart-required"
+    },
+    "active_commit": "<commit:native>",
+    "active_integrity": true,
+    "agent_status": {
+     ".claude/agents/fixture-main.md": "unchanged"
+    },
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "collisions": [],
+    "command_skill_map": {
+     ".claude/commands/review.md": "mir-extra:review",
+     ".claude/commands/run.md": "mir-core:run"
+    },
+    "command_status": {
+     ".claude/commands/review.md": "unchanged",
+     ".claude/commands/run.md": "unchanged"
+    },
+    "consumer": {
+     "integration": "active",
+     "status": "enrolled"
+    },
+    "consumer_integrity": true,
+    "discovery": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "required": true,
+       "status": "missing"
+      },
+      "codex-cli-desktop": {
+       "required": true,
+       "status": "missing"
+      }
+     },
+     "status": "incomplete"
+    },
+    "dry_run": true,
+    "managed_surfaces": {
+     "agents": {
+      "delivery": "claude-project-file-codex-generated-agent",
+      "sources": [
+       ".claude/agents/fixture-main.md"
+      ]
+     },
+     "commands": {
+      "delivery": "claude-project-file-codex-plugin-skill",
+      "mappings": {
+       ".claude/commands/review.md": "mir-extra:review",
+       ".claude/commands/run.md": "mir-core:run"
+      }
+     },
+     "hooks": {
+      "delivery": "host-plugin-and-target-local-generated",
+      "global_plugins": {},
+      "repository_coupled": {
+       "claude_target": ".claude/settings.json",
+       "codex_target": ".codex/hooks.json",
+       "delivery": "target-local-generated",
+       "plugin_package_kind": "reserved",
+       "source": "config/project-hooks.json"
+      }
+     },
+     "mcp_servers": {
+      "activation_source": ".mcp.json",
+      "codex_target": ".codex/config.toml",
+      "delivery": "target-local-opt-in-generated",
+      "plugin_package_kind": "reserved",
+      "reference": ".mcp.json.example"
+     },
+     "skills": {
+      "delivery": "host-plugin",
+      "inventory": {
+       "mir-core": [
+        "run",
+        "keep"
+       ],
+       "mir-extra": [
+        "review"
+       ]
+      },
+      "plugins": [
+       "mir-core",
+       "mir-extra"
+      ]
+     }
+    },
+    "missing_project_paths": [],
+    "operation": "status",
+    "plugins": [
+     "mir-core",
+     "mir-extra"
+    ],
+    "profile": "code_app",
+    "provider_ready": true,
+    "ready": false,
+    "registration": {
+     "status": "restart-required"
+    },
+    "required_commit": "<commit:native>",
+    "runtime_support": {
+     "supported": [
+      "claude-code",
+      "codex-cli",
+      "codex-desktop"
+     ],
+     "unsupported": {
+      "codex-ide-extension": "fixture"
+     }
+    },
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "native-tampered",
+  "pinned_by": [
+   "tests/test_capability_native_artifacts.py::test_manager_materializes_and_verifies_artifacts"
+  ],
+  "state": "native",
+  "env": {
+   "MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"
+  },
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/active/plugins/mir-core/bin/tool": {
+    "mode": "755",
+    "text": "other\n"
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "activation": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      },
+      "codex-cli-desktop": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-core/1.0.0",
+         "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      }
+     },
+     "status": "restart-required"
+    },
+    "active_commit": "<commit:native>",
+    "active_integrity": false,
+    "agent_status": {
+     ".claude/agents/fixture-main.md": "unchanged"
+    },
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "collisions": [],
+    "command_skill_map": {
+     ".claude/commands/review.md": "mir-extra:review",
+     ".claude/commands/run.md": "mir-core:run"
+    },
+    "command_status": {
+     ".claude/commands/review.md": "unchanged",
+     ".claude/commands/run.md": "unchanged"
+    },
+    "consumer": {
+     "integration": "active",
+     "status": "enrolled"
+    },
+    "consumer_integrity": true,
+    "discovery": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "required": true,
+       "status": "missing"
+      },
+      "codex-cli-desktop": {
+       "required": true,
+       "status": "missing"
+      }
+     },
+     "status": "incomplete"
+    },
+    "dry_run": true,
+    "managed_surfaces": {
+     "agents": {
+      "delivery": "claude-project-file-codex-generated-agent",
+      "sources": [
+       ".claude/agents/fixture-main.md"
+      ]
+     },
+     "commands": {
+      "delivery": "claude-project-file-codex-plugin-skill",
+      "mappings": {
+       ".claude/commands/review.md": "mir-extra:review",
+       ".claude/commands/run.md": "mir-core:run"
+      }
+     },
+     "hooks": {
+      "delivery": "host-plugin-and-target-local-generated",
+      "global_plugins": {},
+      "repository_coupled": {
+       "claude_target": ".claude/settings.json",
+       "codex_target": ".codex/hooks.json",
+       "delivery": "target-local-generated",
+       "plugin_package_kind": "reserved",
+       "source": "config/project-hooks.json"
+      }
+     },
+     "mcp_servers": {
+      "activation_source": ".mcp.json",
+      "codex_target": ".codex/config.toml",
+      "delivery": "target-local-opt-in-generated",
+      "plugin_package_kind": "reserved",
+      "reference": ".mcp.json.example"
+     },
+     "skills": {
+      "delivery": "host-plugin",
+      "inventory": {
+       "mir-core": [
+        "run",
+        "keep"
+       ],
+       "mir-extra": [
+        "review"
+       ]
+      },
+      "plugins": [
+       "mir-core",
+       "mir-extra"
+      ]
+     }
+    },
+    "missing_project_paths": [],
+    "operation": "status",
+    "plugins": [
+     "mir-core",
+     "mir-extra"
+    ],
+    "profile": "code_app",
+    "provider_ready": false,
+    "ready": false,
+    "registration": {
+     "status": "restart-required"
+    },
+    "required_commit": "<commit:native>",
+    "runtime_support": {
+     "supported": [
+      "claude-code",
+      "codex-cli",
+      "codex-desktop"
+     ],
+     "unsupported": {
+      "codex-ide-extension": "fixture"
+     }
+    },
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
+ },
+ {
+  "name": "newer",
+  "pinned_by": [
+   "tests/test_capability_cli.py::test_provider_update_refreshes_selected_native_plugin_caches"
+  ],
+  "state": "newer",
+  "argv": [
+   "status",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {},
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "activation": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.1.0",
+         "sha256": "c56216849c2fefd687758e0b4a427c22b3e1394cc394698fd2f05627bd988566",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/home/.claude/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      },
+      "codex-cli-desktop": {
+       "plugins": {
+        "mir-core": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-core/1.1.0",
+         "sha256": "c56216849c2fefd687758e0b4a427c22b3e1394cc394698fd2f05627bd988566",
+         "status": "enabled"
+        },
+        "mir-extra": {
+         "installed_path": "<root>/codex/plugins/cache/mir-yoke/mir-extra/1.0.0",
+         "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+         "status": "enabled"
+        }
+       },
+       "verified": true
+      }
+     },
+     "status": "restart-required"
+    },
+    "active_commit": "82eda802143e708336cdcf1ec11b06f0dc334017",
+    "active_integrity": true,
+    "agent_status": {
+     ".claude/agents/fixture-main.md": "unchanged"
+    },
+    "change_evidence": {
+     "reason": "read-only-operation",
+     "status": "not-applicable"
+    },
+    "collisions": [],
+    "command_skill_map": {
+     ".claude/commands/review.md": "mir-extra:review",
+     ".claude/commands/run.md": "mir-core:run"
+    },
+    "command_status": {
+     ".claude/commands/review.md": "unchanged",
+     ".claude/commands/run.md": "unchanged"
+    },
+    "consumer": {
+     "integration": "active",
+     "status": "enrolled"
+    },
+    "consumer_integrity": true,
+    "discovery": {
+     "required_runtimes": [
+      "claude-code",
+      "codex-cli-desktop"
+     ],
+     "runtimes": {
+      "claude-code": {
+       "required": true,
+       "status": "missing"
+      },
+      "codex-cli-desktop": {
+       "required": true,
+       "status": "missing"
+      }
+     },
+     "status": "incomplete"
+    },
+    "dry_run": true,
+    "managed_surfaces": {
+     "agents": {
+      "delivery": "claude-project-file-codex-generated-agent",
+      "sources": [
+       ".claude/agents/fixture-main.md"
+      ]
+     },
+     "commands": {
+      "delivery": "claude-project-file-codex-plugin-skill",
+      "mappings": {
+       ".claude/commands/review.md": "mir-extra:review",
+       ".claude/commands/run.md": "mir-core:run"
+      }
+     },
+     "hooks": {
+      "delivery": "host-plugin-and-target-local-generated",
+      "global_plugins": {},
+      "repository_coupled": {
+       "claude_target": ".claude/settings.json",
+       "codex_target": ".codex/hooks.json",
+       "delivery": "target-local-generated",
+       "plugin_package_kind": "reserved",
+       "source": "config/project-hooks.json"
+      }
+     },
+     "mcp_servers": {
+      "activation_source": ".mcp.json",
+      "codex_target": ".codex/config.toml",
+      "delivery": "target-local-opt-in-generated",
+      "plugin_package_kind": "reserved",
+      "reference": ".mcp.json.example"
+     },
+     "skills": {
+      "delivery": "host-plugin",
+      "inventory": {
+       "mir-core": [
+        "run",
+        "keep"
+       ],
+       "mir-extra": [
+        "review"
+       ]
+      },
+      "plugins": [
+       "mir-core",
+       "mir-extra"
+      ]
+     }
+    },
+    "missing_project_paths": [],
+    "operation": "status",
+    "plugins": [
+     "mir-core",
+     "mir-extra"
+    ],
+    "profile": "code_app",
+    "provider_ready": true,
+    "ready": false,
+    "registration": {
+     "status": "restart-required"
+    },
+    "required_commit": "82eda802143e708336cdcf1ec11b06f0dc334017",
+    "runtime_support": {
+     "supported": [
+      "claude-code",
+      "codex-cli",
+      "codex-desktop"
+     ],
+     "unsupported": {
+      "codex-ide-extension": "fixture"
+     }
+    },
+    "scope": "consumer"
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {}
  }
 ]

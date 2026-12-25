@@ -8,8 +8,11 @@ from pathlib import Path
 
 from provider import (
     AGENTS,
+    HOOK_EVENTS,
     NATIVE,
     PLATFORM,
+    REVIEW,
+    RUN,
     SOURCES,
     URL,
     revisions,
@@ -47,6 +50,17 @@ def remove(path: str) -> Edit:
 
 def folder(path: str) -> Edit:
     return lambda root: (root / path).mkdir(parents=True)
+
+
+def lock_folders(path: str) -> Edit:
+    """Nothing below `path` can be removed, so a clean-up fails at its first file."""
+
+    def edit(root: Path) -> None:
+        for one in [root / path, *(root / path).rglob("*")]:
+            if one.is_dir():
+                one.chmod(0o555)
+
+    return edit
 
 
 def link(path: str, target: str) -> Edit:
@@ -178,6 +192,9 @@ STATES: dict[str, dict] = {
     "two": {"after": "sync/second-consumer"},
     "ahead": {"after": "update/peer-first"},
     "mcp": {"after": "sync/mcp-apply"},
+    "hooks": {"after": "sync/hooks-apply"},
+    "native": {"after": "sync/native-apply"},
+    "newer": {"after": "update/newer"},
 }
 
 
@@ -717,4 +734,543 @@ case(
     state="two",
     cwd="peer",
     remote="B",
+)
+
+# --- sync, writing --------------------------------------------------------------------------------
+KINDS = write(f"project/{SOURCES}", REVISIONS["kinds"][SOURCES])
+WITH_NATIVE = {"MIR_CAPABILITY_NATIVE_ARTIFACTS": "1"}
+CODEX_ADD = "codex plugin add mir-core@mir-yoke --json"
+CLAUDE_INSTALL = "claude plugin install mir-core@mir-yoke --scope user"
+STALE = "cap/.active.stale-0123456789abcdef"
+
+case(
+    "sync/hooks-apply",
+    "mcp:local_ack_file_admits_sync_update_and_revalidation",
+    "--apply",
+    state="clean",
+    remote="hooks",
+    edit=both(
+        write(f"project/{SOURCES}", REVISIONS["hooks"][SOURCES]), acknowledge("mir-lifecycle-hooks")
+    ),
+)
+case(
+    "sync/native-apply",
+    "native_artifacts:manager_materializes_and_verifies_artifacts",
+    "--apply",
+    state="clean",
+    remote="native",
+    env=WITH_NATIVE,
+)
+case(
+    "sync/native-tampered",
+    "native_artifacts:lifecycle_failure_reports_native_unavailable",
+    "--apply",
+    state="clean",
+    remote="native",
+    env=WITH_NATIVE,
+    edit=write("native/tool", "other\n"),
+)
+case(
+    "sync/native-opt-out",
+    "native_artifacts:default_placement_and_explicit_opt_out",
+    "--apply",
+    state="clean",
+    remote="native",
+    env={"MIR_CAPABILITY_NATIVE_ARTIFACTS": "0"},
+)
+case("sync/again", "backup_cleanup:normal_cleanup_keeps_result_and_files_identical", "--apply")
+case(
+    "sync/other-profile",
+    "cli:profile_materializes_only_its_selected_agent_pack",
+    "--profile infra_runtime --apply",
+)
+case(
+    "sync/kinds",
+    "repo_kinds:apply_places_declared_kind_files",
+    "--apply",
+    remote="kinds",
+    state="clean",
+    edit=KINDS,
+)
+case(
+    "sync/kinds-unexpected",
+    "repo_kinds:apply_refuses_unexpected_kind_folder_entry",
+    "--apply",
+    remote="kinds-unexpected",
+    state="clean",
+    edit=KINDS,
+)
+case(
+    "sync/without-mcp",
+    "mcp:explicit_selection_is_locked_separately_from_active_union",
+    "--no-mcp --apply",
+    state="mcp",
+)
+case(
+    "sync/mcp-kept",
+    "mcp:explicit_selection_is_locked_separately_from_active_union",
+    "--apply",
+    state="mcp",
+)
+case(
+    "sync/mcp-without-ack", "mcp:missing_ack_blocks_only_explicit_mcp_registration", "--mcp --apply"
+)
+case(
+    "sync/approved-release-receipt",
+    "peer_detach:receipt_of_an_approved_release_is_no_evidence_until_an_apply_replaces_it",
+    "--apply",
+    edit=patch("cap/active.json", "schema_version", value=3),
+)
+case(
+    "sync/guard-held",
+    "cli:should_serialize_concurrent_sync_before_preserving_both_consumers",
+    "--apply",
+    edit=folder("cap/.apply.lock"),
+)
+case(
+    "sync/previous-left",
+    "backup_cleanup:backup_cleanup_and_rename_failure_reports_blocked",
+    "--apply",
+    edit=folder("cap/.active.previous"),
+)
+case(
+    "sync/stale-swept",
+    "backup_cleanup:next_apply_sweeps_deferred_backup",
+    "--apply",
+    edit=write(f"{STALE}/left.txt", "left\n"),
+)
+case(
+    "sync/stale-link-kept",
+    "backup_cleanup:stale_sweep_never_changes_a_nested_link_target",
+    "--apply",
+    edit=both(folder("elsewhere"), lambda root: (root / STALE).symlink_to(root / "elsewhere")),
+)
+case(
+    "sync/cleanup-deferred",
+    "backup_cleanup:backup_cleanup_failure_preserves_committed_state",
+    "--apply",
+    edit=lock_folders("cap/active"),
+    partly="cap/.active.stale-<random>",
+)
+case(
+    "sync/claude-missing",
+    "cli:missing_claude_cli_prevents_successful_registration",
+    "--apply",
+    state="clean",
+    without=["claude"],
+)
+case(
+    "sync/codex-missing",
+    "cli:sync_apply_fails_when_required_codex_cli_is_missing",
+    "--apply",
+    state="clean",
+    without=["codex"],
+)
+case(
+    "sync/first-refused",
+    "cli:failed_reregistration_restores_provider_agents_and_state",
+    "--apply",
+    state="clean",
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "sync/refused-once",
+    "cli:failed_reregistration_restores_provider_agents_and_state",
+    "--apply",
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "sync/refused-always",
+    "generation:generation_legacy_failure_with_incomplete_rollback_blocks",
+    "--apply",
+    faults=[f"always|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "sync/profile-refused",
+    "cli:should_restore_exact_plugin_set_when_profile_update_rolls_back",
+    "--profile infra_runtime --apply",
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "sync/interrupted",
+    "cli:should_restore_local_state_when_apply_is_interrupted",
+    "--apply",
+    faults=[f"once|{CLAUDE_INSTALL}|INT|"],
+)
+case(
+    "sync/derivatives-fail",
+    "state_checks:derivative_failure_is_reported_or_raised",
+    "--apply",
+    edit=write("project/scripts/generate_codex_derivatives.sh", "echo broken >&2\nexit 3\n"),
+)
+case(
+    "sync/derivatives-missing",
+    "security:agent_derivative_missing_generator_names_bash_fallback",
+    "--apply",
+    state="clean",
+    edit=remove("project/scripts/generate_codex_derivatives.sh"),
+)
+case(
+    "sync/collision",
+    "security:standalone_collision_fails_without_deleting_it",
+    "--apply",
+    state="clean",
+    edit=write("home/.claude/skills/run/SKILL.md", "# Mine\n"),
+)
+case(
+    "sync/missing-project-files",
+    "security:should_report_missing_managed_integration_files",
+    "--apply",
+    state="clean",
+    edit=remove("project/.codex/hooks.json"),
+)
+case(
+    "sync/unlocked-agent",
+    "security:initial_sync_refuses_an_existing_unlocked_agent",
+    "--apply",
+    state="clean",
+    edit=write(f"project/{AGENTS[0]}", "# Mine\n"),
+)
+case(
+    "sync/agent-diverged",
+    "state_checks:apply_refuses_an_edited_agent_before_it_writes",
+    "--apply",
+    edit=write(f"project/{AGENTS[0]}", "# Mine\n"),
+)
+case(
+    "sync/command-link",
+    "security:should_refuse_existing_command_symlink_on_first_sync",
+    "--apply",
+    state="clean",
+    edit=both(
+        write("elsewhere/run.md", "# Mine\n"),
+        folder("project/.claude/commands"),
+        lambda root: (root / "project" / RUN).symlink_to(root / "elsewhere/run.md"),
+    ),
+)
+case(
+    "sync/codex-folder-link",
+    "security:should_report_missing_managed_integration_files",
+    "--apply",
+    state="clean",
+    edit=link("project/.codex", "elsewhere"),
+)
+case(
+    "sync/state-folder-link",
+    "security:project_mir_lock_parent_must_be_a_real_project_directory",
+    "--apply",
+    edit=link("project/.mir", "elsewhere"),
+)
+case(
+    "sync/fake-consumer",
+    "security:fake_registry_consumer_blocks_status_apply_and_rollback_registration",
+    "--apply",
+    edit=patch(
+        "cap/consumers.json",
+        "consumers",
+        "<root>/fake",
+        value={"commit": "0" * 40, "plugins": {}, "profile": "code_app", "binding": "0" * 64},
+    ),
+)
+case(
+    "sync/ledger-changed",
+    "security:current_consumer_binding_ledger_mutation_blocks_status_apply_and_rollback",
+    "--apply",
+    edit=patch("cap/consumer-bindings.json", "consumers", "<root>/project", value="0" * 64),
+)
+case(
+    "sync/lock-forged",
+    "security:minimal_forged_existing_consumer_lock_is_not_authentic",
+    "--apply",
+    edit=patch(f"project/{LOCK}", "plugins", "mir-extra", value=None),
+)
+case(
+    "sync/peer-gone",
+    "peer_detach:detached_legacy_schema3_apply_commits_history_and_exact_candidate_union",
+    "--apply",
+    state="two",
+    edit=remove(f"peer/{LOCK}"),
+)
+case(
+    "sync/peer-gone-unproven",
+    "peer_detach:detached_legacy_new_detachment_requires_prior_proof",
+    "--apply",
+    state="two",
+    edit=both(remove(f"peer/{LOCK}"), write("runtime/claude/installed", "")),
+)
+case(
+    "sync/peer-gone-refused",
+    "peer_detach:detached_legacy_schema3_rollback_uses_prior_receipt_and_rows",
+    "--apply",
+    state="two",
+    edit=remove(f"peer/{LOCK}"),
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "sync/detached-returns",
+    "peer_detach:detached_peer_can_return_only_through_own_authenticated_apply",
+    "--apply",
+    state="two",
+    edit=patch("cap/consumers.json", "consumers", "<root>/project", "detached", value=True),
+)
+case(
+    "sync/peer-behind",
+    "security:adr89_pending_peer_catchup_uses_receipt_bound_candidate_config",
+    "--apply",
+    state="ahead",
+    remote="B",
+)
+
+case(
+    "sync/newly-selected-plugin",
+    "security:schema4_sync_requires_update_for_legacy_lock_missing_selected_plugin",
+    "--apply",
+    remote="hooks",
+    edit=both(
+        write(f"project/{SOURCES}", REVISIONS["hooks"][SOURCES]), acknowledge("mir-lifecycle-hooks")
+    ),
+)
+
+# --- update, writing ------------------------------------------------------------------------------
+case(
+    "update/newer",
+    "cli:provider_update_refreshes_selected_native_plugin_caches",
+    "--apply",
+    remote="B",
+)
+case(
+    "update/first",
+    "security:schema4_sync_requires_update_for_legacy_lock_missing_selected_plugin",
+    "--apply",
+    state="clean",
+)
+case(
+    "update/peer-catches-up",
+    "security:adr89_pending_peer_catchup_uses_receipt_bound_candidate_config",
+    "--apply",
+    state="ahead",
+    remote="B",
+)
+case(
+    "update/refused-once",
+    "cli:rollback_removes_candidate_only_plugin_and_refreshes_previous_caches",
+    "--apply",
+    remote="B",
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "update/peer-refused-once",
+    "security:adr89_rollback_restores_provider_with_its_prior_bound_config",
+    "--apply",
+    state="two",
+    remote="B",
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case(
+    "update/agent-diverged",
+    "security:agent_divergence_refuses_remote_update",
+    "--apply",
+    remote="B",
+    edit=write(f"project/{AGENTS[0]}", "# Mine\n"),
+)
+case(
+    "update/command-diverged",
+    "security:should_refuse_remote_update_when_managed_command_diverges",
+    "--apply",
+    remote="B",
+    edit=write(f"project/{RUN}", "# Mine\n"),
+)
+case("update/retired", "cli:retired_project_files", "--apply", remote="retired")
+case(
+    "update/retired-diverged",
+    "cli:retired_project_files",
+    "--apply",
+    remote="retired",
+    edit=write(f"project/{REVIEW}", "# Mine\n"),
+)
+case(
+    "update/retired-refused-once",
+    "cli:retired_command_restored_after_registration_failure",
+    "--apply",
+    remote="retired",
+    edit=lambda root: (root / "project" / REVIEW).chmod(0o640),
+    faults=[f"once|{CODEX_ADD}|1|cannot add"],
+)
+case("update/kinds", "repo_kinds:apply_places_declared_kind_files", "--apply", remote="kinds")
+case("update/native", "native_artifacts:placement", "--apply", remote="native", env=WITH_NATIVE)
+PROJECT_ROW = write(
+    "runtime/claude/rows",
+    '{"id": "mir-core@mir-yoke", "version": "1.0.0", '
+    '"scope": "project", "enabled": true, "projectPath": "<root>/project", '
+    '"installPath": "<root>/home/.claude/plugins/cache/mir-yoke/mir-core/1.0.0"}\n',
+)
+case(
+    "update/claude-project-row",
+    "cli:claude_project_rows_move_only_stale_paths",
+    "--apply",
+    remote="B",
+    edit=PROJECT_ROW,
+)
+case(
+    "update/claude-project-row-refused",
+    "cli:claude_project_rows_unreachable_fail_registration",
+    "--apply",
+    remote="B",
+    edit=PROJECT_ROW,
+    faults=["always|claude plugin update mir-core@mir-yoke --scope project --json|1|cannot update"],
+)
+
+# --- finalize and attest, writing -----------------------------------------------------------------
+RESTARTED = "--apply --after-restart"
+case(
+    "finalize/without-restart",
+    "cli:finalize_requires_runtime_path_hash_evidence",
+    "--apply",
+    state="attested",
+)
+case(
+    "finalize/one-runtime-attested",
+    "cli:finalize_requires_runtime_path_hash_evidence",
+    RESTARTED,
+    state="claude-attested",
+)
+case(
+    "finalize/runtime-drift",
+    "cli:finalize_requires_runtime_path_hash_evidence",
+    RESTARTED,
+    state="attested",
+    edit=write("codex/plugins/cache/mir-yoke/mir-core/1.0.0/skills/run/SKILL.md", "# Mine\n"),
+)
+case(
+    "finalize/provider-tampered",
+    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    RESTARTED,
+    state="attested",
+    edit=write(f"cap/active/{CORE}", "# Mine\n"),
+)
+case(
+    "finalize/guard-held",
+    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    RESTARTED,
+    state="attested",
+    edit=folder("cap/.apply.lock"),
+)
+case(
+    "finalize/mcp-not-attested",
+    "mcp:mcp_finalization_requires_both_receipts_and_rechecks_them",
+    RESTARTED,
+    state="mcp",
+)
+case(
+    "attest/missing-skill",
+    "cli:attest_requires_expected_skills_and_new_session",
+    "--runtime claude-code --observed-skill mir-core:run --apply",
+    state="synced",
+    env=CLAUDE,
+)
+case(
+    "attest/no-session",
+    "cli:attest_requires_expected_skills_and_new_session",
+    f"{AS_CLAUDE} --apply",
+    state="synced",
+)
+case(
+    "attest/installing-session",
+    "cli:attest_requires_expected_skills_and_new_session",
+    f"{AS_CODEX} --apply",
+    state="synced",
+    env={"CODEX_THREAD_ID": "installing-session"},
+)
+case(
+    "attest/runtime-drift",
+    "cli:source_path_is_not_an_installed_path_fallback",
+    f"{AS_CLAUDE} --apply",
+    state="synced",
+    env=CLAUDE,
+    edit=write("runtime/claude/installed", ""),
+)
+case(
+    "attest/provider-tampered",
+    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    f"{AS_CLAUDE} --apply",
+    state="synced",
+    env=CLAUDE,
+    edit=write(f"cap/active/{CORE}", "# Mine\n"),
+)
+case(
+    "attest/guard-held",
+    "cli:apply_attestation_and_finalization_revalidate_state_inside_apply_guard",
+    f"{AS_CLAUDE} --apply",
+    state="synced",
+    env=CLAUDE,
+    edit=folder("cap/.apply.lock"),
+)
+HOOK_SKILLS = f"{AS_CLAUDE} --observed-skill mir-lifecycle-hooks:continue"
+HOOKS = " ".join(f"--observed-hook mir-lifecycle-hooks:{event}" for event in HOOK_EVENTS)
+case(
+    "attest/hooks",
+    "cli:cli_accepts_runtime_skill_and_hook_attestation",
+    f"{HOOK_SKILLS} {HOOKS} --apply",
+    state="hooks",
+    env=CLAUDE,
+)
+case(
+    "attest/hooks-missing",
+    "cli:finalize_requires_fresh_observation_of_selected_plugin_hooks",
+    f"{HOOK_SKILLS} --apply",
+    state="hooks",
+    env=CLAUDE,
+)
+EVIDENCE = "--mcp-evidence <root>/tmp/evidence.json --apply"
+case(
+    "attest/mcp-claude",
+    "mcp:claude_attestation_keeps_symlinked_install_path",
+    f"{AS_CLAUDE} {EVIDENCE}",
+    state="mcp",
+    env=CLAUDE,
+    edit=mcp_evidence("claude-code", "claude-session"),
+)
+case(
+    "attest/mcp-codex",
+    "mcp:mcp_attestation_rejects_incomplete_or_wrong_evidence",
+    f"{AS_CODEX} {EVIDENCE}",
+    state="mcp",
+    env=CODEX,
+    edit=mcp_evidence("codex-cli-desktop", "codex-session"),
+)
+case(
+    "attest/mcp-other-session",
+    "mcp:mcp_attestation_rejects_incomplete_or_wrong_evidence",
+    f"{AS_CODEX} {EVIDENCE}",
+    state="mcp",
+    env=CODEX,
+    edit=mcp_evidence("codex-cli-desktop", "other-session"),
+)
+case(
+    "attest/mcp-without-evidence",
+    "mcp:mcp_attestation_rejects_incomplete_or_wrong_evidence",
+    f"{AS_CODEX} --apply",
+    state="mcp",
+    env=CODEX,
+)
+
+# --- What the reader says of the later states -----------------------------------------------------
+case("status/hooks", "cli:registration_plan_names_hook_trust_and_observation", "", state="hooks")
+case(
+    "status/native",
+    "native_artifacts:manager_materializes_and_verifies_artifacts",
+    "",
+    state="native",
+    env=WITH_NATIVE,
+)
+case(
+    "status/native-tampered",
+    "native_artifacts:manager_materializes_and_verifies_artifacts",
+    "",
+    state="native",
+    env=WITH_NATIVE,
+    edit=write("cap/active/plugins/mir-core/bin/tool", "other\n", 0o755),
+)
+case(
+    "status/newer", "cli:provider_update_refreshes_selected_native_plugin_caches", "", state="newer"
 )
