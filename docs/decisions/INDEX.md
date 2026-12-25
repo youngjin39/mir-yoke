@@ -58,12 +58,12 @@ The decisions of the centralization period are listed in
 | [ADR-09](adr-09-execution-backend-frontmatter.md) | merged | ADR-85 |
 | [ADR-10](../_archive/decisions/adr-10-fleet-governance-advisory-2026-05-18-historical.md), [pointer](adr-10-fleet-governance-advisory-2026-05-18.md) | archived | no successor named |
 | [ADR-12](../_archive/decisions/adr-12-prompt-cache-reshape-lane-2026-05-19-historical.md), [pointer](adr-12-prompt-cache-reshape-lane-2026-05-19.md) | superseded | Mir Harness ADR-74 |
-| [ADR-15](adr-15-catalog-multi-agent-skill.md) | archived | role plugins, ADR-90 |
+| [ADR-15](../_archive/decisions/adr-15-catalog-multi-agent-skill-historical.md) | archived | role plugins, ADR-90 |
 | [ADR-16](../_archive/decisions/adr-16-specialist-deployment-2026-05-21-historical.md), [pointer](adr-16-specialist-deployment-2026-05-21.md) | superseded | Mir Harness ADR-76 |
-| [ADR-17](adr-17-orchestrator-context-routing-2026-05-21.md) | archived | ADR-85 |
-| [ADR-18](adr-18-orchestrator-runtime-guard.md) | archived | ADR-85 |
-| [ADR-19](adr-19-workflow-preset-json-encoding-2026-05-22.md) | deferred | never built |
-| [ADR-20](adr-20-per-family-execution-backend-schema-2026-05-22.md) | deferred | never built |
+| [ADR-17](../_archive/decisions/adr-17-orchestrator-context-routing-2026-05-21-historical.md) | archived | ADR-85 |
+| [ADR-18](../_archive/decisions/adr-18-orchestrator-runtime-guard-historical.md) | archived | ADR-85 |
+| [ADR-19](../_archive/decisions/adr-19-workflow-preset-json-encoding-2026-05-22-historical.md) | deferred | never built |
+| [ADR-20](../_archive/decisions/adr-20-per-family-execution-backend-schema-2026-05-22-historical.md) | deferred | never built |
 | [ADR-23](../_archive/decisions/adr-23-active-family-dogfooding-exception-2026-05-23-historical.md), [pointer](adr-23-active-family-dogfooding-exception-2026-05-23.md) | superseded | Mir Harness ADR-41, itself superseded by Mir Harness ADR-76 |
 | [ADR-25](../_archive/decisions/adr-25-fleet-catalog-2026-05-23-historical.md), [pointer](adr-25-fleet-catalog-2026-05-23.md) | archived | no successor named |
 | [ADR-26](../_archive/decisions/adr-26-rollout-share-pipeline-2026-05-23-historical.md), [pointer](adr-26-rollout-share-pipeline-2026-05-23.md) | superseded | Mir Harness ADR-76 |
@@ -73,18 +73,18 @@ The decisions of the centralization period are listed in
 | [ADR-41](../_archive/decisions/adr-41-verify-self-stop-hook-2026-05-23-historical.md), [pointer](adr-41-verify-self-stop-hook-2026-05-23.md) | superseded | Mir Harness ADR-76 |
 | [ADR-42](../_archive/decisions/adr-42-verify-template-applied-state-2026-05-23-historical.md), [pointer](adr-42-verify-template-applied-state-2026-05-23.md) | superseded | Mir Harness ADR-76 |
 | [ADR-43](../_archive/decisions/adr-43-fleet-phase-4-rollout-deferral-2026-05-24-historical.md), [pointer](adr-43-fleet-phase-4-rollout-deferral-2026-05-24.md) | superseded | Mir Harness ADR-44 |
-| [ADR-47](adr-47-orchestration-dispatch-brief-and-tiered-gates-2026-05-28.md) | archived | ADR-73 |
+| [ADR-47](../_archive/decisions/adr-47-orchestration-dispatch-brief-and-tiered-gates-2026-05-28-historical.md) | archived | ADR-73 |
 | [ADR-48](../_archive/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28-historical.md), [pointer](adr-48-central-fleet-management-and-direct-apply-2026-05-28.md) | archived | ADR-86 |
 | [ADR-49](../_archive/decisions/adr-49-opus-4-8-alignment-and-model-tier-routing-2026-05-30-historical.md), [pointer](adr-49-opus-4-8-alignment-and-model-tier-routing-2026-05-30.md) | superseded | Mir Harness ADR-88 |
-| [ADR-50](adr-50-memory-db-canonical-md-projection-2026-05-31.md) | archived | ADR-74 |
-| [ADR-51](adr-51-harness-self-consistency-verification-2026-06-04.md) | archived | `mir check docs` |
+| [ADR-50](../_archive/decisions/adr-50-memory-db-canonical-md-projection-2026-05-31-historical.md) | archived | ADR-74 |
+| [ADR-51](../_archive/decisions/adr-51-harness-self-consistency-verification-2026-06-04-historical.md) | archived | `mir check docs` |
 | [ADR-52](../_archive/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05-historical.md), [pointer](adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05.md) | superseded | Mir Harness ADR-76 |
-| [ADR-53](adr-53-context-assembly-current-only-retrieval-2026-06-05.md) | archived | ADR-84 |
+| [ADR-53](../_archive/decisions/adr-53-context-assembly-current-only-retrieval-2026-06-05-historical.md) | archived | ADR-84 |
 | [ADR-54](../_archive/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06-historical.md), [pointer](adr-54-template-anchored-fleet-parity-manifest-2026-06-06.md) | archived | no successor named |
-| [ADR-55](adr-55-native-memory-db-projection-2026-06-08.md) | archived | ADR-74 |
-| [ADR-56](adr-56-symmetric-main-parity.md) | archived | ADR-85 |
-| [ADR-57](adr-57-callgraph-mcp-borrow-scaffold.md) | archived | never built |
-| [ADR-58](adr-58-ouroboros-borrow-adoption.md) | archived | adopted parts are in the plugins |
+| [ADR-55](../_archive/decisions/adr-55-native-memory-db-projection-2026-06-08-historical.md) | archived | ADR-74 |
+| [ADR-56](../_archive/decisions/adr-56-symmetric-main-parity-historical.md) | archived | ADR-85 |
+| [ADR-57](../_archive/decisions/adr-57-callgraph-mcp-borrow-scaffold-historical.md) | archived | never built |
+| [ADR-58](../_archive/decisions/adr-58-ouroboros-borrow-adoption-historical.md) | archived | adopted parts are in the plugins |
 | [ADR-59](adr-59-agent-execution-monitoring.md) | merged | ADR-73 |
 | [ADR-60](adr-60-claude-orchestrator-codex-subagent-execution.md) | merged | ADR-85 |
 | [ADR-61](adr-61-cli-agnostic-meta-harness.md) | merged | ADR-85 |

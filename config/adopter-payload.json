@@ -587,7 +587,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "3f0bd7458526f3acc99d9b0395f125fe88e6f5639bdbdae26738e181ae53b903"
+      "sha256": "08f3e7bd1fda5cc53d4e60a31b8d15cb4bf5e472d32a6739df6ca09479ff7f45"
     },
     {
       "classification": "historical",
@@ -640,8 +640,38 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-15-catalog-multi-agent-skill-historical.md",
+      "sha256": "2897e11544c5f5cf740fcaa12df9b47cef4d31f1e90f942c26229871ecac522c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-16-specialist-deployment-2026-05-21-historical.md",
       "sha256": "ba50568ceb7333dae91a0433dd42465042eb2f15c71f952df4ff9cd1a1790b50"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-17-orchestrator-context-routing-2026-05-21-historical.md",
+      "sha256": "65211aa2fbb233fae5594e2d8f5be28e763e753bc18eb394db4ec1e678eb4ad4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-18-orchestrator-runtime-guard-historical.md",
+      "sha256": "a32e2760ff8c73d11c8311cfa5154fc89bf1c61a9b37295ac6d3fb0121857a61"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-19-workflow-preset-json-encoding-2026-05-22-historical.md",
+      "sha256": "752ea38a53df950ed9acf64d99f3ce3d7ad06e9e24d79659768342a564fe733b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-20-per-family-execution-backend-schema-2026-05-22-historical.md",
+      "sha256": "8c221aa67779be6b8c1c6ad85ea59c4833c1681611b158788ca8cbfc40f1ff58"
     },
     {
       "classification": "historical",
@@ -700,6 +730,12 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-47-orchestration-dispatch-brief-and-tiered-gates-2026-05-28-historical.md",
+      "sha256": "c7528b74131562f4a79a2b260aecb9a8235b09462689512ac491f28ed7042897"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28-historical.md",
       "sha256": "60cec0d44348b65360f5548d49520a879df68a878b30a269fad433c82f3ec141"
     },
@@ -712,14 +748,56 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-50-memory-db-canonical-md-projection-2026-05-31-historical.md",
+      "sha256": "7e3db5517d3bddf9204cca61fa96382b9ef7e2959c43bfffe720836f2da641ef"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-51-harness-self-consistency-verification-2026-06-04-historical.md",
+      "sha256": "19dbd12bb55f83ba8e59899e963ff80ed39679802213cd7b35a2005ca69c4308"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05-historical.md",
       "sha256": "837d4af18b4d994416e8a992f0034ceb6056561014f6bc9a5d3bfeb35f7c0aa6"
     },
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-53-context-assembly-current-only-retrieval-2026-06-05-historical.md",
+      "sha256": "09fb5eb22eb64b119f3716959effdd0946045bae41b4c97fc60e2df68aafa8a2"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06-historical.md",
       "sha256": "10767507093390f91ffad4a3ac23d9dba16e292494a232ca6be7387a57777020"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-55-native-memory-db-projection-2026-06-08-historical.md",
+      "sha256": "8328e1e640b6def83c86f6a4725cbd10361823605c6ba1bd68b4e30bdaa5f3bf"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-56-symmetric-main-parity-historical.md",
+      "sha256": "a58ecb69f7424de1d0f7b9bb7846a73cf0e3cae63c4bd7db3d5f57fc1a357a01"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-57-callgraph-mcp-borrow-scaffold-historical.md",
+      "sha256": "08cd7643995ea93aa1de27b8c25f01c1c2c6f2ab28b81fcb0dce953e248b036d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-58-ouroboros-borrow-adoption-historical.md",
+      "sha256": "e4257eb3abcce4c20b9c48a3978b2afd21a6d991e772dcfe3bed396a28ad0734"
     },
     {
       "classification": "historical",
@@ -1295,7 +1373,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/INDEX.md",
-      "sha256": "ac6d2f6d853cd98ac3c2bffed0b2c2a5ad6e5b051268157a796a37b664cc0fe9"
+      "sha256": "a2e93299b2d33f135dc41f6654bf1b3c19dfe18e792c6c2e88eaf33e6b6edf1b"
     },
     {
       "classification": "historical",
@@ -1384,38 +1462,8 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/decisions/adr-15-catalog-multi-agent-skill.md",
-      "sha256": "2897e11544c5f5cf740fcaa12df9b47cef4d31f1e90f942c26229871ecac522c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/decisions/adr-16-specialist-deployment-2026-05-21.md",
       "sha256": "1427b992d5e9f59c77825d3403331bbec19b4b91d4218970ac889afd361b4be5"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-17-orchestrator-context-routing-2026-05-21.md",
-      "sha256": "65211aa2fbb233fae5594e2d8f5be28e763e753bc18eb394db4ec1e678eb4ad4"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-18-orchestrator-runtime-guard.md",
-      "sha256": "a32e2760ff8c73d11c8311cfa5154fc89bf1c61a9b37295ac6d3fb0121857a61"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-19-workflow-preset-json-encoding-2026-05-22.md",
-      "sha256": "752ea38a53df950ed9acf64d99f3ce3d7ad06e9e24d79659768342a564fe733b"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-20-per-family-execution-backend-schema-2026-05-22.md",
-      "sha256": "8c221aa67779be6b8c1c6ad85ea59c4833c1681611b158788ca8cbfc40f1ff58"
     },
     {
       "classification": "historical",
@@ -1510,12 +1558,6 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/decisions/adr-47-orchestration-dispatch-brief-and-tiered-gates-2026-05-28.md",
-      "sha256": "c7528b74131562f4a79a2b260aecb9a8235b09462689512ac491f28ed7042897"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/decisions/adr-48-central-fleet-management-and-direct-apply-2026-05-28.md",
       "sha256": "e1ef55a2441fffda66dbb4e055e1f25cd379ae17d33f5b5a60ea0b9d623318b5"
     },
@@ -1528,56 +1570,14 @@
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/decisions/adr-50-memory-db-canonical-md-projection-2026-05-31.md",
-      "sha256": "7e3db5517d3bddf9204cca61fa96382b9ef7e2959c43bfffe720836f2da641ef"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-51-harness-self-consistency-verification-2026-06-04.md",
-      "sha256": "19dbd12bb55f83ba8e59899e963ff80ed39679802213cd7b35a2005ca69c4308"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/decisions/adr-52-fleet-admin-elevation-and-cross-repo-write-model-2026-06-05.md",
       "sha256": "0b2327af13cc07e1b04a8cdd3761f4272df8436fb2a140c63abf250de988e19a"
     },
     {
       "classification": "historical",
       "disposition": "remove",
-      "path": "docs/decisions/adr-53-context-assembly-current-only-retrieval-2026-06-05.md",
-      "sha256": "09fb5eb22eb64b119f3716959effdd0946045bae41b4c97fc60e2df68aafa8a2"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
       "path": "docs/decisions/adr-54-template-anchored-fleet-parity-manifest-2026-06-06.md",
       "sha256": "12a75be679104cabe71fe46f41afe88a46045934c6dbe6ab2fa9e76455c4465c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-55-native-memory-db-projection-2026-06-08.md",
-      "sha256": "8328e1e640b6def83c86f6a4725cbd10361823605c6ba1bd68b4e30bdaa5f3bf"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-56-symmetric-main-parity.md",
-      "sha256": "a58ecb69f7424de1d0f7b9bb7846a73cf0e3cae63c4bd7db3d5f57fc1a357a01"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-57-callgraph-mcp-borrow-scaffold.md",
-      "sha256": "08cd7643995ea93aa1de27b8c25f01c1c2c6f2ab28b81fcb0dce953e248b036d"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/decisions/adr-58-ouroboros-borrow-adoption.md",
-      "sha256": "e4257eb3abcce4c20b9c48a3978b2afd21a6d991e772dcfe3bed396a28ad0734"
     },
     {
       "classification": "historical",
