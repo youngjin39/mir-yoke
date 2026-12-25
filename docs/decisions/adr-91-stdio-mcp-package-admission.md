@@ -20,8 +20,8 @@ were rechecked below. The maintainer cursor is outside this request's two-file w
 This proposal performs no implementation, digest acknowledgement, delivery, or registration.
 
 Yoke supplies shared capabilities under Harness ADR-86 management; consumers retain their own
-policy, data, and execution authority. Agent Hub tools `hub_agents`, `hub_dispatch`, and
-`hub_task` are excluded: they are owner-only, owned by Mir Agent Hub, and not package dependencies.
+policy, data, and execution authority. The tools `hub_agents`, `hub_dispatch`, and `hub_task` are
+excluded: they are owner-only, belong to a private service, and are not package dependencies.
 Current schema 4 admits only `skills` and exact `skills-hooks`, reserves `mcp`, and acknowledges
 only active hook digests [E1]. Native MCP declarations are evidenced [E7]; that does not prove
 Yoke admission or activation. ADR-88's implementation and runtime-evidence gates still apply.
@@ -300,7 +300,7 @@ Apply ADR-88 §2.2 items 4–5 without relaxation:
 - **Source in Mir Harness:** private source is unavailable to other users; public tools belong
   in Yoke under Harness management.
 - **Tools inside `mir-core`:** violates skills-only admission and enlarges ordinary skill-update authority.
-- **Agent Hub tools:** owner-only Agent Hub capabilities outside this public read-only contract.
+- **The `hub_*` tools:** owner-only capabilities of a private service outside this public read-only contract.
 - **Write tools in v1:** require separate mutation, recovery, and authority decisions.
 - **DB relation adapters in v1:** add consistency/WAL/sidecar contracts; v1 denies DB files.
 - **HTTP or SSE:** adds listener/deployment/authentication concerns to local tools.
@@ -325,7 +325,7 @@ evidence remain necessary; source tests and proposed text cannot establish deliv
 Out of scope:
 - native Windows activation;
 - write tools and DB relation adapters;
-- the Agent Hub tools;
+- the `hub_*` tools;
 - generic MCP admission;
 - any change to the `skills-hooks` acknowledgement or update behaviour.
 

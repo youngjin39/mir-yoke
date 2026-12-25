@@ -32,7 +32,8 @@ A common hook whose program is missing, invalid or turned off answers like this:
 | PreToolUse | empty | `mir-lifecycle-hooks: native handoff-packet unavailable for PreToolUse` plus newline | 0 |
 | Stop | empty | `mir-lifecycle-hooks: native handoff-packet unavailable for Stop` plus newline | 0 |
 
-No event falls back to Python. Recovery is the release before, with its own approval.
+No event falls back to Python, and no hook downloads a program. Recovery is the release before, with its
+own approval.
 
 ## Build and test
 
