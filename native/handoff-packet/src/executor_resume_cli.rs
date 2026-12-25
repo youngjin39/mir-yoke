@@ -344,11 +344,9 @@ fn prepare_error(error: crate::executor_dispatch::Error, row: &Value) -> String 
     )
 }
 fn report_error(error: &str) {
-    if let Some(error) = error.strip_prefix("\0resume_uncaught:") {
-        let _ = execute::emit(&format!("{error}\n"), true);
-    } else {
-        execute::diagnostic(error);
-    }
+    let error = error.strip_prefix("\0resume_uncaught:").unwrap_or(error);
+    // A refusal of the admission already has the mark.
+    execute::diagnostic(error.strip_prefix("[mir_executor] ").unwrap_or(error));
 }
 fn parse_local(bridge: &mut CommandHooks, argv: Value, root: &Path) -> Result<Option<i32>> {
     let reply = bridge
@@ -677,9 +675,9 @@ pub(crate) fn run_with_environment(
         let row = read_row(&cli.db, &cli.job)
             .map_err(|e| format!("\0resume_uncaught:{e}"))?
             .ok_or("resume requires an existing job with a dispatch_brief_path")?;
-        if !row["codex_args"].is_array() {
-            return Err("stored codex_args must be a list".into());
-        }
+        let saved_args = row["codex_args"]
+            .as_array()
+            .ok_or("stored codex_args must be a list")?;
         if row["dispatch_brief_path"]
             .as_str()
             .is_none_or(str::is_empty)
@@ -800,14 +798,13 @@ pub(crate) fn run_with_environment(
                 }
             }
             if let Some(bridge) = lease.bridge.as_mut() {
-                let argv = prepared.codex_args.as_array().map(|v| {
-                    v.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                });
+                let argv = saved_args
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
                 bridge
-                    .bind_instruction(&cli.root, cwd, &prepared.args, argv)
+                    .bind_instruction(&cli.root, cwd, &prepared.args, Some(argv))
                     .map_err(|e| pre_execute_refusal(has_options, &e.kind, &e.message))?;
             }
             if !crate::executor_admission::git(&request, &cli.root, "--is-inside-work-tree")
@@ -825,10 +822,7 @@ pub(crate) fn run_with_environment(
                     cli.root.display()
                 ));
             }
-            let codex_args = prepared
-                .codex_args
-                .as_array()
-                .ok_or("stored codex_args must be a list")?
+            let codex_args = saved_args
                 .iter()
                 .map(|v| {
                     v.as_str()

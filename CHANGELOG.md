@@ -278,6 +278,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - A backslash in a role text stays a backslash in the generated `.codex/agents/<role>.toml`,
   also without a composition record and with `"instructions": "sections"`. One at the end of
   a line joined two lines; most others made a file that Codex cannot read.
+- `mir executor resume` puts `[mir_executor]` in front of every error that it reports.
+  An error of a hook, of the job database or of a saved option came without the mark.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

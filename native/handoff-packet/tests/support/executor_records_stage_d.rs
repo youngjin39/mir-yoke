@@ -1178,6 +1178,20 @@ fn policy_expected(case: &Value) -> Value {
     expected
 }
 
+/// The pinned Python command let some errors end as a traceback, and the record keeps its last line.
+/// The binary puts the mark of its messages in front of each of them. What the parser of a project
+/// answers, its usage or its error, passes unchanged, as for `execute`.
+const UNMARKED: [&str; 8] = [
+    "dispatch-writer-refusal",
+    "options-path-number",
+    "ledger-array",
+    "local-source-directory",
+    "db-readonly-directory",
+    "db-update-abort",
+    "db-parent-file",
+    "argv-root-file",
+];
+
 #[test]
 fn resume_records_replay() {
     replay("resume", resume_records(), RESUME, |case, scratch| {
@@ -1202,7 +1216,12 @@ fn resume_records_replay() {
             if name.ends_with("swap-to-outside") {
                 assert_contained(&stage.home);
             }
-            return (expected(resume_records(), case), actual);
+            let mut expected = expected(resume_records(), case);
+            if UNMARKED.contains(&name) {
+                let line = expected["stderr_hex"].as_str().unwrap();
+                expected["stderr_hex"] = json!(hex(b"[mir_executor] ") + line);
+            }
+            return (expected, actual);
         }
         let expected = policy_expected(case);
         if name == "native-policy-invalid" {
@@ -1501,7 +1520,7 @@ def writer_scope(*args):
             (
                 1,
                 started.to_owned(),
-                format!("{caught}EXIT-MARKER\nRuntimeError: {last}\n")
+                format!("{caught}EXIT-MARKER\n[mir_executor] RuntimeError: {last}\n")
             ),
             "{kind} {ending}"
         );
