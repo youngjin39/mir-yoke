@@ -556,7 +556,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def windows_main(argv: list[str] | None = None) -> int:
-    # Owner decision 1571132453584638016: Windows keeps this implementation
+    # Owner decision: Windows keeps this implementation
     # until the shared handle-relative win-fs layer is wired; never a fallback.
     arguments = parse_args(sys.argv[1:] if argv is None else argv)
     try:

@@ -3886,7 +3886,7 @@ def test_cli_dispatch_cleanup_failed_action_returns_success(
 def test_evaluate_merge_gate_refuses_profile_secret_paths(
     tmp_path: pathlib.Path, path: str, refused: bool
 ) -> None:
-    """A declared secret inside the allowlist must not merge (owner Discord 1555171965340229633).
+    """A declared secret inside the allowlist must not merge (owner decision).
 
     Only `[boundaries].secrets` is enforced; broader `[paths].protected_paths` stay advisory.
     """
