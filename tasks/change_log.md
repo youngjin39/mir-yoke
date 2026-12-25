@@ -4,6 +4,16 @@ One entry for each finished task: what changed, and the evidence. Newest first. 
 are in [the archived log](../docs/_archive/tasks/change-log-2026-12-25-historical.md). What users notice
 stands in [CHANGELOG.md](../CHANGELOG.md).
 
+## 2026-12-25 - Only documents in force stand outside the archive
+
+- The specification of August 2026, the six old rule texts of `.ai-harness/` and
+  `template_protected_paths.yaml` are in `docs/_archive/`. Rules that only they stated are in ADR-74,
+  `ARCHITECTURE.md`, `CONTRIBUTING.md` ("Rules for a change", "Releases"), `CLAUDE.md`, `tasks/plan.md` and
+  `.mir/boundary.md`.
+- 119 files are deleted by a list that the owner approved: 108 pointers and 11 empty or leftover files. The
+  ledger of the archive names them.
+- Evidence: the message of each commit names its checks.
+
 ## 2026-12-25 - The texts that sessions receive
 
 - Skills, hook texts, `mir-mcp` descriptions, drafts for new projects and the instruction files of this
