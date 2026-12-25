@@ -18,6 +18,9 @@ use std::{
 #[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -49,20 +52,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let out = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            out.status
-                .success()
-                .then(|| PathBuf::from(String::from_utf8(out.stdout).unwrap().trim()))
-        })
-        .expect("Python is required for the oracle")
 }
 fn write(root: &Path, name: &str, content: &str) {
     let p = root.join(name);

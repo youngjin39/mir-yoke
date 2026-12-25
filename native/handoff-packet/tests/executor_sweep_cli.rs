@@ -141,6 +141,9 @@ exec /usr/bin/git "$@"
     }
 }
 
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 #[cfg(windows)]
 #[path = "support/executor_text.rs"]
 mod executor_text;
@@ -223,21 +226,6 @@ impl Drop for Fixture {
         }
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let output = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| PathBuf::from(String::from_utf8(output.stdout).unwrap().trim()))
-        })
-        .expect("Python fixture setup required")
 }
 const SETUP: &str = r#"
 import importlib.util, pathlib, sys

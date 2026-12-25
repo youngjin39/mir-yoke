@@ -10,6 +10,9 @@ use std::{
 #[cfg(unix)]
 #[path = "support/executable.rs"]
 mod executable;
+#[path = "support/python.rs"]
+mod python;
+use python::python;
 
 const NOW: &str = "2026-07-11T00:03:01+00:00";
 struct Fixture(PathBuf);
@@ -34,20 +37,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let out = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            out.status
-                .success()
-                .then(|| PathBuf::from(String::from_utf8(out.stdout).unwrap().trim()))
-        })
-        .expect("Python is required for fixture setup and observation")
 }
 // Preserve pathlib's display spelling. Only fixture creation collapses aliases.
 fn reference_path(path: &Path) -> PathBuf {

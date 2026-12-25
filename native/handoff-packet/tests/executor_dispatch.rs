@@ -12,6 +12,10 @@ use std::{
     time::Duration,
 };
 
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
@@ -63,21 +67,6 @@ fn git(repo: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap().trim().into()
-}
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let output = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| PathBuf::from(String::from_utf8(output.stdout).unwrap().trim()))
-        })
-        .expect("Python is required for the real local bridge")
 }
 fn lines(path: &Path) -> Value {
     json!(

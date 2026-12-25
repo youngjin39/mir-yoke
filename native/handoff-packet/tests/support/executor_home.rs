@@ -11,22 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "python.rs"]
+mod python;
+
 const SERVER: &str = include_str!("../../../../tests/fixtures/executor_execute_server.py");
 
 /// The interpreter of the bridge, by its unresolved path.
-pub static PYTHON: LazyLock<PathBuf> = LazyLock::new(|| {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let output = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            let path = String::from_utf8(output.stdout).unwrap();
-            output.status.success().then(|| path.trim().into())
-        })
-        .expect("Python is required for the real local bridge")
-});
+pub static PYTHON: LazyLock<PathBuf> = LazyLock::new(python::python);
 
 pub struct Home {
     _temp: tempfile::TempDir,

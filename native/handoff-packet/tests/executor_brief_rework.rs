@@ -1,26 +1,10 @@
 //! Project consumer-entry brief controls using an offline synthetic provider.
 use std::{fs, path::PathBuf, process::Command};
 
-fn python() -> PathBuf {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|name| {
-            let out = Command::new(name)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            // An alias can succeed without printing a path: skip empty or
-            // undecodable output and require the selected interpreter to run.
-            let path = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-            (out.status.success()
-                && Command::new(&path)
-                    .args(["-c", "pass"])
-                    .output()
-                    .is_ok_and(|check| check.status.success()))
-            .then_some(path)
-        })
-        .expect("Python is required for offline fixture setup")
-}
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 // Removes a scratch directory this test created exclusively, also on a panic.
 struct Cleanup(PathBuf);
 impl Drop for Cleanup {
@@ -138,8 +122,7 @@ fn python_discovery_skips_empty_successful_alias() {
             case,
             child.status.success(),
             fs::read_to_string(&record).ok(),
-            text.lines()
-                .any(|line| line == "Python is required for offline fixture setup"),
+            text.lines().any(|line| line == "this test needs Python"),
         ));
     }
     assert_eq!(

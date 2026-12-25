@@ -17,20 +17,14 @@ use std::{
     sync::LazyLock,
 };
 
+#[path = "python.rs"]
+mod python;
+
 pub const RUNNER: &str = "scripts/mir_ontology.py";
 
 /// The interpreter of the captured runners, by its own name.
-pub static PYTHON: LazyLock<String> = LazyLock::new(|| {
-    ["python3", "python"]
-        .iter()
-        .find_map(|name| {
-            let ask = "import sys; print(sys.executable)";
-            let output = Command::new(name).args(["-c", ask]).output().ok()?;
-            let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
-            (output.status.success() && !path.is_empty()).then_some(path)
-        })
-        .expect("a Python interpreter runs the repository runner")
-});
+pub static PYTHON: LazyLock<String> =
+    LazyLock::new(|| python::python().to_str().unwrap().to_owned());
 
 pub struct Row {
     /// The record's name and the number of the call in it.

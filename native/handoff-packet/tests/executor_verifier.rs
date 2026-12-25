@@ -12,6 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/python.rs"]
+mod python;
+use python::python;
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new(name: &str) -> Self {
@@ -55,21 +59,6 @@ fn git(repo: &Path, args: &[&str]) -> String {
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
-}
-fn python() -> String {
-    ["python3", "python"]
-        .into_iter()
-        .find_map(|candidate| {
-            let output = Command::new(candidate)
-                .args(["-c", "import sys; print(sys.executable)"])
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| String::from_utf8(output.stdout).unwrap().trim().to_owned())
-        })
-        .expect("Python is required for the portable fake verifier")
 }
 fn projection(mut receipt: Value, mode: &str, dispatch: &Path) -> Value {
     let env = receipt["env"].as_object_mut().unwrap();
