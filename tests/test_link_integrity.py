@@ -10,12 +10,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_all_links_resolve():
+    """An archived text keeps its bytes, so its links name the tree of its time and are not checked.
+
+    `mir check docs` skips the same folder. A link from a live document into the archive counts.
+    """
     tracked_and_candidate = subprocess.check_output(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
         text=True,
     ).splitlines()
-    md_files = [ROOT / relative for relative in tracked_and_candidate if relative.endswith(".md")]
+    md_files = [
+        ROOT / relative
+        for relative in tracked_and_candidate
+        if relative.endswith(".md")
+        and (
+            not relative.startswith("docs/_archive/")
+            or relative in ("docs/_archive/README.md", "docs/_archive/INDEX.md")
+        )
+    ]
 
     pattern = re.compile(r'\[.*?\]\(([^)]+)\)')
     broken = []

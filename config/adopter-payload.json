@@ -14285,7 +14285,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_link_integrity.py",
-      "sha256": "3a213a02a427b96e5e3bbaad2e3a76cf5362f1f4f3c7a774053128d4eca83071"
+      "sha256": "0ab9d6ebfce949191001c65477a895f9c2a3136574b940e89ff9b19542f2bbe9"
     },
     {
       "classification": "template-maintainer-tool",
