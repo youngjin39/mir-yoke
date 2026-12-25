@@ -109,6 +109,8 @@ struct Named {
     name: String,
     /// The places where it may lie; none when it leads out of the project.
     places: Vec<String>,
+    /// It is taken for a path only because its first folder is here: that is worth a warning.
+    likely: bool,
 }
 
 struct Reader<'a> {
@@ -116,6 +118,8 @@ struct Reader<'a> {
     link: Regex,
     span: Regex,
     listed: Regex,
+    /// A link to a file of the computer: the start of its target.
+    own: Regex,
 }
 
 impl<'a> Reader<'a> {
@@ -129,7 +133,30 @@ impl<'a> Reader<'a> {
             listed: regex(
                 r"^(?:[-*]\s+([A-Za-z_.][\w.-]*/(?:[\w./-]*/)?)(?:[\s:]|$)|([A-Za-z_.][\w.-]*/)\s*[-#])",
             )?,
+            own: regex(r"\]\(<?((?:/Users/|/home/|/Volumes/|~/|file:|[A-Za-z]:[\\/])[^)>]*)")?,
         })
+    }
+
+    /// The links that work on one computer only, outside code.
+    fn own_links(&self, text: &str) -> Vec<(usize, String)> {
+        let mut found = Vec::new();
+        let mut fenced = false;
+        for (index, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+            } else if !fenced {
+                let line = self.span.replace_all(line, " ");
+                let targets = self.own.captures_iter(&line);
+                found.extend(targets.map(|target| (index + 1, target[1].to_owned())));
+            }
+        }
+        found
+    }
+
+    /// Does this code span start with a folder at the top of the project, such as `lib/`?
+    fn product(&self, span: &str) -> bool {
+        let (first, rest) = span.split_once('/').unwrap_or_default();
+        !first.is_empty() && !rest.is_empty() && self.root.join(first).is_dir()
     }
 
     /// A role or a skill also speaks of files that its work makes elsewhere: there a code span
@@ -148,7 +175,7 @@ impl<'a> Reader<'a> {
         let mut seen = HashSet::new();
         let mut fence = None;
         for (index, line) in text.lines().enumerate() {
-            let mut add = |name: &str| {
+            let mut add = |name: &str, likely: bool| {
                 if !seen.insert((index, name.to_owned())) {
                     return;
                 }
@@ -159,13 +186,14 @@ impl<'a> Reader<'a> {
                     line: index + 1,
                     name: name.to_owned(),
                     places: places.filter_map(|folder| inside(folder, name)).collect(),
+                    likely,
                 });
             };
             if file == "ARCHITECTURE.md"
                 && let Some(folder) = self.listed.captures(line)
                 && let Some(folder) = folder.get(1).or(folder.get(2))
             {
-                add(folder.as_str());
+                add(folder.as_str(), false);
             }
             let start = line.trim_start();
             if let Some(mark) = ["```", "~~~"].into_iter().find(|m| start.starts_with(m)) {
@@ -181,7 +209,7 @@ impl<'a> Reader<'a> {
             }
             for link in self.link.captures_iter(&self.span.replace_all(line, " ")) {
                 if let Some(name) = path(&link[1]).filter(|name| name.contains(['/', '.'])) {
-                    add(name);
+                    add(name, false);
                 }
             }
             if spans {
@@ -192,10 +220,14 @@ impl<'a> Reader<'a> {
                         continue;
                     }
                     let span = span[1].trim_end_matches(['.', ',', ';', ':', ')']);
-                    if let Some(name) = path(span).filter(|name| names_path(name, file))
-                        && !(role_or_skill(file) && self.elsewhere(folder, name))
-                    {
-                        add(name);
+                    let Some(name) = path(span) else { continue };
+                    if role_or_skill(file) && self.elsewhere(folder, name) {
+                        continue;
+                    }
+                    if names_path(name, file) {
+                        add(name, false);
+                    } else if self.product(name) {
+                        add(name, true);
                     }
                 }
             }
@@ -248,6 +280,7 @@ fn profile(root: &Path) -> Result<Profile, String> {
         Some(Named {
             line: line.map_or(1, |line| line + 1),
             places: place.into_iter().collect(),
+            likely: false,
             name,
         })
     });
@@ -313,7 +346,17 @@ pub(super) fn check(
             report.find("harness/project-policy.json", 1, MISSING, message);
         } else if chosen || instruction(file) || (file.starts_with("docs/") && !past(file)) {
             let text = read(root, file)?;
-            let named = reader.named(file, &text, chosen || instruction(file));
+            for (line, target) in reader.own_links(&text) {
+                let message = format!("`{target}` works on one computer only");
+                report.warn(file, line, "link to a computer", message);
+            }
+            let instruction = chosen || instruction(file);
+            let named = reader.named(file, &text, instruction);
+            // The generated ones repeat what sources of other projects say.
+            let generated = matches!(file.as_str(), "docs/memory-map.md" | "tasks/lessons.md");
+            if instruction && !generated {
+                report.instructions.push((file.clone(), text));
+            }
             all.extend(named.into_iter().map(|named| (file.as_str(), named)));
             report.documents += 1;
         }
@@ -327,12 +370,22 @@ pub(super) fn check(
     let places = all.iter().flat_map(|(_, named)| &named.places);
     let ignored = ignored(root, &places.map(String::as_str).collect())?;
     for (file, named) in &all {
-        let Named { line, name, places } = named;
+        let Named {
+            line,
+            name,
+            places,
+            likely,
+        } = named;
         if places.is_empty() {
             let message = format!("`{name}` leads out of the project");
             report.find(file, *line, "path outside the project", message);
         } else if !places.iter().any(|place| ignored.contains(place)) {
-            report.find(file, *line, MISSING, format!("`{name}` does not exist"));
+            let message = format!("`{name}` does not exist");
+            if *likely {
+                report.warn(file, *line, MISSING, message);
+            } else {
+                report.find(file, *line, MISSING, message);
+            }
         }
     }
     Ok(())

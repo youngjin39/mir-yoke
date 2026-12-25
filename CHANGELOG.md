@@ -105,6 +105,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir check docs` finds missing paths in the documents and decision records that disagree. In a project
   without its own `tools/harness_consistency` a finding stops the merge gate. The new family `documents` of the
   project policy names further files, and documents that `mir memory render` leaves out without `--exclude-path`.
+  It also warns, without a finding, of a link to a file of one computer, of a code span that starts
+  with a folder of the project and names nothing there, and of a decision number without a record.
 - `context_pull` in `harness/project-policy.json` limits `mir context pull`:
   `max_query_bytes`, `max_results` and `max_answer_bytes`, and `fail_when_only_outdated`.
   Without the family the project limits nothing. `mir settings` shows the values that are set.

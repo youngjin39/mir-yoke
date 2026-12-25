@@ -564,6 +564,9 @@ nothing is wrong, 1 with findings, and 2 when it could not run. A warning is no 
 | `decision status` | A record `docs/decisions/adr-*.md` without a known status, or an accepted one that names a successor. |
 | `decision link` | `supersedes` and `superseded_by` that do not name each other, or name a record that does not exist. |
 | `decision index` | A record that `docs/decisions/README.md` or `INDEX.md` does not name, when there is one. |
+| `link to a computer` | A warning: a link to a file of one computer, such as `/Users/…`, `~/…` or `file:`. |
+| `missing path` as a warning | A code span of an instruction file starts with a folder of the project and names something that does not exist, but could also be a name of another kind. |
+| `decision number` | A warning: an instruction file names `ADR-<number>`, and the project has records but none with that number. |
 | `old generated file` | A warning: `docs/memory-map.md` or `tasks/lessons.md` is not what the memory store would write now. |
 
 Instruction files are `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `llms.txt`, every `CLAUDE.md`, the

@@ -29,7 +29,10 @@ Checks the project in the current directory and changes nothing:
   - every path that an instruction file or a document names exists;
   - decision records that replace each other say so on both sides, have a known
     status and stand in the index;
-  - the memory map and the lessons are what the memory store holds (a warning).
+  - the memory map and the lessons are what the memory store holds (a warning);
+  - no link leads to a file of one computer, a code span that starts with a
+    folder of the project names something that exists, and a decision number in
+    an instruction file has a record (warnings).
 A path that Git ignores or that the Profile declares may be absent.
 
 options:
@@ -106,9 +109,21 @@ pub struct Report {
     decisions: usize,
     findings: Vec<Place>,
     warnings: Vec<Place>,
+    /// The instructions of the project with their text.
+    #[serde(skip)]
+    instructions: Vec<(String, String)>,
 }
 
 impl Report {
+    fn warn(&mut self, file: &str, line: usize, rule: &'static str, message: String) {
+        self.warnings.push(Place {
+            file: file.to_owned(),
+            line,
+            rule,
+            message,
+        });
+    }
+
     fn find(&mut self, file: &str, line: usize, rule: &'static str, message: String) {
         self.findings.push(Place {
             file: file.to_owned(),
@@ -220,6 +235,7 @@ fn check(root: &Path, settings: &Settings) -> Result<Report, String> {
         paths::check(root, settings, &documents, &mut report)?;
         decisions::check(root, &documents, &mut report)?;
         report.findings.sort_unstable();
+        report.warnings.sort_unstable();
     }
     Ok(report)
 }

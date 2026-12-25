@@ -527,6 +527,71 @@
     "",
     "usage: mir check docs [-h] [--json]\n"
    ]
+  },
+  {
+   "id": "a link that works on one computer only",
+   "files": {
+    "CLAUDE.md": "[a](/Users/x/a.md) [b](~/b.md) [c](file:///c.md) [d](<C:\\d.md>)\n`[e](/home/x/e.md)` [f](https://example.invalid/home/f.md)\n\n```\n[g](/Volumes/x/g.md)\n```\n",
+    "docs/guide.md": "[h](/Volumes/x/h.md)\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "CLAUDE.md:1: warning: link to a computer: `/Users/x/a.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `C:\\d.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `file:///c.md` works on one computer only\nCLAUDE.md:1: warning: link to a computer: `~/b.md` works on one computer only\ndocs/guide.md:1: warning: link to a computer: `/Volumes/x/h.md` works on one computer only\nchecked 7 documents, 4 paths and 2 decisions: 0 findings, 5 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a code span that starts with a folder of the project",
+   "files": {
+    "engine/parts/right.txt": "",
+    "CLAUDE.md": "`engine/parts/left` `engine/parts/right` `engine/parts/` `and/or` `other/part`\n`engine/<name>` `engine/`\n",
+    "docs/guide.md": "`engine/parts/left`\n",
+    ".claude/agents/a.md": "`engine/gone`\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    ".claude/agents/a.md:1: warning: missing path: `engine/gone` does not exist\nCLAUDE.md:1: warning: missing path: `engine/parts/left` does not exist\nCLAUDE.md:1: warning: missing path: `engine/parts/right` does not exist\nchecked 8 documents, 9 paths and 2 decisions: 0 findings, 3 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a decision number without a record",
+   "files": {
+    "CLAUDE.md": "ADR-1, ADR-2, ADR-7 and ADR-007, MY-ADR-8\nADR-9 ADR-N\n",
+    "docs/guide.md": "ADR-6\n",
+    "docs/memory-map.md": "ADR-5\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "CLAUDE.md:1: warning: decision number: `ADR-7` has no record in this project\nCLAUDE.md:2: warning: decision number: `ADR-9` has no record in this project\nchecked 8 documents, 4 paths and 2 decisions: 0 findings, 2 warnings\n",
+    ""
+   ]
+  },
+  {
+   "id": "a project without records takes its decisions from elsewhere",
+   "files": {
+    "docs/decisions/README.md": null,
+    "docs/decisions/adr-1-first.md": null,
+    "docs/decisions/adr-2-second.md": null,
+    "CLAUDE.md": "ADR-7\n"
+   },
+   "argv": [
+    "docs"
+   ],
+   "want": [
+    0,
+    "checked 3 documents, 2 paths and 0 decisions: 0 findings, 0 warnings\n",
+    ""
+   ]
   }
  ]
 }

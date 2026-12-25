@@ -158,7 +158,41 @@ pub(super) fn check(
             report.find(file, 1, "decision index", message);
         }
     }
+    let known: Vec<_> = records.keys().copied().chain(archived).collect();
+    for (file, line, number) in without_record(&known, &report.instructions) {
+        let message = format!("`ADR-{number}` has no record in this project");
+        report.warn(&file, line, "decision number", message);
+    }
     Ok(())
+}
+
+/// The decision numbers in the instructions that no record has, each once per file. A project
+/// without records takes its decisions from elsewhere.
+fn without_record(known: &[&str], instructions: &[(String, String)]) -> Vec<(String, usize, u32)> {
+    let number = |text: &str| -> Option<u32> {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        text[..digits].parse().ok()
+    };
+    let known: BTreeSet<_> = known.iter().filter_map(|stem| number(&stem[4..])).collect();
+    let mut found = Vec::new();
+    if known.is_empty() {
+        return found;
+    }
+    for (file, text) in instructions {
+        let mut seen = BTreeSet::new();
+        for (index, line) in text.lines().enumerate() {
+            for (at, _) in line.match_indices("ADR-") {
+                let alone = !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '-');
+                if let Some(number) = number(&line[at + 4..]).filter(|_| alone)
+                    && !known.contains(&number)
+                    && seen.insert(number)
+                {
+                    found.push((file.clone(), index + 1, number));
+                }
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]

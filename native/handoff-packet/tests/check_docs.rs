@@ -81,7 +81,7 @@ fn fixture() -> Value {
 fn every_case_gives_the_answer_that_was_written_for_it() {
     let fixture = fixture();
     let cases = fixture["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 36);
+    assert_eq!(cases.len(), 40);
     let mut failures = Vec::new();
     for case in cases {
         let project = Project::new(&fixture, &case["files"], case["git"] != false);
