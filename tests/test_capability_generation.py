@@ -1114,7 +1114,6 @@ def guard_manager(generation_home, tmp_path):
     home = generation_home
     home.capability_home = home._capability_home_anchor
     home.project_root = tmp_path.resolve()
-    home._legacy_mode_resolver = None
     return home
 
 

@@ -54,8 +54,7 @@ an install names an exact commit, never the working tree, and binds committed by
    rehearsal or a test. Without the record nothing changes. A linked, foreign, writable-by-others or
    invalid record is refused.
 3. The capability manager reads the commit from the copied repository. It never falls back to the
-   network when that repository lacks the commit. A transport with an environment of its own (the
-   host-approval route) proves the origin of its bytes and ignores the record.
+   network when that repository lacks the commit.
 4. A native file is taken from the copied folder when it is there, else from its address. The pinned
    size and SHA-256 decide in both cases.
 5. `tools/native_release.py --built OWNER/REPO` pins the files this machine built for its own target,

@@ -226,9 +226,11 @@ def test_reader_observe_reports_guard_presence_without_creating_it(
 
     if kind == "absent":
         # Positive control: a real guard acquisition trips the same spy.
+        home.capability_home = home._capability_home_anchor
+        home.project_root = home.capability_home.parent
         with forbid_writes(monkeypatch) as attempts:
-            with pytest.raises(manager.CapabilityError):
-                with home._converted_apply_guard():
+            with pytest.raises(PermissionError):
+                with home._capability_apply_guard():
                     pass
         assert attempts == ["mkdir"]
         assert not os.path.lexists(guard)

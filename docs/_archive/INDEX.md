@@ -304,3 +304,6 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | tests/test_capability_peer_detach.py (former body) | docs/_archive/before-mir-central/tests/test_capability_peer_detach.py | tests | the cases of the ordinary way stay; the cases of the host-approval route are here |
 | 2026-12-25 | tests/support_capability_generation.py (former body) | docs/_archive/before-mir-central/tests/support_capability_generation.py | tests | three helpers of the host-approval route left |
 | 2026-12-25 | tests/test_local_source.py (former body) | docs/_archive/before-mir-central/tests/test_local_source.py | tests | one case of the host-approval route left |
+| 2026-12-25 | src/mir/core/capabilities/host_approval.py | docs/_archive/before-mir-central/src/mir/core/capabilities/host_approval.py | source | reader of the approval record; only the host-approval route of the capability manager, which no program starts used it |
+| 2026-12-25 | src/mir/core/capabilities/host_approval_client.py | docs/_archive/before-mir-central/src/mir/core/capabilities/host_approval_client.py | source | client of the verifier; only that route used it |
+| 2026-12-25 | src/mir/core/capabilities/manager.py (former body) | docs/_archive/before-mir-central/src/mir/core/capabilities/manager.py | source | the ordinary way stays as it was; the host-approval route is here |

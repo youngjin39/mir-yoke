@@ -182,6 +182,8 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   install, and the Project Agent Kit the way to a full foundation. Decisions that hold the same rule are
   merged, and replaced decisions, guides, examples and records are in `docs/_archive/`. Nothing that an
   install delivers has changed.
+- The capability manager has one way to apply. The Python route behind an explicit host approval
+  client, which nothing started, is in `docs/_archive/before-mir-central/` with its tests.
 
 ### Fixed
 
