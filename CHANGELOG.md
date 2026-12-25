@@ -264,6 +264,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - The native derivative generator reads its records in every encoding that the Python one
   reads: UTF-16, UTF-32 and UTF-8 with a byte order mark. It refused such a record, and took
   such a manifest for none.
+- A Codex session gets its project's memory index at its start, and the project's receipt names
+  the runtime that ran. The hook looked for two variables that no hook gets, so it took every
+  Codex session for a Claude session. It takes the runtime from the plugin cache that holds its
+  program, and records none when it cannot tell.
 
 ## [v0.18.0] - 2026-12-17 - Generated config and README fidelity
 

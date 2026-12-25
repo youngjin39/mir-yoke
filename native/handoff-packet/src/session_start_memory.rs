@@ -2,7 +2,7 @@
 //! Homes are tried in order; the first holding the index decides. Missing
 //! paths fall through to the next home; links, non-regular files and read
 //! errors emit nothing. Off Unix nothing is emitted.
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -41,11 +41,6 @@ pub fn session_memory_block(project_root: &Path) -> Option<String> {
     let account = None;
     let homes = candidate_homes(account, std::env::var_os("HOME"));
     memory_block(&homes, project_root)
-}
-
-/// A Codex session: a nonempty `CODEX_THREAD_ID` or `MIR_RUNTIME` equal to `codex`.
-pub fn codex_session(thread_id: Option<&OsStr>, runtime: Option<&OsStr>) -> bool {
-    thread_id.is_some_and(|id| !id.is_empty()) || runtime.is_some_and(|runtime| runtime == "codex")
 }
 
 /// Plugin `session-start` output for the admitted root: the block, only in a

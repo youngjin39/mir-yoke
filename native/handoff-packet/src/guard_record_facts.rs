@@ -189,6 +189,26 @@ fn cli_homes(account: &Path) -> CliHomes {
     }
 }
 
+/// The CLI that started this program: the one whose plugin cache holds it. A hook process gets no
+/// variable that names its CLI, and it inherits the ones of a session that started this one. A home
+/// can hold `plugins` as a link into another home, so the folder that has the files counts.
+pub fn own_cli() -> Option<Cli> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let holder = |home: Option<PathBuf>| {
+        let plugins = home?.join("plugins").canonicalize().ok()?;
+        plugins.parent().map(Path::to_path_buf)
+    };
+    // The launcher lies beside every other program of the plugin.
+    cli_from_exe(&exe.with_file_name("guard-launcher"), || {
+        let homes = crate::runtime_account_home(None).map(|home| cli_homes(&home));
+        let CliHomes { claude, codex } = homes.unwrap_or_default();
+        CliHomes {
+            claude: holder(claude),
+            codex: holder(codex),
+        }
+    })
+}
+
 fn launcher_usable(path: &Path) -> Option<bool> {
     use std::os::unix::fs::PermissionsExt;
     match path.symlink_metadata() {
@@ -245,10 +265,7 @@ fn notice(
     if !served {
         return None;
     }
-    let family = match cli? {
-        Cli::Claude => "claude",
-        Cli::Codex => "codex",
-    };
+    let family = cli?.name();
     let prefix = format!("[mir] central guard not working for {family}:");
     if !usable {
         return Some(format!(

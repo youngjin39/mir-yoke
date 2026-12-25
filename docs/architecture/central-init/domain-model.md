@@ -284,9 +284,9 @@ say whether that is intended.
 | DM-28 | The post-edit memory sync runs the account console that resolves now, and only when the receipt's `console.executable` names that same path. | [built] `src/post_edit_memory_sync.rs` (console branch) |
 
 `observed` and `plugin.package_sha256` have no reader in this repository [built] (only
-`src/central_receipt.rs` and the plan's channel line read the receipt's plugin commit). Whether
-the runtime label the session-start job records is right in each CLI depends on what each CLI
-exports to hook commands: [open] live check.
+`src/central_receipt.rs` and the plan's channel line read the receipt's plugin commit). The
+session-start job takes the runtime from the plugin cache that holds its program, and records
+none for a program elsewhere [built] (`src/guard_record_facts.rs` `fn own_cli`).
 
 ### 3.5 Guard registration
 

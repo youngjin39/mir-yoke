@@ -1225,7 +1225,8 @@ path and digest of the declaration and of `harness/project-policy.json` (`null` 
 account plugin's `commit` and the package digest of `mir-lifecycle-hooks` from the account
 release record `active.json` (`plugin` is `null` when those facts are unavailable), the account
 console's path and digest (`null` without a console), and `observed`, the runtimes seen with that
-plugin commit. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
+plugin commit. A session counts for the runtime whose plugin cache holds the hook program; on
+Windows, or with a program elsewhere, the runtime is unknown and `observed` gets no entry. `post-edit-memory-sync` runs the account console only when the receipt's recorded console path equals the account console this
 host resolves at that moment; the recorded console digest is not checked, so a console replaced
 at the same path keeps the sync running.
 
