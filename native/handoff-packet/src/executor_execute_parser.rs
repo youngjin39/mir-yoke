@@ -154,7 +154,7 @@ const ACCOUNT_USAGE: &str = r#"usage: mir executor execute [--change-id ID] [--c
                             [--async] [--background]
 "#;
 #[cfg(unix)]
-const ACCOUNT_ROOT_USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,list-jobs,sweep} ...\n";
+const ACCOUNT_ROOT_USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,list-jobs} ...\n";
 #[cfg(unix)]
 const ACCOUNT_HELP: &str = r#"usage: mir executor execute [-h] [--change-id ID]
                             [--category NAME]

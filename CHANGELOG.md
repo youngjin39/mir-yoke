@@ -45,6 +45,10 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - `mir executor resume` is gone: it continued a job that a dispatch had stored, and it refused every call,
   because it needed a Codex program that no release supplies to the account. The name ends with the usage
   error for an unknown subcommand. The `resume` of a project's own copy stays.
+- `mir executor sweep` is gone. It reported the worktrees and artifacts of a dispatch, and refused `--apply`
+  and `--help`. `list-jobs` and `status` still show a job that never ended, with `status=running` and its
+  `started_at`; what is lost is the comparison of that time with the time limit of the job. The `sweep` of
+  a project's own copy stays, with `--apply`.
 - Only the `mir` of an account has the command `executor`. Every other console, and Windows, refuses it
   with exit 127 and `mir: account executor unavailable; sync Mir capabilities for this account`. They
   started the Python executor before. `mir policy resolve` starts the pinned program itself.

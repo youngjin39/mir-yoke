@@ -11,7 +11,6 @@ says how the tool behaves when it is, and where the mode of delegation is set.
 | `execute` | one direct run for `--change-id` and `--category`, in the foreground or as a background job |
 | `status`, `result`, `list-jobs` | read the job registry |
 | `cancel` | asks a job to stop |
-| `sweep` | reports overdue jobs, worktrees without a job and old artifacts; removes only with `--apply` |
 | `mir policy resolve` | says which model, effort and backend a category gets |
 
 The commands belong to the `mir` of an account on macOS and Linux, which starts the native program
@@ -53,6 +52,10 @@ the shell tool:
 There is no `mir executor resume` either: it continued a job that a dispatch had stored. To go on with a
 task, start Codex again in the same worktree.
 
+`mir executor sweep` left too: it looked for the worktrees and artifacts of a dispatch. `list-jobs` shows a
+job that never ended with `status=running` and its `started_at`; no command compares that with the time
+limit of the job. Remove a worktree with `git worktree remove <folder>`.
+
 ## Model and effort
 
 An explicit `--model` or `--reasoning-effort` of `execute` wins, each for itself. Without one, the route of
@@ -66,8 +69,9 @@ beneath the shared ones. An invalid layer prints `[mir policy] <file> (delegatio
 
 ## A project with its own copy
 
-A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch and the resume of that
-copy, and its own `.mir/bin/executor-query` serves both as before. This section is about such a copy only.
+A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch, the resume and the
+sweep of that copy, and its own `.mir/bin/executor-query` serves them as before. This section is about such
+a copy only.
 
 ### Agent, model and backend
 

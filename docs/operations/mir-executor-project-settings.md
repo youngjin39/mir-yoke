@@ -46,8 +46,9 @@ effect, local options not loaded). Once native execution claims
 ownership, its result is final and is never retried in Python.
 
 Same-repository status, result and list-jobs remain available, as do cancel,
-sweep (dry-run or apply) and common help: they do not use native-owned command
-hooks. Python skips local option registration for these native-policy targets.
+common help and the sweep of the project's own copy (dry-run or apply): they do
+not use native-owned command hooks. Python skips local option registration for
+these native-policy targets.
 Cross-repository commands still refuse when their invoking Git home declares
 native policy, because they would consult that home's authorization hook.
 Native policy-resolve remains a common read-only policy query. The guard belongs

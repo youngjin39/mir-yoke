@@ -1327,48 +1327,19 @@ fn conservative_wrapper_gives_the_native_answer() {
     assert_eq!(wrapper, native);
 }
 
-// The account route is preview only and skips the project index and walk, so
-// it lists an empty-directory tree that project preview and apply keep.
+// Git status omits an empty directory; preview and apply still keep the tree.
 #[cfg(unix)]
 #[test]
-fn conservative_account_preview_empty_directory() {
-    use handoff_packet::{account_executor::target_triple, user_runtime_install::sha256_bytes};
+fn conservative_empty_directory() {
     use serde_json::{Value, json};
     let fixture = Fixture::new();
     let project = fixture.repo();
-    let home = fixture.0.join("capabilities");
-    let bin = home.join("active/plugins/mir-lifecycle-hooks/bin");
-    fs::create_dir_all(&bin).unwrap();
-    let mut artifacts = serde_json::Map::new();
-    for (name, source) in [
-        ("mir", env!("CARGO_BIN_EXE_mir")),
-        ("executor-query", env!("CARGO_BIN_EXE_executor-query")),
-    ] {
-        shared_program::link(source, bin.join(name));
-        let bytes = fs::read(bin.join(name)).unwrap();
-        artifacts.insert(
-            name.into(),
-            json!({
-                "plugin": "mir-lifecycle-hooks",
-                "install_path": format!("bin/{name}"),
-                "targets": {(target_triple().unwrap()): {"size": bytes.len(), "sha256": sha256_bytes(&bytes)}},
-            }),
-        );
-    }
-    let receipt = json!({
-        "schema_version": 2,
-        "commit": "a".repeat(40),
-        "materialized_root": home.join("active"),
-        "native_artifacts": artifacts,
-    });
-    fs::write(home.join("active.json"), receipt.to_string()).unwrap();
     fs::create_dir_all(project.join("tasks")).unwrap();
     fs::create_dir(fixture.0.join("session")).unwrap();
     let command = |program: &std::path::Path| {
         let mut command = Command::new(program);
         command
             .env_clear()
-            .env("MIR_CAPABILITY_HOME", &home)
             .env("HOME", fixture.0.join("session"))
             .env("TMPDIR", fixture.0.join("session"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -1407,33 +1378,6 @@ fn conservative_account_preview_empty_directory() {
     ]);
     fs::create_dir(tree.join("empty-directory")).unwrap();
     let before = tree_bytes(&tree);
-    let account = |extra: &[&str]| {
-        command(&bin.join("executor-query"))
-            .arg("--account-executor")
-            .arg(&home)
-            .arg("--home-root")
-            .arg(&project)
-            .arg("sweep")
-            .args(extra)
-            .output()
-            .unwrap()
-    };
-    let preview = account(&[]);
-    assert_eq!(preview.status.code(), Some(0), "{preview:?}");
-    assert!(preview.stderr.is_empty(), "{preview:?}");
-    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert_eq!(report["removable_worktrees"], json!([tree]), "{report}");
-    assert_eq!(report["preserved_worktrees"], json!([]), "{report}");
-    assert_eq!(tree_bytes(&tree), before);
-    let refused = account(&["--apply"]);
-    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
-    assert!(refused.stdout.is_empty(), "{refused:?}");
-    assert_eq!(
-        refused.stderr,
-        b"mir executor: sweep requires Python compatibility; use the existing project executor\n"
-    );
-    assert_eq!(tree_bytes(&tree), before);
-    // Project routes run last: apply creates the ledger the account route reads.
     for apply in [false, true] {
         let mut route = command(env!("CARGO_BIN_EXE_executor-query").as_ref());
         route.arg("--home-root").arg(&project).arg("sweep");

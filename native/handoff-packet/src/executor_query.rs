@@ -41,13 +41,6 @@ fn account_query(raw: &[OsString]) -> i32 {
     if prefix != "--home-root" {
         return account_executor::scope_refusal();
     }
-    if executor_status::command_word(args) == Some("sweep") {
-        return handoff_packet::executor_sweep_cli::run_account(
-            args,
-            Path::new(home),
-            Path::new(invoking),
-        );
-    }
     let child = args
         .first()
         .is_some_and(|arg| arg == account_executor::BACKGROUND_CHILD)

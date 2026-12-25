@@ -12,7 +12,7 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
         process::CommandExt,
     },
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     process::{self, Command},
 };
 
@@ -25,20 +25,18 @@ pub const BACKGROUND_CHILD: &str = "--account-background-child";
 /// The name and the help of the commands for this route.
 pub const PROG: &str = "mir executor";
 pub const ROOT_HELP: &str = r#"usage: mir executor [-h] [--jobs-db PATH]
-                    {execute,status,result,cancel,list-jobs,sweep} ...
+                    {execute,status,result,cancel,list-jobs} ...
 
 One Codex run for a ledger entry, and the job registry.
 
 positional arguments:
-  {execute,status,result,cancel,list-jobs,sweep}
+  {execute,status,result,cancel,list-jobs}
     execute             Run Codex once for a ledger entry.
     status              Print job status from the JobRegistry.
     result              Print job result (exit_code, stdout, stderr, duration)
                         from the JobRegistry.
     cancel              Request cancellation of a background job.
     list-jobs           List background jobs, optionally filtered by status.
-    sweep               Report advisory-overdue jobs and orphan dispatch
-                        worktrees.
 
 options:
   -h, --help            show this help message and exit
@@ -329,59 +327,6 @@ impl Scope {
         &self.invoking
     }
 
-    /// Walk only inside the invoking checkout, checking aliases before following them.
-    pub(crate) fn sweep_directory(&self, path: &Path, aliases: bool) -> Option<PathBuf> {
-        fn walk(
-            root: &Path,
-            mut current: PathBuf,
-            path: &Path,
-            aliases: bool,
-            links_left: &mut u8,
-        ) -> Option<PathBuf> {
-            let path = if path.is_absolute() {
-                current = root.to_owned();
-                path.strip_prefix(root).ok()?
-            } else {
-                path
-            };
-            for component in path.components() {
-                match component {
-                    Component::CurDir => (),
-                    Component::ParentDir => {
-                        if current == root || !current.pop() {
-                            return None;
-                        }
-                    }
-                    Component::Normal(name) => {
-                        let candidate = current.join(name);
-                        match fs::symlink_metadata(&candidate) {
-                            Ok(meta) if meta.is_dir() && git_marker_missing(&candidate) => {
-                                current = candidate;
-                            }
-                            Ok(meta) if meta.is_symlink() && aliases => {
-                                *links_left = links_left.checked_sub(1)?;
-                                current = walk(
-                                    root,
-                                    current,
-                                    &fs::read_link(&candidate).ok()?,
-                                    aliases,
-                                    links_left,
-                                )?;
-                            }
-                            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                                current = candidate;
-                            }
-                            _ => return None,
-                        }
-                    }
-                    _ => return None,
-                }
-            }
-            Some(current)
-        }
-        walk(&self.invoking, self.cwd.clone(), path, aliases, &mut 40)
-    }
-
     /// Resolve a requested checkout outside the capability home.
     pub fn checkout(&self, root: &Path) -> Option<PathBuf> {
         fs::canonicalize(self.cwd.join(root)).ok().filter(|target| {
@@ -567,28 +512,6 @@ pub fn facade_streams_supported() -> bool {
 pub(crate) fn legacy_hooks(root: &Path) -> Result<bool, String> {
     let disabled = crate::executor_local::python_local_hooks_disabled(root)?;
     Ok(!disabled && fs::metadata(root.join("tools/mir_executor/local.py")).is_ok())
-}
-
-pub(crate) fn sweep_legacy_hooks(config: &[u8], local_hook: bool) -> Result<bool, String> {
-    let config = std::str::from_utf8(config)
-        .ok()
-        .and_then(|text| crate::python_json::parse(text).ok());
-    let error = |message: &str| format!("native local policy configuration error: {message}");
-    let Some(value) = config
-        .as_ref()
-        .and_then(|config| config.get("python_local_hooks"))
-    else {
-        return Ok(local_hook);
-    };
-    let crate::python_json::Value::Bool(enabled) = value else {
-        return Err(error("python_local_hooks must be a boolean"));
-    };
-    if !local_hook {
-        return Err(error(
-            "python_local_hooks requires tools/mir_executor/local.py",
-        ));
-    }
-    Ok(*enabled)
 }
 
 #[cfg(test)]
