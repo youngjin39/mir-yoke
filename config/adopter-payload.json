@@ -353,7 +353,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "a46750f922410c120e85c22ce18c626a68cb4467f550aae96b68f37291b4cde3"
+      "sha256": "121fe67303303cd5db21eab0e004223817a92bbc5b8f2995712b5bb2d0b6f86c"
     },
     {
       "classification": "reference",
@@ -2951,7 +2951,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-91-stdio-mcp-package-admission.md",
-      "sha256": "fce18bbfdfac2460482c671a338569003154a54c011d22d4d3e251d14c0592d2"
+      "sha256": "fd2e918b36277fa0dd0a05e03197fc11ad846b5d2f776857e598c0fadc501748"
     },
     {
       "classification": "reference",
@@ -11831,7 +11831,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/src/protocol.rs",
-      "sha256": "b2361f55d7c8fda4199966ab1455708da8d2d841f0700f702e317ca3a1ea975e"
+      "sha256": "98e7cd3157423c48966d4aa5dcb75e7fb8d3b46109610ebd4c5f78950a272d1a"
     },
     {
       "classification": "template-maintainer-tool",
@@ -11855,7 +11855,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/mir-mcp/tools.json",
-      "sha256": "daab8a774b3c18128f91b8025a6067db6c6a3226dc3dbe776ec6cae07ad345ba"
+      "sha256": "e7d494742ee55f7260607432e6ab8d7d943ec43850bd8a0d3832ea0dc7428bee"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12473,7 +12473,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-mcp/mir_mcp.py",
-      "sha256": "d0e65cf184d3e47f73590367b353045f847b2afcf53d78c719c041194ac414bc"
+      "sha256": "cd1536b6742919abd742cec85a22cf2367b0d4239532c1557de3bac24fb6091e"
     },
     {
       "classification": "optional-consumer-tool",
@@ -14015,7 +14015,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/support_mcp_protocol.py",
-      "sha256": "a5e31a39af0fa64edd2e59ce61a9d9243c984a985ad41dd0143efcf2c6e5f4b5"
+      "sha256": "d7a7f35e0e57fe8861b268816418786ee181290125d6d9873ffc63d325f4589a"
     },
     {
       "classification": "template-maintainer-tool",

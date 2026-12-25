@@ -155,6 +155,9 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   model as `additionalContext`. A finding reached only the person before, and a warning
   nobody. No pattern and no decision changed.
 - A refusal of the write guard says what to do instead.
+- The five tools of `mir-mcp` say what they return and when to use them, and the server
+  explains its refusal codes and paging in its instructions. Names, parameters and limits
+  are the same.
 - The plugin's retrieval advisory asks for the files, decisions and ADRs that the prompt
   names. It asked for the first words of the prompt before.
 - The wheel no longer carries the packages `mir.core.registry` and `tools.agent_loader`.
