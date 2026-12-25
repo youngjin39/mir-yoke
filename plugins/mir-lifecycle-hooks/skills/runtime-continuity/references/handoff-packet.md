@@ -51,8 +51,10 @@ calls with `GIT_OPTIONAL_LOCKS=0`. All of them share a 5-second deadline; Git is
 reaped at that time, and a map or source that cannot be read to its end does not hold the turn.
 
 Native payloads use `hook_event_name`, `cwd` and prompt-submit `prompt`. Stop
-requires `transcript_path` and boolean `stop_hook_active`. Read only the final
-1 MiB of that explicit regular JSONL file; discard a partial leading record.
+requires `transcript_path` and boolean `stop_hook_active`. Search that explicit
+regular JSONL file backwards from its end for the native prompt of the current
+turn, in at most the final 64 MiB; rows before that prompt are not read. A last
+record that is still being written is left out.
 Never scan session directories. When the native Stop payload carries a nonempty
 `last_assistant_message`, check it instead of the tail's assistant text, because
 the transcript can lag behind the final message.
@@ -62,14 +64,16 @@ Ignore Claude meta/tool-result records and Codex commentary. A new native user
 prompt clears any prior assistant candidate. Codex repair messages wrapped
 in `<hook_prompt hook_run_id="...">` are native feedback, not new owner prompts;
 retain the original scope and current-turn tool evidence. The last native prompt and final
-assistant must be in the bounded tail. A missing prompt, malformed/truncated tail,
-missing retry flag, runner error/timeout, or other hook error fails open with
+assistant must be in the bounded tail. When the client says that it keeps no
+transcript (`null`, an empty path or a path without a file), Stop is silent
+unless `last_assistant_message` holds a packet. A missing prompt, a malformed
+record inside the turn, missing retry flag, runner error/timeout, or other hook error fails open with
 stderr plus a visible `systemMessage`. Do not echo exceptions or child stderr.
 
 These events and shapes are evidenced by Yoke's shared project-hook source and
 offline native-shape fixtures. They are not fresh live-host verification. A host
-without either event has no corresponding supply/check; without the explicit
-transcript or retry flag, checking warns and skips. Do not claim runtime parity
+without either event has no corresponding supply/check; for a packet without the
+explicit transcript or retry flag, checking warns and skips. Do not claim runtime parity
 from fixtures. This preparation does not change runtime bindings or receipts.
 
 The twelve opt-in project entries (`PreCompact`, `PostCompact`, two on `SessionStart`, one with

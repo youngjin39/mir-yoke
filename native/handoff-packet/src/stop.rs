@@ -1274,16 +1274,23 @@ fn source_claim_defects(body: &str) -> Result<Vec<String>> {
 
 pub fn stop(event: &Value, source: crate::supply::PinSource<'_>) -> Result<StopOutput> {
     let started = Instant::now();
-    let (prompt, mut body) = crate::transcript::transcript_turn(event)?;
-    if let Some(native) = event
+    let said = event
         .get("last_assistant_message")
         .and_then(Value::as_str)
         .filter(|v| {
             !v.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
                 .is_empty()
-        })
-    {
-        body = native.to_owned();
+        });
+    // Without a transcript the request is unknown: only a packet in the answer is worth a warning.
+    if crate::transcript::no_transcript(event) {
+        let said = said.unwrap_or_default();
+        if !has(PACKET, said, true)? && !recipient(said)? {
+            return Ok(empty());
+        }
+    }
+    let (prompt, mut body) = crate::transcript::transcript_turn(event)?;
+    if let Some(said) = said {
+        body = said.to_owned();
     }
     let receiving = recipient(&prompt)?;
     if !detect(&prompt)? && !receiving {

@@ -317,7 +317,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CHANGELOG.md",
-      "sha256": "bdb7991505609a5d4d23660c4ba252ba2eeb4c4261bd58e71665607502991bbd"
+      "sha256": "12314230a29bd4b49bc4fef2608b49dbd56ad46663e5dec3f0fc69211a23f20d"
     },
     {
       "classification": "reference",
@@ -2615,7 +2615,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "3361340b5a45521c40da94c00247786145d58ebe3a5facc176713a2c3e2db586"
+      "sha256": "0d461428414cba11b97eb8771aa218880ec7bcb3d4f4779402b95b5a2ef7f6de"
     },
     {
       "classification": "reference",
@@ -3509,7 +3509,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/lib.rs",
-      "sha256": "2f8aedf2fa023f8aa3f32adaf1ae44110862c1bfdbb3757f033ee8eb781b4c5d"
+      "sha256": "644c24cc0a72a5bff489572eb5fe72733bd654fe9ca8b69d81b7b271686c8ebc"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4409,7 +4409,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/stop.rs",
-      "sha256": "5e6fd1718ca1b9525c2a1bb61f78c668a12197f292252c21e9489d6017a0dec9"
+      "sha256": "7e5e0d2047883b7631b23e04009540abedfd71439aea4ce53b06d93bd2cfcbdd"
     },
     {
       "classification": "template-maintainer-tool",
@@ -4529,7 +4529,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/src/transcript.rs",
-      "sha256": "592d9e03babe774dcb43bb127e149ff94577fe485bf68c8905265996d27ce5c8"
+      "sha256": "5ddb925e183cf4bfd5ef51510cb2cc353083e90ac1044c8d233019024226017b"
     },
     {
       "classification": "template-maintainer-tool",
@@ -9185,7 +9185,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/fixtures/w1/manifest.json",
-      "sha256": "652890b865fa1d807cbc778b9868c70cff527e261e3132e3314bddd7a711a66b"
+      "sha256": "91ded7d20a3db873fb46c05a676bdc664b866fb197e21c77936c8ab896d125f3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -10139,7 +10139,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "native/handoff-packet/tests/handoff_hook.rs",
-      "sha256": "a15aded7ba1d87783dd4728f8e486ca1fd73fa5bb74a78e795283f35b9b68d08"
+      "sha256": "08762ee8e932aaa621204c96ac5fa98a8b500e854babdcf07aeae4fa9594081c"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12083,7 +12083,7 @@
       "classification": "optional-consumer-tool",
       "disposition": "remove",
       "path": "plugins/mir-lifecycle-hooks/skills/runtime-continuity/references/handoff-packet.md",
-      "sha256": "6158b2088ef5bd85da4b8fc48b585f415e8a627f9fdefbfb347c831447fdbd62"
+      "sha256": "8bb7cd4604755000d86072b4c8f93bed448134ddd67b42b83f00fddeaf3d6804"
     },
     {
       "classification": "optional-consumer-tool",

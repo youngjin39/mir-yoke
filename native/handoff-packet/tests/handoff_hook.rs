@@ -829,6 +829,95 @@ fn a_command_ban_leaves_the_checks_that_need_no_command() {
     }
 }
 
+/// Real sessions write long turns, line separators inside a text, halves of an emoji and rows
+/// from before the request that nobody can read. None of them hides the request.
+#[test]
+fn the_request_is_found_in_every_transcript() {
+    let folder = tempfile::tempdir().unwrap();
+    repository(folder.path(), "");
+    let transcript = folder.path().join("turn.jsonl");
+    let ban = json!({ "type": "user", "message": {
+        "content": "Write a handoff for another agent.\nMay not: run commands",
+    } })
+    .to_string();
+    let other = json!({ "type": "user", "message": { "content": "Fix this bug." } }).to_string();
+    let result = |text: &str| {
+        json!({ "type": "user", "message": {
+            "content": [{ "type": "tool_result", "content": text }],
+        } })
+        .to_string()
+    };
+    let long = vec![result(&"x".repeat(200_000)); 30];
+    let separators = result("one\u{2028}two\u{85}three\u{c}four");
+    let half = result("half").replace("half", "\\ud83d");
+    let cases = [
+        ("long turn", [vec![ban.clone()], long].concat()),
+        ("separators", vec![ban.clone(), separators]),
+        ("half an emoji", vec![ban.clone(), half]),
+        (
+            "half a row",
+            vec![ban.clone(), "{\"type\": \"user\"".into()],
+        ),
+        (
+            "broken before",
+            vec!["{\"type\": \"user\"".into(), ban.clone()],
+        ),
+    ];
+    for (name, mut rows) in cases {
+        fs::write(&transcript, rows.join("\n")).unwrap();
+        let tool = json!({
+            "hook_event_name": "PreToolUse", "tool_name": "Bash", "transcript_path": transcript,
+        });
+        assert_eq!(answer(&tool, folder.path(), None).0, 2, "{name}: ban");
+        let stop = json!({
+            "hook_event_name": "Stop",
+            "cwd": folder.path(),
+            "transcript_path": transcript,
+            "stop_hook_active": false,
+            "last_assistant_message": "Done.",
+        });
+        let quiet = (0, String::new(), String::new());
+        assert_eq!(answer(&stop, folder.path(), None), quiet, "{name}: stop");
+        for row in &mut rows {
+            if *row == ban {
+                row.clone_from(&other);
+            }
+        }
+        fs::write(&transcript, rows.join("\n")).unwrap();
+        assert_eq!(answer(&tool, folder.path(), None), quiet, "{name}: no ban");
+        assert_eq!(answer(&stop, folder.path(), None), quiet, "{name}: end");
+    }
+}
+
+/// A session that keeps no transcript ends quietly, unless its answer holds a packet.
+#[test]
+fn a_session_without_a_transcript_warns_only_about_a_packet() {
+    let folder = tempfile::tempdir().unwrap();
+    repository(folder.path(), "");
+    let absent = folder.path().join("never-written.jsonl");
+    for path in [json!(null), json!(""), json!(absent)] {
+        for (said, warned) in [
+            (json!("Done."), false),
+            (
+                json!("Qualified target: example:review\nHEAD: abcdef1"),
+                true,
+            ),
+            (json!(null), false),
+        ] {
+            let event = json!({
+                "hook_event_name": "Stop",
+                "cwd": folder.path(),
+                "transcript_path": path,
+                "stop_hook_active": false,
+                "last_assistant_message": said,
+            });
+            let (status, _, stderr) = answer(&event, folder.path(), None);
+            assert_eq!(status, 0);
+            assert_eq!(stderr.contains("hook unavailable"), warned, "{path} {said}");
+        }
+    }
+}
+
 /// A link may lead to another session, and a pipe would let the hook wait for a writer.
 #[test]
 fn a_link_or_a_pipe_is_no_transcript() {

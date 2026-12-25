@@ -45,7 +45,7 @@ of the account:
   print nothing.
 
 The common hooks are stateless and need no target adapter. They make no writes, no network calls and no
-LLM calls. They read the transcript that the CLI names, at most its last 1 MiB, and search for no other.
+LLM calls. They read the transcript that the CLI names, at most its last 64 MiB, and search for no other. (1 MiB until 2026-12-26: a longer turn hid its own request.)
 They compute the pins of a handoff themselves with the contract of their own release. They start no
 program of the project. Read-only Git calls are their only children and share 5 seconds. An error warns
 and lets the turn go on.

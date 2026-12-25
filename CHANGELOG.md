@@ -207,6 +207,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
 - Codex refuses a tool call when it cannot run the guard of `mir-lifecycle-hooks`
   (`"onFailure": "block"`, Codex 0.173.0 and later). A Codex session that was open during an
   update of the plugin ran every command without the guard before.
+- The handoff hook finds the request of the current turn in every transcript. A turn above
+  1 MiB, a Unicode line separator or half an emoji in a text, and a broken older row hid it: the
+  turn then ended with "hook unavailable", and the owner's ban on commands or file changes in a
+  handoff turn was not enforced. A session that keeps no transcript ends without that warning,
+  unless its answer holds a packet.
 - `mir context sync` makes no table for chunk vectors in a store without an archive. A
   program that has no sqlite-vec could not copy such a store any more.
 - `mir context pull --path` finds the documents of an archive in any folder of the project, such

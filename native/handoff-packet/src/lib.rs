@@ -746,7 +746,7 @@ pub fn pretool(event: &Value) -> Result<Option<&'static str>> {
         .filter(|s| !s.is_empty())
     {
         Some(s) => s.to_owned(),
-        None => transcript::transcript_turn(event)?.0,
+        None => transcript::current_request(event)?,
     };
     if !detect(&prompt)? && !recipient(&prompt)? {
         return Ok(None);

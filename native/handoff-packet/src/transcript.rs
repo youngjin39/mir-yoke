@@ -1,4 +1,4 @@
-use super::{Error, LIMIT, Result, captures, json, lines, p};
+use super::{Error, LIMIT, Result, captures, json, p};
 use serde_json::{Map, Value};
 use std::{
     fs::File,
@@ -95,7 +95,22 @@ fn verified_file<T>(
     }
     Ok(opened)
 }
-pub(crate) fn transcript_records(event: &Value) -> Result<Vec<Value>> {
+/// The largest part of a transcript that is searched for the request of the current turn.
+const WINDOW: u64 = 64 * LIMIT as u64;
+/// Whether the session says that it keeps no transcript: an empty path, or one without a file.
+/// An event that lacks the field is no such statement.
+pub(crate) fn no_transcript(event: &Value) -> bool {
+    match event.get("transcript_path") {
+        None => false,
+        Some(Value::Null) => true,
+        Some(path) => path.as_str().is_some_and(|path| {
+            path.is_empty()
+                || std::fs::symlink_metadata(path)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        }),
+    }
+}
+fn open(event: &Value) -> Result<File> {
     let path = Path::new(event["transcript_path"].as_str().ok_or(Error::Shape)?);
     let mut options = File::options();
     options.read(true);
@@ -130,78 +145,124 @@ pub(crate) fn transcript_records(event: &Value) -> Result<Vec<Value>> {
     let file = verified_file(before, file, |file| {
         Ok(crate::transcript_windows::identity(file)?)
     })?;
-    let mut file = file;
     if !file.metadata()?.is_file() || std::fs::symlink_metadata(path)?.file_type().is_symlink() {
         return Err(Error::Shape);
     }
+    Ok(file)
+}
+/// One row. A text cut inside an emoji leaves half of a pair, which serde refuses.
+fn row(line: &[u8]) -> Result<Value> {
+    serde_json::from_slice(line).or_else(|error| {
+        let value = crate::python_json::parse_stdin_with_limit(line, WINDOW as usize)
+            .map_err(|_| Error::from(error))?;
+        let row = value.to_serde();
+        crate::python_json::discard(value);
+        Ok(row)
+    })
+}
+/// The request that a row holds, when the user wrote it.
+fn request(row: &Value) -> Result<Option<Value>> {
+    let r = object(row)?;
+    let empty = json!({});
+    let payload = r.get("payload").unwrap_or(&empty);
+    let kind = r.get("type").and_then(Value::as_str);
+    if kind == Some("user") && !r.get("isMeta").is_some_and(truthy) {
+        let message = r.get("message").ok_or(Error::Shape)?;
+        let m = object(message)?;
+        let content = m.get("content").cloned().unwrap_or(json!([]));
+        let text = if content.is_string() {
+            true
+        } else {
+            let mut text = false;
+            for item in content.as_array().ok_or(Error::Shape)? {
+                if object(item)?.get("type").and_then(Value::as_str) == Some("text") {
+                    text = true;
+                    break;
+                }
+            }
+            text
+        };
+        if text {
+            return Ok(Some(Value::String(message_text(message)?)));
+        }
+    } else if kind == Some("response_item")
+        && object(payload)?.get("role").and_then(Value::as_str) == Some("user")
+        && hook_prompts(row)?.is_empty()
+    {
+        return Ok(Some(Value::String(message_text(payload)?)));
+    } else if kind == Some("event_msg")
+        && object(payload)?.get("type").and_then(Value::as_str) == Some("user_message")
+    {
+        return Ok(Some(
+            object(payload)?.get("message").ok_or(Error::Shape)?.clone(),
+        ));
+    }
+    Ok(None)
+}
+/// The request of the current turn, and the bytes from its row to the end. The search goes
+/// backwards from the end, so a long turn costs more and nothing before the request counts.
+fn turn_tail(event: &Value) -> Result<(String, Vec<u8>)> {
+    let mut file = open(event)?;
     let len = file.seek(SeekFrom::End(0))?;
-    let start = len.saturating_sub(LIMIT as u64);
-    file.seek(SeekFrom::Start(start))?;
-    let mut tail = Vec::new();
-    file.take(LIMIT as u64).read_to_end(&mut tail)?;
-    let tail = if start > 0 {
-        tail.iter()
-            .position(|b| *b == b'\n')
-            .map_or(&[][..], |i| &tail[i + 1..])
-    } else {
-        &tail
-    };
-    let text = std::str::from_utf8(tail).map_err(|_| Error::Shape)?;
-    lines(text)
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| Ok(serde_json::from_str(line)?))
-        .collect()
+    let mut window = LIMIT as u64;
+    loop {
+        let start = len.saturating_sub(window);
+        file.seek(SeekFrom::Start(start))?;
+        let mut tail = Vec::new();
+        (&mut file).take(len - start).read_to_end(&mut tail)?;
+        let mut end = tail.len();
+        while end > 0 {
+            let line = tail[..end]
+                .iter()
+                .rposition(|b| *b == b'\n')
+                .map_or(0, |i| i + 1);
+            // The window may start inside a row.
+            if line == 0 && start > 0 {
+                break;
+            }
+            let bytes = &tail[line..end];
+            // Every form of a request names its author; other rows need no parsing here.
+            if bytes.windows(5).any(|part| part == b"\"user") {
+                match row(bytes) {
+                    Ok(value) => {
+                        if let Some(prompt) = request(&value)? {
+                            let prompt = prompt.as_str().ok_or(Error::Shape)?.to_owned();
+                            tail.drain(..line);
+                            return Ok((prompt, tail));
+                        }
+                    }
+                    // The client may still write the last row.
+                    Err(_) if end == tail.len() => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            end = line.saturating_sub(1);
+        }
+        if start == 0 || window >= WINDOW {
+            return Err(Error::Shape);
+        }
+        window *= 4;
+    }
+}
+/// The request alone; the guard asks for it before each tool call.
+pub(crate) fn current_request(event: &Value) -> Result<String> {
+    Ok(turn_tail(event)?.0)
 }
 pub(crate) fn current_turn(event: &Value) -> Result<(String, Vec<Value>)> {
-    let mut prompt = None;
-    let mut rows = Vec::new();
-    for row in transcript_records(event)? {
-        let r = object(&row)?;
-        let empty = json!({});
-        let payload = r.get("payload").unwrap_or(&empty);
-        let kind = r.get("type").and_then(Value::as_str);
-        let mut found = None;
-        if kind == Some("user") && !r.get("isMeta").is_some_and(truthy) {
-            let message = r.get("message").ok_or(Error::Shape)?;
-            let m = object(message)?;
-            let content = m.get("content").cloned().unwrap_or(json!([]));
-            let text = if content.is_string() {
-                true
-            } else {
-                let mut text = false;
-                for item in content.as_array().ok_or(Error::Shape)? {
-                    if object(item)?.get("type").and_then(Value::as_str) == Some("text") {
-                        text = true;
-                        break;
-                    }
-                }
-                text
-            };
-            if text {
-                found = Some(Value::String(message_text(message)?));
-            }
-        } else if kind == Some("response_item")
-            && object(payload)?.get("role").and_then(Value::as_str) == Some("user")
-            && hook_prompts(&row)?.is_empty()
-        {
-            found = Some(Value::String(message_text(payload)?));
-        } else if kind == Some("event_msg")
-            && object(payload)?.get("type").and_then(Value::as_str) == Some("user_message")
-        {
-            found = Some(object(payload)?.get("message").ok_or(Error::Shape)?.clone());
+    let (prompt, tail) = turn_tail(event)?;
+    let lines: Vec<&[u8]> = tail
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.trim_ascii().is_empty())
+        .collect();
+    let mut rows = Vec::with_capacity(lines.len());
+    for (index, line) in lines.iter().enumerate() {
+        match row(line) {
+            Ok(value) => rows.push(value),
+            Err(_) if index + 1 == lines.len() && !tail.ends_with(b"\n") => {}
+            Err(error) => return Err(error),
         }
-        if let Some(value) = found {
-            prompt = Some(value);
-            rows.clear();
-        }
-        rows.push(row);
     }
-    Ok((
-        prompt
-            .and_then(|p| p.as_str().map(str::to_owned))
-            .ok_or(Error::Shape)?,
-        rows,
-    ))
+    Ok((prompt, rows))
 }
 pub(super) fn transcript_turn(event: &Value) -> Result<(String, String)> {
     let (prompt, rows) = current_turn(event)?;
