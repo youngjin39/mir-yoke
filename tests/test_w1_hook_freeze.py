@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from e02a_binary import build_binary
-from w1_golden import FIXTURES, assert_replay, reference_source
+from w1_golden import ARCHIVE, ARCHIVED_HOOKS, FIXTURES, ROOT, assert_replay, reference_source
 
 MANIFEST = json.loads((FIXTURES / "manifest.json").read_text())
 RECORDS = json.loads((FIXTURES / "records.json").read_text())
@@ -92,6 +92,16 @@ def test_freeze_completeness_and_provenance():
         for tail in (0, 3)
         for status in (2, 37, 64, 126, 127)
     } <= windows
+
+
+def test_archived_hooks_keep_the_bytes_that_the_manifest_pins():
+    assert len(ARCHIVED_HOOKS) == 11
+    for name in sorted(ARCHIVED_HOOKS):
+        source = reference_source(name)
+        assert source == ARCHIVE / name
+        assert not (ROOT / name).exists(), name
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        assert digest == MANIFEST["sources"][name], name
 
 
 @pytest.fixture(scope="session")

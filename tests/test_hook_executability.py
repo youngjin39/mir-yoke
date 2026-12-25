@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from e02a_binary import binary
 from support_hooks import _isolated_guard, _run_pre_tool_use
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -339,7 +340,7 @@ def test_post_edit_check_scans_codex_apply_patch_command(tmp_path: Path) -> None
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path)}
 
     result = subprocess.run(
-        ["/bin/bash", str(ROOT / ".claude/hooks/post-edit-check.sh")],
+        [binary("project-hooks", "W5_PROJECT_HOOKS_BINARY"), "post-edit-check"],
         input=json.dumps(
             {"tool_name": "apply_patch", "tool_input": {"command": patch}}
         ),

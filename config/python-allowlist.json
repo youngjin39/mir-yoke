@@ -279,7 +279,6 @@
       "test_srr_purpose_defaults.py",
       "test_srr_snapshot_guard.py",
       "test_srr_sql_neighborhood.py",
-      "test_stop_hook_mktemp.py",
       "test_sub_agent_policy_gate.py",
       "test_template_asset_classification.py",
       "test_user_prompt_submit_hook.py",

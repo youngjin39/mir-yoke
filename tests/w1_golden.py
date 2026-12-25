@@ -16,6 +16,24 @@ from e02a_binary import link_program
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "native/handoff-packet/tests/fixtures/w1"
+ARCHIVE = ROOT / "docs/_archive/before-mir-central"
+# Hooks that left the package with the bytes that the manifest pins.
+ARCHIVED_HOOKS = frozenset(
+    f".claude/hooks/{name}.sh"
+    for name in (
+        "compact-resume",
+        "mir-stop",
+        "post-compact",
+        "post-edit-check",
+        "pre-compact",
+        "pre-merge-gate",
+        "session-end",
+        "stop-failure-audit",
+        "tdd-task-completed",
+        "tdd-task-created",
+        "user-prompt-submit",
+    )
+)
 # Deliberate tool allowlist, independent of the caller's PATH and home configuration.
 TOOLS = (
     "bash",
@@ -49,6 +67,8 @@ TOOLS = (
 
 
 def reference_source(relative: str) -> Path:
+    if relative in ARCHIVED_HOOKS:
+        return ARCHIVE / relative
     # The W1 Python launch envelope is historical after the native cutover.
     if relative == ".claude/hooks/tdd-matrix-guard.py":
         return FIXTURES / "tdd-matrix-guard.reference.txt"

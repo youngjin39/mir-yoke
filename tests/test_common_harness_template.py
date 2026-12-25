@@ -6,6 +6,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from w1_golden import reference_source
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "templates" / "common-harness"
@@ -115,14 +116,14 @@ def test_should_ship_one_portable_compact_hook_definition_and_renderer() -> None
     assert ".codex/hooks.json" in renderer
 
 
-def test_should_keep_maintainer_and_consumer_compact_behaviors_in_parity() -> None:
+def test_should_keep_the_pinned_bytes_in_the_kit_compact_scripts() -> None:
     for relative in (
         ".claude/hooks/_lib/invocation_log.sh",
         ".claude/hooks/pre-compact.sh",
         ".claude/hooks/post-compact.sh",
         ".claude/hooks/compact-resume.sh",
     ):
-        assert (ROOT / relative).read_bytes() == (TEMPLATE / relative).read_bytes()
+        assert reference_source(relative).read_bytes() == (TEMPLATE / relative).read_bytes()
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="POSIX sh is required")

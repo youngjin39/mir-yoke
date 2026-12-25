@@ -22,7 +22,8 @@ const GUARD: &str = ".claude/hooks/pre-tool-use.sh";
 const GUARD_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/pre-tool-use.sh");
 const CLAUDE: &str = ".claude/settings.json";
 const STOP: &str = ".claude/hooks/mir-stop.sh";
-const STOP_BYTES: &[u8] = include_bytes!("../../../.claude/hooks/mir-stop.sh");
+const STOP_BYTES: &[u8] =
+    include_bytes!("../../../docs/_archive/before-mir-central/.claude/hooks/mir-stop.sh");
 const COMPACT: [&str; 3] = ["pre-compact", "post-compact", "compact-resume"];
 const SIDE: [&str; 3] = ["pre-tool-use", "session-start", "pre-merge-gate"];
 

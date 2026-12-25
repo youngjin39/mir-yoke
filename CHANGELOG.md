@@ -201,10 +201,12 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   The rules for a change are in `CONTRIBUTING.md`, and `.ai-harness/` holds the deny list. A copy of this
   repository that `mir bootstrap` turns into a project gets no `.ai-harness/bluebricks.md`, because the
   command rewrites that file only where it finds the released one.
-- The package no longer holds the shell hooks `.claude/hooks/tdd-guard.sh` and
-  `.claude/hooks/post-edit-self-ingest.sh`. Nothing started them; `project-hooks tdd-guard` and the
-  plugin job `post-edit-memory-sync` do the same work. A copy in a project keeps working, and
-  `mir-init` still recognizes every released version. They are in `docs/_archive/before-mir-central/`.
+- Thirteen shell hooks of `.claude/hooks/` that nothing started are in
+  `docs/_archive/before-mir-central/`. The jobs of the lifecycle plugin replace ten of them and
+  `project-hooks tdd-guard` one; nothing replaces `tdd-task-created.sh` and `tdd-task-completed.sh`.
+  A copy in a project is not touched, and `mir-init` still recognizes the released versions of the
+  scripts that it converts. The session start, the write guard with its helpers and the delegation
+  launcher stay. The [migration guide](MIGRATION.md) names each replacement.
 
 ### Fixed
 

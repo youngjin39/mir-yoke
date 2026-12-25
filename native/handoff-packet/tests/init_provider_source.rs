@@ -16,12 +16,14 @@ const HOOKS: &[&str] = &[
     ".claude/hooks/user-prompt-submit.sh",
     ".claude/hooks/session-end.sh",
     ".claude/hooks/post-edit-check.sh",
+    ".claude/hooks/post-edit-self-ingest.sh",
     ".claude/hooks/pre-tool-use.sh",
     ".claude/hooks/_lib/bootstrap-gate.sh",
     ".claude/hooks/_lib/invocation_log.sh",
     ".claude/hooks/_lib/run-python.sh",
     ".claude/hooks/_lib/tier_dispatch.sh",
     ".claude/hooks/pre-commit-verification.sh",
+    ".claude/hooks/tdd-guard.sh",
 ];
 
 fn git(root: &Path, args: &[&str]) {
@@ -60,8 +62,16 @@ repository_type = "public_harness_template"
         include_bytes!("../../../recipes/project-agent-kit/central/harness/project-hooks.json"),
     );
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // An older checkout of the provider still holds the scripts that are in the archive now.
+    let archive = repository.join("docs/_archive/before-mir-central");
     for path in HOOKS {
-        put(path, &fs::read(repository.join(path)).unwrap());
+        let live = repository.join(path);
+        let source = if live.is_file() {
+            live
+        } else {
+            archive.join(path)
+        };
+        put(path, &fs::read(source).unwrap());
     }
     tree
 }
