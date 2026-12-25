@@ -554,27 +554,28 @@ def test_r19_adr90_amendment_admits_only_stateless_handoff_hooks() -> None:
     text = (ROOT / "docs/decisions/adr-90-role-plugins-and-common-hooks.md").read_text(
         encoding="utf-8"
     )
-    amendment = text.split("## Amendment: 2026-10-22", 1)[1]
+    decision = " ".join(text.split("## 2. Decision", 1)[1].split())
     for invariant in (
         "UserPromptSubmit", "Stop", "SessionStart", "stateless", "no target adapter",
         "no writes", "no network", "no LLM", "1 MiB", "5 seconds", "8 seconds",
-        "scripts/mir_ontology.py", "git rev-parse", "SHA-256",
+        "start no program of the project", "Read-only Git calls", "SHA-256",
         "active_package_digest_acknowledgements",
     ):
-        assert invariant in amendment
+        assert invariant in decision
 
 
 def test_r19_adr90_amendment_2026_10_22b_admits_only_the_no_command_guard() -> None:
     text = (ROOT / "docs/decisions/adr-90-role-plugins-and-common-hooks.md").read_text(
         encoding="utf-8"
     )
-    amendment = " ".join(text.split("## Amendment: 2026-10-22b", 1)[1].split())
+    decision = " ".join(text.split("### 2.2 ", 1)[1].split("### 2.3 ", 1)[0].split())
     for invariant in (
-        "PreToolUse", "no-command guard", "handoff_packet.py",
-        "SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop", "8-second",
-        "denies only shell tools", "fail open", "no persistent authority state",
+        "PreToolUse", "no-command guard",
+        "`SessionStart`, `UserPromptSubmit`, `PreToolUse` and `Stop`", "8 seconds",
+        "denies shell tools and code interpreters", "lets the turn go on",
+        "no persistent authority state",
     ):
-        assert invariant in amendment
+        assert invariant in decision
 
 
 @pytest.mark.parametrize(

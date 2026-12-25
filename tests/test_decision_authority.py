@@ -177,7 +177,8 @@ def test_should_make_adr_90_the_role_plugin_and_common_hook_authority() -> None:
     assert "previously copied into each repository" in body
     assert "mir-lifecycle-hooks" in body
     assert "does not mean that plugin hooks were removed" in body
-    assert "Neither host currently has an MCP server registered" in body
+    assert "`mir-mcp` is the one MCP package, admitted by [ADR-91]" in body
+    assert "never registers a job locally that the plugin serves" in body
     assert index.index("ADR-90") < index.index("ADR-89")
 
 
@@ -222,10 +223,12 @@ def test_operations_guides_route_project_jobs_to_account_delivery() -> None:
 
 
 def test_proposed_compact_delivery_decisions_name_the_exact_matcher_and_opt_in() -> None:
-    adr_90_amendment = ROLE_PLUGIN_ADR.read_text(encoding="utf-8").rsplit("2026-12-01", 1)[1]
+    adr_90_jobs = ROLE_PLUGIN_ADR.read_text(encoding="utf-8").split(
+        "### 2.4 Project jobs for repositories that opt in", 1
+    )[1].split("### 2.5", 1)[0]
     adr_92 = (
         ROOT / "docs/decisions/adr-92-central-platform-account-delivery.md"
     ).read_text(encoding="utf-8")
-    assert "`^compact$`" in adr_90_amendment
+    assert "`^compact$`" in adr_90_jobs
     assert "`^compact$`" in adr_92
     assert "opts an empty or existing repository in by writing" in " ".join(adr_92.split())

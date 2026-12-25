@@ -569,7 +569,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "3cdb4c3fd063e62d8e417ae357e2f69b3986139b6a419a882a09f4fe0a17c481"
+      "sha256": "e64289ce51063ebe22902af981e82b5ea1e1480ee4686c21c731e3d48ed1039d"
     },
     {
       "classification": "historical",
@@ -936,6 +936,12 @@
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-85-global-policy-inheritance-and-agent-contracts-2026-12-25-historical.md",
       "sha256": "624bdc0a1abdb76b757c9d373c8df2ccdc5fc66e64d72f538c1349b8559660f4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-90-role-plugins-and-common-hooks-2026-12-25-historical.md",
+      "sha256": "b907ae26a972b17ca3d71dfb7e951f1fa8b9c72574160e40225ff680e3ad8d52"
     },
     {
       "classification": "historical",
@@ -2459,7 +2465,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-90-role-plugins-and-common-hooks.md",
-      "sha256": "369cf75045eb5d24899add1e11f8d8f9a76f786769acc35d3d5b769a3587e265"
+      "sha256": "3361340b5a45521c40da94c00247786145d58ebe3a5facc176713a2c3e2db586"
     },
     {
       "classification": "reference",
@@ -2471,7 +2477,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-92-central-platform-account-delivery.md",
-      "sha256": "052bbb35a892a338b9998ec582d0d44c8f57556f97902b18248a047c958505b2"
+      "sha256": "7ebe6bfd254b9b05bee12325256fffd8e42c68ef35a4c7e553cd4582b280af51"
     },
     {
       "classification": "historical",
@@ -14201,7 +14207,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_capability_security.py",
-      "sha256": "f95b52ca83eb1c341bad1040e652f4d9812d3c3133fd35e0a5bc08147b933e13"
+      "sha256": "5ecf6c6a693b44d51f0e4b9d8eb0c3838cb525103a21a6787ece4dd735be28f1"
     },
     {
       "classification": "template-maintainer-tool",
@@ -14255,7 +14261,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_decision_authority.py",
-      "sha256": "6fe565842e48a1434e14d5453a5e144e7374fe33b143ae93a6882b01d5973c57"
+      "sha256": "3c6c91eba6a3864b99e66b323bc4594d4bc9d77bf9aadff544dd6b9ada2ee26e"
     },
     {
       "classification": "template-maintainer-tool",

@@ -274,5 +274,5 @@ observations do not establish live execution of every optional job [E2, E6].
 ## 10. References
 
 - The relation table links the earlier decision records.
-- [ADR-90's companion amendment](adr-90-role-plugins-and-common-hooks.md#amendment-2026-12-01--project-events-for-repositories-that-opt-in-accepted-with-adr-92)
+- [ADR-90](adr-90-role-plugins-and-common-hooks.md#24-project-jobs-for-repositories-that-opt-in)
   records the opt-in boundary for project state.
