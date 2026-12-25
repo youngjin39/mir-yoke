@@ -458,6 +458,23 @@ fn section(raw: &str, heading: &str) -> String {
     text
 }
 
+/// The body of a TOML text between three double quotes: never three of them in a row.
+fn multiline_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for run in text.replace('\\', "\\\\").split_inclusive(|c| c != '"') {
+        let quotes = run.bytes().take_while(|b| *b == b'"').count();
+        for at in 0..quotes {
+            out.push_str(if quotes > 2 && at % 3 == 0 {
+                "\\\""
+            } else {
+                "\""
+            });
+        }
+        out.push_str(&run[quotes..]);
+    }
+    out
+}
+
 fn instructions(raw: &str, name: &str) -> String {
     let text = body(raw);
     let headings: &[&str] = match name {
@@ -635,13 +652,11 @@ pub(super) fn agent(
             "Do not use these tools in this generated Codex mirror: {tools}."
         );
     }
-    let instructions = if composition.is_some_and(|c| c.full_body) {
+    let instructions = multiline_text(&if composition.is_some_and(|c| c.full_body) {
         body(&raw.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         instructions(raw, name)
-    }
-    .replace('\\', "\\\\")
-    .replace("\"\"\"", "\\\"\"\"");
+    });
     let _ = write!(
         output,
         "\n{}\n\"\"\"\n",
@@ -779,6 +794,16 @@ Regenerate with `scripts/generate_codex_derivatives.sh`. Do not edit generated C
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_run_of_quotes_ends_a_multiline_text() {
+        for count in 0..12 {
+            let text = format!("a\\{}b", "\"".repeat(count));
+            let toml = format!("x = \"\"\"\n{}\n\"\"\"\n", super::multiline_text(&text));
+            let read: toml::Table = toml::from_str(&toml).expect(&toml);
+            assert_eq!(read["x"].as_str(), Some(format!("{text}\n").as_str()));
+        }
+        assert_eq!(super::multiline_text("\"\"\""), "\\\"\"\"");
+    }
     #[test]
     fn plain_readme_is_unchanged() {
         assert_eq!(super::codex_readme(None, true), super::CODEX_README);

@@ -357,6 +357,16 @@ fn place_of_next(name: &str, args: &[String]) -> Option<usize> {
             return None;
         }
         (&["-e"] as &[&str], usize::from(code.contains("shift")))
+    } else if name == "runuser" {
+        // Without `-u` it starts a shell, as `su` does.
+        let values: &[&str] = &["-G", "-g", "--group", "-s", "--shell", "-w"];
+        if option_values(args, &["-u", "--user"], values, 0).is_empty() {
+            return None;
+        }
+        (
+            &["-u", "--user", "-G", "-g", "--group", "-s", "--shell", "-w"] as &[&str],
+            0,
+        )
     } else {
         wrapper(name)?
     };
@@ -364,12 +374,22 @@ fn place_of_next(name: &str, args: &[String]) -> Option<usize> {
         if name == "command" && matches!(option.as_str(), "-v" | "-V") {
             return Some(args.len());
         }
-        i += 1 + usize::from(options.contains(&option.as_str()));
+        i += 1 + usize::from(wants_next(option, options));
     }
     i = (i + operands).min(args.len());
     // `flock x -c 'a; b'`: the name of a program has no dash in front.
     let option = args.get(i).is_some_and(|v| v.starts_with('-'));
     Some(if option { args.len() } else { i })
+}
+
+/// Whether the value of this option is the next word: `-n 1`, and `-0n 1` but not `-0n1`.
+fn wants_next(option: &str, options: &[&str]) -> bool {
+    if options.contains(&option) || option.starts_with("--") {
+        return options.contains(&option);
+    }
+    let mut flags = option.chars().skip(1);
+    let takes = |flag: char| options.contains(&format!("-{flag}").as_str());
+    flags.any(takes) && flags.next().is_none()
 }
 
 /// The words that stand before a program: the options of each that take a value, and how many
@@ -1166,6 +1186,15 @@ mod tests {
             "env -u X A=1 %",
             "\u{e9}=1 %",
             "xargs -n 1 %",
+            "xargs -0n1 %",
+            "xargs -0n 1 %",
+            "sudo -nu me %",
+            "env -iu X %",
+            "flock -nw 5 x %",
+            "stdbuf -oL %",
+            "runuser -u me -- %",
+            "runuser -u me %",
+            "runuser --user me %",
             "nice -n 5 %",
             "nice -5 %",
             "stdbuf -o L %",
@@ -1319,6 +1348,9 @@ mod tests {
             "bash '2'>x -c '%'",
             "command -v %",
             "timeout 5s ls %",
+            "xargs -0n 1 ls %",
+            "runuser -u me -- ls %",
+            "runuser me %",
             "nice -n 5 ls %",
             "caffeinate -t 5 ls %",
             "flock %",

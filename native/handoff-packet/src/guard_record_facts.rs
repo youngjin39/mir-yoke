@@ -146,7 +146,7 @@ pub fn resolve_with(
 
 /// Production sources: the canonical own executable, the account home from the
 /// account database, `CLAUDE_CONFIG_DIR`/`CODEX_HOME` (else `<account>/.claude` and
-/// `<account>/.codex`, canonicalised), the host identity and the
+/// `<account>/.codex`, each with its `plugins` folder resolved), the host identity and the
 /// capability home (`MIR_CAPABILITY_HOME`, else the account pointer). No test calls it.
 pub fn resolve(wait: Duration) -> Option<Resolved> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
@@ -174,12 +174,17 @@ pub fn resolve_at(exe: &Path, wait: Duration) -> Option<Resolved> {
     )
 }
 
+/// The folder that has the plugins of a home: a home can hold `plugins` as a link into another one.
+fn plugin_home(home: &Path) -> Option<PathBuf> {
+    let plugins = home.join("plugins").canonicalize().ok()?;
+    plugins.parent().map(Path::to_path_buf)
+}
+
 fn cli_home(variable: &str, default: PathBuf) -> Option<PathBuf> {
-    std::env::var_os(variable)
+    let home = std::env::var_os(variable)
         .filter(|home| !home.is_empty())
-        .map_or(default, PathBuf::from)
-        .canonicalize()
-        .ok()
+        .map_or(default, PathBuf::from);
+    plugin_home(&home)
 }
 
 fn cli_homes(account: &Path) -> CliHomes {
@@ -190,22 +195,14 @@ fn cli_homes(account: &Path) -> CliHomes {
 }
 
 /// The CLI that started this program: the one whose plugin cache holds it. A hook process gets no
-/// variable that names its CLI, and it inherits the ones of a session that started this one. A home
-/// can hold `plugins` as a link into another home, so the folder that has the files counts.
+/// variable that names its CLI, and it inherits the ones of a session that started this one.
 pub fn own_cli() -> Option<Cli> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-    let holder = |home: Option<PathBuf>| {
-        let plugins = home?.join("plugins").canonicalize().ok()?;
-        plugins.parent().map(Path::to_path_buf)
-    };
     // The launcher lies beside every other program of the plugin.
     cli_from_exe(&exe.with_file_name("guard-launcher"), || {
-        let homes = crate::runtime_account_home(None).map(|home| cli_homes(&home));
-        let CliHomes { claude, codex } = homes.unwrap_or_default();
-        CliHomes {
-            claude: holder(claude),
-            codex: holder(codex),
-        }
+        crate::runtime_account_home(None)
+            .map(|home| cli_homes(&home))
+            .unwrap_or_default()
     })
 }
 
@@ -310,6 +307,20 @@ mod guard_notice_tests {
     use crate::guard_supply_state::{FailureReason::*, *};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn a_home_with_linked_plugins_is_the_home_that_has_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join("real/plugins")).unwrap();
+        fs::create_dir(root.join("profile")).unwrap();
+        symlink(root.join("real/plugins"), root.join("profile/plugins")).unwrap();
+        for home in ["real", "profile"] {
+            let found = plugin_home(&root.join(home));
+            assert_eq!(found, Some(root.join("real")), "{home}");
+        }
+        assert_eq!(plugin_home(&root), None);
+    }
 
     fn snapshot() -> Snapshot {
         let mut snapshot = Snapshot::default();

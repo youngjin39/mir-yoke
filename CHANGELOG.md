@@ -212,6 +212,11 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   turn then ended with "hook unavailable", and the owner's ban on commands or file changes in a
   handoff turn was not enforced. A session that keeps no transcript ends without that warning,
   unless its answer holds a packet.
+- The commit and merge checks see a program behind a bundled option with a value
+  (`xargs -0n 1 git commit`, `sudo -nu me ...`) and behind `runuser -u`.
+- A role text with four or more double quotes in a row gives a valid Codex role file.
+- The session notice about the write guard also appears in a profile home whose `plugins` folder
+  is a link.
 - `mir context sync` makes no table for chunk vectors in a store without an archive. A
   program that has no sqlite-vec could not copy such a store any more.
 - `mir context pull --path` finds the documents of an archive in any folder of the project, such
