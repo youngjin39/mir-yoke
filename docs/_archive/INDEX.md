@@ -320,3 +320,4 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | .ai-harness/failure-patterns.md | docs/_archive/ai-harness/failure-patterns-historical.md | rules | old rule text for sessions; the rules in force stand in CONTRIBUTING.md, tasks/plan.md, CLAUDE.md and ADR-73 |
 | 2026-12-25 | .ai-harness/session-closeout.md | docs/_archive/ai-harness/session-closeout-historical.md | rules | old rule text for sessions; the rules in force stand in CONTRIBUTING.md, tasks/plan.md, CLAUDE.md and ADR-73 |
 | 2026-12-25 | .ai-harness/tdd-matrix.md | docs/_archive/ai-harness/tdd-matrix-historical.md | rules | old rule text for sessions; the rules in force stand in CONTRIBUTING.md, tasks/plan.md, CLAUDE.md and ADR-73 |
+| 2026-12-25 | template_protected_paths.yaml | docs/_archive/config/template_protected_paths.yaml | config | nothing read it; .mir/boundary.md states its three rules |

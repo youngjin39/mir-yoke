@@ -79,8 +79,7 @@
         "harness_a.toml.example",
         "lib/**",
         "setup.ps1",
-        "setup.sh",
-        "template_protected_paths.yaml"
+        "setup.sh"
       ],
       "exclude": [],
       "reason": "Legacy automated adopter payload and Yoke-specific harness declarations retained as optional reference and maintainer regression material outside ADR-81 supported scope."

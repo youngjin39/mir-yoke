@@ -11,6 +11,11 @@ Allowed:
 - code review and TDD for native/, src/, scripts/, tools/, tests/
 - architecture and design review for harness components
 
+Special review before any change of a file that carries the version:
+- `VERSION` holds a single semver line and nothing else
+- `CHANGELOG.md` keeps the Keep a Changelog format, with one heading `## [X.Y.Z]` for each version
+- `MIGRATION.md` gets only new sections for the step from one major version to the next (vN -> vN+1)
+
 Blocked:
 - adding project-specific implementation code (template stays generic)
 - adding project-specific docs outside of harness reference material
