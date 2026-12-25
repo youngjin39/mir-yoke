@@ -1,0 +1,12 @@
+tests/test_link_integrity.py
+tests/test_minimal_starter.py
+tests/test_no_korean_in_user_facing.py
+tests/test_plugin_skill_packages.py
+tests/test_project_agent_kit.py
+tests/test_public_template_authority.py
+tests/test_public_template_identity.py
+tests/test_public_template_surface.py
+tests/test_python_file_guard.py
+tests/test_support_modules.py
+tests/test_template_asset_classification.py
+tests/test_w1_hook_freeze.py

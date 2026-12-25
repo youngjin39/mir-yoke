@@ -251,7 +251,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "CONTRIBUTING.md",
-      "sha256": "1c58a10216403ef39530ba0dda4855f4838d78b3264bbfeeee236383fb8f6b43"
+      "sha256": "a713bb790b79d045cf8e35b1c1819d1999139658a667ebdefb46bca2762b3ae9"
     },
     {
       "classification": "reference",
@@ -14634,6 +14634,12 @@
       "disposition": "remove",
       "path": "tests/w5_reference.py",
       "sha256": "1f3f5be8b72af55dc40067924dab2e4818a7a23ea049432a071e277f4dd9f47e"
+    },
+    {
+      "classification": "template-maintainer-tool",
+      "disposition": "remove",
+      "path": "tests/whole-tree.txt",
+      "sha256": "447d58493407287f17efc98258e1a19a66b45b9d99e13e12a8fb15f28e13b9f7"
     },
     {
       "classification": "template-maintainer-tool",

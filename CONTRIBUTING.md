@@ -34,7 +34,9 @@ installs. Mir Harness manages the repository and its releases
    `uv run python -m tools.template_assets --write-adopter-payload`.
 3. Write new programs in Rust. A Python file outside `tests/` needs an entry in
    `config/python-allowlist.json`.
-4. Run the smallest test that can fail for your change, then `uv run ruff check` and `uv run pytest`.
+4. Run the smallest test that can fail for your change. Before each commit and after each merge run the
+   tests that read the whole repository (about a minute): `uv run pytest @tests/whole-tree.txt`. Before
+   a pull request run `uv run ruff check` and `uv run pytest`.
 5. Open a pull request that names the failure it prevents and the remaining risk.
 
 ## Rules for a change
