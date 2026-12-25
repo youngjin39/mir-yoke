@@ -102,6 +102,27 @@ def both(*edits: Edit) -> Edit:
     return edit
 
 
+def older_enrollment(root: Path) -> None:
+    """Both projects as a release before the enrollment ledger left them."""
+    registry = json.loads((root / "cap/consumers.json").read_text(encoding="utf-8"))
+    registry["schema_version"] = 1
+    del registry["active_plugins"]
+    for project, row in registry["consumers"].items():
+        path = Path(project) / LOCK
+        lock = json.loads(path.read_text(encoding="utf-8"))
+        lock["schema_version"] = 1
+        for name in ("consumer_binding", "marketplaces", "commands"):
+            del lock[name]
+        lock["plugins"] = {
+            name: {"path": held["path"], "sha256": held["sha256"]}
+            for name, held in lock["plugins"].items()
+        }
+        path.write_text(text(lock), encoding="utf-8")
+        del row["binding"]
+    (root / "cap/consumers.json").write_text(text(registry), encoding="utf-8")
+    (root / "cap/consumer-bindings.json").unlink()
+
+
 def acknowledge(*names: str, digest: str | None = None) -> Edit:
     held = {name: digest or DIGESTS[name] for name in names}
     return write(f"project/{ACKS}", text({"active_package_digest_acknowledgements": held}))
@@ -1273,4 +1294,30 @@ case(
 )
 case(
     "status/newer", "cli:provider_update_refreshes_selected_native_plugin_caches", "", state="newer"
+)
+
+# --- An enrollment of a release before the ledger -------------------------------------------------
+OLDER = "security:legacy_consumers_enroll_bindings_one_at_a_time_without_registry_deadlock"
+case("status/older-enrollment", OLDER, "", state="two", edit=older_enrollment)
+case("sync/older-enrollment", OLDER, "--apply", state="two", edit=older_enrollment)
+case(
+    "sync/older-enrollment-invented",
+    "security:partial_or_invented_legacy_enrollment_state_is_rejected",
+    "--apply",
+    state="two",
+    edit=both(older_enrollment, patch(f"project/{LOCK}", "consumer_binding", value="0" * 64)),
+)
+case(
+    "status/older-receipt",
+    "security:should_reject_simultaneous_state_schema_downgrade_under_schema3",
+    "",
+    edit=both(
+        patch(f"project/{LOCK}", "schema_version", value=1),
+        patch(f"project/{LOCK}", "marketplaces", value=None),
+        patch("cap/active.json", "schema_version", value=1),
+        patch("cap/active.json", "marketplaces", value=None),
+        patch("cap/active.json", "materialized_plugins", value=None),
+        patch("cap/consumers.json", "schema_version", value=1),
+        patch("cap/consumers.json", "active_plugins", value=None),
+    ),
 )

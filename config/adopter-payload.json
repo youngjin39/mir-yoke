@@ -12911,7 +12911,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/cases.py",
-      "sha256": "2c03bf5e852f2307c318fef535f672e7cf6636db829aa34aec45975e819ebc6f"
+      "sha256": "daa3ca690932e9de4136f9254196b424cae8c50645e2426a8ac0cb71b04e03d8"
     },
     {
       "classification": "template-maintainer-tool",
@@ -12947,13 +12947,13 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/cases/status.json",
-      "sha256": "ecf23e48ad296c7be2a5b31721a59d40d2cd6ee715d8a77988781e75e4a787b4"
+      "sha256": "20f1ed5b9953bcd1fd552598690190f7ac30eaae8f04bcb1dd1393dbb5c9c2d9"
     },
     {
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/fixtures/capability_port/cases/sync.json",
-      "sha256": "f4e87a41e3f70d8c29ce427ff2f879b78c967e7269eea9bf1c5b8fc1490c8ac2"
+      "sha256": "7f08d78a2a2c6be033da4326026ebb3d2fa42148950a5d70f0bfb31e259d835d"
     },
     {
       "classification": "template-maintainer-tool",

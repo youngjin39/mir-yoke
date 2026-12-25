@@ -17012,5 +17012,819 @@
    ]
   ],
   "changes": {}
+ },
+ {
+  "name": "older-enrollment",
+  "pinned_by": [
+   "tests/test_capability_security.py::test_legacy_consumers_enroll_bindings_one_at_a_time_without_registry_deadlock"
+  ],
+  "state": "two",
+  "argv": [
+   "sync",
+   "--apply",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/consumer-bindings.json": null,
+   "cap/consumers.json": {
+    "mode": "600",
+    "json": {
+     "active_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+     "consumers": {
+      "<root>/peer": {
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+       },
+       "profile": "hybrid_pipeline"
+      },
+      "<root>/project": {
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+        "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+       },
+       "profile": "code_app"
+      }
+     },
+     "schema_version": 1
+    }
+   },
+   "peer/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {
+      ".claude/agents/fixture-extra.md": {
+       "project_path": ".claude/agents/fixture-extra.md",
+       "sha256": "019070cf49c0d3cdf1e6f09b2c1de70f3a9010869ab39ff96cf1cc16ed996311"
+      },
+      ".claude/agents/fixture-main.md": {
+       "project_path": ".claude/agents/fixture-main.md",
+       "sha256": "8975306ad1af67c12bf93cc04e8f5f68961f926f79ca5cedc1029afa1b8606bf"
+      }
+     },
+     "plugins": {
+      "mir-core": {
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      }
+     },
+     "profile": "hybrid_pipeline",
+     "registration": {
+      "status": "restart-required"
+     },
+     "schema_version": 1,
+     "source": {
+      "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "2026-01-06T00:00:01+00:00"
+    }
+   },
+   "project/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {
+      ".claude/agents/fixture-main.md": {
+       "project_path": ".claude/agents/fixture-main.md",
+       "sha256": "8975306ad1af67c12bf93cc04e8f5f68961f926f79ca5cedc1029afa1b8606bf"
+      }
+     },
+     "plugins": {
+      "mir-core": {
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      },
+      "mir-extra": {
+       "path": "plugins/mir-extra",
+       "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+      }
+     },
+     "profile": "code_app",
+     "registration": {
+      "finalized_at": "2026-01-05T00:00:01+00:00",
+      "status": "active"
+     },
+     "schema_version": 1,
+     "source": {
+      "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "2026-01-02T00:00:01+00:00"
+    }
+   }
+  },
+  "exit": 0,
+  "stdout": {
+   "form": "compact",
+   "json": {
+    "account_pointer": {
+     "reason": "different-user-home",
+     "status": "skipped"
+    },
+    "agent_changes": {
+     ".claude/agents/fixture-extra.md": "absent",
+     ".claude/agents/fixture-local.md": "absent",
+     ".claude/agents/fixture-main.md": "unchanged"
+    },
+    "applied": true,
+    "changed_paths": [
+     ".mir/capability-lock.json"
+    ],
+    "collisions": [],
+    "command_changes": {
+     ".claude/commands/review.md": "unchanged",
+     ".claude/commands/run.md": "unchanged"
+    },
+    "command_skill_map": {
+     ".claude/commands/review.md": "mir-extra:review",
+     ".claude/commands/run.md": "mir-core:run"
+    },
+    "dry_run": false,
+    "locked_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "managed_surfaces": {
+     "agents": {
+      "delivery": "claude-project-file-codex-generated-agent",
+      "sources": [
+       ".claude/agents/fixture-main.md"
+      ]
+     },
+     "commands": {
+      "delivery": "claude-project-file-codex-plugin-skill",
+      "mappings": {
+       ".claude/commands/review.md": "mir-extra:review",
+       ".claude/commands/run.md": "mir-core:run"
+      }
+     },
+     "hooks": {
+      "delivery": "host-plugin-and-target-local-generated",
+      "global_plugins": {},
+      "repository_coupled": {
+       "claude_target": ".claude/settings.json",
+       "codex_target": ".codex/hooks.json",
+       "delivery": "target-local-generated",
+       "plugin_package_kind": "reserved",
+       "source": "config/project-hooks.json"
+      }
+     },
+     "mcp_servers": {
+      "activation_source": ".mcp.json",
+      "codex_target": ".codex/config.toml",
+      "delivery": "target-local-opt-in-generated",
+      "plugin_package_kind": "reserved",
+      "reference": ".mcp.json.example"
+     },
+     "skills": {
+      "delivery": "host-plugin",
+      "inventory": {
+       "mir-core": [
+        "run",
+        "keep"
+       ],
+       "mir-extra": [
+        "review"
+       ]
+      },
+      "plugins": [
+       "mir-core",
+       "mir-extra"
+      ]
+     }
+    },
+    "materialized_root": "<root>/cap/active",
+    "missing_project_paths": [],
+    "native_artifacts": {},
+    "operation": "sync",
+    "pending_local_update": false,
+    "plugins": [
+     "mir-core",
+     "mir-extra"
+    ],
+    "profile": "code_app",
+    "registration_status": "restart-required",
+    "remote_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "required_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "runtime_support": {
+     "supported": [
+      "claude-code",
+      "codex-cli",
+      "codex-desktop"
+     ],
+     "unsupported": {
+      "codex-ide-extension": "fixture"
+     }
+    },
+    "update_available": false
+   }
+  },
+  "stderr": "",
+  "calls": [
+   [
+    "git",
+    "<root>/project",
+    "ls-remote",
+    "--exit-code",
+    "<root>/source.git",
+    "refs/heads/main",
+    "refs/tags/main",
+    "refs/tags/main^{}"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "init",
+    "--quiet"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "remote",
+    "add",
+    "origin",
+    "https://example.invalid/fixture.git"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "-c",
+    "protocol.file.allow=always",
+    "fetch",
+    "--quiet",
+    "--depth=1",
+    "<root>/source.git",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "rev-parse",
+    "FETCH_HEAD^{commit}"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "ls-tree",
+    "--name-only",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    ".gitmodules"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "ls-tree",
+    "-z",
+    "-r",
+    "-t",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    "config/capability-sources.json",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    "plugins/mir-core",
+    "plugins/mir-extra",
+    "plugins/mir-mcp",
+    ".claude/agents/fixture-main.md",
+    ".claude/agents/fixture-extra.md",
+    ".claude/agents/fixture-local.md",
+    ".claude/commands/review.md",
+    ".claude/commands/run.md",
+    ".mir/capability-lock.json"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "checkout",
+    "--quiet",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    "config/capability-sources.json",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    "plugins/mir-core",
+    "plugins/mir-extra",
+    "plugins/mir-mcp",
+    ".claude/agents/fixture-main.md",
+    ".claude/agents/fixture-extra.md",
+    ".claude/agents/fixture-local.md",
+    ".claude/commands/review.md",
+    ".claude/commands/run.md"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "marketplace",
+    "add",
+    "<root>/cap/active",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "uninstall",
+    "mir-core@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "uninstall",
+    "mir-extra@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "uninstall",
+    "mir-mcp@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "install",
+    "mir-core@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "install",
+    "mir-extra@mir-yoke",
+    "--scope",
+    "user"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "marketplace",
+    "add",
+    "<root>/cap/active",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-core@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-extra@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "remove",
+    "mir-mcp@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "add",
+    "mir-core@mir-yoke",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "add",
+    "mir-extra@mir-yoke",
+    "--json"
+   ],
+   [
+    "claude",
+    "<root>/home",
+    "plugin",
+    "list",
+    "--json"
+   ],
+   [
+    "codex",
+    "<root>/codex",
+    "plugin",
+    "list",
+    "--json"
+   ]
+  ],
+  "changes": {
+   "cap/active.json": {
+    "mode": "600",
+    "json": {
+     "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+     "config_sha256": "cf3999aeca34b63f3da90ff311151291004aa758f119e33d68a10772353b6dab",
+     "consumer_digest_acknowledgements": {},
+     "discovery": {},
+     "installation_sessions": {
+      "<root>/peer": {},
+      "<root>/project": {}
+     },
+     "marketplaces": {
+      ".agents/plugins/marketplace.json": {
+       "sha256": "a215882956582a30b9b53f056505e4b5bb71c828668493212f9acf676ca3c299"
+      },
+      ".claude-plugin/marketplace.json": {
+       "sha256": "ad41e3e04059aadac26d56aa7ed4370bd44a5ceb113aefe3ff1aea5b43d9068f"
+      }
+     },
+     "materialized_plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021",
+      "mir-mcp": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6"
+     },
+     "materialized_root": "<root>/cap/active",
+     "mcp_packages": {
+      "mir-mcp": {
+       "files": [
+        ".claude-plugin/plugin.json",
+        ".codex-plugin/plugin.json",
+        ".mcp.claude.json",
+        ".mcp.codex.json",
+        "mir_mcp.py",
+        "ontology/references/common-contract.json",
+        "ontology/scripts/ontology_check.py",
+        "shared/relations_query.py"
+       ],
+       "launchers": {
+        "claude": {
+         "args": [
+          "-I",
+          "-B",
+          "-u",
+          "${CLAUDE_PLUGIN_ROOT}/mir_mcp.py"
+         ],
+         "command": "python3"
+        },
+        "codex": {
+         "args": [
+          "-I",
+          "-B",
+          "-u",
+          "./mir_mcp.py"
+         ],
+         "command": "python3",
+         "cwd": "."
+        }
+       },
+       "package_kind": "mcp-stdio",
+       "path": "plugins/mir-mcp",
+       "runtimes": [
+        "claude-code",
+        "codex-cli-desktop"
+       ],
+       "schema_source": "mir_mcp.py",
+       "server": "mir-mcp",
+       "sha256": "a082241d39b3379ec75e08e9bf41ffcc59fb2e20b6f88bc2fc6c1f37fa5c58d6",
+       "tools": [
+        "ontology_validate",
+        "ontology_lookup",
+        "ontology_impact",
+        "handoff_pins",
+        "relations_query"
+       ]
+      }
+     },
+     "plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+     },
+     "schema_version": 2,
+     "source_url": "https://example.invalid/fixture.git",
+     "updated_at": "<time:1>"
+    }
+   },
+   "cap/consumer-bindings.json": {
+    "mode": "600",
+    "json": {
+     "consumers": {
+      "<root>/project": "<binding:1>"
+     },
+     "schema_version": 1
+    }
+   },
+   "cap/consumers.json": {
+    "mode": "600",
+    "json": {
+     "active_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+     "active_plugins": {
+      "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+      "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+     },
+     "consumers": {
+      "<root>/peer": {
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+       },
+       "profile": "hybrid_pipeline"
+      },
+      "<root>/project": {
+       "binding": "<binding:1>",
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+        "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+       },
+       "profile": "code_app"
+      }
+     },
+     "schema_version": 2
+    }
+   },
+   "project/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {
+      ".claude/agents/fixture-main.md": {
+       "project_path": ".claude/agents/fixture-main.md",
+       "sha256": "8975306ad1af67c12bf93cc04e8f5f68961f926f79ca5cedc1029afa1b8606bf"
+      }
+     },
+     "commands": {
+      ".claude/commands/review.md": {
+       "codex_skill": "mir-extra:review",
+       "project_path": ".claude/commands/review.md",
+       "sha256": "60390e262951c11c87fb37a0bba58ec02f73889fe444964faf0037e3adce528a"
+      },
+      ".claude/commands/run.md": {
+       "codex_skill": "mir-core:run",
+       "project_path": ".claude/commands/run.md",
+       "sha256": "a35e2e396d70dbcc452ae0c90fb62cc596ae2152beee5428c717f3b0f126b2c2"
+      }
+     },
+     "consumer_binding": "<binding:1>",
+     "marketplaces": {
+      ".agents/plugins/marketplace.json": {
+       "sha256": "a215882956582a30b9b53f056505e4b5bb71c828668493212f9acf676ca3c299"
+      },
+      ".claude-plugin/marketplace.json": {
+       "sha256": "ad41e3e04059aadac26d56aa7ed4370bd44a5ceb113aefe3ff1aea5b43d9068f"
+      }
+     },
+     "plugins": {
+      "mir-core": {
+       "package_kind": "skills",
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      },
+      "mir-extra": {
+       "package_kind": "skills",
+       "path": "plugins/mir-extra",
+       "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+      }
+     },
+     "profile": "code_app",
+     "registration": {
+      "status": "restart-required"
+     },
+     "schema_version": 2,
+     "source": {
+      "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "<time:1>"
+    }
+   }
+  }
+ },
+ {
+  "name": "older-enrollment-invented",
+  "pinned_by": [
+   "tests/test_capability_security.py::test_partial_or_invented_legacy_enrollment_state_is_rejected"
+  ],
+  "state": "two",
+  "argv": [
+   "sync",
+   "--apply",
+   "--json"
+  ],
+  "remote": "A",
+  "edit": {
+   "cap/consumer-bindings.json": null,
+   "cap/consumers.json": {
+    "mode": "600",
+    "json": {
+     "active_commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+     "consumers": {
+      "<root>/peer": {
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+       },
+       "profile": "hybrid_pipeline"
+      },
+      "<root>/project": {
+       "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+       "plugins": {
+        "mir-core": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2",
+        "mir-extra": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+       },
+       "profile": "code_app"
+      }
+     },
+     "schema_version": 1
+    }
+   },
+   "peer/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {
+      ".claude/agents/fixture-extra.md": {
+       "project_path": ".claude/agents/fixture-extra.md",
+       "sha256": "019070cf49c0d3cdf1e6f09b2c1de70f3a9010869ab39ff96cf1cc16ed996311"
+      },
+      ".claude/agents/fixture-main.md": {
+       "project_path": ".claude/agents/fixture-main.md",
+       "sha256": "8975306ad1af67c12bf93cc04e8f5f68961f926f79ca5cedc1029afa1b8606bf"
+      }
+     },
+     "plugins": {
+      "mir-core": {
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      }
+     },
+     "profile": "hybrid_pipeline",
+     "registration": {
+      "status": "restart-required"
+     },
+     "schema_version": 1,
+     "source": {
+      "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "2026-01-06T00:00:01+00:00"
+    }
+   },
+   "project/.mir/capability-lock.json": {
+    "mode": "600",
+    "json": {
+     "agents": {
+      ".claude/agents/fixture-main.md": {
+       "project_path": ".claude/agents/fixture-main.md",
+       "sha256": "8975306ad1af67c12bf93cc04e8f5f68961f926f79ca5cedc1029afa1b8606bf"
+      }
+     },
+     "consumer_binding": "0000000000000000000000000000000000000000000000000000000000000000",
+     "plugins": {
+      "mir-core": {
+       "path": "plugins/mir-core",
+       "sha256": "758973c333ea6a4f0612243be7833477a0ba53b3cfa3e14bf51ebc9992ff2db2"
+      },
+      "mir-extra": {
+       "path": "plugins/mir-extra",
+       "sha256": "7e1d992bed105dd1ec7521621f05d282e0b76d577e506b368ce93d726de07021"
+      }
+     },
+     "profile": "code_app",
+     "registration": {
+      "finalized_at": "2026-01-05T00:00:01+00:00",
+      "status": "active"
+     },
+     "schema_version": 1,
+     "source": {
+      "commit": "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+      "ref": "main",
+      "url": "https://example.invalid/fixture.git"
+     },
+     "synced_at": "2026-01-02T00:00:01+00:00"
+    }
+   }
+  },
+  "exit": 1,
+  "stdout": "",
+  "stderr": "ERROR: current consumer enrollment is invalid\n",
+  "calls": [
+   [
+    "git",
+    "<root>/project",
+    "ls-remote",
+    "--exit-code",
+    "<root>/source.git",
+    "refs/heads/main",
+    "refs/tags/main",
+    "refs/tags/main^{}"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "init",
+    "--quiet"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "remote",
+    "add",
+    "origin",
+    "https://example.invalid/fixture.git"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "-c",
+    "protocol.file.allow=always",
+    "fetch",
+    "--quiet",
+    "--depth=1",
+    "<root>/source.git",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "rev-parse",
+    "FETCH_HEAD^{commit}"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "ls-tree",
+    "--name-only",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    ".gitmodules"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "ls-tree",
+    "-z",
+    "-r",
+    "-t",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    "config/capability-sources.json",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    "plugins/mir-core",
+    "plugins/mir-extra",
+    "plugins/mir-mcp",
+    ".claude/agents/fixture-main.md",
+    ".claude/agents/fixture-extra.md",
+    ".claude/agents/fixture-local.md",
+    ".claude/commands/review.md",
+    ".claude/commands/run.md",
+    ".mir/capability-lock.json"
+   ],
+   [
+    "git",
+    "<root>/tmp/mir-capability-check-<random>/checkout",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "checkout",
+    "--quiet",
+    "b99e460346a878c1f5960100fdeeed4b6bd6f417",
+    "--",
+    "config/capability-sources.json",
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    "plugins/mir-core",
+    "plugins/mir-extra",
+    "plugins/mir-mcp",
+    ".claude/agents/fixture-main.md",
+    ".claude/agents/fixture-extra.md",
+    ".claude/agents/fixture-local.md",
+    ".claude/commands/review.md",
+    ".claude/commands/run.md"
+   ]
+  ],
+  "changes": {}
  }
 ]
