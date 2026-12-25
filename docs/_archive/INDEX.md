@@ -156,3 +156,8 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | docs/history/centralization/README.md | docs/_archive/history/centralization-historical.md | history | the archive README holds the list |
 | 2026-12-25 | docs/operations/project-hooks-supply.md | docs/_archive/operations/project-hooks-supply-historical.md | operations | a binary per project with provider pins that were never set; the lifecycle plugin supplies the project jobs |
 | 2026-12-25 | docs/operations/codex-plugin-agents-commands-feature-request.md | docs/_archive/operations/codex-plugin-agents-commands-feature-request-historical.md | operations | a request to another project that nothing waits for |
+| 2026-12-25 | native/handoff-packet/README.md (former body) | docs/_archive/native/handoff-packet-README-2026-12-25-historical.md | native | former body with the measurements and slice notes; the guide holds the contracts in force |
+| 2026-12-25 | native/handoff-packet/benchmark.py | docs/_archive/native/benchmark.py | native | benchmark of an ended comparison; no gate starts it |
+| 2026-12-25 | scripts/check_ontology_fleet.py | docs/_archive/scripts/check_ontology_fleet.py | scripts | `mir ontology mapping --repo` checks the map of a named repository |
+| 2026-12-25 | config/doc-size-guard.json | docs/_archive/config/doc-size-guard.json | config | no program reads it; the four limits of the instruction files are in the test |
+| 2026-12-25 | config/repos/example.json | docs/_archive/config/repos-example.json | config | example entry that names a file that does not exist |

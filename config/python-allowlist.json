@@ -10,9 +10,6 @@
     "tools/harness_consistency/": "Maintainer repository-contract analysis; see python_allowed_categories. No blanket tools/, scripts/, plugin or runtime exemption."
   },
   "baseline": {
-    "native/handoff-packet": [
-      "benchmark.py"
-    ],
     "native/handoff-packet/tests/fixtures": [
       "executor_dispatch_claude.py",
       "executor_resume.py",
@@ -63,7 +60,6 @@
       "relations_query.py"
     ],
     "scripts": [
-      "check_ontology_fleet.py",
       "generate_codex_derivatives.py",
       "install_user_runtime_agents.py",
       "intent_store.py",

@@ -54,15 +54,13 @@ Surface checks retained from the startup instructions:
 Full maintainer commands remain `uv run pytest`, `uv run ruff check`, and
 `uv run python scripts/verify_codex_sync.py`. Use the owner-specified external uv cache.
 
-Fleet compatibility uses the checkout checker against explicitly supplied repository roots:
+To check the map of another repository, name its folder; the command reads it and writes nothing:
 
 ```sh
-python3 scripts/check_ontology_fleet.py "$REPO_A" "$REPO_B"
+mir ontology mapping --repo "$REPO"
 ```
 
-This one-shot script prints each map's error/warning counts and findings, and requires zero
-errors for every supplied root. It never discovers consumers, executes their runners, writes
-to them or calls MK. Supply host-specific paths at invocation time. Symbol refs support
+Symbol refs support
 GitHub heading slugs (including duplicate suffixes), JSON pointers with optional leading slash
 and RFC 6901 escapes, modified/annotated declarations and shell functions. A missing declaration
 remains an error even when a longer name or prose mentions it.

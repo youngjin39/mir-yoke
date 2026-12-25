@@ -219,6 +219,5 @@ def test_packs_and_templates_bring_the_core_skills() -> None:
     assert [name for name, pack in packs.items() if "mir-core" not in pack["plugins"]] == []
     templates = config("repo-agent-management.json")["templates"]
     lists = {name: entry["default_skill_pack"]["core"] for name, entry in templates.items()}
-    lists["example"] = config("repos/example.json")["active_skills"]
     assert len(lists) > 1
     assert [name for name, skills in lists.items() if "spec-architect" not in skills] == []

@@ -345,19 +345,10 @@ def test_generator_skips_non_agent_markdown_and_empty_targets(
     assert "- Skills: `" not in agents_text
     assert "adopt it as your session contract" not in agents_text
     assert "## Codex Hook-Mirror Obligations" not in agents_text
-    assert len(claude_text.splitlines()) <= 80
-    assert len(agents_text.splitlines()) <= 90
-
-    budgets = {
-        entry["path"]: entry
-        for entry in json.loads(
-            (ROOT / "config" / "doc-size-guard.json").read_text(encoding="utf-8")
-        )
-    }
-    assert len(claude_text.splitlines()) <= budgets["CLAUDE.md"]["max_lines"]
-    assert len(agents_text.splitlines()) <= budgets["AGENTS.md"]["max_lines"]
-    assert len(claude_text.encode()) <= budgets["CLAUDE.md"]["max_bytes"]
-    assert len(agents_text.encode()) <= budgets["AGENTS.md"]["max_bytes"]
+    assert len(claude_text.splitlines()) <= 55
+    assert len(agents_text.splitlines()) <= 60
+    assert len(claude_text.encode()) <= 3600
+    assert len(agents_text.encode()) <= 3800
 
     assert not any(
         mapping["source"].startswith(".claude/skills/") for mapping in mappings

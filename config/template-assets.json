@@ -70,7 +70,6 @@
         "config/cli-native-artifacts.json",
         "config/cli-native-pin.jq",
         "config/cli-runtime-constraints.txt",
-        "config/doc-size-guard.json",
         "config/repo-agent-management.json",
         "config/repo-agent-management.schema.json",
         "config/sub-agent-policy.json",
