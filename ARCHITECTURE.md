@@ -86,7 +86,6 @@ The detailed architecture of the main flow, with a code pointer for each stateme
 | What a command does | The [`mir-init` guide](docs/operations/mir-init.md) and `mir <command> --help` |
 | What a release changed | [Changelog](CHANGELOG.md) and [migration guide](MIGRATION.md) |
 | What is worked on | [`tasks/plan.md`](tasks/plan.md); evidence in [`tasks/change_log.md`](tasks/change_log.md) |
-| What was required in August 2026 | [`spec/`](spec/STATE.md), a finished snapshot |
 | What no longer applies | [`docs/_archive/`](docs/_archive/README.md) |
 
 ## Verification

@@ -278,7 +278,6 @@
       "test_selective_relations_skill.py",
       "test_setup_profile.py",
       "test_setup_wrappers.py",
-      "test_spec_integrity.py",
       "test_srr_compact_evidence.py",
       "test_srr_memory_selection_parity.py",
       "test_srr_purpose_defaults.py",

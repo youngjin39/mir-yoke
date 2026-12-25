@@ -14,7 +14,7 @@ in force. A session does not carry out a procedure that it finds here.
 | `patterns/`, `examples/`, `reference-templates/`, `bluebricks/`, `templates/` | patterns, examples and schemas that nothing reads |
 | `tasks/` | finished work records |
 | `scripts/`, `config/` | programs and settings without a user |
-| `before-mir-central/` | programs and tests that left while Mir Yoke became the builder of Mir Central, under their former paths |
+| `before-mir-central/` | programs, tests and the old specification that left while Mir Yoke became the builder of Mir Central, under their former paths |
 
 ## Rules
 
@@ -31,6 +31,9 @@ in force. A session does not carry out a procedure that it finds here.
 - **Status.** A decision keeps the status that it had: `superseded` when a later decision replaced it,
   `archived` when it ended without a successor. A record that was merged can still say `accepted`. The
   decision index has the last word.
+- **Requirement numbers.** `before-mir-central/spec/` holds the specification of August 2026; ADR-83
+  replaced it. A comment such as `@spec CR-001` in code or a test names an entry of it. Such a number is
+  never given to anything else.
 - **Delivery.** `config/template-assets.json` classifies this tree as `historical`. No install and no
   project receives it.
 

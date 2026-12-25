@@ -96,7 +96,6 @@
         "docs/references/**",
         "docs/templates/**",
         "config/repos/**",
-        "spec/**",
         "tasks/**"
       ],
       "exclude": [],
@@ -157,13 +156,6 @@
         "docs/decisions/adr-83-project-agent-kit-recipe-and-supported-surfaces.md"
       ],
       "reason": "Earlier decisions remain retrievable but are outside the current authority index."
-    },
-    {
-      "id": "historical-engineering",
-      "classification": "historical",
-      "include": ["docs/harness-engineering/**"],
-      "exclude": [],
-      "reason": "Centralization-era engineering and governance prose retained for audit only."
     },
     {
       "id": "portable-plugin-provider",

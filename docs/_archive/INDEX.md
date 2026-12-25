@@ -311,3 +311,6 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | src/mir/core/capabilities/mcp.py (former body) | docs/_archive/before-mir-central/src/mir/core/capabilities/mcp.py | source | start probe, strict launcher choice and declaration writer; only the host-approval route called them |
 | 2026-12-25 | src/mir/core/capabilities/config.py (former body) | docs/_archive/before-mir-central/src/mir/core/capabilities/config.py | source | an option to read a source without its approvals; only the host-approval route used it |
 | 2026-12-25 | tests/test_capability_native_strict.py | docs/_archive/before-mir-central/tests/test_capability_native_strict.py | tests | tests only the strict placement and launcher choice |
+| 2026-12-25 | spec | docs/_archive/before-mir-central/spec | specification | the specification of August 2026, superseded by ADR-83; no program and no living document reads it |
+| 2026-12-25 | tests/test_spec_integrity.py | docs/_archive/before-mir-central/tests/test_spec_integrity.py | tests | tests only the shape of `spec/` |
+| 2026-12-25 | docs/harness-engineering/README.md | docs/_archive/harness-engineering/README-2026-12-25-historical.md | pointer | the folder held no other file; it stayed only because `spec/graph.yaml` named it |
