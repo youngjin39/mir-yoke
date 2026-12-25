@@ -16,7 +16,8 @@ amended_by: [adr-73, adr-85]
   plugin. The command and the refusal of a launch through a Claude sub-agent are in
   [ADR-85](adr-85-global-policy-inheritance-and-agent-contracts.md).
 - A Codex Main uses its native sub-agents.
-- `mir executor` runs isolated changes in a repository through `codex app-server`.
+- `mir executor execute` runs Codex once for a ledger entry, through `codex app-server`. It has no
+  dispatch since 2026-12-26.
 - A missing route never permits raw `codex exec`.
 
 ## Limits of the check

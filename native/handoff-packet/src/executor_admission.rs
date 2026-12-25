@@ -595,10 +595,6 @@ fn admit_inner(
     }
     #[cfg(unix)]
     if let Some(paths) = account_paths {
-        // An explicit dispatch takes the verified account route before this function.
-        if args["dispatch"] == true {
-            return Ok(account_compatibility_refusal("execute --dispatch"));
-        }
         match crate::account_executor::legacy_hooks(&root) {
             Ok(legacy) if legacy || !crate::account_executor::facade_streams_supported() => {
                 return Ok(account_compatibility_refusal("execute"));
@@ -804,7 +800,12 @@ fn admit_inner(
         }
         if !change && args["dispatch"] != true {
             return Ok(refusal(
-                "--change-id and --category are required outside --dispatch".into(),
+                if account {
+                    "--change-id and --category are required"
+                } else {
+                    "--change-id and --category are required outside --dispatch"
+                }
+                .into(),
             ));
         }
     }

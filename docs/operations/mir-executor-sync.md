@@ -1,16 +1,15 @@
 # `mir executor`
 
-`mir executor` runs one change in an isolated Git worktree through Codex or Claude Code, checks it, and
-merges only what the caller allowed. It records each run as a job. The Main agent decides whether work
-is delegated at all; this guide says how the tool behaves when it is.
+`mir executor` runs Codex once for an entry of the ledger `tasks/tdd.json`, writes the result there, and
+keeps a registry of background jobs. The Main agent decides whether work is delegated at all; this guide
+says how the tool behaves when it is, and where the mode of delegation is set.
 
 ## Commands
 
 | Command | Work |
 |---|---|
-| `execute` | one direct run, in the foreground or as a background job |
-| `execute --dispatch` | a run from a dispatch brief, with worktree, attempts, checks, optional review and merge |
-| `resume` | runs a stored job again with its saved options |
+| `execute` | one direct run for `--change-id` and `--category`, in the foreground or as a background job |
+| `resume` | continues a stored job that a dispatch brief started |
 | `status`, `result`, `list-jobs` | read the job registry |
 | `cancel` | asks a job to stop |
 | `sweep` | reports overdue jobs, worktrees without a job and old artifacts; removes only with `--apply` |
@@ -20,8 +19,7 @@ All of them use the native program `executor-query` that the capability lock pin
 invalid or turned off, `mir policy resolve`, `sweep`, `status`, `result`, `list-jobs`, `cancel` and
 direct `execute` end with exit 2 and a line on standard error. A project with its own hook file
 `tools/mir_executor/local.py`, and an uncommon text encoding of the streams, use the Python program for
-the queries and direct runs. `execute --dispatch` and `resume` keep it as a fallback before the first
-effect.
+the queries and direct runs. `resume` keeps it as a fallback before the first effect.
 
 - **Ownership.** Before its first effect the native program writes a receipt. From then on its exit code
   is final, 64 included, and nothing repeats the run.
@@ -30,11 +28,33 @@ effect.
   background row that was inserted stays `running`.
 - **Limits of the input.** Unknown options, malformed JSON and paths that cannot be represented end with
   exit 2 and a reason.
+- **Main worktree.** `execute` starts Codex only in a linked Git worktree. `MIR_CODEX_MAIN=1` lifts this
+  for the main process itself.
 - **Results.** `result` prints the paths of the artifacts and the first 500 characters of the stored
   output.
 
-On Windows, without `CODEX_BIN`, the program finds `codex` through `PATH` and `PATHEXT`. The option
-`--background` alone does not detach a dispatch there; use the background run of the shell tool.
+On Windows, without `CODEX_BIN`, the program finds `codex` through `PATH` and `PATHEXT`.
+
+## A task for Codex
+
+`mir executor execute` has no option `--dispatch`: a call with it ends with the usage error for an unknown
+option. The options that only a dispatch read left with it (`--dispatch-brief`, `--allow-path`,
+`--verify-cmd`, `--execution-backend`, `--max-codex-attempts`, `--artifacts-dir`,
+`--finalize-lock-timeout`, `--expect-changes`, `--allow-harness-self-modify`). Start Codex directly from
+the shell tool:
+
+1. Make a linked worktree for the task: `git worktree add <folder> -b <branch>`.
+2. Start the companion script of the Codex plugin there, with the values of
+   `mir policy resolve --category <category>`:
+
+   ```bash
+   node <Claude home>/plugins/cache/openai-codex/codex/<version>/scripts/codex-companion.mjs task --background ...
+   ```
+
+3. Read the diff, run the checks yourself, commit and merge. Codex does none of this for you.
+
+A project that still holds its own copy of `tools/mir_executor/` keeps the dispatch of that copy. The next
+two sections are about a stored job (`resume`) and about such a copy.
 
 ## Agent, model and backend
 

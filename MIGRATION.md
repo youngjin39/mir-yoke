@@ -15,6 +15,7 @@ What a new release asks of a computer, of a project and of a maintainer. The
 | `.mir/memory.db` may be a link only under one rule. | Read the entry in the changelog before you link it. |
 | Codex refuses tool calls when it cannot run the guard of the plugin. | After an update approve the hooks in Codex and start open Codex sessions again. See [When Codex cannot run the guard](docs/operations/mir-init.md#when-codex-cannot-run-the-guard). |
 | `mir ontology` replaces the copied `scripts/mir_ontology.py`. | A project can delete its copy. |
+| `mir executor execute` has no `--dispatch`. | Start Codex directly in a linked worktree: see [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). `scripts/loop_driver.sh`, which started each step this way, left too; a copy in your project stops with the usage error. |
 | Thirteen shell hooks of `.claude/hooks/` left the package. | Nothing, unless your project registered one of them itself: see [Shell hooks that left the package](#shell-hooks-that-left-the-package). |
 
 ### Shell hooks that left the package

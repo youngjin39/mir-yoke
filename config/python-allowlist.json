@@ -223,7 +223,6 @@
       "test_line_endings.py",
       "test_link_integrity.py",
       "test_loop_cli.py",
-      "test_loop_driver.py",
       "test_memory_doctor.py",
       "test_memory_relation_evidence.py",
       "test_memory_relation_ingest.py",

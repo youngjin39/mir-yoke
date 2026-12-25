@@ -240,23 +240,14 @@ pub(crate) fn interpreter(
 pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, child: bool) -> i32 {
     use crate::{
         account_executor::{compatibility, legacy_hooks, scope_refusal},
-        executor_execute_parser::{Parsed, parse, parse_known},
+        executor_execute_parser::{Parsed, parse_account},
     };
 
     let cwd = scope.cwd();
     let invoking = scope.invoking();
     // This parser's cwd parameter provides defaults only. Resolve relative
     // arguments against the real cwd below and in the shared executor.
-    let preliminary = parse_known(raw, invoking);
-    let parsed = parse(raw, invoking);
-    if matches!(&preliminary, Parsed::Args(args) if args["dispatch"] == true) {
-        if let Parsed::Args(args) = parsed
-            && crate::executor_execute_parser::dispatch(raw)
-        {
-            return run_account_dispatch(raw, args, scope, child);
-        }
-        return compatibility("execute --dispatch");
-    }
+    let (preliminary, parsed) = parse_account(raw, invoking);
     if let Parsed::Output {
         text, code, error, ..
     } = &parsed
@@ -317,50 +308,7 @@ pub fn run_account(raw: &[OsString], scope: &crate::account_executor::Scope, chi
     finish(admission, true, true, cwd, &environment, paths.as_ref())
 }
 
-#[cfg(unix)]
-fn run_account_dispatch(
-    raw: &[OsString],
-    args: Value,
-    scope: &crate::account_executor::Scope,
-    child: bool,
-) -> i32 {
-    use crate::{
-        account_executor::{compatibility, facade_streams_supported},
-        executor_dispatch_cli::account_dispatch::execute_account_dispatch,
-    };
-    let root = scope.invoking();
-    if !facade_streams_supported() {
-        return compatibility("execute --dispatch");
-    }
-    let environment = std::env::vars_os().collect();
-    let request = executor_admission::Request {
-        argv: &["execute".into(), "--dispatch".into()],
-        cwd: scope.cwd(),
-        invoking_home: root,
-        environment: &environment,
-        interpreter: Path::new(""),
-        bridge_script: Path::new(""),
-    };
-    let background = args["background"] == true;
-    match executor_admission::admit_account_dispatch(
-        &request,
-        args,
-        root,
-        scope.home(),
-        #[cfg(test)]
-        || {},
-    ) {
-        Ok(target) => execute_account_dispatch(scope, target, || {
-            if background && !child {
-                scope.reexec_background(raw);
-            }
-        }),
-        Err(Admission::Refused { code, stderr }) => account_dispatch_refusal(code, &stderr),
-        Err(_) => compatibility("execute --dispatch"),
-    }
-}
-
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 pub(crate) fn account_dispatch_refusal(code: i32, stderr: &[u8]) -> i32 {
     if matches!(code, 2 | 127) {
         let _ = io::stderr().write_all(stderr);
@@ -872,7 +820,12 @@ fn execute(
         return Err("--change-id and --category must be supplied together".into());
     }
     let (Some(change), Some(category)) = (change, category) else {
-        return Err("--change-id and --category are required outside --dispatch".into());
+        return Err(if account_paths.is_some() {
+            "--change-id and --category are required"
+        } else {
+            "--change-id and --category are required outside --dispatch"
+        }
+        .into());
     };
     let local = LocalConfig::load(root).map_err(|e| format!("{}: {e}", e.kind()))?;
     if local.raw().contains_key("timeout_seconds_range") {
@@ -1054,6 +1007,7 @@ fn execute(
                 model,
                 effort,
                 bridge,
+                account_paths.is_some(),
             )?;
             update_ledger(&ledger, change, category, &result, account_paths.is_some())?;
             let code = result["exit_code"].as_i64().unwrap_or(1) as i32;
@@ -1086,6 +1040,7 @@ fn execute(
         model,
         effort,
         bridge,
+        account_paths.is_some(),
     )?;
     let (previous, status, notes) =
         update_ledger(&ledger, change, category, &result, account_paths.is_some())?;
@@ -1717,6 +1672,7 @@ fn provider(
     model: Option<&str>,
     effort: Option<&str>,
     bridge: &mut Option<Box<CommandHooks>>,
+    account: bool,
 ) -> Result<Value> {
     if environment
         .get(&OsString::from("MIR_CODEX_MAIN"))
@@ -1736,7 +1692,12 @@ fn provider(
             .and_then(|s| fs::canonicalize(cwd.join(s.trim())).ok())
             .is_some_and(|p| !p.starts_with(cwd));
         if !output.status.success() || !linked {
-            return Err("RuntimeError: Delegated Codex refused in the main worktree per ADR-60 section 16 D3. Delegated execution must go through `mir_executor execute --background --dispatch`, which uses an R4 worktree, or set MIR_CODEX_MAIN=1 for the main process itself, such as loop_driver.".into());
+            return Err(if account {
+                "RuntimeError: Codex refused in the main worktree (ADR-60 section 16 D3). Start it in a linked Git worktree, or set MIR_CODEX_MAIN=1 for the main process itself."
+            } else {
+                "RuntimeError: Delegated Codex refused in the main worktree per ADR-60 section 16 D3. Delegated execution must go through `mir_executor execute --background --dispatch`, which uses an R4 worktree, or set MIR_CODEX_MAIN=1 for the main process itself, such as loop_driver."
+            }
+            .into());
         }
     }
     let binary_os = crate::codex_binary::resolve_os(environment);

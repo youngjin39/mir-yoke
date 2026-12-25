@@ -347,3 +347,5 @@ Append-only ledger. One row per archived item.
 | 2026-12-26 | .claude/hooks/tdd-task-created.sh | docs/_archive/before-mir-central/.claude/hooks/tdd-task-created.sh | source | nothing in the repository started it, and nothing replaces its advice; the W1 replay reads it here |
 | 2026-12-26 | .claude/hooks/tdd-task-completed.sh | docs/_archive/before-mir-central/.claude/hooks/tdd-task-completed.sh | source | nothing in the repository started it, and nothing replaces its advice; the W1 replay reads it here |
 | 2026-12-26 | tests/test_stop_hook_mktemp.py | docs/_archive/before-mir-central/tests/test_stop_hook_mktemp.py | tests | the temporary file name of the two archived stop scripts; `stop_audit_existing_collision` covers the leftover file for the program |
+| 2026-12-26 | scripts/loop_driver.sh | docs/_archive/before-mir-central/scripts/loop_driver.sh | source | each step was `mir executor execute --dispatch`, and that option left; `mir loop` stays |
+| 2026-12-26 | tests/test_loop_driver.py | docs/_archive/before-mir-central/tests/test_loop_driver.py | tests | the lock of the archived loop driver |

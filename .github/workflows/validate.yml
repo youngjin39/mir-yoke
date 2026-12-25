@@ -212,7 +212,6 @@ jobs:
           tests/test_memory_doctor.py
           tests/test_migrations.py
           tests/test_loop_cli.py
-          tests/test_loop_driver.py
           tests/test_capability_cli.py
           tests/test_capability_native_artifacts.py
           tests/test_capability_state_checks.py

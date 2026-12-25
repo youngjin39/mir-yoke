@@ -36,6 +36,15 @@ Pre-`v0.1.0` entries (below) used date-format headings (`## 2026.05.x`) and are 
   `agent_criteria`. `mir policy resolve` follows the same rule; an invalid file is named in
   a line with `(routing)` and no longer refused.
 
+- `mir executor execute` has no option `--dispatch`, and none of the options that only a dispatch
+  read. The command refused every such call before a start. A call with one of them ends with the
+  usage error for an unknown option. Start Codex directly: see
+  [A task for Codex](docs/operations/mir-executor-sync.md#a-task-for-codex). The help of `mir executor`
+  names the command itself and no longer a Python module. `executor-query --home-root`, the program
+  behind a project's own copy of `tools/mir_executor/`, keeps its options.
+- The refusal of a Claude sub-agent under `force_codex` names only the direct start of Codex.
+- `scripts/loop_driver.sh` left the package. Each of its steps was a dispatch. `mir loop` stays.
+
 ### Added
 
 - `mir memory` runs in the native console without a Python interpreter.

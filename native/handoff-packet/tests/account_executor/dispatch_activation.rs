@@ -1,13 +1,10 @@
 use super::*;
 
 #[test]
-fn account_dispatch_old_version_is_readable_but_never_launched() {
+fn a_stored_job_with_an_old_brief_version_is_readable() {
     let case = DispatchFixture::new();
     case.seed_resume();
     case.set_brief_version(1);
-    for background in [false, true] {
-        case.refuses_before_launch(&[], background, 2, COMPAT);
-    }
     let f = &case.fixture;
     let before = sweep_snapshot(&f.project);
     for verb in ["status", "result"] {
@@ -33,7 +30,6 @@ const ARGS: &[&str] = &[
 ];
 const CONFIG: &str = "config/mir-executor.local.json";
 const VERIFIER: &str = "executor-verifier-git-diff-check";
-const COMPAT: &str = "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n";
 
 // Inject a disposable passwd home for the legacy oracle too. The constructor
 // can remove one supply input only after the installed query re-execs itself.
@@ -197,37 +193,6 @@ impl DispatchFixture {
         self.fixture.set_query_probe(command, &self.probe);
     }
 
-    fn refuses_in_parent(&self, extra: &[&str], code: i32, stderr: &str) {
-        self.refuses_before_launch(extra, true, code, stderr);
-    }
-
-    fn refuses_before_launch(&self, extra: &[&str], background: bool, code: i32, stderr: &str) {
-        let f = &self.fixture;
-        let before = sweep_snapshot(&f.project);
-        let waiting = f.root.join("waiting-for-child");
-        let moved = f.root.join("unexpected-child");
-        fs::write(&waiting, []).unwrap();
-        let mut args = [ARGS, extra].concat();
-        if background {
-            args.push("--background");
-        }
-        let mut command = f.invocation(&f.project, &args);
-        self.command(&mut command);
-        let output = command
-            .env("FIXTURE_SWAP_FROM", &waiting)
-            .env("FIXTURE_SWAP_TO", &moved)
-            .output()
-            .unwrap();
-        assert!(!moved.exists(), "{args:?}: parent re-executed");
-        assert!(
-            sweep_snapshot(&f.project) == before,
-            "{args:?}: checkout changed"
-        );
-        self.untouched();
-        assert_eq!(String::from_utf8_lossy(&output.stderr), stderr, "{args:?}");
-        refusal(output, code, stderr);
-    }
-
     fn untouched(&self) {
         assert!(!self.provider.with_file_name("launches").exists());
         assert!(!self.fixture.root.join("decoy-ran").exists());
@@ -249,114 +214,6 @@ impl DispatchFixture {
         f.sweep_git(&["add", "nested/text"]);
         f.sweep_commit();
     }
-}
-
-#[test]
-fn account_dispatch_unsupported_precedes_unreadable_profile_and_foreign_scope() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    let other = f.root.join("target");
-    f.checkout(&other, "other");
-    let foreign = sweep_snapshot(&other);
-    fs::create_dir(f.project.join(".mir")).unwrap();
-    let profile = f.project.join(".mir/repo-profile.toml");
-    fs::write(&profile, "[repo]\n").unwrap();
-    // A checked profile read refuses a multiply linked input.
-    fs::hard_link(&profile, f.root.join("profile-link")).unwrap();
-    let args = &["--repo-root=../target"];
-    for background in [false, true] {
-        case.refuses_before_launch(args, background, 2, SCOPE);
-        case.set_brief_version(1);
-        case.refuses_before_launch(args, background, 2, COMPAT);
-        case.set_brief_version(2);
-    }
-    assert_eq!(sweep_snapshot(&other), foreign);
-}
-
-#[test]
-fn account_dispatch_unsupported_precedes_invalid_config() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    fs::write(f.project.join(CONFIG), "{").unwrap();
-    case.set_brief_version(1);
-    for background in [false, true] {
-        case.refuses_before_launch(&[], background, 2, COMPAT);
-        case.refuses_before_launch(&["--repo-root=../target"], background, 2, COMPAT);
-    }
-}
-
-#[test]
-fn account_dispatch_unsupported_precedes_hard_linked_git_marker() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    fs::rename(f.project.join(".git"), f.project.join("git-admin")).unwrap();
-    let marker = f.project.join(".git");
-    fs::write(&marker, "gitdir: git-admin\n").unwrap();
-    let link = f.root.join("git-marker-link");
-    fs::hard_link(&marker, &link).unwrap();
-    for background in [false, true] {
-        case.refuses_before_launch(&[], background, 2, SCOPE);
-        case.set_brief_version(1);
-        case.refuses_before_launch(&[], background, 2, COMPAT);
-        case.set_brief_version(2);
-    }
-    assert_eq!(fs::read(link).unwrap(), b"gitdir: git-admin\n");
-}
-
-#[test]
-fn account_dispatch_expanded_goal_bound_precedes_scope() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    let other = f.root.join("target");
-    f.checkout(&other, "other");
-    let foreign = sweep_snapshot(&other);
-    case.configure(
-        json!({"native_policy":{"brief_profile":{"name":"base_v1","input_bound":"expanded_goal"}},
-                          "input_limit_bytes":-1}),
-    );
-    for background in [false, true] {
-        case.refuses_before_launch(&[], background, 2, COMPAT);
-        case.refuses_before_launch(&["--repo-root=../target"], background, 2, COMPAT);
-    }
-    assert_eq!(sweep_snapshot(&other), foreign);
-}
-
-#[test]
-fn account_dispatch_exact_flag_is_required() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    case.seed_edit();
-    let valid_options = &ARGS[2..];
-    for spelling in [
-        &["--dispatc"][..],
-        &["--", "--dispatch"],
-        &["--codex-args=--dispatch"],
-    ] {
-        let args = [&["execute"], valid_options, spelling].concat();
-        let mut pinned = f.pinned(&args);
-        case.command(&mut pinned);
-        let expected = pinned.output().unwrap();
-        let mut account = f.invocation(&f.project, &args);
-        case.command(&mut account);
-        let actual = account.output().unwrap();
-        assert_eq!(actual.status, expected.status, "{args:?}");
-        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
-        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
-        case.untouched();
-    }
-    let mut account = f.invocation(&f.project, ARGS);
-    case.command(&mut account);
-    let output = account.output().unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("merged"),
-        "{output:?}"
-    );
-    assert_eq!(
-        fs::read(f.project.join("nested/text")).unwrap(),
-        b"fixture edit\n"
-    );
-    assert!(!f.root.join("decoy-ran").exists());
 }
 
 #[cfg(target_os = "macos")]
@@ -429,283 +286,7 @@ fn account_dispatch_loader_audit_stays_inside_fixture() {
 }
 
 #[test]
-fn account_dispatch_failed_summary_write_keeps_completed_row() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    case.seed_edit();
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let mut command = f.invocation(&f.project, ARGS);
-    let output = {
-        case.command(&mut command);
-        command.stdout(Stdio::from(writer)).output().unwrap()
-    };
-    assert!(!f.root.join("decoy-ran").exists());
-    assert_eq!(
-        fs::read(f.project.join("nested/text")).unwrap(),
-        b"fixture edit\n"
-    );
-    let registry = JobRegistry::open(&f.project.join("tasks/jobs.db")).unwrap();
-    let row: (String, i64) = registry
-        .connection()
-        .query_row(
-            "SELECT status,exit_code FROM jobs WHERE job_id != 'sample-job'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(row, ("completed".into(), 0));
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-}
-
-#[test]
-fn account_dispatch_reports_terminal_failure_once() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    case.seed_edit();
-    fs::create_dir(f.project.join(".mir")).unwrap();
-    fs::write(f.project.join(".mir/dispatch-worktrees"), "occupied").unwrap();
-    let mut command = f.invocation(&f.project, ARGS);
-    case.command(&mut command);
-    let output = command.output().unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let registry = JobRegistry::open(&f.project.join("tasks/jobs.db")).unwrap();
-    let (status, reason): (String, String) = registry
-        .connection()
-        .query_row(
-            "SELECT status,stderr FROM jobs WHERE job_id != 'sample-job'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(status, "failed");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.ends_with(&format!("[mir_executor] dispatch failed: {reason}\n")),
-        "{stderr}"
-    );
-    assert_eq!(stderr.matches(&reason).count(), 1, "{stderr}");
-    case.untouched();
-}
-
-#[test]
-fn account_dispatch_unsupported_forms_precede_scope() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    let other = f.root.join("target");
-    f.checkout(&other, "other");
-    let foreign = sweep_snapshot(&other);
-    let check = |extra: &[&str]| {
-        case.refuses_in_parent(&[&["--repo-root=../target"], extra].concat(), 2, COMPAT);
-    };
-    for extra in [
-        "--dispatch-brief=",
-        "--execution-backend=claude",
-        "--async",
-        "--codex-args=direct",
-        "--codex-args-file=prompt.txt",
-        "--artifacts-dir=elsewhere",
-        "--allow-harness-self-modify",
-        "--sandbox=danger-full-access",
-        "--approval-policy=always",
-        "--resume-dispatch-id=old",
-    ] {
-        check(&[extra]);
-    }
-    for config in [
-        json!({"require_review":false}),
-        json!({"codex_sandbox_default":"danger-full-access"}),
-        json!({"native_policy":{"brief_profile":{"name":"capability_v1"}}}),
-        json!({"verifiers":{"git-diff-check":[case.verifier, "legacy-argument"]}}),
-    ] {
-        case.configure(config);
-        check(&[]);
-    }
-    case.configure(json!({}));
-    let definition = f.project.join(".claude/agents/sample-agent.md");
-    fs::create_dir_all(definition.parent().unwrap()).unwrap();
-    fs::write(
-        &definition,
-        "---\nexecution_backend: claude\n---\nFixture\n",
-    )
-    .unwrap();
-    check(&[]);
-    fs::remove_file(definition).unwrap();
-    fs::create_dir_all(f.project.join(".mir")).unwrap();
-    let profile = f.project.join(".mir/repo-profile.toml");
-    fs::write(&profile, "[repo]\nrepository_type = 'meta_harness'\n").unwrap();
-    check(&[]);
-    fs::remove_file(profile).unwrap();
-    let brief = f.project.join("brief.json");
-    let original = fs::read(&brief).unwrap();
-    let mut old: Value = serde_json::from_slice(&original).unwrap();
-    old["version"] = json!(1);
-    fs::write(&brief, old.to_string()).unwrap();
-    check(&[]);
-    fs::write(&brief, vec![b' '; 1_048_577]).unwrap();
-    for background in [false, true] {
-        for args in [&[][..], &["--repo-root=../target"][..]] {
-            case.refuses_before_launch(args, background, 2, COMPAT);
-        }
-    }
-    fs::write(brief, original).unwrap();
-    assert_eq!(sweep_snapshot(&other), foreign);
-}
-
-#[test]
-fn account_dispatch_checks_parent_before_background_handoff() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    // Cover both absent and previously populated registries.
-    fs::remove_file(f.project.join("tasks/jobs.db")).unwrap();
-    let deny = |extra: &[&str], code, diagnostic| case.refuses_in_parent(extra, code, diagnostic);
-    for image in [&case.provider, &case.verifier] {
-        let parked = image.with_extension("parked");
-        fs::rename(image, &parked).unwrap();
-        deny(&[], 127, SUPPLY);
-        fs::write(image, b"invalid fixture image").unwrap();
-        deny(&[], 127, SUPPLY);
-        fs::rename(parked, image).unwrap();
-    }
-    deny(
-        &["--model= "],
-        1,
-        "[mir_executor] Codex dispatch requires an explicit model and reasoning effort\n",
-    );
-    deny(
-        &["--change-id=sample"],
-        1,
-        "[mir_executor] --change-id and --category must be supplied together\n",
-    );
-    deny(&["--jobs-db=../outside.db"], 2, SCOPE);
-    deny(
-        &["--timeout=61"],
-        1,
-        "[mir_executor] timeout must be within timeout_seconds_range [1, 60]\n",
-    );
-    deny(
-        &["--max-codex-attempts=9223372036854775808"],
-        1,
-        "[mir_executor] attempt budget must be positive and representable\n",
-    );
-    case.configure(json!({"max_codex_attempts_cap":1}));
-    deny(
-        &[],
-        1,
-        "[mir_executor] max_codex_attempts exceeds local cap\n",
-    );
-    case.configure(json!({"require_review":"true"}));
-    deny(&[], 1, "[mir_executor] reviewer-missing\n");
-    case.configure(json!({}));
-    let sidecar = f.project.join("tasks/jobs.db-wal");
-    symlink(f.root.join("outside.db"), &sidecar).unwrap();
-    deny(&[], 2, SCOPE);
-    fs::remove_file(sidecar).unwrap();
-    case.configure(json!({"verifiers":{}}));
-    deny(&[], 1, "[mir_executor] unknown-verifier:git-diff-check\n");
-    case.configure(json!({}));
-    let routing = f.project.join("config/model-routing.lock.json");
-    fs::write(&routing, "[]").unwrap();
-    deny(
-        &[],
-        1,
-        "[mir_executor] routing policy must be a JSON object\n",
-    );
-    fs::remove_file(routing).unwrap();
-    case.configure(json!({"native_policy":{"hooks":{
-        "executable": "hook", "argv": [], "hooks":["writer_scope"], "sha256":"0".repeat(64)
-    }}}));
-    deny(
-        &[],
-        1,
-        "[mir_executor] executable command hooks are unsupported\n",
-    );
-    assert!(!f.root.join("outside.db").exists());
-}
-
-#[test]
-fn account_dispatch_refuses_late_python_and_root_redirect() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    let other = f.root.join("target");
-    f.checkout(&other, "other");
-    let foreign = sweep_snapshot(&other);
-    case.refuses_in_parent(&["--repo-root=../target"], 2, SCOPE);
-    case.configure(json!({
-        "native_policy":{"target_admission":{"family":{"mode":"alias_map",
-            "aliases":{"other":"../target"},
-            "unknown":{"kind":"ValueError","message":"unknown family"}}}}
-    }));
-    case.refuses_in_parent(&["--family=other"], 2, SCOPE);
-    assert_eq!(sweep_snapshot(&other), foreign);
-    case.configure(json!({}));
-    let python = f.project.join("tools/mir_executor/local.py");
-    f.stub(&python);
-    const PYTHON: &str = "[mir_executor] Python bridges and interpreters are unsupported\n";
-    case.refuses_in_parent(&["--repo-root=../target"], 2, SCOPE);
-    case.refuses_in_parent(
-        &["--repo-root=../target", "--execution-backend=claude"],
-        2,
-        "mir executor: execute --dispatch requires Python compatibility; use the existing project executor\n",
-    );
-    case.refuses_in_parent(&[], 1, PYTHON);
-    let parked = f.root.join("parked-python");
-    fs::rename(&python, &parked).unwrap();
-    let before = sweep_snapshot(&f.project);
-    let mut command = f.invocation(&f.project, &[ARGS, &["--background"]].concat());
-    case.command(&mut command);
-    let output = command
-        .env("FIXTURE_SWAP_FROM", &parked)
-        .env("FIXTURE_SWAP_TO", &python)
-        .output()
-        .unwrap();
-    assert!(python.is_file());
-    refusal(output, 1, PYTHON);
-    fs::remove_file(python).unwrap();
-    assert_eq!(sweep_snapshot(&f.project), before);
-    case.untouched();
-}
-
-#[test]
-fn account_dispatch_background_reverifies_supply() {
-    let case = DispatchFixture::new();
-    let f = &case.fixture;
-    let before = sweep_snapshot(&f.project);
-    let receipt = f.home.join("active.json");
-    let changed = f.root.join("query-receipt");
-    let mut pin: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
-    pin["native_artifacts"]["executor-query"]["targets"][target_triple().unwrap()]["sha256"] =
-        json!("0".repeat(64));
-    fs::write(&changed, pin.to_string()).unwrap();
-    for (path, replacement) in [
-        (&receipt, Some(&changed)),
-        (&receipt, None),
-        (&case.provider, None),
-        (&case.verifier, None),
-    ] {
-        let moved = f.root.join("child-started");
-        let mut command = f.invocation(&f.project, &[ARGS, &["--background"]].concat());
-        case.command(&mut command);
-        command
-            .env("FIXTURE_SWAP_FROM", path)
-            .env("FIXTURE_SWAP_TO", &moved);
-        if let Some(replacement) = replacement {
-            command.env("FIXTURE_SWAP_REPLACEMENT", replacement);
-        }
-        let output = command.output().unwrap();
-        assert!(
-            moved.is_file(),
-            "background child did not start: {output:?}"
-        );
-        refusal(output, 127, SUPPLY);
-        fs::rename(moved, path).unwrap();
-        assert_eq!(sweep_snapshot(&f.project), before);
-        case.untouched();
-    }
-}
-
-#[test]
-fn account_dispatch_preserves_ordinary_execute_and_refuses_legacy_resume() {
+fn account_execute_matches_the_pin_and_a_legacy_resume_is_refused() {
     let image = DispatchFixture::new();
     let run = |account| {
         let case = DispatchFixture::with_image(Some(&image.provider));
@@ -1163,87 +744,6 @@ fn account_resume_refuses_unsupported_forms() {
     case.untouched();
 }
 
-#[test]
-fn account_dispatch_matches_pin() {
-    let image = DispatchFixture::new();
-    for background in [false, true] {
-        let run = |account| {
-            let case = DispatchFixture::with_image(Some(&image.provider));
-            let f = &case.fixture;
-            let text = f.project.join("nested/text");
-            case.seed_edit();
-            if background {
-                fs::write(case.provider.with_file_name("retry"), []).unwrap();
-            }
-            let mut args = if background {
-                [ARGS, &["--background"]].concat()
-            } else {
-                ARGS.to_vec()
-            };
-            let mut command = if account {
-                f.invocation(&f.project, &args)
-            } else {
-                // Feed the bound controls to the legacy oracle as the lib test
-                // does. Its base_v1 CLI validator predates verification_ids.
-                let path = f.project.join(CONFIG);
-                let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-                let policy = config["native_policy"].as_object_mut().unwrap();
-                policy.remove("brief_profile");
-                policy.remove("brief_controls");
-                fs::write(path, config.to_string()).unwrap();
-                args.extend(["--allow-path=nested/", "--verify-cmd=git-diff-check"]);
-                f.pinned(&args)
-            };
-            case.command(&mut command);
-            let output = command.output().unwrap();
-            assert!(
-                output.status.success(),
-                "account={account} background={background}: {output:?}"
-            );
-            assert!(!f.root.join("decoy-ran").exists());
-            if !account {
-                assert!(f.root.join("session/passwd-used").is_file());
-            }
-            assert_eq!(fs::read(&text).unwrap(), b"fixture edit\n");
-            let launches = fs::read_to_string(case.provider.with_file_name("launches")).unwrap();
-            assert_eq!(
-                launches.matches("provider\n").count(),
-                if background { 3 } else { 2 }
-            );
-            assert_eq!(launches.matches("verify\n").count(), 1);
-            let artifacts = f.project.join("tasks/dispatch");
-            let paths = fs::read_dir(artifacts)
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            assert_eq!(paths.len(), 1);
-            let id = paths[0].file_name();
-            assert_eq!(id.len(), 32);
-            assert!(id.to_str().unwrap().bytes().all(|b| b.is_ascii_hexdigit()));
-            let result = fs::read(paths[0].path().join("result.json")).unwrap();
-            let first = background
-                .then(|| fs::read(case.provider.with_file_name("first-render.json")).unwrap());
-            if let Some(first) = &first {
-                assert_ne!(first, &result);
-            }
-            (output.stdout, output.stderr, first, result)
-        };
-        let account = run(true);
-        let oracle = run(false);
-        assert_eq!(account, oracle);
-    }
-}
-
-#[test]
-fn account_missing_version_is_refused() {
-    let case = DispatchFixture::new();
-    let path = case.fixture.project.join("brief.json");
-    let mut brief: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    brief.as_object_mut().unwrap().remove("version");
-    fs::write(&path, serde_json::to_vec(&brief).unwrap()).unwrap();
-    case.refuses_before_launch(&[], false, 2, COMPAT);
-}
-
 const UNDEFINED: &str =
     "[mir_executor] DispatchBrief error: no definition for target agent 'sample-agent'\n";
 
@@ -1267,11 +767,9 @@ fn enable_legacy_validation(case: &DispatchFixture) {
     fs::set_permissions(launcher, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn undefined_dispatch(background: bool, account: bool) {
+fn undefined_dispatch(background: bool) {
     let case = DispatchFixture::new();
-    if !account {
-        enable_legacy_validation(&case);
-    }
+    enable_legacy_validation(&case);
     let f = &case.fixture;
     let definition = f.project.join(".claude/agents/sample-agent.md");
     if definition.exists() {
@@ -1282,14 +780,11 @@ fn undefined_dispatch(background: bool, account: bool) {
     if background {
         args.push("--background");
     }
-    let mut command = case.resume(&args, account);
-    command.env("PYTHONDONTWRITEBYTECODE", "1");
-    if !account {
-        command.env(
-            "MIR_EXECUTOR_PYTHON",
-            case.fixture.root.join("python-bridge"),
-        );
-    }
+    let mut command = case.resume(&args, false);
+    command.env("PYTHONDONTWRITEBYTECODE", "1").env(
+        "MIR_EXECUTOR_PYTHON",
+        case.fixture.root.join("python-bridge"),
+    );
     let before = sweep_snapshot(&f.project);
     refusal(command.output().unwrap(), 1, UNDEFINED);
     assert!(
@@ -1299,14 +794,6 @@ fn undefined_dispatch(background: bool, account: bool) {
     case.untouched();
 }
 
-#[test]
-fn undefined_agent_foreground() {
-    undefined_dispatch(false, true);
-}
-#[test]
-fn undefined_agent_background() {
-    undefined_dispatch(true, true);
-}
 fn undefined_resume(account: bool, old_schema: bool, cross_root: bool) {
     let case = DispatchFixture::new();
     if !account {
@@ -1382,12 +869,12 @@ fn undefined_agent_resume() {
 
 #[test]
 fn undefined_agent_legacy_foreground() {
-    undefined_dispatch(false, false);
+    undefined_dispatch(false);
 }
 
 #[test]
 fn undefined_agent_legacy_background() {
-    undefined_dispatch(true, false);
+    undefined_dispatch(true);
 }
 
 #[test]

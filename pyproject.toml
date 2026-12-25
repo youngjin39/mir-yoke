@@ -7,7 +7,7 @@ license = {file = "LICENSE"}
 requires-python = ">=3.12"
 authors = [{name = "Harness Contributors"}]
 
-# Runtime dependencies for the memory engine and externalized loop driver.
+# Runtime dependencies for the memory engine and `mir loop`.
 # pydantic and PyYAML are required by `mir loop`; private heavy deps stay out.
 dependencies = [
     "httpx>=0.27,<1",

@@ -40,8 +40,7 @@ The release was not proven on your computer. Check each part in a fresh session 
 
 ## What does not carry over
 
-- A command with POSIX paths, pipes, `scripts/mir.sh`, `scripts/loop_driver.sh` or
-  `scripts/generate_codex_derivatives.sh`.
+- A command with POSIX paths, pipes, `scripts/mir.sh` or `scripts/generate_codex_derivatives.sh`.
 - A home, a volume or a path from an example. It is evidence from one computer.
 - An install inside WSL. Claude Code and Codex on Windows do not see it.
 

@@ -992,18 +992,67 @@ fn account_executor_native_execute_parity() {
     );
     assert_eq!(fs::read(ledger).unwrap(), pinned_ledger);
 
-    for args in [
-        &["execute"][..],
-        &["execute", "--dispatc"],
-        &["execute", "--", "--dispatch"],
-        &["execute", "--codex-args=--dispatch"],
-    ] {
-        let actual = fixture.run(args);
-        let expected = fixture.pinned(args).output().unwrap();
-        assert_eq!(actual.status, expected.status, "{args:?}");
-        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
-        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+    for args in [&["execute"][..], &["execute", "--codex-args=--dispatch"]] {
+        refusal(
+            fixture.run(args),
+            1,
+            "[mir_executor] --change-id and --category are required\n",
+        );
     }
+}
+
+/// `mir executor` runs one direct change. What only a dispatch read is an unknown option.
+#[test]
+fn account_executor_has_no_dispatch_option() {
+    const USAGE: &str = "usage: mir executor [--jobs-db PATH]\n                    {execute,status,result,cancel,resume,list-jobs,sweep} ...\n";
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    fixture.decoys();
+    let before = sweep_snapshot(&fixture.project);
+    for extra in [
+        &["--dispatch"][..],
+        &["--dispatc"],
+        &["--dispatch", "--dispatch-brief=brief.json"],
+        &["--dispatch", "--background", "--repo-root=../target"],
+        &["--dispatch-brief=brief.json"],
+        &["--artifacts-dir=elsewhere"],
+        &["--max-codex-attempts=2"],
+        &["--finalize-lock-timeout=1"],
+        &["--execution-backend=codex"],
+        &["--expect-changes"],
+        &["--no-expect-changes"],
+        &["--allow-harness-self-modify"],
+        &["--allow-path=src"],
+        &["--verify-cmd=true"],
+    ] {
+        // The options of a direct run stay known.
+        let unknown: Vec<_> = extra
+            .iter()
+            .filter(|option| !matches!(**option, "--background" | "--repo-root=../target"))
+            .copied()
+            .collect();
+        for args in [
+            [EXECUTE, extra].concat(),
+            [&["execute"][..], extra].concat(),
+        ] {
+            refusal(
+                fixture.run(&args),
+                2,
+                &format!(
+                    "{USAGE}mir executor: error: unrecognized arguments: {}\n",
+                    unknown.join(" ")
+                ),
+            );
+        }
+    }
+    for args in [&["execute", "--help"][..], &["--help", "execute"]] {
+        let help = success(fixture.run(args), "usage: mir executor ");
+        for gone in ["--dispatch", "backend", "python"] {
+            assert!(!help.contains(gone), "{args:?}: {gone}: {help}");
+        }
+    }
+    assert_eq!(sweep_snapshot(&fixture.project), before);
+    fixture.untouched();
 }
 
 #[test]
@@ -1135,6 +1184,29 @@ fn account_executor_execute_refuses_external_ledger_parent() {
     assert_eq!(fs::read_link(outside.join("tdd.json")).unwrap(), inside);
     assert_eq!(fs::read(inside).unwrap(), seed);
     assert!(!fixture.root.join("tmp/provider-ran").exists());
+}
+
+#[test]
+fn account_executor_starts_codex_in_the_main_worktree_only_for_the_main_process() {
+    let fixture = Fixture::new();
+    fixture.seed_execute();
+    let started = fixture.root.join("tmp/provider-ran");
+    for main in [None, Some("0"), Some("")] {
+        let mut command = fixture.provider(fixture.invocation(&fixture.project, EXECUTE));
+        match main {
+            None => command.env_remove("MIR_CODEX_MAIN"),
+            Some(value) => command.env("MIR_CODEX_MAIN", value),
+        };
+        refusal(
+            command.output().unwrap(),
+            1,
+            "RuntimeError: Codex refused in the main worktree (ADR-60 section 16 D3). Start it in a linked Git worktree, or set MIR_CODEX_MAIN=1 for the main process itself.\n",
+        );
+        assert!(!started.exists(), "{main:?}");
+    }
+    let command = fixture.provider(fixture.invocation(&fixture.project, EXECUTE));
+    success({ command }.output().unwrap(), "sample output");
+    assert!(started.exists());
 }
 
 fn checkout_entries(root: &Path) -> Vec<PathBuf> {
@@ -1408,34 +1480,27 @@ fn account_executor_background_marker_refuses_unverified_image() {
 }
 
 #[test]
-fn account_executor_dispatch_refusal_precedes_target_scope() {
+fn account_executor_malformed_mutation_prints_its_usage() {
     let fixture = Fixture::new();
-    let target = fixture.root.join("target");
-    fixture.checkout(&target, "target-output");
-    compatibility(
-        fixture.run(&["execute", "--dispatch", "--repo-root=../target"]),
-        "execute --dispatch",
-    );
-}
-
-#[test]
-fn account_executor_malformed_mutation_usage_matches_native_pin() {
-    let fixture = Fixture::new();
-    let execute = ["execute", "--timeout"];
-    let cancel = ["cancel", "--job-id=sample-job", "--unknown-option"];
-    let expected_execute = fixture.pinned(&execute).output().unwrap();
-    let expected_cancel = fixture.pinned(&cancel).output().unwrap();
     fixture.stub(&fixture.project.join("tools/mir_executor/local.py"));
-    for (args, expected) in [
-        (&execute[..], expected_execute),
-        (&cancel[..], expected_cancel),
+    for (args, usage, error) in [
+        (
+            &["execute", "--timeout"][..],
+            "usage: mir executor execute [--change-id ID] ",
+            "\nmir executor execute: error: argument --timeout: expected one argument\n",
+        ),
+        (
+            &["cancel", "--job-id=sample-job", "--unknown-option"],
+            "usage: mir executor [-h] [--jobs-db PATH]\n",
+            "\nmir executor: error: unrecognized arguments: --unknown-option\n",
+        ),
     ] {
-        assert_eq!(expected.status.code(), Some(2), "{expected:?}");
-        assert!(expected.stderr.starts_with(b"usage: "), "{expected:?}");
         let actual = fixture.run(args);
-        assert_eq!(actual.status, expected.status, "{args:?}");
-        assert_eq!(actual.stdout, expected.stdout, "{args:?}");
-        assert_eq!(actual.stderr, expected.stderr, "{args:?}");
+        assert_eq!(actual.status.code(), Some(2), "{actual:?}");
+        assert!(actual.stdout.is_empty(), "{actual:?}");
+        let stderr = String::from_utf8(actual.stderr).unwrap();
+        assert!(stderr.starts_with(usage), "{stderr}");
+        assert!(stderr.ends_with(error), "{stderr}");
     }
     fixture.untouched();
 }
@@ -1980,7 +2045,6 @@ fn account_executor_refuses_unsupported_facade_forms() {
     let fixture = Fixture::new();
     fixture.decoys();
     for (args, action) in [
-        (&["execute", "--dispatch"][..], "execute --dispatch"),
         (&["resume"][..], "resume"),
         (
             &["resume", "--job-id=sample-job", "--background"][..],
