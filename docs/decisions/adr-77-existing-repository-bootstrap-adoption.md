@@ -71,8 +71,8 @@ An invalid receipt must not prevent its own repair. The agent may create one det
 `git worktree add --detach`. The gate takes the commit from the manifest and requires the official `origin`
 of Mir Yoke, a target that does not exist yet in the owner's temporary folder, and a name made of the first
 twelve characters of the commit. Checkout hooks, fsmonitor, filter drivers, external attributes,
-replacement objects and lazy fetches are off or end the command. Fetch, force, branch changes and compound
-commands stay refused. The agent does this, not the operator.
+replacement objects and lazy fetches are off or end the command. The adoption then runs only from a source
+checkout without changes. Fetch, force, branch changes and compound commands stay refused. The agent does this, not the operator.
 
 ### 5. Native evaluator
 

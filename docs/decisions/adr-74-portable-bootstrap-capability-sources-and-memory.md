@@ -60,6 +60,8 @@ to use instead.
   and ends with `restart_required`. It removes no file.
 - The second phase runs in a new session. It writes the ready receipt last, after it has proved memory,
   plugins, project files, hooks, policy, provenance and a specification without open gaps.
+- Until that receipt is ready, the gate refuses ordinary changes in the repository. It lets the setup, the
+  memory checks and the work on the specification pass.
 - Unchanged provider files move into a recovery folder that Git ignores, under a journal. Changed files
   are never overwritten, and a failure puts every moved file back.
 - An existing repository never runs this step ([ADR-77](adr-77-existing-repository-bootstrap-adoption.md)).

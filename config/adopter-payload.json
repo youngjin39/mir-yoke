@@ -2861,7 +2861,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-74-portable-bootstrap-capability-sources-and-memory.md",
-      "sha256": "218ac17ee98fdd51b9266dec85dfa7b43f4de03c3aac4da9c9361d03231d6dc2"
+      "sha256": "95e1b6b51dc3bb2d07c0f206550906161a8524a757a28a69fa07a55fa349f967"
     },
     {
       "classification": "reference",
@@ -2873,7 +2873,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-77-existing-repository-bootstrap-adoption.md",
-      "sha256": "94ccf19f99e80a3a138c913b0d06d26b73f03705cef24fee9f771851537e756b"
+      "sha256": "3355db72a566358c89e54a845ac6548fa003d2b50a3300277c1712289e581a1d"
     },
     {
       "classification": "reference",
