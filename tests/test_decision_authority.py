@@ -141,11 +141,11 @@ def test_should_separate_primary_compatibility_and_windows_reference_lanes() -> 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
     assert metadata["status"] == "accepted"
-    assert metadata["amended"] == __import__("datetime").date(2026, 9, 4)
     assert metadata["primary_automation"] == "macos"
     assert metadata["compatibility_lanes"] == ["linux", "wsl"]
-    assert metadata["native_windows"] == "reference-adaptation-only"
+    assert metadata["native_windows"] == "no-ready-receipt"
     assert "failure does not invalidate a proven macOS" in body
+    assert "Native Windows gets no ready receipt" in body
     assert "A Git clone proves only that reference sources are available" in guide
     assert "Do not run Yoke" in guide
     assert "Cloning or pulling Yoke never installs" in readme
@@ -203,23 +203,20 @@ def test_should_route_centralization_decisions_to_history_when_reading_current_a
 
 
 def test_operations_guides_route_project_jobs_to_account_delivery() -> None:
-    for filename in (
-        "global-plugin-migration.md",
-        "new-machine-setup.md",
-        "harness-engineering-upgrade.md",
-        "mir-executor-sync.md",
-        "windows-wsl-reference-adaptation.md",
-    ):
-        guide = " ".join((ROOT / "docs/operations" / filename).read_text(encoding="utf-8").split())
-        assert "README.md#central-delivery-second-form" in guide, filename
+    guides = {
+        path.name: " ".join(path.read_text(encoding="utf-8").split())
+        for path in (ROOT / "docs/operations").glob("*.md")
+    }
+    for name in ("new-machine-setup.md", "harness-engineering-upgrade.md"):
+        assert "(mir-init.md" in guides[name], name
         assert (
-            "for account delivery of the nine project jobs through `harness/project-hooks.json` "
-            "on a host with `mir-project-hooks-plugin-v2`. Do not register the same job locally "
-            "and through the declaration."
-        ) in guide, filename
-        assert "Repository-coupled hooks remain local." not in guide, filename
-        if filename == "mir-executor-sync.md":
-            assert "reserved for later slices" not in guide
+            "Do not register the same job locally and through the declaration."
+        ) in guides[name], name
+    for name, guide in guides.items():
+        assert "predate plugin delivery" not in guide, name
+        assert "owns/registers **no MCP server**" not in guide, name
+        assert "owns and registers no MCP server" not in guide, name
+        assert "Repository-coupled hooks remain local." not in guide, name
 
 
 def test_proposed_compact_delivery_decisions_name_the_exact_matcher_and_opt_in() -> None:

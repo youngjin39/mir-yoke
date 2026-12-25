@@ -1,7 +1,8 @@
 # Mir Yoke Minimal Starter
 
-This directory is the only supported consumer payload in Mir Yoke. It is intentionally a small,
-documentation-only baseline that an AI agent adapts to the repository it has actually opened.
+This directory is the way into a working contract without an install: four Markdown files that an AI
+agent adapts to the repository it has actually opened. On a computer with the account plugins, use
+[`mir-init`](../docs/operations/mir-init.md) instead. Nothing updates these files later.
 
 ## Use it
 
@@ -22,7 +23,7 @@ repository, do not recursively copy them over local instructions. Merge only the
 - `AGENTS.md` — the generated Codex entrypoint for the same contract.
 - `README.md` — this adoption guide.
 
-Mir Yoke generates `AGENTS.md` while publishing the template. After adoption it is a local,
+Mir Yoke generates `AGENTS.md` before publication. After adoption it is a local,
 repository-owned bridge; `HARNESS.md` remains canonical and no Mir Yoke generator is required.
 
 The starter does not install or require a CLI, plugin, hook, memory database, specification system,

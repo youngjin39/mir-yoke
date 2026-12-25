@@ -161,3 +161,11 @@ Append-only ledger. One row per archived item.
 | 2026-12-25 | scripts/check_ontology_fleet.py | docs/_archive/scripts/check_ontology_fleet.py | scripts | `mir ontology mapping --repo` checks the map of a named repository |
 | 2026-12-25 | config/doc-size-guard.json | docs/_archive/config/doc-size-guard.json | config | no program reads it; the four limits of the instruction files are in the test |
 | 2026-12-25 | config/repos/example.json | docs/_archive/config/repos-example.json | config | example entry that names a file that does not exist |
+| 2026-12-25 | docs/operations/new-machine-setup.md (former body) | docs/_archive/operations/new-machine-setup-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/operations/global-plugin-migration.md (former body) | docs/_archive/operations/global-plugin-migration-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/operations/windows-wsl-reference-adaptation.md (former body) | docs/_archive/operations/windows-wsl-reference-adaptation-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/operations/embedding-lifecycle-operations.md (former body) | docs/_archive/operations/embedding-lifecycle-operations-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/operations/harness-engineering-upgrade.md (former body) | docs/_archive/operations/harness-engineering-upgrade-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/operations/mir-executor-sync.md (former body) | docs/_archive/operations/mir-executor-sync-2026-12-25-historical.md | operations | former body; the guide describes account delivery |
+| 2026-12-25 | docs/decisions/adr-79-agent-guided-platform-scope.md (former body) | docs/_archive/decisions/adr-79-agent-guided-platform-scope-2026-12-25-historical.md | decision | former body; the record holds the rules in force |
+| 2026-12-25 | docs/architecture/embedding-index-lifecycle-shape.md | docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md | architecture | merged into docs/operations/embedding-lifecycle-operations.md |

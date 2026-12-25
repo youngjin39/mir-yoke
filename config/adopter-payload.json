@@ -569,13 +569,19 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "caee764fdda6d10ea3a651830f0d984f983cd1064973573acb5a32c8487c46d0"
+      "sha256": "2e3f961f20f0c8bd85130c984f01c0b69369775324c7e23e248c7f85b9ac6f71"
     },
     {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/README.md",
       "sha256": "63b529e65e2b50e827daba013bbd90c91132c3f8a5d6f36536faf3752843de58"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/architecture/embedding-index-lifecycle-shape-historical.md",
+      "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
     },
     {
       "classification": "historical",
@@ -834,6 +840,12 @@
       "disposition": "remove",
       "path": "docs/_archive/decisions/adr-69-codex-exec-ban-mcp-only-2026-12-25-historical.md",
       "sha256": "073c820d809b515fd13ff825a536ec1cb1d3ef2abbd5effdb5522ef2084e2eb9"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/decisions/adr-79-agent-guided-platform-scope-2026-12-25-historical.md",
+      "sha256": "f002c532960ab37e090e8fac964315c6039fe59242569cc018119f30df64b572"
     },
     {
       "classification": "historical",
@@ -1666,6 +1678,36 @@
     {
       "classification": "historical",
       "disposition": "remove",
+      "path": "docs/_archive/operations/embedding-lifecycle-operations-2026-12-25-historical.md",
+      "sha256": "d390ddb8b56c7b00579e46837731a7623204d5470a3cf938baa3078afe8fe42f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/global-plugin-migration-2026-12-25-historical.md",
+      "sha256": "546a275d0b696567a33c6a549da9dd55e71341890fbc542ffe09feec5cdb07f1"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/harness-engineering-upgrade-2026-12-25-historical.md",
+      "sha256": "687847818af318db1fc748080e51a732fab29abdb2a14829c81fb07517db6150"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/mir-executor-sync-2026-12-25-historical.md",
+      "sha256": "b7384a1bb4b942c00cd1551a0e30afaa3e08dec5c421fd86fc9e474233add490"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/new-machine-setup-2026-12-25-historical.md",
+      "sha256": "85786ca92c5bdca6410829c21ff55751779a91f2182669be7e4dc66934912f84"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
       "path": "docs/_archive/operations/ontology-distribution-rehearsal-historical.md",
       "sha256": "40591d044de32e17cf87408f202f6c92439aa20888cdf60ac04aeae3231008a6"
     },
@@ -1674,6 +1716,12 @@
       "disposition": "remove",
       "path": "docs/_archive/operations/project-hooks-supply-historical.md",
       "sha256": "0e59e2d0d59ceeae1e52396abc0a245feb664ab6cf49acf8fcf5214bcd85ace4"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/windows-wsl-reference-adaptation-2026-12-25-historical.md",
+      "sha256": "d734ee580750a1c0b4231972385bbf529d99ce46cea390ba098291476d8ec502"
     },
     {
       "classification": "historical",
@@ -2024,12 +2072,6 @@
       "sha256": "58fc8d530497c82e3ee2008ca898593e41e0cff3bc9fd567efc675b4556a7262"
     },
     {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/architecture/embedding-index-lifecycle-shape.md",
-      "sha256": "68698735cc1e3e726c382e94fb2b4a4e4f217c800e8c72f85fb2ea1efccc4332"
-    },
-    {
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/decisions/.gitkeep",
@@ -2321,7 +2363,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/decisions/adr-79-agent-guided-platform-scope.md",
-      "sha256": "f002c532960ab37e090e8fac964315c6039fe59242569cc018119f30df64b572"
+      "sha256": "d5bc1b342106855cb674d62cd438ed5e6439b83bb8c0634cc8e2daeaaa93cf70"
     },
     {
       "classification": "reference",
@@ -2861,25 +2903,31 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/embedding-lifecycle-operations.md",
-      "sha256": "d390ddb8b56c7b00579e46837731a7623204d5470a3cf938baa3078afe8fe42f"
+      "sha256": "18ce05b2071c30d989ba1cc8e4d1bc22bf1e0f9718a5b909bcb3df1baa6402e8"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/global-plugin-migration.md",
-      "sha256": "546a275d0b696567a33c6a549da9dd55e71341890fbc542ffe09feec5cdb07f1"
+      "sha256": "2de06436c8636d5fe1f8dbdb26e55e3940422f0d655944381a74393fe71af5fa"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/harness-engineering-upgrade.md",
-      "sha256": "a4e25e3ed955458e2b1ed30c3eb1a8a9a82965f9327b6cba631edb3b2994fa1e"
+      "sha256": "ca9a22ce88a3255b3ea0bd8e5fa256c1335dd5f3d7d775fdf2c971ffd172afb4"
+    },
+    {
+      "classification": "reference",
+      "disposition": "remove",
+      "path": "docs/operations/mir-executor-project-settings.md",
+      "sha256": "972a9cb6a572a2eb5380a6807fd83683ce6f5f3d7da832d8320713d61cbdcb4e"
     },
     {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/mir-executor-sync.md",
-      "sha256": "b7384a1bb4b942c00cd1551a0e30afaa3e08dec5c421fd86fc9e474233add490"
+      "sha256": "f778cb9a91e947306091810e71f802602de2a212264e892b9122b87856340dff"
     },
     {
       "classification": "reference",
@@ -2891,7 +2939,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/new-machine-setup.md",
-      "sha256": "85786ca92c5bdca6410829c21ff55751779a91f2182669be7e4dc66934912f84"
+      "sha256": "5de7f37bde768fcda3da0e8e9064a434e1267df11aa8cae0473c0aa948b12651"
     },
     {
       "classification": "reference",
@@ -2915,7 +2963,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/operations/windows-wsl-reference-adaptation.md",
-      "sha256": "d734ee580750a1c0b4231972385bbf529d99ce46cea390ba098291476d8ec502"
+      "sha256": "ec3275d3446482d13348531a2667761477497f7f42f6a505d799a5b6aa18f3fd"
     },
     {
       "classification": "reference",
@@ -2975,7 +3023,7 @@
       "classification": "reference",
       "disposition": "remove",
       "path": "harness_a.toml.example",
-      "sha256": "5caf6500048addb542960736c761828e6985a8c2f77d134b7e5e8a803331e5e7"
+      "sha256": "a64f0412d37a5d30b660387f2fc43dcd90e154355285615d7e36fa0d6b53188e"
     },
     {
       "classification": "reference",
@@ -13229,7 +13277,7 @@
       "classification": "starter",
       "disposition": "preserve",
       "path": "starter/README.md",
-      "sha256": "e7ec775655973410263db7a3e32d99cdb6f83a5eab2170cf5859bcbf34dfe13f"
+      "sha256": "9f36a0cefc2a83d69717e6dbc91cec16556c619878b98d22fb21a922282248be"
     },
     {
       "classification": "reference",
@@ -14177,7 +14225,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "tests/test_decision_authority.py",
-      "sha256": "f382f35873a153656c3dc39bd08bf3e578f42142cff8dc466d0037b8335b61ac"
+      "sha256": "4343282ae42d0415c35fe1734bae63f040bd115240adb6392fd80d309117bc8a"
     },
     {
       "classification": "template-maintainer-tool",
