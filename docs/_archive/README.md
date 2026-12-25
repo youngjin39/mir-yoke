@@ -12,6 +12,7 @@ in force. A session does not carry out a procedure that it finds here.
 | `pointers/` | short files that stood at the old place of an archived document, and numbers without a rule |
 | `front/`, `operations/`, `architecture/`, `native/` | former texts of the front documents and guides |
 | `patterns/`, `examples/`, `reference-templates/`, `bluebricks/`, `templates/` | patterns, examples and schemas that nothing reads |
+| `ai-harness/` | old rule texts for sessions; the deny list stayed in `.ai-harness/` |
 | `tasks/` | finished work records |
 | `scripts/`, `config/` | programs and settings without a user |
 | `before-mir-central/` | programs, tests and the old specification that left while Mir Yoke became the builder of Mir Central, under their former paths |

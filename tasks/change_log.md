@@ -10,8 +10,8 @@ stands in [CHANGELOG.md](../CHANGELOG.md).
   repository say what the programs do and leave the choice of method to the model.
 - A warning of the write guard and a finding of the check after an edit reach the model as context. No
   pattern, denial or approval rule changed.
-- `.ai-harness/failure-patterns.md` keeps one rule for each of two incidents of 2026-07-13. Their records
-  follow, word for word.
+- `CONTRIBUTING.md` holds one rule for each of two incidents of 2026-07-13: progress is the requested
+  artifact, and a guard on shell text stays narrow. Their records follow, word for word.
 - Evidence: the message of each commit names its checks.
 
 ### 2026-07-13 - Transport progress is not artifact progress; preservation must be deterministic

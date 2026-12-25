@@ -4,7 +4,8 @@ Allowed:
 - work on the shared sources: plugins, native programs, the console, `mir-init`, recipes, the Starter
   and the guides
 - template CLAUDE.md/AGENTS.md structural improvements
-- .ai-harness/ rule updates when standards change
+- updates of .ai-harness/ (the deny list) and of the rules for a change in CONTRIBUTING.md when standards
+  change
 - session-start.sh template updates with local validation
 - .mir-preserve.toml and repo-profile.toml placeholder maintenance
 - code review and TDD for native/, src/, scripts/, tools/, tests/
@@ -19,7 +20,8 @@ Blocked:
 - discovering, scanning, or mutating another repository without a current user instruction naming
   that single target and scope
 - fleet rollout, hash-conformance, direct deployment, or notification behavior
-- modifying .ai-harness/ rules without a design phase
+- modifying .ai-harness/ (the deny list) or the rules for a change in CONTRIBUTING.md without a design
+  phase
 - deleting ADR files (supersede and archive); a deletion from the archive needs a list that the owner
   approved
 - hook behavior changes without TDD ledger entry
