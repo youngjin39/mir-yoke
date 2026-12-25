@@ -102,11 +102,13 @@ def _evidence(
     }
 
 
-def test_published_prompt_file_matches_the_root_short_prompt() -> None:
+def test_the_published_prompt_has_one_copy_and_the_recipe_links_it() -> None:
     prompt = (ROOT / "recipes/project-agent-kit/prompt.txt").read_text(encoding="utf-8")
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    recipe = (ROOT / "recipes/project-agent-kit/README.md").read_text(encoding="utf-8")
 
-    assert prompt.strip() in readme
+    assert "](prompt.txt)" in recipe
+    for relative in ("README.md", "BOOTSTRAP.md", "recipes/project-agent-kit/README.md"):
+        assert prompt.strip() not in (ROOT / relative).read_text(encoding="utf-8"), relative
 
 
 def test_evidence_binds_to_the_published_prompt_and_recipe() -> None:

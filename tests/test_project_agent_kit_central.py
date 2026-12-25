@@ -259,7 +259,7 @@ def test_recipe_describes_central_delivery() -> None:
     recipe = (RECIPE / "README.md").read_text(encoding="utf-8")
     before, separator, after = recipe.partition(CENTRAL_HEADING + "\n")
     assert separator
-    assert "## Phase 4" in before
+    assert "## Phase 1" not in before
     central = " ".join(after.split("\n## ", 1)[0].split())
     assert "registers nine project jobs" in central
     assert "mir-project-hooks-plugin-v2" in central
@@ -268,8 +268,8 @@ def test_recipe_describes_central_delivery() -> None:
 
 
 def test_existing_stock_project_routes_to_central_conversion() -> None:
-    opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
-    assert "`mir-init apply <target>`" in opening
+    opening = (RECIPE / "README.md").read_text(encoding="utf-8").split("\n## Required input", 1)[0]
+    assert "`mir-init apply` converts it later" in opening
     assert "(#central-delivery-second-form" in opening
 
 

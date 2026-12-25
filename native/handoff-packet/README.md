@@ -313,7 +313,7 @@ bootstrap evaluator and writes no pin, including with this option. The Windows
 release binary returns 64; bash remains the reference until a tested path contract
 supports a native verdict.
 
-See [the native release procedure](../../MIGRATION.md#native-lifecycle-hook-selection)
+See [the release procedure](../../MIGRATION.md#published-native-files)
 for authorized workflow dispatch, prerelease inventory validation and lock binding.
 Publishing now requires 20 assets: three binaries for five targets plus five
 checksum files. Do not reuse a digest after signing or packaging changes bytes.

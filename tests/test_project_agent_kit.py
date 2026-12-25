@@ -14,9 +14,11 @@ def _read(relative: str) -> str:
 
 
 def test_should_route_one_short_prompt_to_the_project_agent_kit_recipe() -> None:
-    readme = _read("README.md")
+    recipe = _read("recipes/project-agent-kit/README.md")
+    prompt = _read("recipes/project-agent-kit/prompt.txt")
 
-    assert "recipes/project-agent-kit/" in readme
+    assert "recipes/project-agent-kit/" in _read("README.md")
+    assert "(prompt.txt)" in recipe
     for line in (
         "[Prepared project purpose and goals]",
         "Harness: https://github.com/youngjin39/mir-yoke",
@@ -24,7 +26,14 @@ def test_should_route_one_short_prompt_to_the_project_agent_kit_recipe() -> None
         "Initialize a new Git repository and create the verified initial commit.",
         "Do not start development planning or product implementation yet.",
     ):
-        assert line in readme
+        assert line in prompt
+
+
+def test_should_name_mir_init_as_the_ordinary_way_before_the_recipe() -> None:
+    for relative in ("README.md", "BOOTSTRAP.md", "llms.txt"):
+        body = _read(relative)
+        assert body.index("mir-init") < body.index("recipes/project-agent-kit"), relative
+        assert body.index("mir-init") < body.index("starter/"), relative
 
 
 def test_should_define_the_recipe_as_guidance_not_a_consumer_payload() -> None:
@@ -40,11 +49,13 @@ def test_should_define_the_recipe_as_guidance_not_a_consumer_payload() -> None:
 
 
 def test_should_require_concrete_purpose_before_writing() -> None:
-    readme = _read("README.md")
     recipe = _read("recipes/project-agent-kit/README.md")
     normalized_recipe = " ".join(recipe.split())
 
-    assert "Replace the bracketed first line with concrete project purpose and goals" in readme
+    assert (
+        "Replace the bracketed first line with concrete project purpose and goals"
+        in normalized_recipe
+    )
     assert "the bracketed placeholder in `prompt.txt` cannot remain" in normalized_recipe
     assert "stop before writing and ask for it" in normalized_recipe
 

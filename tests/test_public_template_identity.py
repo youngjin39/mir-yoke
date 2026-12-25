@@ -10,23 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # @spec CR-001 CR-002 CR-003 QR-004
 def test_should_publish_one_non_runtime_template_identity_when_root_contracts_are_read() -> None:
-    claims = {
-        "README.md": ("public", "template", "not an agent runtime", "no standing authority"),
-        "CLAUDE.md": ("public", "template", "not an agent runtime", "no standing authority"),
-        "ARCHITECTURE.md": ("public", "template", "no provider runtime", "no standing authority"),
-        "docs/decisions/INDEX.md": ("public", "not an agent runtime", "no standing authority"),
-    }
-    for relative, required in claims.items():
+    statements = ("public", "not an agent runtime", "no standing authority")
+    for relative in ("README.md", "CLAUDE.md", "ARCHITECTURE.md", "docs/decisions/INDEX.md"):
         body = re.sub(
             r"\s+",
             " ",
             (ROOT / relative).read_text(encoding="utf-8").lower(),
         )
-        assert all(token in body for token in required), relative
-        if relative == "docs/decisions/INDEX.md":
-            continue
-        assert "agent-guided" in body, relative
-        assert "not a universal installer" in body, relative
+        for statement in statements:
+            assert statement in body, (relative, statement)
 
 
 # @spec CR-001 CR-003 QR-004

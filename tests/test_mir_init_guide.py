@@ -72,9 +72,7 @@ def test_guide_and_readme_carry_the_usage() -> None:
     assert "mir-init plan <target>" in readme
     assert "mir-init apply <target>" in readme
     assert all(f"`{case}`" in readme for case in ("empty", "existing", "adopted", "blocked"))
-    assert "there is no command that applies a change" not in readme
-    assert "keeps all project-coupled" not in readme
-    assert "account-plugin delivery of the nine project jobs" in readme
+    assert "the nine jobs a project can take" in readme
 
 
 def test_guide_names_conversion_states_and_refusals() -> None:

@@ -1,99 +1,80 @@
-# Bootstrap and Adoption Layers
+# Begin with Mir Yoke
 
-Mir Yoke provides three separate entrypoints. None grants standing provider authority, and the
-minimum compatibility path does not require a specification tree merely to begin.
-
-Before forming a project, run the [new-machine global setup check](docs/operations/new-machine-setup.md).
-Propose missing global setup and obtain confirmation before user-home writes; keep
-optional host adoption separate from the chosen layer below.
+There is one way for a computer and one for a project. A computer gets one install, and a project
+gets one declaration. Nothing here grants Mir Yoke authority over a repository: each command acts on
+the target that you name.
 
 ## Inspect or apply account delivery
 
-Since 0.15.0 the `mir-lifecycle-hooks` plugin ships `mir-init` as the release binary
-`bin/mir-init`; a source build gives the same command. It has converted real repositories on
-macOS. On Windows only the hosted test lane has run it.
-`mir-init plan <target>` reports `empty`, `existing`, `adopted` or `blocked` and lists operations
-or refusals without writing files. At a Git root, `mir-init apply <target>` opts an empty or existing
-repository into account delivery or converts an adopted stock Project Agent Kit project to the
-central form. See the [`mir-init` guide](docs/operations/mir-init.md) for write scope, refusals and retry.
+1. Install the account layer once per computer with the
+   [setup guide](docs/operations/new-machine-setup.md). Show the plan and the backups first, and wait
+   for the agreement of the owner before you write to a home folder.
+2. Run `mir-init plan <target>`. It writes nothing and names the case: `empty`, `existing`,
+   `adopted` or `blocked`.
+3. Run `mir-init apply <target>` with the same options at the target's Git root. An empty or existing
+   repository gets the declaration. A stock Project Agent Kit project is converted.
+4. Start a new session in each CLI and check that the jobs run.
+
+`mir-init` is `bin/mir-init` in the installed `mir-lifecycle-hooks` plugin; a source build gives the
+same command. The [`mir-init` guide](docs/operations/mir-init.md) lists every operation, refusal and
+check.
 
 ## Existing repository: Minimal Starter
 
-Use `starter/` as reference material. The active agent first records the target root, Git status,
-existing instructions, purpose, stack, generated and protected paths, external boundaries, and real
-verification commands. Preserve repository-owned files and merge only missing rules.
+This is the way without an install. Use `starter/` as reference material. The agent first records the
+target's root, Git status, instructions, purpose, stack, generated and protected paths, external
+boundaries and real checks. It keeps the files that the repository owns and merges only the rules
+that are missing.
 
-The Starter adoption is complete when the local contract describes the actual project, no
-placeholder remains, every named path and command is real or explicitly absent, the selected check
-passes, and the final diff contains only the accepted harness changes.
+The work is complete when the contract describes the actual project, no placeholder remains, every
+named path and command exists, the selected check passes, and the diff holds only the accepted
+changes.
 
 ## Empty repository: Standard Project Agent Kit
 
-For one explicit empty directory, use the short prompt in the root README. The active agent reads
-[`recipes/project-agent-kit/`](recipes/project-agent-kit/) and creates a purpose-specific agent
-foundation. The supported outcome includes:
+For one empty folder, an agent can follow the
+[Project Agent Kit recipe](recipes/project-agent-kit/README.md) to create a full foundation: the
+project's brief, one contract for both CLIs, memory, a read-only reviewer, real lint, build and test
+commands behind a Git hook, and one verified first commit without a remote. The recipe ends with
+`READY_FOR_DEVELOPMENT_PLANNING`. It authorizes no product plan, feature, deployment or push.
 
-- preserved project intent and a local harness contract;
-- a bounded project-owned common harness and required SQLite+FTS5 memory baseline;
-- Claude and Codex entrypoints;
-- a repository-unique code-review skill and read-only reviewer;
-- generated Claude-to-Codex parity;
-- real lint, build, and test commands behind a tracked Git pre-commit hook; and
-- one verified local initial commit with no remote or push.
-
-The generated repository owns its durable memory sources and rebuildable local database. The agent
-must not copy `src/mir/`, the installed `mir` package, or provider Git history into the target. It
-does create the project-owned thin `scripts/mir.sh` wrapper that executes the exact observed
-provider revision with runtime state confined below ignored `.mir/`. A host-global CLI installation
-is not required to complete the standard Kit.
-
-The agent stops at `READY_FOR_DEVELOPMENT_PLANNING`. The recipe does not authorize a development
-plan, product feature, API, UI, deployment, remote, push, or release.
+`mir-init` does the smaller part of this for an empty Git root: it connects the project to the
+account delivery and writes nothing else.
 
 ## Explicit automation: Optional installed CLI
 
-Owners who need the retained v0.8 automation may install the v0.9 release as a copied `uv tool` and
-invoke `mir` for one named local target. This is a separate opt-in path, not a Project Agent Kit
-implementation detail. Installation alone authorizes nothing; state-changing commands require the
-current user's explicit target and operation, and Git, credential, external-write, or protected
-scope remains separately controlled.
+The console `mir` also holds the older bootstrap commands. They act only on a named target.
 
-The installed CLI exposes no active `yoke` composer. Superseded composition sources under
-`reference-templates/advanced-composition/` are read-only design references and cannot be treated
-as commands, payloads, or readiness requirements.
+- `mir bootstrap` builds a repository from a copy of this one, through `setup.sh` on macOS, Linux or
+  WSL. The central form does not need it.
+- `mir bootstrap-adoption` checks an existing repository against its own tracked manifest
+  `config/bootstrap-adoption.json` and writes only the local receipt, with `--apply`.
 
-If an existing-repository adoption receipt becomes invalid, the active agent owns recovery. The
-gate permits only a deterministic detached worktree for the manifest-pinned commit from the exact
-official Mir Yoke `origin`, placed under the owner temporary directory with a commit-derived name.
-Checkout hooks, fsmonitor, and global attributes are disabled for that operation, while effective
-filter drivers, external attributes, replacement refs, lazy object fetching, force flags, alternate
-targets, dirty adoption sources, and shell composition fail closed. The agent then runs
-`bootstrap-adoption` from the clean checkout; the operator is not asked to prepare it manually.
+A receipt that `mir-init apply` issued needs neither command: the guard and the session start renew it
+([Bootstrap receipt](docs/operations/mir-init.md#bootstrap-receipt)).
 
-## Optional native adoption evaluator
+### Recovery of an adoption receipt
 
-A passing `mir bootstrap-adoption --apply` may also install the verified host
-`bootstrap-gate` artifact into `.mir/bin/bootstrap-gate`, atomically with mode 0755.
-The local receipt's optional `native_evaluator` object records that relative `path`
-and its `sha256`. The helper verifies that hash, which also fixes the version, before
-using its adoption-ready verdict; a missing or invalid pin falls back to shell.
-`MIR_NATIVE_HOOKS=0` forces shell evaluation. Greenfield and enforcement remain
-shell operations. Unavailable artifacts and native Windows produce no pin and do
-not prevent adoption. This adds no consumer authority to the provider.
+When the receipt of an adopted repository becomes invalid, the active agent repairs it. The gate then
+permits one detached worktree of the commit that the manifest names, from the official `origin` of
+Mir Yoke, in the temporary folder of the owner, with a name derived from the commit. Checkout hooks,
+fsmonitor and global attributes are off for that command. Filter drivers, external attributes,
+replacement refs, lazy fetches, force flags, other targets, a dirty source and compound shell
+commands are refused. The agent then runs `mir bootstrap-adoption` from that checkout.
 
-Maintainer/test builds require the explicit
-`mir bootstrap-adoption --apply --native-evaluator /path/to/bootstrap-gate` option.
-The receipt hashes those local bytes; it does not claim they were published.
-See [native delivery details](native/handoff-packet/README.md#delivery-and-release).
+### Native evaluator
 
-## Unsupported target state
+A passing `mir bootstrap-adoption --apply` can install the verified program
+`.mir/bin/bootstrap-gate`. The receipt records its path and SHA-256 under `native_evaluator`, and the
+helper trusts its verdict only while the hash matches. Without a pin the shell evaluates.
+`MIR_NATIVE_HOOKS=0` forces the shell. Native Windows gets no pin.
 
-Do not run the Project Agent Kit flow when the target contains files, is inside another Git
-worktree, lacks required Git identity or toolchain, or contains a consequential unresolved product
-decision. Use Starter comparison for an existing repository or return the exact blocker before
-mutation.
+`mir bootstrap-adoption --apply --native-evaluator /path/to/bootstrap-gate` takes a local build. The
+receipt then holds the hash of those bytes and does not claim that they were published. See the
+[delivery details](native/handoff-packet/README.md#delivery-and-release).
 
-Do not silently switch between these layers. Existing repositories use Starter comparison unless
-the owner explicitly asks for a bounded CLI operation; empty repositories use the standard Project
-Agent Kit unless the owner explicitly selects installed-CLI automation. Missing prerequisites are
-reported before mutation.
+## When to stop
+
+Return the exact reason before a write when the target lies inside another Git worktree, when the Git
+identity or the toolchain is missing, or when a consequential decision is open. Do not switch from
+one way to another without saying so.
