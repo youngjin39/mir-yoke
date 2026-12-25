@@ -179,7 +179,7 @@
     {
       "id": "historical-engineering",
       "classification": "historical",
-      "include": ["docs/governance/**", "docs/harness-engineering/**"],
+      "include": ["docs/harness-engineering/**"],
       "exclude": [],
       "reason": "Centralization-era engineering and governance prose retained for audit only."
     },

@@ -575,7 +575,7 @@
       "classification": "template-maintainer-tool",
       "disposition": "remove",
       "path": "config/template-assets.json",
-      "sha256": "337e35aaa27137969f4597d7751782368b4510fd0dba4b128ad5ad167e100f98"
+      "sha256": "66496d28e7172d53c17c89af6d4a5c0e08e32cacec10a33e0e9a0ca856d611c3"
     },
     {
       "classification": "template-maintainer-tool",
@@ -587,7 +587,7 @@
       "classification": "historical",
       "disposition": "remove",
       "path": "docs/_archive/INDEX.md",
-      "sha256": "23bf2b693f3635d82aaf8e2cf2603421bdd02d1e5f468d1811cfd7cd958985f5"
+      "sha256": "29b107a414771178d05d18148d7efdff37120acc4a87bf4adcc2a1fff869737d"
     },
     {
       "classification": "historical",
@@ -852,6 +852,18 @@
       "disposition": "remove",
       "path": "docs/_archive/front/llms-2026-12-25-historical.txt",
       "sha256": "e8a02c78aab3291640dd9df68192769d65b6b5823ec05a109f7303d45b316782"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/governance/fleet-observation-historical.md",
+      "sha256": "73a838f94f6989ecc1c0bcf56acb97cde9563fc9142893c8757ab9354f8a5d3c"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/governance/principles-historical.md",
+      "sha256": "b7d985b0222edb1a26869a7c31de200483d86465867e3c4063c27d64c3bc7291"
     },
     {
       "classification": "historical",
@@ -1334,6 +1346,84 @@
       "sha256": "6024ac47ef2f2191830b8571989c90e075b7c4317e87b8967c1857bc42f26f0f"
     },
     {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/operations/ontology-distribution-rehearsal-historical.md",
+      "sha256": "40591d044de32e17cf87408f202f6c92439aa20888cdf60ac04aeae3231008a6"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/reports/claude-codex-harness_harness_rollout_2026-05-28-historical.md",
+      "sha256": "92cfc2536a015046836f52232eefc8ca268c754ac1675972bd3e85514c70ac9f"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/tasks/reports/executor-common-fail-first-historical.md",
+      "sha256": "4db0cc82cdb4d18068e430fe23466a497c79b30fe9ae8fdd2f19ae7f34f9f0aa"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/approval.schema-historical.json",
+      "sha256": "e0a98900c6faf694430fcd0b3c6c209a1eff42451dd9f462cc9ea12866e5b62e"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/design_doc.schema-historical.json",
+      "sha256": "16e3aaf3cffeec9f0bed45240eacfba72fe53ba96ca4aff1c6717fd288d298f3"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/family_config.schema-historical.json",
+      "sha256": "81ded6819abcd98e82a4dd9524b22f195d30fa9fa0b677c0bad590c8470a499b"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/fleet_harness_state.schema-historical.json",
+      "sha256": "67cd0cbbf5b9f6bc60a6089d551583f3be9a80f650e9adbb1b899cfce6f1681d"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/memory_entry.schema-historical.json",
+      "sha256": "edb9579e0c42b96c86303b22175b402b1a941591863ac613bde3e1ad64b57cf7"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/mir_agent_self_health.schema-historical.json",
+      "sha256": "aedea973646bca6245d98436ba5a0e26948e09fc7f05ad97437d1d1cde39aee2"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/report_contract.schema-historical.json",
+      "sha256": "f6047b8c5328b2d5fc86621552752d5ba8d1be58b6ead64b54e6b2dae7c8a535"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/run_state.schema-historical.json",
+      "sha256": "1db2a01c10d2d3969c95653236b2079032e9bd7920799ded96f722f5230d6203"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/task_state.schema-historical.json",
+      "sha256": "6fa35b002eb710b8887c6f8bc54f4b10c2740de2dbcf501b359c705f30ba69c0"
+    },
+    {
+      "classification": "historical",
+      "disposition": "remove",
+      "path": "docs/_archive/templates/_schema/tool_event.schema-historical.json",
+      "sha256": "4ee3526702795a8157435b936d640a26edb8bce0795e4af137f9e672a5311fc9"
+    },
+    {
       "classification": "reference",
       "disposition": "remove",
       "path": "docs/architecture/.gitkeep",
@@ -1776,18 +1866,6 @@
       "disposition": "remove",
       "path": "docs/decisions/role-policy.md",
       "sha256": "debdb29ff948c8dbb447c097bc56add72238bd8178e36ab7126f5378759d7b40"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/governance/fleet-observation.md",
-      "sha256": "73a838f94f6989ecc1c0bcf56acb97cde9563fc9142893c8757ab9354f8a5d3c"
-    },
-    {
-      "classification": "historical",
-      "disposition": "remove",
-      "path": "docs/governance/principles.md",
-      "sha256": "b7d985b0222edb1a26869a7c31de200483d86465867e3c4063c27d64c3bc7291"
     },
     {
       "classification": "historical",
@@ -2296,12 +2374,6 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/operations/ontology-distribution-rehearsal.md",
-      "sha256": "40591d044de32e17cf87408f202f6c92439aa20888cdf60ac04aeae3231008a6"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/operations/ontology-verification.md",
       "sha256": "0f7835466600fe37597c91f8128c5c78f3a5f1bfb1e2f1076746dbc4620a19a0"
     },
@@ -2380,68 +2452,8 @@
     {
       "classification": "reference",
       "disposition": "remove",
-      "path": "docs/templates/_schema/approval.schema.json",
-      "sha256": "e0a98900c6faf694430fcd0b3c6c209a1eff42451dd9f462cc9ea12866e5b62e"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
       "path": "docs/templates/_schema/bootstrap-adoption.schema.json",
       "sha256": "4d22d49137f8acadb2c011bdee682a8cff8129f6cee4fe390268202ca35a2b5c"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/design_doc.schema.json",
-      "sha256": "16e3aaf3cffeec9f0bed45240eacfba72fe53ba96ca4aff1c6717fd288d298f3"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/family_config.schema.json",
-      "sha256": "81ded6819abcd98e82a4dd9524b22f195d30fa9fa0b677c0bad590c8470a499b"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/fleet_harness_state.schema.json",
-      "sha256": "67cd0cbbf5b9f6bc60a6089d551583f3be9a80f650e9adbb1b899cfce6f1681d"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/memory_entry.schema.json",
-      "sha256": "edb9579e0c42b96c86303b22175b402b1a941591863ac613bde3e1ad64b57cf7"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/mir_agent_self_health.schema.json",
-      "sha256": "aedea973646bca6245d98436ba5a0e26948e09fc7f05ad97437d1d1cde39aee2"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/report_contract.schema.json",
-      "sha256": "f6047b8c5328b2d5fc86621552752d5ba8d1be58b6ead64b54e6b2dae7c8a535"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/run_state.schema.json",
-      "sha256": "1db2a01c10d2d3969c95653236b2079032e9bd7920799ded96f722f5230d6203"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/task_state.schema.json",
-      "sha256": "6fa35b002eb710b8887c6f8bc54f4b10c2740de2dbcf501b359c705f30ba69c0"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "docs/templates/_schema/tool_event.schema.json",
-      "sha256": "4ee3526702795a8157435b936d640a26edb8bce0795e4af137f9e672a5311fc9"
     },
     {
       "classification": "reference",
@@ -13266,18 +13278,6 @@
       "disposition": "remove",
       "path": "tasks/plan.md",
       "sha256": "1e28177f8e8e16d15ac01982839090fca07d73636a122702dce62c96aff08c65"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "tasks/reports/claude-codex-harness_harness_rollout_2026-05-28.md",
-      "sha256": "92cfc2536a015046836f52232eefc8ca268c754ac1675972bd3e85514c70ac9f"
-    },
-    {
-      "classification": "reference",
-      "disposition": "remove",
-      "path": "tasks/reports/executor-common-fail-first.md",
-      "sha256": "4db0cc82cdb4d18068e430fe23466a497c79b30fe9ae8fdd2f19ae7f34f9f0aa"
     },
     {
       "classification": "reference",
